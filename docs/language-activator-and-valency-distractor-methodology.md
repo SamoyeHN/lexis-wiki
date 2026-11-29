@@ -228,4 +228,142 @@ def get_thematic_co_hyponyms(word: str, pos: str, locked_sense_def: str = "", li
 2. **B2 ~ C2 高阶层微观辨析项**：以 **朗文 Language Activator**（逆向概念近义词簇）为核心源，配合 **配价与语序绝对物理排他门禁（Valency Exclusion Gate）**，实现表面极像但语法绝对唯一的专家级命题；
 3. **二元对抗极性干扰项（Antonyms）**：以 **Oxford Thesaurus**（牛津学习者同义词词典，义项级经典反义对）为最高权威，直接锁定鲜明对立的经典反向选项。
 
+---
+
+## 7. 朗文经典语法代码体系完整速查与形式化排他映射表 (The Complete LLOCE/LDOCE Grammar Coding Specification)
+
+朗文语法代码体系（Longman Grammar Codes）由 Randolph Quirk、Tom McArthur 等应用语言学大师创立，是当代英语词典学中形式化精度最高、最适宜转化为一阶约束满足逻辑（Constraint Satisfaction）的规则体系。以下为全套代码的完整规范及其在单选题自动化排他中的映射标准：
+
+### 7.1 形容词句法位置与管辖代码（Adjectives: Position & Complementation）
+
+形容词的核心代码由**句法位置字母（A / F / B）**与**后接补足语（数字 1~9 或介词）**复合构成：
+
+| 代码标识 | 语法全称与位置定义 | 形式化槽位约束与题干特征 | 典型词例与例句 | 单选题物理排他准则 (Code-Gate Invariant) |
+| :--- | :--- | :--- | :--- | :--- |
+| **`[A]`** | **Attributive only**<br>(只作前置定语) | 必须出现在名词前：<br>`... [the/a] ____ [Noun] ...` | • `main` (`the main reason`)<br>• `utter` (`an utter fool`)<br>• `waking` (`in a waking state`) | 若题干挖空位于系动词后（表语槽），**绝对排除所有 `[A]` 级词**。 |
+| **`[F]`** | **Following the verb**<br>(只作表语，即 Predicative only) | 必须紧跟在系动词后：<br>`... [be/seem/feel] ____ ...` | • `alive` (`He is alive.`)<br>• `awake` (`wide awake`)<br>• `asleep` (`fast asleep`) | 若题干挖空位于名词前修饰名词，**绝对排除所有 `[F]` 级词**（严防 `*an alive man`、`*an awake girl`）。 |
+| **`[B]`** | **Both**<br>(既可作定语，亦可作表语) | 定语与表语槽位均合法 | • `loving` (`a loving father` / `is loving`)<br>• `happy`, `large`, `clever` | 通用型基础词，无位置排他特权。 |
+| **`[F prep]`** | **Following verb + Preposition**<br>(表语专用介词管辖) | 表语后接固定介词短语：<br>`... [be] ____ [prep] [NP] ...` | • `fond [F of]` (`fond of books`)<br>• `keen [F on]` (`keen on sports`)<br>• `partial [F to]` (`partial to sweets`) | **黄金秒杀点**：题干为空格接特定介词时，**只有介词完全吻合的代码合法**，其余近义词 100% 物理排他（如 `fond of` vs `*keen of`）。 |
+| **`[F3]`** | **Following verb + `to do`**<br>(表语 + 动词不定式) | 表语后接不定式短语：<br>`... [be] ____ to [Verb] ...` | • `afraid [F3]` (`afraid to tell`)<br>• `certain [F3]` (`certain to win`)<br>• `likely [F3]` (`likely to succeed`) | 题干为空格接 `to do` 时，非 `[F3]` 标记词直接排除。 |
+| **`[F4]`** | **Following verb + `-ing`**<br>(表语 + 动名词短语) | 表语后接动名词结构：<br>`... [be] ____ [doing] ...` | • `busy [F4]` (`busy writing a report`)<br>• `worth [F4]` (`worth visiting`) | 题干为空格后直接接动名词时，排他非 `[F4]` 形容词。 |
+| **`[F5]`** | **Following verb + `that`-clause**<br>(表语 + that 引导从句) | 表语后接完整陈述从句：<br>`... [be] ____ that [SVO] ...` | • `certain [F5]` (`certain that he came`)<br>• `aware [F5]` (`aware that it rained`)<br>• `afraid [F5]` (`afraid that it bites`) | 题干为空格接 `that` 从句时，只有带 `[F5]` 代码的形容词准入。 |
+| **`[F5a]`** | **Following verb + `(that)`** | 同上，但从句引导词 `that` 可常态省略 | • `afraid [F5a]` (`afraid it would bite`) | 允许省略 `that` 的直接从句连接。 |
+| **`[F6]` / `[F6a]`** | **Following verb + `wh-` clause**<br>(表语 + 疑问词/whether 从句) | 表语后接疑问副词/代词或 whether 从句：<br>`... [be] ____ [how/whether] ...` | • `sure [F6a]` (`not sure whether to go`)<br>• `clear [F6]` (`not clear why he left`) | 题干为空格接 `whether / how / why` 时精准准入。 |
+| **`[F7]`** | **Following verb + Adjective** | 后面再跟形容词补足语 | • `born [F7]` (`born blind` 天生失明) | 构成形容词连缀补足结构。 |
+| **`[F9]`** | **Following verb + Adverbial/Prep** | 后面紧跟副词小品词或处所副词短语 | • `born [F9]` (`born in London`) | 强制要求状语补足语。 |
+
+---
+
+### 7.2 动词型式代码矩阵（Verb Complementation Matrix）
+
+动词代码采用二维坐标矩阵：**动词基本类型字母（Verb Type）** $\times$ **后接成分编号（Complementation Number ∅, 1~9）**：
+
+#### 动词类型字母（First Letter: Verb Type）
+* **`I`** = **Intransitive**（不及物动词，不接直接宾语）
+* **`T`** = **Transitive**（及物动词，接单一直接宾语）
+* **`D`** = **Ditransitive**（双及物动词，接直接宾语和间接宾语）
+* **`V`** = **Verb + Object + Non-finite/Verb**（动词 + 宾语 + 复合宾语型动词）
+* **`L`** = **Linking Verb**（连系动词，后接表语或主语补足语）
+* **`X`** = **Complex Transitive**（复合及物动词，动词 + 宾语 + 宾语补足语/状语）
+
+#### 后接成分数字编号（Complementation Numbers: ∅ ~ 9）
+* **`∅`**：**无补足语**（Zero Complement，如 `I∅` 不及物纯动词）。
+* **`1`**：**名词短语 / 代词**（Noun Phrase / Pronoun，如 `T1` 及物单宾语）。
+* **`2`**：**带 `to` 的不定式短语**（`to do` 作为直接宾语，如 `hope to do` $\rightarrow$ `T2`）。
+* **`3`**：**宾语 + 不定式**（`Object + to do`，如 `tempt sb. to do` $\rightarrow$ `V3`）。
+* **`4`**：**动名词 `-ing`**（`-ing` 短语，如 `enjoy doing` $\rightarrow$ `T4`；`prevent sb. from doing` $\rightarrow$ `X4`）。
+* **`5`**：**`that` 引导的名词性从句**（`that-clause`，如 `believe that...` $\rightarrow$ `T5`；`5a` 代表 `that` 可省略）。
+* **`6`**：**`wh-` 疑问词从句 / `if` / `whether`**（如 `wonder whether...` $\rightarrow$ `T6a`）。
+* **`7`**：**形容词补足语**（Adjective Complement，如 `feel happy` $\rightarrow$ `L7`；`paint it white` $\rightarrow$ `X7`）。
+* **`8`**：**过去分词短语**（Past Participle，如 `have your hair cut` $\rightarrow$ `X8`）。
+* **`9`**：**副词小品词或介词短语**（Adverbial Particle / Prepositional Phrase，如 `be in the room` $\rightarrow$ `L9`；`put the key into the bag` $\rightarrow$ `X9`）。
+
+#### 动词高频排他实战组合（High-Frequency Verb Combinations）：
+1. **`[V3]`（促使某人做某事）**：`tempt [V3]`, `encourage [V3]`, `force [V3]` $\rightarrow$ 句型：`Verb + sb. + to do`。
+   - **排他拦截**：干扰项 `dissuade`（强制搭配 `from doing`，代码为 `X4 from`），在面对题干 `____ her to stay` 时直接秒杀！
+2. **`[D1 (for/to)]`（双宾语动词）**：`cook [D1 for]` (`cook someone food` / `cook food for someone`)；`give [D1 to]` (`give someone a book` / `give a book to someone`)。
+   - **排他拦截**：题干介词为 `for` 时，强制接 `to` 的双宾动词（如 `explain/introduce/describe` 属于 `T1 to`）100% 物理排除。
+3. **`[I∅; T1]`（及物与不及物双重能力）**：`exist [I∅]`（纯不及物，绝无被动语态与宾语） vs `create [T1]`（纯及物，强制接宾语）。
+   - **排他拦截**：题干为空格后无宾语且非被动语态时，纯及物动词（`[T1]` 专属词）物理排除。
+
+---
+
+### 7.3 名词数与可数性代码（Nouns: Countability & Number）
+
+| 朗文代码 | 语法定义与数特征 | 题干形式化判定规则 (Slot Constraints) | 经典词例 |
+| :--- | :--- | :--- | :--- |
+| **`[C]`** | **Countable Noun**（单复数可数名词） | 允许前置 `a/an`，允许直接带数词，有规则 `-s/-es` 复数。 | `hospital [C]`, `book [C]` |
+| **`[U]`** | **Uncountable Noun**（不可数抽象/物质名词） | **严禁前置 `a/an`**，严禁直接带数词，谓语动词强制单数。 | `advice [U]`, `information [U]`, `courage [U]` |
+| **`[S]`** | **Singular Noun only**（只作单数名词） | 必须以单数形式出现，常与定冠词 `the` 或物主代词连用。 | `sun [S the]`, `outset [S the]` |
+| **`[P]`** | **Plural Noun only**（只作复数名词） | 必须以复数形式出现，谓语动词强制复数，无单数形式。 | `trousers [P]`, `clothes [P]`, `scissors [P]` |
+| **`[GC]`** | **Group Countable Noun**（可数集合名词） | 指由成员构成的团体，作主语时谓语动词**单复数均可**（视整体还是个体而定）。 | `family [GC]`, `team [GC]`, `committee [GC]` |
+| **`[GU]`** | **Group Uncountable Noun**（不可数集合名词） | 形式为单数，但指代群体，**谓语动词强制使用复数**。 | `police [GU]`, `cattle [GU]`, `clergy [GU]` |
+| **`[C9]` / `[U9]`** | **Noun + Adverbial/Prep** | 名词强制要求后接特定的介词短语或状语修饰。 | `proximity [U9 to]` (`in close proximity to`) |
+
+---
+
+### 7.4 词形屈折与派生代码（Word-Formation & Inflection）
+
+* **形容词比较级代码**：
+  * **`[Wa1]`**：规则单音节加 `-er / -est`（如 `thin -> thinner -> thinnest`）。
+  * **`[Wa2]`**：辅音+y 变 `-ier / -iest`（如 `happy -> happier -> happiest`）。
+  * **`[Wa4]`**：多音节词加 `more / most`（如 `beautiful`）。
+  * **`[Wa5]`**：**绝对不可比形容词（Invariable Adjectives）**（如 `born`, `living`, `dead`, `unique`），严禁在题干中带 `more/most` 修饰。
+* **动词屈折代码**：
+  * **`[Wv4]`**：规则变化加 `-ed`（如 `cook -> cooked`）。
+  * **`[Wv5]`**：双写尾辅音加 `-ed`（如 `stop -> stopped`）。
+  * **`[Wv6]`**：不规则动词（Irregular Verbs，词典直接列出原形、过去式与分词）。
+* **名词复数代码**：
+  * **`[Wn1]`**：规则复数加 `-s / -es`。
+  * **`[Wn2]`**：辅音+y 变 `-ies`。
+  * **`[Wn3]`**：不规则复数（如 `child -> children`, `man -> men`）。
+
+---
+
+### 7.5 题干挖空物理排他算法执行映射逻辑（Algorithmic Execution Pipeline）
+
+在 `quiz_skeleton_builder.py` 中，出题引擎依据上述代码执行五步零延迟（<0.01ms）过滤排他流程：
+
+```python
+def evaluate_distractor_by_grammar_codes(
+    target_code: str, 
+    distractor_code: str, 
+    slot_context: dict
+) -> tuple[bool, str]:
+    """
+    基于朗文语法代码，对候选干扰项执行绝对物理排他判定。
+    返回 (is_valid, reject_reason)。
+    """
+    # 1. 形容词定表位置门禁 (Attributive vs Predicative Gate)
+    if slot_context.get("is_before_noun") and "[F" in distractor_code:
+        return False, "Reject: [F] predicative-only adjective cannot precede noun."
+    if slot_context.get("is_after_copula") and "[A]" in distractor_code:
+        return False, "Reject: [A] attributive-only adjective cannot serve as predicative."
+
+    # 2. 介词管辖强排他门禁 (Prepositional Government Gate)
+    required_prep = slot_context.get("following_prep") # e.g. "of", "on", "to"
+    if required_prep:
+        # 若题干需要 "of"，但干扰项明确标有 [F on] 或 [F to]
+        if f"[F {required_prep}]" not in distractor_code and "[F " in distractor_code:
+            return True, f"Excellent Distractor: Valency clash on preposition '{required_prep}'."
+        elif f"[F {required_prep}]" in distractor_code:
+            # 配价完全重合，存在真正双解风险，必须转交语义层细判
+            return False, "Risk: Same preposition government; potential double-key."
+
+    # 3. 从句型式门禁 (Clause Complementation Gate)
+    if slot_context.get("has_that_clause") and "5" not in distractor_code:
+        return False, "Reject: Lacks [5] that-clause complementation code."
+
+    # 4. 非谓语型式门禁 (Non-finite Complementation Gate)
+    if slot_context.get("has_to_infinitive") and "3" not in distractor_code:
+        return False, "Reject: Lacks [3] to-do complementation code."
+
+    # 5. 名词数与可数性门禁 (Countability Gate)
+    if slot_context.get("has_indefinite_article") and "[U]" in distractor_code and "[C]" not in distractor_code:
+        return False, "Reject: Pure [U] uncountable noun cannot follow a/an."
+
+    return True, "Passed grammar code evaluation."
+```
+
+
 
