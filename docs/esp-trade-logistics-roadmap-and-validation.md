@@ -26,7 +26,18 @@
 * **国际物流与货运代理类**：
   * 《国际货运代理专业英语》或《现代物流英语》（重点：集装箱班轮运输、租船订舱、海关报关、提单背书、港口滞期费 Demurrage/Detention 等）。
 
-### 2.2 真实业务单证脱敏样本（单证槽位真值源）
+### 2.2 权威商务辞书基座（Local Ground Truth for `pedlex_esp.db`）
+* **辞书名称与位置**：`D:\English\Dictionary\mdx\Longman\LDOCE Online Dual Solution\LDOCE Online 8-2024.mdx`（65MB，280,648 词条）。
+* **底层包含模块**：内置完整的官方**《朗文商务英语词典》（Longman Business Dictionary, LBED）**（HTML 标签 `class="bussdictEntry Entry"`）。
+* **专业级核心价值**：
+  1. **全专业学科字段标定（`FIELDXX`）**：严格标注 `COMMERCE`（商业）、`TRANSPORT`（国际运输/航运）、`FINANCE`（国际金融/结算）、`INSURANCE`（海运保险）、`LAW`（商法/国际惯例）、`BANKING`（银行实务）；
+  2. **行业规范缩写与术语全覆盖**：权威收录 `B/L` (`bill of lading`), `L/C` (`letter of credit`), `FOB`, `CIF`, `CFR`, `EXW`, `DDP`, `ETA`, `ETD`, `AWB` 等国际商贸通用代码；
+  3. **专业词义消歧真值库（Ground Truth for WSD）**：
+     - 通用词在商务语境下的特化语义（如 `draft`=汇票、`carriage`=运费、`clean`=清洁提单批注、`average`=海损、`hedging`=套期保值、`arbitrage`=跨市套利），全部自带朗文官方权威释义与真实商务语料例句；
+  4. **工程落地支持**：可直接通过脚本解析 `bussdictEntry` 模块，无需大模型调用即可一键构建专业级 `pedlex_esp.db` 核心表！
+
+
+### 2.3 真实业务单证脱敏样本（单证槽位真值源）
 * 收集实际进出口业务中的全套单证电子件（脱敏处理公司名称、金额与客户隐私）：
   1. **海运提单（Ocean Bill of Lading, B/L）**：包含指示提单（To Order）、记名提单、清洁提单批注；
   2. **跟单信用证（Documentary Credit / MT700 格式）**：SWIFT 电汇格式的信用证原件；
@@ -34,16 +45,16 @@
   4. **原产地证书（Certificate of Origin, C/O）**：一般原产地证及区域普惠制产地证（Form A / Form E / RCEP 原产地证）；
   5. **国际货物运输保险单（Marine Cargo Insurance Policy）**：平安险（FPA）、水渍险（WA）、一切险（All Risks）及附加险条款。
 
-### 2.3 真实商务往来函电与职场邮件语料
+### 2.4 真实商务往来函电与职场邮件语料
 * 外贸业务员与海外采购商之间的真实沟通邮件链（Inquiry $\rightarrow$ Quotation $\rightarrow$ Counter-offer $\rightarrow$ Order confirmation）；
 * 外贸纠纷与争议磋商函电（包装破损索赔、交期延误补偿、信用证软条款改证交涉）。
 
-### 2.4 国际行业公约与法定标准（符号硬规则库）
+### 2.5 国际行业公约与法定标准（符号硬规则库）
 * **Incoterms 2020 官方中英文权威指南**：11 种贸易术语的交货地点、风险转移界限（Critical Point）、费用划分与买卖双方核心义务；
 * **国际商会 UCP 600（跟单信用证统一惯例）**：第 1~39 条中英文对照规则；
 * **ISBP 745（国际标准银行实务）**：国际审证防拒付实务指南。
 
-### 2.5 职业资格考证与全国技能大赛真题（现成的心理测量学试题与干扰项池）
+### 2.6 职业资格考证与全国技能大赛真题（现成的心理测量学试题与干扰项池）
 * **POCIB（全国大学生外贸从业能力大赛）**：官方参赛指导书、全真流程模拟单证题、商务英文沟通评分细则；
 * **全国国际商务单证员考试历年真题及解析**（重点收集选择题、审证改错题、单证填空题）；
 * **外销员 / 报关员职业资格考试历年真题**；
@@ -119,7 +130,7 @@ flowchart TD
 flowchart LR
     P1["阶段一（日常积累）\n【按清单收集电子教材·单证·POCIB真题】"] 
     --> P2["阶段二（基准盲测）\n【拿典型外贸/物流案例检验大模型专业水平】"]
-    --> P3["阶段三（符号库编译）\n【抽取高频专业词块，构建 pedlex_esp.db】"]
+    --> P3["阶段三（符号库编译）\n【预编译 LBED 朗文商务词典，构建 pedlex_esp.db】"]
     --> P4["阶段四（试点教学）\n【在涉外商贸专业试点微课与自适应测评】"]
 ```
 
