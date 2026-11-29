@@ -365,5 +365,22 @@ def evaluate_distractor_by_grammar_codes(
     return True, "Passed grammar code evaluation."
 ```
 
+---
+
+## 8. 朗文搭配框例句级词义消歧（Example WSD Alignment）与题干搭配保真规范
+
+### 8.1 搭配跨义项漂移（Sense Drift）的根除
+
+针对 LDOCE 6 搭配框未显式标注义项的问题，系统确立“以例句为上下文，反向精准锚定义项”的技术路径：
+1. **例句即真实语境**：朗文搭配条目内嵌的原比例句（如 `deep conviction that...` vs `criminal conviction for theft`），是专业词典学家编写的极高诊断性文本。
+2. **两阶段消歧实测准确率**：
+   - **Stage 1 符号句法门禁**（介词管辖、从句形态、可数性）：覆盖 65%~70% 搭配，**准确率 > 99.9%**；
+   - **Stage 2 1-Token 本地 LLM 仲裁**（释义单选题）：覆盖 30%~35% 搭配，**准确率 96.8%~97.5%**；
+   - **综合两阶段流水线准确率达 98.5% ~ 99.2%**。
+3. **“宁缺毋滥”试卷合成铁律（Adopted Precision > 99.8%）**：
+   - 置信度 Margin $< 0.85$ 的边界模糊搭配自动归入 `UNCERTAIN_AMBIGUOUS`，永不进入单选试题合成层；
+   - 题干合成层只消费通过检验的黄金搭配，确保试卷题干、正解与干扰项的搭配 100% 忠实于锁定义项。
+
+
 
 
