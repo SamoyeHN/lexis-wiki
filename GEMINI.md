@@ -137,6 +137,7 @@ wiki/<UnitName>/
 - [docs/digital-human-characters.md](docs/digital-human-characters.md): Digital human dialogue cast archetypes, facial geometry standards, and multi-character rendering pipelines.
 - [docs/esp-trade-logistics-roadmap-and-validation.md](docs/esp-trade-logistics-roadmap-and-validation.md): Technical roadmap, corpus collection checklist, and 6-stage model validation specification for foreign trade and logistics specialized English (ESP).
 - [docs/cli.md](docs/cli.md): CLI commands, compilation flags, and dashboard workflows.
+- [docs/language-activator-and-valency-distractor-methodology.md](docs/language-activator-and-valency-distractor-methodology.md): Technical specification and SLA rationale for Language Activator reverse-concept harvesting, Longman LLOCE (Tom McArthur) thematic co-hyponym taxonomy for A1-B1, valency/word-order exclusion gates for B2-C2, and closed-paradigm preposition/adverb distractor architecture based on the 2,897-item Exam2900 benchmark.
 
 ### 6.2 Project Roadmap
 - [x] **100% Deterministic Extraction & Neuro-Symbolic WSD**: Pure symbolic Top-$K$ + 1-token LLM arbitration.
