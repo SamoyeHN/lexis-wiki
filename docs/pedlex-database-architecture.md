@@ -116,7 +116,7 @@ CREATE INDEX idx_error_traps_word ON pedlex_error_traps(word, pos);
 ```
 
 ### 2.7 Table: `pedlex_collocation_peers` (Distributional Collocation Bipartite Graph Peers)
-Contains **351,188** precomputed same-POS distributional semantic-field peers across `noun` (5,472 headwords), `verb` (1,853 headwords), and `adjective` (2,921 headwords), built by TF-IDF bipartite co-occurrence over `ldoce.collocations` (excluding `align_status == 'uncertain_ambiguous'`) via `scripts/enrich_pedlex_collocation_peers.py` and queried at runtime via `PedlexThesaurusMixin.get_collocation_graph_peers()`:
+Contains **181,311** precomputed same-POS distributional semantic-field peers across `noun` (5,472 headwords), `verb` (1,853 headwords), and `adjective` (2,921 headwords), built by TF-IDF bipartite co-occurrence over `ldoce.collocations` (excluding `align_status == 'uncertain_ambiguous'` and requiring `shared_cues >= 2` to eliminate single-cue alphabetical tie noise) via `scripts/enrich_pedlex_collocation_peers.py` and queried at runtime via `PedlexThesaurusMixin.get_collocation_graph_peers()`:
 
 ```sql
 CREATE TABLE pedlex_collocation_peers (

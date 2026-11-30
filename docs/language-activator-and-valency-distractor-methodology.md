@@ -76,13 +76,18 @@ $$\textbf{Distractor} = \textbf{Extreme Surface Likeness (Same Concept/Field)} +
    - `core_synonyms`：在**配价/搭配题**构念下经物理排他门禁放行后晋升为高混淆干扰项；
    - `antonyms`：作为极性对立干扰项的第一真理源。
 3. **Tier 3（同场同级：`OALD 10 Oxford Topics`）**：提取同义项、同 POS、同 CEFR 等级的现代语义场同位词。
-   - **Tier 3b（分布语义场补全：`pedlex_collocation_peers`）**：针对 OALD 10 未覆盖的跨域/抽象词（如 `freedom`, `ability`, `awareness`, `attention`），基于 `ldoce.collocations`（剔除 `uncertain_ambiguous`）构建的二分图共现同位词表 `pedlex_collocation_peers`（351,188 条同词性排序关系）进行零硬规则语义召回，避免跌入无语义约束的盲兜底池。
+   - **Tier 3a（开放槽位形近/同缀混淆词：`get_orthographic_confusables`）**：保持 **100% 四词填空（Cloze MCQ）** 题型，不强行将开放槽位词转为释义题，也不要求本地小模型自行编造高难度排他语境；对无绝对句法锁的开放槽位（含通用 `of` / 形容词状语介词 `in`），采用 **「弹性反义词 + 形近/同缀混淆词 + 搭配共现补位」** 策略（不强制要求每个词都具备 CEFR 合规反义词），利用词义正交性在普通例句中天然避免双解。
+   - **Tier 3b（分布语义场补全：`pedlex_collocation_peers`）**：针对 OALD 10 未覆盖的跨域/抽象词（如 `freedom`, `ability`, `awareness`, `attention`），基于 `ldoce.collocations`（剔除 `uncertain_ambiguous` 且要求 `shared_cues >= 2` 过滤单线索平局噪声）构建的二分图共现同位词表 `pedlex_collocation_peers`（**181,311** 条同词性排序关系）进行零硬规则语义召回，避免跌入无语义约束的盲兜底池。
 4. **Tier 4（安全兜底：动态 8,102 核心词池）**：由 `_ensure_corpus_fallback_index` 提供最后兜底，彻底取代早期 WordNet 上位词兄弟节点遍历。
 
 ### 4.2 双构念分流与配价排他准入机制（Dual-Construct Valency Gate）
 复用并扩展 [`distractor_guards_valency.py`](file:///home/byteuser/projects/lexis-wiki/librarian/linguistics_core/distractor_guards_valency.py) 中的 `evaluate_syntactic_slot_clash()`，严格区分两种测试构念：
 1. **词义辨析题（`semantic_meaning`）**：要求 4 个选项**句法同构**（同可数性、同定/表位置、同及物性），杜绝考生不认识词义仅凭语法线索（如 `*a advice`、`*an awake man`）秒杀的应试送分漏洞（Test-Wiseness Giveaway）；近义词继续按双解黑名单拦截，干扰项依靠语境语义互斥（反义、反极性、同场异义）。
 2. **配价/搭配辨析题（`valency_collocation`）**：当题干挖空边界具备强支配锚点（`____ sb to do`、`the ____ noun`、`be ____ of`、`____ anything`）时，允许 `Language Activator` / `oxford_thesaurus` 近义词进入，**当且仅当** `evaluate_syntactic_slot_clash()` 确认存在高混淆配价/语序冲突（介词管辖、非谓语型式、前置限定词、NPI 极性）才评定为 S 级干扰项；语法兼容者（真实双解）坚决拦截，低级冠词/定表送分项亦坚决拦截。
+3. **三项物理防穿透不变量**：
+   - 通用名词 `of` 后置修饰与形容词状语范围介词（如 `unparalleled in sporting history`）绝不触发伪 `unattested_prepositional_government_clash` 从而豁免近义词（防止 `extraordinary` 穿透双解门禁）。
+   - 纯非具象名词在 `is_noun_ontology_compatible` 中强制拦截主含 `concrete_object` 义项的混合词（防止 `gas` 借冷门 `noun.state` 义项穿透抽象名词门禁）。
+   - `_is_primarily_adj_or_verb` 拦截主词性为形容词/副词的边缘兼类词（如 `raw`），同时保留高频动名兼类词（如 `ruin`, `crash`）。
 
 ### 4.3 权威词典反义词的 CEFR 阶梯有界宽限（Bounded Antonym CEFR Exemption）
 - 对于来自 `oxford_thesaurus` 或 LDOCE 原生反义词字段的词汇（如 `deter`, `dissuade`）：
