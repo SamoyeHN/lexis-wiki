@@ -1,6 +1,6 @@
-# Language Activator 与真实高阶单选题库（2900 Tests）干扰项生成架构指南
+# Language Activator、OALD Topics 与双构念配价排他干扰项生成架构指南
 
-> **定位**：基于真实经典单选高考试题库（`2900 English Multiple-Choice Tests`）逆向工程与分析，建立 Lexis Wiki 下一代**基于 Language Activator 与配价/语序物理排他（Valency & Word-Order Clash）的高辨析度干扰项生成机制**。
+> **定位**：基于真实高阶单选题库（`2900 English Multiple-Choice Tests`）逆向工程与二语习得（SLA）测评理论，建立 Lexis Wiki 以 `pedlex.db` 为**单一真理源（Single Source of Truth, SSOT）**的下一代**分级双轨制干扰项生成与双构念配价排他（Dual-Construct Valency Gate）架构**。
 
 ---
 
@@ -27,11 +27,11 @@ $$\textbf{Distractor} = \textbf{Extreme Surface Likeness (Same Concept/Field)} +
 ## 3. 五大词性的出题与判定标准
 
 ### 3.1 动词（Verb）：非谓语与介词配价互斥（Valency Exclusion）
-- **核心逻辑**：选项全部集中在同一心理/行为语用场，通过空格后紧跟的非谓语形式（`to do` vs `from doing`）或小品词物理排除其余选项。
+- **核心逻辑**：选项全部集中在同一心理/行为语用场，通过空格后紧跟的非谓语形式（`to do` vs `from doing`）或固定介词/小品词物理排除其余选项。
 - **典型范式**：
   - `... that ______ her to yield ...` $\rightarrow$ 只有 **`tempted sb. to do`** 合法；干扰项 `discouraged / dissuaded / deterred` 全部强制跟 `from doing`，在配价上被秒杀。
-  - `... refrain ______ mentioning ...` $\rightarrow$ 只有 **`refrain from doing`** 合法；干扰项 `deny`（只能加 doing）、`constrain`（加 to do）物理排他。
-  - `... point ______ that ...` $\rightarrow$ 只有 **`point out that`**；干扰项 `refer to / allude to / advert to` 必须跟 `to`，绝不跟 `out that`。
+  - `... ______ from mentioning ...` $\rightarrow$ 只有 **`refrain from doing`** 合法；干扰项 `deny`（直接加 `doing`，不加 `from`）、`constrain`（加 `sb to do`）物理排他。
+  - `... ______ out that ...` $\rightarrow$ 只有 **`point out that`** 合法；干扰项 `refer` / `allude` / `advert` 必须跟介词 `to`（`refer/allude to`），绝不跟 `out that`。
 
 ### 3.2 名词（Noun）：外壳介词绑定与微观概念场（Shell & Contextual Field）
 - **核心逻辑**：
@@ -66,23 +66,27 @@ $$\textbf{Distractor} = \textbf{Extreme Surface Likeness (Same Concept/Field)} +
 
 ---
 
-## 4. 下一代干扰项引擎升级实现路线（Engineering Roadmap）
+## 4. 高阶干扰项引擎升级与 4 级级联池（Engineering Roadmap）
 
-### 4.1 激活 Language Activator 逆向概念簇（Concept-to-Exponents Harvesting）
-- 检索到 Target Word 时，读取其在 `pedlex.db` 中对应 Sense 的 `language_activator` 概念列表（如 `deliberately`, `to persuade someone`）；
-- 将同一 Concept 下的兄弟 Exponents（如 `deliberate`, `on purpose`, `entice`, `lure`）提取为黄金干扰项候选集，替换掉容易发散的 WordNet 上位词遍历。
+### 4.1 激活 Language Activator 逆向概念簇及覆盖率兜底级联
+实测 `pedlex.db` 全库 38,173 条 `kind='article'` 词条中，`language_activator` 仅覆盖 **9,444 条（24.7%）**，`thesaurus` 仅覆盖 **4,540 条（11.9%）**（例如高频词 `conviction` 的 LLA 数量即为 0）。因此，B2–C2 高阶轨道**不能孤立依赖 LLA**，必须执行以下 **4 级级联候选池**：
 
-### 4.2 配价排他型近义词准入机制（Valency-Guarded Synonym Admission）
-- **核心算法**：
-  1. 若候选词属于 `Language Activator` 近义词，暂不直接丢弃；
-  2. 探测题干挖空左右边界是否存在强支配结构（如 `____ sb to do`, `the ____ noun`, `be ____ of`, `____ anything`）；
-  3. 检验候选词在 `pedlex.db` 中的 `patterns` 或词性：
-     - **若与题干语法产生绝对物理冲突**（如候选词强制 `from doing`，或候选词为 `predeterminer`），**立即准入并评定为 S 级高辨析度干扰项**；
-     - **若语法完全兼容**（存在真正双解风险），坚决拦截剔除。
+1. **Tier 1（首选：LDOCE `language_activator` / `thesaurus`）**：当目标词存在 LLA 概念簇时，按 Locked Sense 释义与 Concept 标题的词元重合度对齐，提取兄弟 Exponents（如 `deliberately` $\rightarrow$ `on purpose`；`persuade` $\rightarrow$ `entice`, `lure`）。
+2. **Tier 2（主力补缺：`oxford_thesaurus`）**：当 LLA/Thesaurus 缺失或不足时，无缝回落至 `pedlex.db` 现有的 `oxford_thesaurus` 表（覆盖 3.1 万+ 词条）：
+   - `core_synonyms`：在**配价/搭配题**构念下经物理排他门禁放行后晋升为高混淆干扰项；
+   - `antonyms`：作为极性对立干扰项的第一真理源。
+3. **Tier 3（同场同级：`OALD 10 Oxford Topics`）**：提取同义项、同 POS、同 CEFR 等级的现代语义场同位词。
+4. **Tier 4（安全兜底：动态 8,102 核心词池）**：由 `_ensure_corpus_fallback_index` 提供最后兜底，彻底取代早期 WordNet 上位词兄弟节点遍历。
 
-### 4.3 权威词典反义词的 CEFR 阶梯宽限（Thesaurus CEFR Exemption）
-- 对于来自 Oxford Thesaurus 或 LDOCE 原生反义词字段的词汇（如 `deter`, `dissuade`）：
-  - 只要题干语境（Passage Level）处于 B2/C1，豁免单次跨级惩罚，防止优质高阶辨析词被生硬截断后回退至垃圾词。
+### 4.2 双构念分流与配价排他准入机制（Dual-Construct Valency Gate）
+复用并扩展 [`distractor_guards_valency.py`](file:///home/byteuser/projects/lexis-wiki/librarian/linguistics_core/distractor_guards_valency.py) 中的 `evaluate_syntactic_slot_clash()`，严格区分两种测试构念：
+1. **词义辨析题（`semantic_meaning`）**：要求 4 个选项**句法同构**（同可数性、同定/表位置、同及物性），杜绝考生不认识词义仅凭语法线索（如 `*a advice`、`*an awake man`）秒杀的应试送分漏洞（Test-Wiseness Giveaway）；近义词继续按双解黑名单拦截，干扰项依靠语境语义互斥（反义、反极性、同场异义）。
+2. **配价/搭配辨析题（`valency_collocation`）**：当题干挖空边界具备强支配锚点（`____ sb to do`、`the ____ noun`、`be ____ of`、`____ anything`）时，允许 `Language Activator` / `oxford_thesaurus` 近义词进入，**当且仅当** `evaluate_syntactic_slot_clash()` 确认存在高混淆配价/语序冲突（介词管辖、非谓语型式、前置限定词、NPI 极性）才评定为 S 级干扰项；语法兼容者（真实双解）坚决拦截，低级冠词/定表送分项亦坚决拦截。
+
+### 4.3 权威词典反义词的 CEFR 阶梯有界宽限（Bounded Antonym CEFR Exemption）
+- 对于来自 `oxford_thesaurus` 或 LDOCE 原生反义词字段的词汇（如 `deter`, `dissuade`）：
+  - **仅当题干语境（Passage Level）处于 B2 或 C1 时**，允许单次向上宽限 **最多 `+1` 个 CEFR 等级**，且**强制要求 `core_level >= 1`**（LDOCE 3000 核心词）；
+  - 严禁因无上限豁免而将无星级（`core_level == 0`）的母语/GRE 生僻古僻词（如 `benignity`, `prepense`, `inveigle`）放进 B2 试卷，严格守住 `GEMINI.md` 双轨 CEFR 天花板。
 
 ---
 
@@ -114,7 +118,7 @@ $$\textbf{Distractor} = \textbf{Extreme Surface Likeness (Same Concept/Field)} +
 
 ---
 
-## 6. 二语习得（SLA）分级双轨制与朗文 LLOCE（多功能分类词典）引入架构
+## 6. 二语习得（SLA）分级双轨制与 `pedlex.db` 单一真理源三支柱收敛架构
 
 ### 6.1 痛点诊断：为什么 WordNet 抽象本体分类（`noun.abstract`/`noun.act`）在真实测试中失效？
 
@@ -122,265 +126,171 @@ $$\textbf{Distractor} = \textbf{Extreme Surface Likeness (Same Concept/Field)} +
 
 1. **同类不同景（场景破碎性）**：
    - WordNet 是哲学概念分类体系，只回答“实体在物理世界属于什么”，完全不考虑人类生活情境（Situational Context）。
-   - 在 WordNet 中，同一就医看病场景被割裂为不相通的抽象孤岛：
-     - `doctor` 归入 `noun.person`
-     - `hospital` 归入 `noun.artifact`
-     - `operation` 归入 `noun.act`
-     - `medicine` 归入 `noun.substance`
-   - 当在 `hospital` 的空缺里寻找干扰项时，WordNet 的 `noun.artifact` 规则会给出 `bridge`、`computer`、`spoon`；即便收窄到 `medical_building`，抓出来的又往往是 19 世纪死词：`pesthouse`（隔离所）、`lazaretto`（传染病院）、`sanatorium`（疗养院）。
+   - 在 WordNet 中，同一就医看病场景被割裂为不相通的抽象孤岛：`doctor` 归入 `noun.person`、`hospital` 归入 `noun.artifact`、`operation` 归入 `noun.act`、`medicine` 归入 `noun.substance`。
+   - 当在 `hospital` 的空缺里寻找干扰项时，WordNet 的 `noun.artifact` 规则会给出 `bridge`、`computer`、`spoon`；即便收窄到 `medical_building`，抓出来的又往往是 19 世纪死词：`pesthouse`、`lazaretto`、`sanatorium`。
 2. **规则补丁臃肿**：
-   - 为过滤掉这些抽象层面的“合理荒谬项”，代码库不得不堆叠大量脆弱的硬编码规则（如针对 `abstract`、`cognition`、`feeling` 的 if-else 补丁），既增加维护负担，又极易在边缘 Case 产生误伤。
+   - 为过滤掉这些抽象层面的“合理荒谬项”，代码库不得不堆叠大量脆弱的硬编码规则，既增加维护负担，又极易在边缘 Case 产生误伤。
 
 ### 6.2 SLA 分级双轨制架构（Dual-Track SLA Distractor Architecture）
 
-根据应用语言学与语言测试学（Language Testing）理论，二语考核具有显著的认知分水岭，系统必须实施严格的分级双轨制：
+根据应用语言学与语言测试学（Language Testing）理论，二语考核具有显著的认知分水岭，系统必须实施严格的分级双轨制（全部收敛于唯一真理源 `pedlex.db`）：
 
 ```mermaid
 flowchart TD
     TargetWord["🎯 目标词 + 锁定义项 (Locked Sense)"] --> CEFRGate{"CEFR 等级判定"}
     
-    CEFRGate -->|"A1, A2, B1 (基础认知层)"| TrackA["轨道 A: 场景语义场同位词 (Thematic Co-hyponym Track)"]
-    CEFRGate -->|"B2, C1, C2 (高阶辨析层)"| TrackB["轨道 B: 近义词配价辨析 (Valency Exclusion Track)"]
+    CEFRGate -->|"A1, A2, B1 (基础认知层)"| TrackA["轨道 A: 现代场景同位词 (Thematic Co-hyponym Track)"]
+    CEFRGate -->|"B2, C1, C2 (高阶辨析层)"| TrackB["轨道 B: 近义辨析与双构念配价门禁 (Valency Track)"]
     
-    subgraph TrackA_Detail ["A1-B1 基础轨: 朗文 LLOCE + 牛津 Topics 场景同位项"]
-        TrackA --> PickLLOCE["朗文 LLOCE 集合 (如 B179 医疗场所 / E100 烹调动词)"]
-        PickLLOCE --> MatchPOS["强制严格词性隔离 (同 POS)"]
-        MatchPOS --> FilterA1B1["CEFR A1~B1 阶梯约束"]
-        FilterA1B1 --> OutA["输出: clinic, ward, surgery 等同场景同位词"]
-        noteA["天然零双解争议、零生僻超载、全真题情境质感"]
+    subgraph TrackA_Detail ["A1-B1 基础轨: OALD 10 Oxford Topics (POS + CEFR 过滤)"]
+        TrackA --> PickTopic["OALD 10 义项级 Topics (如 Transport by air / a1)"]
+        PickTopic --> FilterPOS["强制同 POS + CEFR 天花板过滤"]
+        FilterPOS --> CueGate["同位词鉴别线索门禁 + double_key_collision 复核"]
+        CueGate --> OutA["输出: clinic, ambulance, subway 等现代同场景同位词"]
     end
     
-    subgraph TrackB_Detail ["B2-C2 高阶轨: Language Activator + Oxford Thesaurus 配价排他"]
-        TrackB --> PickActivator["Language Activator 逆向概念簇 + Oxford core_synonyms"]
-        PickActivator --> ValencyGate["LDOCE/OALD 物理排他门禁 (into vs of / to do vs doing)"]
-        ValencyGate --> OutB["输出: 表面极像 + 局部语法绝对排他的高混淆干扰项"]
-        noteB["考查微观语用、介词支配与非谓语型式"]
+    subgraph TrackB_Detail ["B2-C2 高阶轨: LLA + Oxford Thesaurus + 双构念门禁"]
+        TrackB --> Cascade["4 级候选池: LLA/Thes -> Oxford Thesaurus -> OALD Topics -> 8102 核心词"]
+        Cascade --> ValencyGate["Dual-Construct Valency Gate (区分词义辨析 vs 配价搭配)"]
+        ValencyGate --> OutB["输出: 语义同构题干(防送分) OR 配价绝对排他(S级高混淆)"]
     end
 ```
 
-### 6.3 朗文多功能分类词典（LLOCE）的技术特性与定位
+#### 同位词鉴别线索门禁（Discriminative Cue Gate）
+**关键纠正**：同位词（Co-hyponyms）**绝非“天然零双解”**。例如：
+* *"She went to the ______ to see a doctor."* $\rightarrow$ `hospital` 与 `clinic` 完全双解；
+* *"She decided to ______ the chicken for dinner."* $\rightarrow$ `cook / fry / boil / bake / roast / grill / steam` 全员双解。
 
-* **辞书源流**：由英国当代著名应用语言学家 **Tom McArthur** 编纂的《朗文当代英语分类词典》（*Longman Lexicon of Contemporary English*, 简称 **LLOCE**）。
-* **物理位置**：`D:\English\Dictionary\mdx\Longman\朗文多功能分类词典（英英‧英汉双解）`（4.4MB MDX，18,856 核心交际词条）。
-* **知识组织结构**：
-  - 全书划分为 **14 个生活情境大类（A 到 N）**（如 `A: Life and living things`, `B: The body & welfare`, `E: Food, drink & farming`, `F: Feelings & emotions` 等）；
-  - 大类下拆解为细分编号集合（Set Code，如 `B179`, `E100`, `E123`, `F27`）。
+因此，轨道 A 在选用同位词作为干扰项时，必须同时满足两条硬门禁：
+1. **题干鉴别锚点门禁**：题干必须保留至少 1 个仅与目标词高度绑定、而排斥其他同位词的语义或搭配线索（例如测 `bake` 须带 `oven / cake`；测 `hospital` 须带 `emergency surgery / ambulance / overnight ward`）；
+2. **后置全量防碰撞**：所有同位词干扰项仍须通过 `double_key_collision` 复核，未通过者退回极性反义词或跨子场主题词。
 
-#### LLOCE 对比传统词典的三大绝对优势
+### 6.3 单一真理源（SSOT）三支柱收敛架构（淘汰多词典运行时维护）
 
-1. **严格的词性纯净度（POS Purity）**：
-   - 与牛津 Topics（在同一个主题下混杂名词、动词、形容词）不同，LLOCE 的每个集合在标题中就锁死了词性：
-     - `E100 verbs 动词: cooking 烹调` $\rightarrow$ 纯动词：`[cook, fry, boil, stew, braise, simmer, poach, scramble, steam, bake, roast, grill, baste, barbecue]`
-     - `E123 nouns 名词: persons making and serving food 厨师与侍者` $\rightarrow$ 纯职业名词：`[cook, chef]`
-     - `B179 nouns 名词: medical places, etc 医疗场所等` $\rightarrow$ 纯场所名词：`[hospital, clinic, ward, surgery, consulting room, waiting room, sickbay, ambulance, stretcher]`
-   - 彻底消除了跨词性筛选的清洗成本与误匹配风险。
-2. **句法语法编码（Grammar Codes）天然同源**：
-   - LLOCE 采用与我们核心知识库 `LDOCE 6` 完全一致的经典语法编码体系（如 `[T1]` 及物单宾语、`[I∅]` 不及物、`[D1 for]` 双宾语、`[C/U]` 可数性）。
-   - 提取出来的候选干扰项，直接附带原生配价标识，零转换成本融入系统的配价排他门禁。
-3. **词条规模高度克制（18,856 核心交际词）**：
-   - 剔除了未经验证的生僻死词与专业冷僻术语，所有词条均落在 ESL/EFL 中高频认知阶梯内，天然免疫认知超载。
+为彻底避免在运行时同时维护 4–5 本词典带来的“多源同步地狱”，全系统放弃运行时接入 LLOCE、CALD 4 SMART 与 Merriam-Webster 2026，将全部语料资产**离线提纯收敛为 `pedlex.db` 内的三支柱单一真理源**：
 
-### 6.4 数据库表结构设计与运行时接口规范
-
-为保障毫秒级调用，系统规划将 LLOCE MDX 离线预编译为 `pedlex.db` 中的静态只读表：
-
-```sql
--- 1. LLOCE 集合元数据表
-CREATE TABLE pedlex_lloce_sets (
-    set_code TEXT PRIMARY KEY,        -- 如 'B179', 'E100'
-    major_cat TEXT NOT NULL,          -- 如 'B', 'E'
-    cat_title_en TEXT NOT NULL,       -- 如 'Diseases and ailments'
-    set_title_en TEXT NOT NULL,       -- 如 'medical places, etc'
-    pos TEXT NOT NULL,                -- 规范化词性: 'noun', 'verb', 'adj', 'adv'
-    headwords_json TEXT NOT NULL      -- 词条数组 JSON: ["hospital", "clinic", "ward", "surgery", ...]
-);
-
--- 2. 单词到集合的双向映射索引表
-CREATE TABLE pedlex_lloce_index (
-    word TEXT NOT NULL,
-    pos TEXT NOT NULL,
-    set_code TEXT NOT NULL,
-    sense_title TEXT,
-    PRIMARY KEY (word, pos, set_code)
-);
-CREATE INDEX idx_lloce_lookup ON pedlex_lloce_index (word, pos);
-```
-
-#### 运行时获取同位干扰项的标准流程（Python 接口）：
-
-```python
-def get_thematic_co_hyponyms(word: str, pos: str, locked_sense_def: str = "", limit: int = 3) -> list[str]:
-    """
-    针对 A1-B1 词汇，从 LLOCE 获取同场景、同词性同位干扰项（Co-hyponyms）。
-    1. 查询 pedlex_lloce_index 获取该 word#pos 所属的 set_code 列表；
-    2. 若存在多集合（多义项分流），根据 locked_sense_def 计算词义重合度确定最佳 set_code；
-    3. 从 pedlex_lloce_sets 提取该集合的候选词，剔除自身；
-    4. 结合 cefrpy 校验候选词 CEFR 等级 <= 题干目标等级，返回最佳 3 个干扰项。
-    """
-    ...
-```
-
-### 6.5 四大词汇资源协同分工总谱
-
-通过整合 LLOCE，Lexis Wiki 形成了覆盖全 CEFR 梯度的完整词汇生成与防御矩阵：
-
-1. **A1 ~ B1 基础层场景干扰项**：以 **朗文 LLOCE** 为主力（同场景、同词性、高频生活交际词），辅以 **牛津 Topics**（带严格 `_level=a1/a2/b1` 标签）与 **剑桥 SMART Pills**（微观功能意图）作语义场补充；
-2. **B2 ~ C2 高阶层微观辨析项**：以 **朗文 Language Activator**（逆向概念近义词簇）为核心源，配合 **配价与语序绝对物理排他门禁（Valency Exclusion Gate）**，实现表面极像但语法绝对唯一的专家级命题；
-3. **二元对抗极性干扰项（Antonyms）**：以 **Oxford Thesaurus**（牛津学习者同义词词典，义项级经典反义对）为最高权威，直接锁定鲜明对立的经典反向选项。
-
----
-
-## 7. 朗文经典语法代码体系完整速查与形式化排他映射表 (The Complete LLOCE/LDOCE Grammar Coding Specification)
-
-朗文语法代码体系（Longman Grammar Codes）由 Randolph Quirk、Tom McArthur 等应用语言学大师创立，是当代英语词典学中形式化精度最高、最适宜转化为一阶约束满足逻辑（Constraint Satisfaction）的规则体系。以下为全套代码的完整规范及其在单选题自动化排他中的映射标准：
-
-### 7.1 形容词句法位置与管辖代码（Adjectives: Position & Complementation）
-
-形容词的核心代码由**句法位置字母（A / F / B）**与**后接补足语（数字 1~9 或介词）**复合构成：
-
-| 代码标识 | 语法全称与位置定义 | 形式化槽位约束与题干特征 | 典型词例与例句 | 单选题物理排他准则 (Code-Gate Invariant) |
-| :--- | :--- | :--- | :--- | :--- |
-| **`[A]`** | **Attributive only**<br>(只作前置定语) | 必须出现在名词前：<br>`... [the/a] ____ [Noun] ...` | • `main` (`the main reason`)<br>• `utter` (`an utter fool`)<br>• `waking` (`in a waking state`) | 若题干挖空位于系动词后（表语槽），**绝对排除所有 `[A]` 级词**。 |
-| **`[F]`** | **Following the verb**<br>(只作表语，即 Predicative only) | 必须紧跟在系动词后：<br>`... [be/seem/feel] ____ ...` | • `alive` (`He is alive.`)<br>• `awake` (`wide awake`)<br>• `asleep` (`fast asleep`) | 若题干挖空位于名词前修饰名词，**绝对排除所有 `[F]` 级词**（严防 `*an alive man`、`*an awake girl`）。 |
-| **`[B]`** | **Both**<br>(既可作定语，亦可作表语) | 定语与表语槽位均合法 | • `loving` (`a loving father` / `is loving`)<br>• `happy`, `large`, `clever` | 通用型基础词，无位置排他特权。 |
-| **`[F prep]`** | **Following verb + Preposition**<br>(表语专用介词管辖) | 表语后接固定介词短语：<br>`... [be] ____ [prep] [NP] ...` | • `fond [F of]` (`fond of books`)<br>• `keen [F on]` (`keen on sports`)<br>• `partial [F to]` (`partial to sweets`) | **黄金秒杀点**：题干为空格接特定介词时，**只有介词完全吻合的代码合法**，其余近义词 100% 物理排他（如 `fond of` vs `*keen of`）。 |
-| **`[F3]`** | **Following verb + `to do`**<br>(表语 + 动词不定式) | 表语后接不定式短语：<br>`... [be] ____ to [Verb] ...` | • `afraid [F3]` (`afraid to tell`)<br>• `certain [F3]` (`certain to win`)<br>• `likely [F3]` (`likely to succeed`) | 题干为空格接 `to do` 时，非 `[F3]` 标记词直接排除。 |
-| **`[F4]`** | **Following verb + `-ing`**<br>(表语 + 动名词短语) | 表语后接动名词结构：<br>`... [be] ____ [doing] ...` | • `busy [F4]` (`busy writing a report`)<br>• `worth [F4]` (`worth visiting`) | 题干为空格后直接接动名词时，排他非 `[F4]` 形容词。 |
-| **`[F5]`** | **Following verb + `that`-clause**<br>(表语 + that 引导从句) | 表语后接完整陈述从句：<br>`... [be] ____ that [SVO] ...` | • `certain [F5]` (`certain that he came`)<br>• `aware [F5]` (`aware that it rained`)<br>• `afraid [F5]` (`afraid that it bites`) | 题干为空格接 `that` 从句时，只有带 `[F5]` 代码的形容词准入。 |
-| **`[F5a]`** | **Following verb + `(that)`** | 同上，但从句引导词 `that` 可常态省略 | • `afraid [F5a]` (`afraid it would bite`) | 允许省略 `that` 的直接从句连接。 |
-| **`[F6]` / `[F6a]`** | **Following verb + `wh-` clause**<br>(表语 + 疑问词/whether 从句) | 表语后接疑问副词/代词或 whether 从句：<br>`... [be] ____ [how/whether] ...` | • `sure [F6a]` (`not sure whether to go`)<br>• `clear [F6]` (`not clear why he left`) | 题干为空格接 `whether / how / why` 时精准准入。 |
-| **`[F7]`** | **Following verb + Adjective** | 后面再跟形容词补足语 | • `born [F7]` (`born blind` 天生失明) | 构成形容词连缀补足结构。 |
-| **`[F9]`** | **Following verb + Adverbial/Prep** | 后面紧跟副词小品词或处所副词短语 | • `born [F9]` (`born in London`) | 强制要求状语补足语。 |
-
----
-
-### 7.2 动词型式代码矩阵（Verb Complementation Matrix）
-
-动词代码采用二维坐标矩阵：**动词基本类型字母（Verb Type）** $\times$ **后接成分编号（Complementation Number ∅, 1~9）**：
-
-#### 动词类型字母（First Letter: Verb Type）
-* **`I`** = **Intransitive**（不及物动词，不接直接宾语）
-* **`T`** = **Transitive**（及物动词，接单一直接宾语）
-* **`D`** = **Ditransitive**（双及物动词，接直接宾语和间接宾语）
-* **`V`** = **Verb + Object + Non-finite/Verb**（动词 + 宾语 + 复合宾语型动词）
-* **`L`** = **Linking Verb**（连系动词，后接表语或主语补足语）
-* **`X`** = **Complex Transitive**（复合及物动词，动词 + 宾语 + 宾语补足语/状语）
-
-#### 后接成分数字编号（Complementation Numbers: ∅ ~ 9）
-* **`∅`**：**无补足语**（Zero Complement，如 `I∅` 不及物纯动词）。
-* **`1`**：**名词短语 / 代词**（Noun Phrase / Pronoun，如 `T1` 及物单宾语）。
-* **`2`**：**带 `to` 的不定式短语**（`to do` 作为直接宾语，如 `hope to do` $\rightarrow$ `T2`）。
-* **`3`**：**宾语 + 不定式**（`Object + to do`，如 `tempt sb. to do` $\rightarrow$ `V3`）。
-* **`4`**：**动名词 `-ing`**（`-ing` 短语，如 `enjoy doing` $\rightarrow$ `T4`；`prevent sb. from doing` $\rightarrow$ `X4`）。
-* **`5`**：**`that` 引导的名词性从句**（`that-clause`，如 `believe that...` $\rightarrow$ `T5`；`5a` 代表 `that` 可省略）。
-* **`6`**：**`wh-` 疑问词从句 / `if` / `whether`**（如 `wonder whether...` $\rightarrow$ `T6a`）。
-* **`7`**：**形容词补足语**（Adjective Complement，如 `feel happy` $\rightarrow$ `L7`；`paint it white` $\rightarrow$ `X7`）。
-* **`8`**：**过去分词短语**（Past Participle，如 `have your hair cut` $\rightarrow$ `X8`）。
-* **`9`**：**副词小品词或介词短语**（Adverbial Particle / Prepositional Phrase，如 `be in the room` $\rightarrow$ `L9`；`put the key into the bag` $\rightarrow$ `X9`）。
-
-#### 动词高频排他实战组合（High-Frequency Verb Combinations）：
-1. **`[V3]`（促使某人做某事）**：`tempt [V3]`, `encourage [V3]`, `force [V3]` $\rightarrow$ 句型：`Verb + sb. + to do`。
-   - **排他拦截**：干扰项 `dissuade`（强制搭配 `from doing`，代码为 `X4 from`），在面对题干 `____ her to stay` 时直接秒杀！
-2. **`[D1 (for/to)]`（双宾语动词）**：`cook [D1 for]` (`cook someone food` / `cook food for someone`)；`give [D1 to]` (`give someone a book` / `give a book to someone`)。
-   - **排他拦截**：题干介词为 `for` 时，强制接 `to` 的双宾动词（如 `explain/introduce/describe` 属于 `T1 to`）100% 物理排除。
-3. **`[I∅; T1]`（及物与不及物双重能力）**：`exist [I∅]`（纯不及物，绝无被动语态与宾语） vs `create [T1]`（纯及物，强制接宾语）。
-   - **排他拦截**：题干为空格后无宾语且非被动语态时，纯及物动词（`[T1]` 专属词）物理排除。
-
----
-
-### 7.3 名词数与可数性代码（Nouns: Countability & Number）
-
-| 朗文代码 | 语法定义与数特征 | 题干形式化判定规则 (Slot Constraints) | 经典词例 |
+| 保留支柱 | `pedlex.db` 存储形态 | 唯一正交职责 | 淘汰/退场资源 |
 | :--- | :--- | :--- | :--- |
-| **`[C]`** | **Countable Noun**（单复数可数名词） | 允许前置 `a/an`，允许直接带数词，有规则 `-s/-es` 复数。 | `hospital [C]`, `book [C]` |
-| **`[U]`** | **Uncountable Noun**（不可数抽象/物质名词） | **严禁前置 `a/an`**，严禁直接带数词，谓语动词强制单数。 | `advice [U]`, `information [U]`, `courage [U]` |
-| **`[S]`** | **Singular Noun only**（只作单数名词） | 必须以单数形式出现，常与定冠词 `the` 或物主代词连用。 | `sun [S the]`, `outset [S the]` |
-| **`[P]`** | **Plural Noun only**（只作复数名词） | 必须以复数形式出现，谓语动词强制复数，无单数形式。 | `trousers [P]`, `clothes [P]`, `scissors [P]` |
-| **`[GC]`** | **Group Countable Noun**（可数集合名词） | 指由成员构成的团体，作主语时谓语动词**单复数均可**（视整体还是个体而定）。 | `family [GC]`, `team [GC]`, `committee [GC]` |
-| **`[GU]`** | **Group Uncountable Noun**（不可数集合名词） | 形式为单数，但指代群体，**谓语动词强制使用复数**。 | `police [GU]`, `cattle [GU]`, `clergy [GU]` |
-| **`[C9]` / `[U9]`** | **Noun + Adverbial/Prep** | 名词强制要求后接特定的介词短语或状语修饰。 | `proximity [U9 to]` (`in close proximity to`) |
+| **1. LDOCE 6（核心主库）** | `ldoce` 表（`senses`, `collocations`, `language_activator`, `thesaurus`） | 核心释义、例句、搭配（就地回写 `sense_idx`）、`Language Activator`、**以及离线一次性注入的 LLOCE `syntax_codes`** | **淘汰 MW 2026**（偏母语 GRE，无 CEFR）；**不保留 LLOCE 运行时** |
+| **2. Oxford Thesaurus** | `oxford_thesaurus` 表（已有 31,599 条） | 1. 防双解黑名单（`core_synonyms`）<br>2. 极性反义词第一真理源（`antonyms`）<br>3. B2–C2 75% 长尾近义补缺与 MWU 替换池 | — |
+| **3. OALD 10 Oxford Topics** | 离线注入 `ldoce.senses[i]["topics"]` 或轻量映射索引 | **A1–B1 现代场景同位词主力池**：覆盖 2026 现代词汇（`internet`, `app`, `recycle`），**原生按义项绑定 + 原生 CEFR 标签（`a1`–`c1`）**，运行时按同 POS + CEFR 过滤 | **淘汰 CALD 4 SMART**（避免维护两套重叠 Topic 体系） |
+
+### 6.4 LLOCE（1981）的真实定位：仅作离线一次性 `syntax_codes` 补盲源，绝不进运行时
+
+1. **为什么 LLOCE 不能作为 A1–B1 主力词表或运行时库？**
+   - **时代断层严重**：《朗文多功能分类词典》（LLOCE）是 Tom McArthur 于 **1981 年**编纂的唯一一版（距今 45 年），实测 12 个现代 A1–B1 基础词中 `internet`, `email`, `website`, `laptop`, `smartphone`, `download`, `app`, `recycle`, `stressful`, `online` **10 个完全缺失**，且同一集合混有 C2 冷僻词（如 `E100` 含 `braise`, `baste`）及 MDX 解析串行脏词（如 `E100` 烹饪动词首条误混入名词 `opiate`）。
+   - **无 CEFR 标签**：CEFR 于 2001 年发布，LLOCE 无任何 CEFR 分级。
+   - **语法编码并非 LDOCE 6 同源**：LLOCE 沿用 **1978 年 LDOCE 第 1 版**的字母数字代码（`[T1]`, `[F5]`, `[V3]`, `[Wa5]`）；而朗文自 1995 年第 3 版及现用的 **LDOCE 6（2014）已彻底废弃该体系**，实测 `pedlex.db` 中 `senses[].grammar` 为自然语言标签（`[transitive]`, `[only before noun]`），`syntax_codes` 当前均为 `[]`。
+2. **唯一高价值用途：离线一次性注入 `ldoce.senses[i]["syntax_codes"]` 后即弃**：
+   - 将 LLOCE 1981 的原子语法代码离线提纯、义项对齐后注入 `pedlex.db` 现成预留的 `ldoce.senses[i]["syntax_codes"]`，**精准补齐现有 LDOCE 6 语料库的 4 处结构化盲区**：
+     1. **`[Wa5]`**：1,000+ 条不可比形容词（强化 `get_gradability_rules`）；
+     2. **`[F prep]` / `[F3]` / `[F4]` / `[F5]` / `[F6]`**：形容词表语介词及从句/非谓语补足语；
+     3. **`[V3]` / `[T2]` / `[T4]` / `[T5]` / `[D1 for/to]` / `[L7]` / `[X7]`**：动词补足语型式矩阵；
+     4. **`[GC]` / `[GU]`**：82+ 条集合名词主谓单复数规则（扩充 `get_collective_noun_ontology`）。
+   - **注入必须遵守两条安全护栏**：
+     - **LDOCE 6 绝对优先（只补盲、不覆盖）**：一旦 LDOCE 6 已明确记录现代句法用法，绝不用 1981 年 LLOCE 限制覆盖 LDOCE 6；
+     - **非对称聚合（防多义词误杀）**：正向句法能力（`V3`, `F5`, `D1_for`）可安全并入 `allowed_frames`；负向限制（`[A]`, `[F]`, `[Wa5]`, `[I∅]`）必须沿用 `get_word_gram_profile()` 的**全义项一致原则**——仅当该词性下所有义项均带该限制时才升格为词级禁令。
 
 ---
 
-### 7.4 词形屈折与派生代码（Word-Formation & Inflection）
+## 7. 双构念配价门禁与 LLOCE 离线代码映射参考（附录）
 
-* **形容词比较级代码**：
-  * **`[Wa1]`**：规则单音节加 `-er / -est`（如 `thin -> thinner -> thinnest`）。
-  * **`[Wa2]`**：辅音+y 变 `-ier / -iest`（如 `happy -> happier -> happiest`）。
-  * **`[Wa4]`**：多音节词加 `more / most`（如 `beautiful`）。
-  * **`[Wa5]`**：**绝对不可比形容词（Invariable Adjectives）**（如 `born`, `living`, `dead`, `unique`），严禁在题干中带 `more/most` 修饰。
-* **动词屈折代码**：
-  * **`[Wv4]`**：规则变化加 `-ed`（如 `cook -> cooked`）。
-  * **`[Wv5]`**：双写尾辅音加 `-ed`（如 `stop -> stopped`）。
-  * **`[Wv6]`**：不规则动词（Irregular Verbs，词典直接列出原形、过去式与分词）。
-* **名词复数代码**：
-  * **`[Wn1]`**：规则复数加 `-s / -es`。
-  * **`[Wn2]`**：辅音+y 变 `-ies`。
-  * **`[Wn3]`**：不规则复数（如 `child -> children`, `man -> men`）。
+> **说明**：Section 7.1–7.4 为 **LLOCE（1981）离线解析映射参考表**，仅用于离线脚本将 1978 年代旧编码规范化写入 `pedlex.db` 的 `ldoce.senses[i]["syntax_codes"]`，供 [`distractor_guards_countability.py`](file:///home/byteuser/projects/lexis-wiki/librarian/linguistics_core/distractor_guards_countability.py) 中的 `get_word_gram_profile()` 读取。**LDOCE 6 原生数据并不直接使用这些符号**。
 
----
+### 7.1 形容词句法位置与管辖代码（LLOCE 离线映射参考）
 
-### 7.5 题干挖空物理排他算法执行映射逻辑（Algorithmic Execution Pipeline）
+| 代码标识 | 语法全称与位置定义 | 映射到 `get_word_gram_profile` 字段 | 典型词例与例句 |
+| :--- | :--- | :--- | :--- |
+| **`[A]`** | **Attributive only**（只作前置定语） | `only_before_noun`（全义项一致时） | `main` (`the main reason`), `utter` (`an utter fool`) |
+| **`[F]`** | **Following the verb**（只作表语） | `not_before_noun`（全义项一致时） | `alive` (`He is alive.`), `awake` (`wide awake`) |
+| **`[B]`** | **Both**（定语、表语皆可） | 无位置限制 | `loving`, `happy`, `clever` |
+| **`[F prep]`** | **Following verb + Preposition** | `allowed_frames: F_<prep>` | `fond [F of]`, `keen [F on]`, `partial [F to]` |
+| **`[F3]`** | **Following verb + `to do`** | `allowed_frames: F3_to_inf` | `afraid [F3]`, `certain [F3]`, `likely [F3]` |
+| **`[F4]`** | **Following verb + `-ing`** | `allowed_frames: F4_ing` | `busy [F4]` (`busy writing`), `worth [F4]` |
+| **`[F5]` / `[F5a]`** | **Following verb + `(that)`-clause** | `allowed_frames: F5_that` | `certain [F5]`, `aware [F5]`, `afraid [F5a]` |
+| **`[F6]` / `[F6a]`** | **Following verb + `wh-` clause** | `allowed_frames: F6_wh` | `sure [F6a]` (`not sure whether...`) |
+| **`[F7]` / `[F9]`** | **Following verb + Adj / Adv-Prep** | `allowed_frames: F7_adj` / `F9_adv` | `born [F7]` (`born blind`), `born [F9]` (`born in London`) |
 
-在 `quiz_skeleton_builder.py` 中，出题引擎依据上述代码执行五步零延迟（<0.01ms）过滤排他流程：
+### 7.2 动词型式代码矩阵（LLOCE 离线映射参考）
+
+动词代码由**动词基本类型字母（Verb Type）** $\times$ **后接成分编号（∅, 1~9）**构成：
+* **类型字母**：`I`（不及物）、`T`（单宾语及物）、`D`（双及物）、`V`（动词+宾语+非谓语/补语）、`L`（连系动词）、`X`（复合及物）。
+* **补足语编号**：`∅`（无补足语）、`1`（NP）、`2`（`to do`）、`3`（`sb + to do`）、`4`（`-ing`）、`5`（`that` 从句）、`6`（`wh-` 从句）、`7`（形容词补语）、`8`（过去分词）、`9`（状语/介词短语）。
+* **典型高价值映射**：`[V3]` $\rightarrow$ `V3_sb_to_inf`（`tempt sb. to do`）；`[D1 for]` vs `[D1 to]` $\rightarrow$ 双宾语介词切换；`[T4]` vs `[T2]` $\rightarrow$ `-ing` vs `to do` 排他；`[T5]` $\rightarrow$ `that` 从句。
+
+### 7.3 名词数与可数性代码（LLOCE 离线映射参考）
+
+| 朗文代码 | 语法定义 | 映射到 `pedlex` 约束 | 经典词例 |
+| :--- | :--- | :--- | :--- |
+| **`[C]` / `[U]`** | 可数 / 不可数名词 | `pure_countable` / `pure_uncountable` | `hospital [C]`, `advice [U]` |
+| **`[S]` / `[P]`** | 只作单数 / 只作复数 | `singular_only` / `pure_plural` | `outset [S the]`, `scissors [P]` |
+| **`[GC]` / `[GU]`** | 可数集合名词 / 不可数集合名词（强制复数谓语） | 扩充 `get_collective_noun_ontology` | `family [GC]`, `cattle [GU]`, `police [GU]` |
+| **`[C9]` / `[U9]`** | 名词 + 特定介词短语/状语 | `allowed_frames: N_<prep>` | `proximity [U9 to]` |
+
+### 7.4 词形屈折与不可比代码（LLOCE 离线映射参考）
+* **形容词比较级**：`[Wa1]`（`-er/-est`）、`[Wa2]`（`-ier/-iest`）、`[Wa4]`（`more/most`）、**`[Wa5]`（绝对不可比形容词）** $\rightarrow$ 注入 `non_gradable: true`。
+* **动词/名词屈折**：`[Wv4/Wv5/Wv6]`（动词规则/双写/不规则变化）、`[Wn1/Wn2/Wn3]`（名词复数变化）。
+
+### 7.5 双构念物理排他算法（接入现有 `evaluate_syntactic_slot_clash`）
+
+在 [`distractor_guards_valency.py`](file:///home/byteuser/projects/lexis-wiki/librarian/linguistics_core/distractor_guards_valency.py#L364) 现有的 `evaluate_syntactic_slot_clash()` 之上，按题目测试构念显式分流，杜绝“语义辨析题因语法漏洞送分”与“配价排他逻辑反转”：
 
 ```python
-def evaluate_distractor_by_grammar_codes(
-    target_code: str, 
-    distractor_code: str, 
-    slot_context: dict
+def evaluate_distractor_by_construct(
+    target: str,
+    candidate: str,
+    slot_context: dict,
+    construct_mode: str = "semantic_meaning",  # "semantic_meaning" | "valency_collocation"
 ) -> tuple[bool, str]:
     """
-    基于朗文语法代码，对候选干扰项执行绝对物理排他判定。
-    返回 (is_valid, reject_reason)。
+    双构念门禁：基于 LDOCE 6 + 离线注入的 LLOCE syntax_codes，
+    在现有 evaluate_syntactic_slot_clash() 之上按构念执行精确准入判定。
     """
-    # 1. 形容词定表位置门禁 (Attributive vs Predicative Gate)
-    if slot_context.get("is_before_noun") and "[F" in distractor_code:
-        return False, "Reject: [F] predicative-only adjective cannot precede noun."
-    if slot_context.get("is_after_copula") and "[A]" in distractor_code:
-        return False, "Reject: [A] attributive-only adjective cannot serve as predicative."
+    has_clash, clash_reason = LinguisticEngine.evaluate_syntactic_slot_clash(
+        target=target,
+        candidate=candidate,
+        anchor=slot_context.get("anchor"),
+        anchor_type=slot_context.get("anchor_type"),
+        pos=slot_context.get("pos"),
+        quote=slot_context.get("quote"),
+    )
 
-    # 2. 介词管辖强排他门禁 (Prepositional Government Gate)
-    required_prep = slot_context.get("following_prep") # e.g. "of", "on", "to"
-    if required_prep:
-        # 若题干需要 "of"，但干扰项明确标有 [F on] 或 [F to]
-        if f"[F {required_prep}]" not in distractor_code and "[F " in distractor_code:
-            return True, f"Excellent Distractor: Valency clash on preposition '{required_prep}'."
-        elif f"[F {required_prep}]" in distractor_code:
-            # 配价完全重合，存在真正双解风险，必须转交语义层细判
-            return False, "Risk: Same preposition government; potential double-key."
+    if construct_mode == "semantic_meaning":
+        # 构念 A（词义辨析题）：要求句法同构，禁止用低级语法错误充当干扰项（防应试送分）
+        if has_clash:
+            return False, f"Reject (Semantic Construct): syntactic giveaway clash -> {clash_reason}"
+        return True, "Admitted: syntactically isomorphic semantic distractor."
 
-    # 3. 从句型式门禁 (Clause Complementation Gate)
-    if slot_context.get("has_that_clause") and "5" not in distractor_code:
-        return False, "Reject: Lacks [5] that-clause complementation code."
+    # 构念 B（配价/搭配辨析题）：
+    # 1) 先拦截低级构词/数/定表位置送分项（如 a + [U]、[F] 置于名词前）
+    if slot_context.get("is_giveaway_slot") and has_clash:
+        return False, f"Reject (Low-level Giveaway): {clash_reason}"
 
-    # 4. 非谓语型式门禁 (Non-finite Complementation Gate)
-    if slot_context.get("has_to_infinitive") and "3" not in distractor_code:
-        return False, "Reject: Lacks [3] to-do complementation code."
-
-    # 5. 名词数与可数性门禁 (Countability Gate)
-    if slot_context.get("has_indefinite_article") and "[U]" in distractor_code and "[C]" not in distractor_code:
-        return False, "Reject: Pure [U] uncountable noun cannot follow a/an."
-
-    return True, "Passed grammar code evaluation."
+    # 2) 高混淆配价冲突（介词管辖、to do vs -ing、predeterminer 语序、NPI 极性）：
+    # 必须存在物理排他冲突才能准入近义词，否则视为双解风险拦截
+    if has_clash:
+        return True, f"Admitted (S-Tier Valency Distractor): {clash_reason}"
+    return False, "Reject (Valency Construct): no syntactic clash -> double-key risk."
 ```
 
 ---
 
-## 8. 朗文搭配框例句级词义消歧（Example WSD Alignment）与题干搭配保真规范
+## 8. 朗文搭配框例句级词义消歧（Example WSD Alignment）与验证规范
 
-### 8.1 搭配跨义项漂移（Sense Drift）的根除
+### 8.1 搭配跨义项漂移（Sense Drift）的就地自愈根除
 
-针对 LDOCE 6 搭配框未显式标注义项的问题，系统确立“以例句为上下文，反向精准锚定义项”的技术路径：
-1. **例句即真实语境**：朗文搭配条目内嵌的原比例句（如 `deep conviction that...` vs `criminal conviction for theft`），是专业词典学家编写的极高诊断性文本。
-2. **两阶段消歧实测准确率**：
-   - **Stage 1 符号句法门禁**（介词管辖、从句形态、可数性）：覆盖 65%~70% 搭配，**准确率 > 99.9%**；
-   - **Stage 2 1-Token 本地 LLM 仲裁**（释义单选题）：覆盖 30%~35% 搭配，**准确率 96.8%~97.5%**；
-   - **综合两阶段流水线准确率达 98.5% ~ 99.2%**。
-3. **“宁缺毋滥”试卷合成铁律（Adopted Precision > 99.8%）**：
-   - 置信度 Margin $< 0.85$ 的边界模糊搭配自动归入 `UNCERTAIN_AMBIGUOUS`，永不进入单选试题合成层；
-   - 题干合成层只消费通过检验的黄金搭配，确保试卷题干、正解与干扰项的搭配 100% 忠实于锁定义项。
+针对 LDOCE 6 中 2,225 个无显式义项锚点的通栏搭配框（`collobox`）以及外借/语料库搭配（`cross_collocations`），系统确立**“以搭配自带原比例句为上下文，两阶段 WSD 离线就地回写 `ldoce.data_json`”**的技术路径：
 
+1. **单一真理源就地回写（In-Place Enrichment，不建平行分裂表）**：
+   - 离线消歧结果直接回写进 `pedlex.db` 现有 `ldoce.data_json` 中每条 `collocations[bucket][i]` 与 `cross_collocations[i]` 的原生字段（`sense_idx`, `sense_indices`, `align_source`, `align_status`），不另建平行表 `pedlex_collocation_alignment`，保证全系统读取路径唯一。
+2. **两阶段对齐与“宁缺毋滥”门槛**：
+   - **Stage 1（符号句法与领域词门禁）**：依据介词管辖（`appeal for` vs `on appeal`）、补足语型式（`+ that` / `to do`）及强领域触发词锁定，标记 `align_source = "wsd_syntactic"`；
+   - **Stage 2（1-Token 本地 LLM 仲裁）**：对句法同构的剩余搭配，构造闭环义项单选题由本地 LLM 输出单字母仲裁，标记 `align_source = "wsd_llm"`；
+   - **安全隔离门禁**：置信度 Margin 低于校准阈值的模糊搭配强制标记 `align_status = "uncertain_ambiguous"`，物理隔离出题池，**绝不用于合成单选题**。
 
+### 8.2 金集基准验证协议（Validation Protocol Before Locking）
 
-
+在全量回写 `pedlex.db` 前，必须先执行严格的实验标定（严禁以理论估算替代实测指标）：
+1. 从 2,225 个无锚点搭配框中分层抽样 **200 条人工标注金集**（覆盖高/中/低多义度名词、动词与形容词）；
+2. 在金集上实测 Stage 1 召回率与精度、Stage 2 单阶段准确率，并据此校准 `uncertain_ambiguous` 的最佳 Margin 阈值（目标采纳精度 $\ge 99\%$）；
+3. 评测报告与实测数据归档后再执行全库离线回写。

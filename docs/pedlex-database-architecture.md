@@ -288,49 +288,44 @@ Lexis Wiki 建立了**基于搭配例句的词义消歧对齐体系（Collocatio
 * **强诊断性语境（Hyper-Diagnostic Context）**：朗文例句是由专业词典学家为凸显该特定搭配而专门甄选的经典语境（如 `criminal conviction` 必伴随 `theft/trial`；`deep conviction` 必伴随 `marriage/faith`）；
 * **句法型式指纹级咬合（Syntactic Fingerprint Locking）**：义项自带的 `patterns`（如 `appeal for`, `appeal to sb to do`）与搭配例句中的局域介词和非谓语结构具备 100% 字节级一致性。
 
-#### 2. 两阶段消歧流水线与实测准确率矩阵
+#### 2. 两阶段消歧流水线与金集验证协议
 
 ```mermaid
 flowchart TD
-    RawColloc["搭配条目 (Collocation Item)\n[collocation + authentic example]"] --> Stage1{"Stage 1: 符号句法与介词门禁\n(<0.1ms, 0 Token)"}
+    RawColloc["搭配条目 (Collocation Item)\n[collocation + authentic example]"] --> Stage1{"Stage 1: 符号句法与领域门禁\n(<0.1ms, 0 Token)"}
     
-    Stage1 -->|"介词管辖/型式完全吻合 (65%~70%)"| Lock1["✅ 确定性锁定 Sense\n(准确率 > 99.9%)"]
-    Stage1 -->|"句法同构/边界相近 (30%~35%)"| Stage2["Stage 2: 1-Token 本地 LLM 仲裁\n(基于 Definition + Signpost 单选)"]
+    Stage1 -->|"介词管辖/型式/强领域词锁定"| Lock1["✅ 确定性锁定 Sense\n(align_source = wsd_syntactic)"]
+    Stage1 -->|"句法同构/边界相近"| Stage2["Stage 2: 1-Token 本地 LLM 仲裁\n(基于 Definition + Signpost 单选)"]
     
-    Stage2 -->|"置信度 Margin ≥ 0.85"| Lock2["✅ 语义仲裁锁定 Sense\n(准确率 96.8%~97.5%)"]
-    Stage2 -->|"置信度 Margin < 0.85 (边界模糊)"| Drop["🚫 标记 UNCERTAIN_AMBIGUOUS\n(存疑舍弃，永不出题)"]
+    Stage2 -->|"置信度 Margin ≥ 校准阈值"| Lock2["✅ 语义仲裁锁定 Sense\n(align_source = wsd_llm)"]
+    Stage2 -->|"置信度 Margin < 校准阈值"| Drop["🚫 标记 uncertain_ambiguous\n(存疑舍弃，永不出题)"]
     
-    Lock1 --> DB[("pedlex.db\npedlex_collocation_alignment")]
+    Lock1 --> DB[("pedlex.db -> ldoce.data_json\n(就地回写 sense_idx / sense_indices)")]
     Lock2 --> DB
 ```
 
-| 流水线阶段 | 判定依据与机制 | 覆盖比例 | 单阶段准确率 | 最终采纳精准度 (Adopted Precision) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Stage 1: 符号句法与介词门禁** | 介词强管辖（`appeal for` vs `on appeal`）、补足语型式（`+ that`、`to do`）、数特征（`[U]` vs `[C]`） | **65% ~ 70%** | **> 99.9%** | **100%** |
-| **Stage 2: 1-Token 本地 LLM 仲裁** | 构造单选题：输入例句与候选义项释义，LLM 输出单一选项字母（`A`/`B`/`C`） | **30% ~ 35%** | **96.8% ~ 97.5%** | **99.5%** |
-| **综合流水线** | **两阶段级联自愈** | **100%** | **98.5% ~ 99.2%** | **> 99.8% (近乎零误判)** |
+| 流水线阶段 | 判定依据与机制 | 验证协议与质量门禁目标 |
+| :--- | :--- | :--- |
+| **Stage 1: 符号句法与领域门禁** | 介词强管辖（`appeal for` vs `on appeal`）、补足语型式（`+ that`、`to do`）、强领域触发词 | 由 200 条分层抽样人工标注金集标定召回率与精确度 |
+| **Stage 2: 1-Token 本地 LLM 仲裁** | 构造闭环单选题：输入例句与候选义项释义，LLM 输出单一选项字母（`A`/`B`/`C`） | 在 200 条金集上校准 Margin 阈值，目标采纳精准度 $\ge 99\%$ |
 
 #### 3. “宁缺毋滥”出题门禁规范（High-Precision Gating Invariant）
 出题引擎遵循 SLA 测评的最高精度铁律：
 * 一个目标词往往拥有 15~30 个搭配，出题仅需 1~2 个最强搭配；
-* 任何两阶段评估置信度 Margin $< 0.85$ 的搭配，强制赋予 `status = "UNCERTAIN_AMBIGUOUS"`；
-* 试卷与练习题干合成层（`quiz_vocab.py` / `quiz_skeleton_builder.py`）**物理隔离所有 `UNCERTAIN` 搭配**，只消费已通过验证的 S 级黄金搭配，彻底杜绝试卷上的义项漂移事故。
+* 任何两阶段评估置信度 Margin 低于金集校准阈值的搭配，强制赋予 `align_status = "uncertain_ambiguous"`；
+* 试卷与练习题干合成层（`quiz_vocab.py` / `quiz_skeleton_builder.py`）**物理隔离所有 `uncertain_ambiguous` 搭配**，只消费已通过验证的黄金搭配，彻底杜绝试卷上的义项漂移事故。
 
-#### 4. 数据库持久化表设计 (`pedlex.db`)
-预编译成果持久化落盘至 SQLite 表 `pedlex_collocation_alignment`：
-```sql
-CREATE TABLE pedlex_collocation_alignment (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    host_word TEXT NOT NULL,          -- 宿主词条 (如 'conviction', 'appeal')
-    bucket TEXT NOT NULL,             -- 搭配桶: 'adjectives' | 'verbs' | 'phrases' | 'nouns'
-    collocation TEXT NOT NULL,        -- 搭配词组 (如 'deep/strong conviction')
-    example TEXT NOT NULL,            -- 朗文原比例句
-    sense_idx INTEGER NOT NULL,       -- 对齐锁定的 0-based 义项索引
-    confidence_tier TEXT NOT NULL,    -- 判定层级: 'syntactic_gate' | 'llm_arbitrated' | 'uncertain'
-    status TEXT NOT NULL,             -- 状态: 'verified' | 'ambiguous_quarantine'
-    FOREIGN KEY (host_word) REFERENCES ldoce(word)
-);
-CREATE INDEX idx_colloc_sense ON pedlex_collocation_alignment (host_word, sense_idx, status);
+#### 4. 单一真理源就地回写规范 (`ldoce.data_json`)
+为避免平行表导致的双写分裂（Split-Brain），预编译成果直接**就地回写**至 `ldoce.data_json` 中每条 `collocations[bucket][i]` 与 `cross_collocations[i]` 对象（不另建 `pedlex_collocation_alignment` 平行表），现有代码读取链路无需改造即可直接受益：
+```json
+{
+  "collocation": "deep/strong conviction",
+  "example": "The Dotens have a deep conviction that marriage is...",
+  "sense_idx": 0,
+  "sense_indices": [0],
+  "align_source": "wsd_syntactic",
+  "align_status": "verified"
+}
 ```
 
 ---
