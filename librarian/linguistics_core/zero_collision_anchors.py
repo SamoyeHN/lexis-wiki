@@ -626,7 +626,14 @@ class ZeroCollisionAnchorsMixin:
                                             cand_n = eff_h.lemma_.lower()
                                             if cand_n not in cls._ANCHOR_STOPWORDS and len(cand_n) >= 3:
                                                 cand_nouns.append((cand_n, ex))
-                        cand_nouns.sort(key=lambda x: (1 if quote_lower and x[0] in quote_lower else 0), reverse=True)
+                        _cefr_rank_map = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+                        _t_cefr_rank = _cefr_rank_map.get(cls.get_word_cefr(tw_clean) or "B1", 3)
+                        def _cand_noun_sort_key(x):
+                            _r = _cefr_rank_map.get(cls.get_word_cefr(x[0]) or "B1", 3)
+                            _in_q = 1 if quote_lower and x[0] in quote_lower else 0
+                            _accessible = 1 if _r <= _t_cefr_rank else 0
+                            return (_in_q, _accessible, -abs(_r - _t_cefr_rank))
+                        cand_nouns.sort(key=_cand_noun_sort_key, reverse=True)
                         for cand_n, ex in cand_nouns:
                             if not any(cls.double_key_collision(tw_clean, d, anchor=cand_n, anchor_type="modified_noun", pos="adj")[0] for d in dists):
                                 anchor = cand_n
@@ -646,6 +653,14 @@ class ZeroCollisionAnchorsMixin:
                         if is_polysemous:
                             colloc_nouns = [it_c for it_c in colloc_nouns if _score_colloc_item(it_c) > 0]
                         colloc_nouns.sort(key=_score_colloc_item, reverse=True)
+                    # Collocation Head Noun CEFR Gate: Sort familiar nouns (L_noun <= L_target) before over-ceiling nouns (L_noun > L_target)
+                    _cefr_rank_map = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+                    _t_cefr_rank = _cefr_rank_map.get(cls.get_word_cefr(tw_clean) or "B1", 3)
+                    def _colloc_cefr_key(it_c):
+                        _tok = cls._pick_anchor_token([it_c.get("collocation", "").lower()], target_word=tw_clean, prefer_pos="noun")
+                        _r = _cefr_rank_map.get(cls.get_word_cefr(_tok) or "B1", 3)
+                        return (1 if _r > _t_cefr_rank else 0, abs(_r - _t_cefr_rank))
+                    colloc_nouns.sort(key=_colloc_cefr_key)
                     for it in colloc_nouns:
                         c_str = it.get("collocation", "").lower()
                         ex = it.get("example", "")

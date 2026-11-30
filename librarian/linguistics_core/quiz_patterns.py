@@ -710,6 +710,22 @@ class QuizPatternsMixin:
             p_len = len(re.sub(r"\[.*?\]|\(.*?\)", "", pat).strip())
             if 5 <= p_len <= 35:
                 score += 5
+
+            # Adjective Collocation Pattern Head Noun CEFR Gate:
+            # If an adjective pattern bundle modifies an overly difficult noun (e.g. 'compulsory redundancies' C2 vs B2),
+            # penalize it so familiar/accessible collocations (e.g. 'compulsory education' A2) take precedence.
+            if is_adj_sense and not cand_preps:
+                _non_t_words = [w for w in re.findall(r"[a-z]+", pat.lower()) if w != tw_l and w not in cls._ANCHOR_STOPWORDS]
+                if _non_t_words:
+                    _cefr_rank_map = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+                    _t_cefr_rank = _cefr_rank_map.get(cls.get_word_cefr(tw_l) or "B1", 3)
+                    _min_w_rank = min((_cefr_rank_map.get(cls.get_word_cefr(w) or "B1", 3) for w in _non_t_words), default=_t_cefr_rank)
+                    _max_w_rank = max((_cefr_rank_map.get(cls.get_word_cefr(w) or "B1", 3) for w in _non_t_words), default=_t_cefr_rank)
+                    if _min_w_rank <= _t_cefr_rank:
+                        score += 35
+                    elif _max_w_rank > _t_cefr_rank:
+                        score -= 50
+
             scored.append((score, b))
 
         scored.sort(key=lambda x: (x[0], -len(x[1]["pattern"])), reverse=True)
