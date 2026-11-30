@@ -110,9 +110,52 @@ class QuizFramesSlotSlicingMixin:
                 None,
             )
             if pobj is None:
-                pcomp = next((c for c in prep_tok.children if c.dep_ == "pcomp" and c.pos_ == "VERB"), None)
+                pcomp = next((c for c in prep_tok.children if c.dep_ == "pcomp" and c.pos_ in ("VERB", "AUX")), None)
+                if pcomp is None:
+                    pcomp = next((c for c in prep_tok.children if c.tag_ == "VBG" or (c.pos_ == "VERB" and c.i > prep_tok.i)), None)
                 if pcomp is not None and not _is_forbidden(pcomp.lemma_.lower()) and pcomp.lemma_.lower() not in cls._DELEXICAL_VERBS:
-                    return f" {_tok_surface(pcomp)}"
+                    # Prepositions in English govern gerunds (-ing form), never past participles or base forms.
+                    # e.g. from 'for having saved many lives' or 'for saving lives', yield gerund 'for saving many lives'
+                    v_ing = (
+                        _tok_surface(pcomp)
+                        if pcomp.tag_ == "VBG" or pcomp.text.lower().endswith("ing")
+                        else (cls._inflect_verb(pcomp.lemma_.lower(), "VBG") or f"{pcomp.lemma_.lower()}ing")
+                    )
+                    v_parts = [v_ing]
+                    prt = next((c for c in pcomp.children if c.dep_ == "prt" and pcomp.i < c.i), None)
+                    if prt is not None:
+                        v_parts.append(_tok_surface(prt))
+                    pcomp_obj = next(
+                        (gc for gc in pcomp.children if gc.dep_ in ("dobj", "obj") and gc.pos_ in ("NOUN", "PROPN", "PRON") and gc.i > pcomp.i),
+                        None,
+                    )
+                    if pcomp_obj is not None:
+                        if pcomp_obj.pos_ == "PRON" or pcomp_obj.ent_type_ == "PERSON" or _is_forbidden(pcomp_obj.lemma_.lower()):
+                            is_human = (
+                                pcomp_obj.text.lower() in ("him", "her", "me", "us", "you", "them", "someone", "somebody", "anyone", "everyone")
+                                or pcomp_obj.ent_type_ == "PERSON"
+                            )
+                            v_parts.append("[someone]" if is_human else "[something]")
+                        else:
+                            det_c = next((c for c in pcomp_obj.children if c.dep_ in ("det", "poss") and pcomp.i < c.i < pcomp_obj.i), None)
+                            if det_c is not None:
+                                d_txt = det_c.text.strip().lower()
+                                if d_txt.endswith("'s") or d_txt.endswith("’s") or (det_c.dep_ == "poss" and det_c.pos_ in ("NOUN", "PROPN")):
+                                    v_parts.append("their")
+                                elif d_txt in ("a", "an", "the", "this", "that", "these", "those", "some", "any", "my", "your", "his", "her", "its", "our", "their"):
+                                    v_parts.append(d_txt)
+                            mod_cs = [
+                                c for c in pcomp_obj.children
+                                if c.dep_ in ("amod", "compound")
+                                and pcomp.i < c.i < pcomp_obj.i
+                                and c.is_alpha
+                                and not _is_forbidden(c.lemma_.lower())
+                            ]
+                            mod_cs.sort(key=lambda c: c.i)
+                            for c in mod_cs:
+                                v_parts.append(_tok_surface(c))
+                            v_parts.append(_tok_surface(pcomp_obj))
+                    return " " + " ".join(v_parts[-max_words:])
                 return ""
             if pobj.pos_ == "PRON" or pobj.ent_type_ == "PERSON" or _is_forbidden(pobj.lemma_.lower()):
                 is_human = (

@@ -119,3 +119,33 @@ def test_verb_ontology_compatibility_and_inflection_symmetry():
     assert "advised" in options
     assert all(opt.endswith("ed") for opt in options)
 
+
+def test_preposition_gerund_cloze_frame_slicing():
+    """Verify prepositional verbal complements are sliced as gerunds (-ing) rather than past participles."""
+    # 1. Perfect gerund 'having saved many lives' -> slices as gerund 'saving many lives' (never ungrammatical 'saved')
+    ex_perf = "He was recognized for having saved many lives."
+    frame_perf = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text=ex_perf,
+        final_target="recognized",
+        base_word="recognize",
+        canonical_pos="verb",
+        anchor="for",
+        verb_form_tag="VBN",
+    )
+    assert frame_perf == "... was ____ for saving many lives"
+    assert "saved" not in frame_perf
+    assert "saving" in frame_perf
+
+    # 2. Simple gerund 'saving lives' -> slices as 'saving lives'
+    ex_simp = "She was recognized for saving lives."
+    frame_simp = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text=ex_simp,
+        final_target="recognized",
+        base_word="recognize",
+        canonical_pos="verb",
+        anchor="for",
+        verb_form_tag="VBN",
+    )
+    assert frame_simp == "... was ____ for saving lives"
+
+
