@@ -437,3 +437,14 @@ def evaluate_distractor_by_construct(
 - **干扰项同词元屈折变体去重（Same-Lemma Foil Deduplication）**：
   - 在 `_assemble_vocab_distractors` 的 Slot 1 反义词装配与后续候选选择中，增加词元去重防护（`cls.lemma_of(ant) == cls.lemma_of(s)`）；
   - 杜绝同一题目的选项池中同时出现相同词根的屈折形态（如同时出现 `living` 和 `live`），保障 4 个选项各具独立、充分的辨析价值。
+
+### 11.8 形容词前置搭配名词 CEFR 阶梯门禁（Adjective Collocation Head Noun CEFR Gate）
+- **SLA 认知阶梯原则（Cognitive Scaffolding & Accessibility）**：
+  - 当考核纯形容词（如 `compulsory`，B2 级）时，其核心考点为形容词本身的词义与反义辨析（`compulsory` vs `optional`），而非被修饰名词的专门行业语义；
+  - 若搭配名词超出学习者所处的 CEFR 阶梯（如 `redundancy` C1 劳工法“强制裁员”），不仅学生认知负荷过载，LLM 亦极易因领域多义性将 `redundancy` 误解为“工程/安全冗余”而产生题干语义漂移。
+- **符号层选例阶梯门禁**（`quiz_patterns.py`，`select_optimal_five_source_example`）：
+  - 在前置定语修饰（Canonical pre-nominal `Adj + Noun`）的例句打分逻辑中，自动提取被修饰名词（Head Noun）并检测其 CEFR 等级；
+  - **通识搭配梯次（$L_{noun} \le L_{target}$）**：当搭配名词为通用基础/中级词（如 `compulsory education`，`education` 为 A2），给予 **+35 分** 优先通识奖励，确保切出高辨识度框架（`... ____ education`）；
+  - **超纲专有梯次（$L_{noun} > L_{target}$）**：当搭配名词为更高阶专业词（如 `compulsory redundancy`，`redundancy` 为 C1），施加 **-50 分** 认知超载惩罚，自动降权并避让特殊行业搭配；
+- **全等级零蓝图膨胀自愈**：
+  - 无需在 Prompt 蓝图中增加任何额外 `gloss`，纯靠符号层底层例句筛选自动完成最佳教学搭配锁定。全套金标与跨等级测试 100% 绿色通过。

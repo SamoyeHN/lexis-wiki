@@ -1308,6 +1308,22 @@ class QuizPatternsMixin:
                                 sc += 55
                                 if any(c.dep_ in ("det", "poss") and c.i < t_left_idx for c in eff_head.children):
                                     sc += 15
+
+                                # Adjective Collocation Head Noun CEFR Gate (Accessibility & SLA Scaffolding):
+                                # When an adjective modifies a head noun, the noun must be cognitively accessible.
+                                # A familiar head noun (L_noun <= L_target, e.g. 'compulsory education') receives a +35 bonus.
+                                # An overly difficult / specialized ESP noun (L_noun > L_target, e.g. 'compulsory redundancy' C1 vs B2)
+                                # imposes cognitive overload and domain ambiguity, incurring a -50 penalty.
+                                _head_lem = eff_head.lemma_.lower()
+                                _t_cefr_lvl = cls.get_word_cefr(bw_low) or cls.get_word_cefr(ft_low) or "B1"
+                                _head_cefr_lvl = cls.get_word_cefr(_head_lem) or cls.get_word_cefr(eff_head.text.lower()) or "B1"
+                                _cefr_rank_map = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+                                _t_cefr_rank = _cefr_rank_map.get(_t_cefr_lvl, 3)
+                                _head_cefr_rank = _cefr_rank_map.get(_head_cefr_lvl, 3)
+                                if _head_cefr_rank <= _t_cefr_rank:
+                                    sc += 35
+                                elif _head_cefr_rank > _t_cefr_rank:
+                                    sc -= 50
                             elif eff_head is not None and eff_head.pos_ in ("NOUN", "PROPN") and t_left_idx > eff_head.i:
                                 # Postpositive adjective phrase ('an achievement unparalleled in sporting history')
                                 sc -= 35
