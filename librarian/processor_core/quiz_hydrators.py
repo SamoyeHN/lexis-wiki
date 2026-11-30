@@ -472,26 +472,37 @@ class QuizHydratorMixin:
                 else:
                     setattr(q_item, field, val)
 
-            # 1. Stem post-repair for bound prepositions
+            # 1. Authentic Complete Sentence Invariant & Stem Post-Repair
             stem_str = str(_get("question", "") or "")
-            micro_task_rule = str(spec.get("micro_task") or "")
-            m_bound_prep = re.search(r"____\s+([a-z]{2,10})\b", micro_task_rule)
-            _other_preps = {
-                "in", "on", "at", "to", "for", "from", "with", "by", "of",
-                "into", "onto", "upon", "about", "against", "under", "over",
-                "through", "between", "among", "as", "towards", "toward",
-            }
-            if m_bound_prep and m_bound_prep.group(1).lower() in _other_preps and "____" in stem_str:
-                req_prep = m_bound_prep.group(1).lower()
-                if (
-                    not re.search(rf"____\s+{re.escape(req_prep)}\b", stem_str, flags=re.IGNORECASE)
-                    and not re.search(rf"____\b[^.?!;]*\b{re.escape(req_prep)}\b", stem_str, flags=re.IGNORECASE)
-                ):
-                    m_after = re.search(r"____\s+([A-Za-z]+)\b", stem_str)
-                    after_tok = m_after.group(1).lower() if m_after else ""
-                    if after_tok and after_tok not in _other_preps:
-                        stem_str = re.sub(r"____", f"____ {req_prep}", stem_str, count=1)
-                        _set("question", stem_str)
+            req_frame = str(spec.get("cloze_slot_frame") or "").strip()
+            is_complete_sentence = (
+                req_frame
+                and not req_frame.startswith("...")
+                and bool(re.search(r"[.?!]$", req_frame))
+                and "____" in req_frame
+            )
+            if is_complete_sentence:
+                stem_str = req_frame
+                _set("question", stem_str)
+            else:
+                micro_task_rule = str(spec.get("micro_task") or "")
+                m_bound_prep = re.search(r"____\s+([a-z]{2,10})\b", micro_task_rule)
+                _other_preps = {
+                    "in", "on", "at", "to", "for", "from", "with", "by", "of",
+                    "into", "onto", "upon", "about", "against", "under", "over",
+                    "through", "between", "among", "as", "towards", "toward",
+                }
+                if m_bound_prep and m_bound_prep.group(1).lower() in _other_preps and "____" in stem_str:
+                    req_prep = m_bound_prep.group(1).lower()
+                    if (
+                        not re.search(rf"____\s+{re.escape(req_prep)}\b", stem_str, flags=re.IGNORECASE)
+                        and not re.search(rf"____\b[^.?!;]*\b{re.escape(req_prep)}\b", stem_str, flags=re.IGNORECASE)
+                    ):
+                        m_after = re.search(r"____\s+([A-Za-z]+)\b", stem_str)
+                        after_tok = m_after.group(1).lower() if m_after else ""
+                        if after_tok and after_tok not in _other_preps:
+                            stem_str = re.sub(r"____", f"____ {req_prep}", stem_str, count=1)
+                            _set("question", stem_str)
 
             # 2. Reconcile blueprint metadata
             tw = spec.get("target_word") or _get("target_word", "")

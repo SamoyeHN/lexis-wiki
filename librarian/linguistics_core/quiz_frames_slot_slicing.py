@@ -304,7 +304,7 @@ class QuizFramesSlotSlicingMixin:
                             )
                         )
                     )
-                    if verb_form_tag is None and is_verbal_phrase and doc[start_i].tag_ in ("VBG", "VBN", "VBD", "VBZ", "VBP", "VB"):
+                    if verb_form_tag is None and is_verbal_phrase and not cls._is_base_verb_lemma(ft_toks[0]) and doc[start_i].tag_ in ("VBG", "VBN", "VBD", "VBZ", "VBP", "VB"):
                         verb_form_tag = doc[start_i].tag_
                     left_aux = ""
                     if is_verbal_phrase and start_i > 0 and verb_form_tag not in ("VBD", "VBZ", "VBG", "VBN"):

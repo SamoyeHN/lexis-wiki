@@ -63,7 +63,39 @@ def _build_vocabulary_context(
         if tw_key and s.get("definition"):
             ctx.vocab_sense_map[tw_key] = f"({s.get('part_of_speech', '')}) {s['definition']}".strip()
         prescribed_opts = s.get("prescribed_options", [])
-        raw_frame_str = s.get("cloze_slot_frame")
+        raw_frame_str = None
+        proto_frame = s.get("cloze_frame_prototype")
+        if proto_frame:
+            proto_clean = proto_frame.strip()
+            # Clean punctuation spacing and contractions
+            proto_clean = re.sub(r"\s+([.,!?;:\'])", r"\1", proto_clean)
+            proto_clean = re.sub(r"(\w)\s+'\s*s\b", r"\1's", proto_clean)
+            proto_clean = re.sub(r"(\w)\s+n\s*'\s*t\b", r"\1n't", proto_clean)
+            proto_clean = re.sub(r"\(\s+", "(", proto_clean)
+            proto_clean = re.sub(r"\s+\)", ")", proto_clean)
+            proto_clean = re.sub(r'\"\s+', '"', proto_clean)
+            proto_clean = re.sub(r'\s+\"', '"', proto_clean)
+            proto_clean = re.sub(r"\s+", " ", proto_clean).strip()
+
+            # Check for vowel-consonant initial agreement with a/an
+            if prescribed_opts and re.search(r"\b(?:a|an)\s+_{2,}\b", proto_clean, flags=re.IGNORECASE):
+                initials = {str(opt).strip()[:1].lower() for opt in prescribed_opts if str(opt).strip()}
+                has_vowel_init = any(init in 'aeiou' for init in initials)
+                has_cons_init = any(init.isalpha() and init not in 'aeiou' for init in initials)
+                if has_vowel_init and has_cons_init:
+                    proto_clean = re.sub(r"\b(?:a|an)\s+(_{2,}\b)", r"a(n) \1", proto_clean, flags=re.IGNORECASE)
+
+            # Check verbal inflection concordance
+            v_tag = s.get("verb_form_tag")
+            pos_tag = str(s.get("part_of_speech") or "").lower()
+            is_base_verb = pos_tag == "verb" and v_tag in ("VB", None) and (s.get("inflection") or "base form") == "base form"
+            has_passive_aux = bool(re.search(r"\b(?:is|are|was|were|been|being)\s+_{2,}\b", proto_clean, re.IGNORECASE))
+
+            if not (is_base_verb and has_passive_aux) and len(re.findall(r"_{2,}", proto_clean)) == 1:
+                raw_frame_str = proto_clean
+
+        if not raw_frame_str:
+            raw_frame_str = s.get("cloze_slot_frame")
         if not raw_frame_str and s.get("best_pattern"):
             pat = str(s["best_pattern"]).strip()
             if tw_key and re.search(rf"\b{re.escape(tw_key)}\b", pat, flags=re.IGNORECASE):

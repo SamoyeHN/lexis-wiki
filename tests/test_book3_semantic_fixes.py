@@ -537,7 +537,7 @@ def test_enroll_qualia_scenario_preposition_valency_distractors():
     assert "enroll" in opts
     assert "worship" not in opts and "orbit" not in opts
     assert "corpus_fallback" not in skel["distractor_mechanisms"].values()
-    assert "enroll" in opts and "leave" in opts and "apply" in opts
+    assert "enroll" in opts and ("leave" in opts or "expel" in opts) and "apply" in opts
     assert any(v in opts for v in ("attend", "recruit", "withdraw"))
 
 

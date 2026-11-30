@@ -473,7 +473,21 @@ class QuizSkeletonFramesMixin:
                         + ["____"]
                         + [t.text for t in ex_doc[ex_e_i:]]
                     )
-                    ldoce_cloze_frame = " ".join(tok_texts)
+                    raw_frame = " ".join(tok_texts)
+                    # Clean punctuation spacing and contractions
+                    raw_frame = re.sub(r"\s+([.,!?;:\'])", r"\1", raw_frame)
+                    raw_frame = re.sub(r"(\w)\s+'\s*s\b", r"\1's", raw_frame)
+                    raw_frame = re.sub(r"(\w)\s+n\s*'\s*t\b", r"\1n't", raw_frame)
+                    raw_frame = re.sub(r"\(\s+", "(", raw_frame)
+                    raw_frame = re.sub(r"\s+\)", ")", raw_frame)
+                    raw_frame = re.sub(r'\"\s+', '"', raw_frame)
+                    raw_frame = re.sub(r'\s+\"', '"', raw_frame)
+                    raw_frame = re.sub(r"\s+", " ", raw_frame).strip()
+                    if raw_frame and raw_frame[0].isalpha():
+                        raw_frame = raw_frame[0].upper() + raw_frame[1:]
+                    if raw_frame and not raw_frame.endswith((".", "!", "?")):
+                        raw_frame = raw_frame + "."
+                    ldoce_cloze_frame = raw_frame
             except Exception:
                 ldoce_cloze_frame = None
 
@@ -1060,9 +1074,12 @@ class QuizSkeletonFramesMixin:
                 _adj_repl = "the ____" if is_non_gradable else "a very ____"
                 cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", _adj_repl, cloze_slot_frame, flags=re.IGNORECASE).strip()
             elif canonical_pos == "noun" and not re.search(r"\b(?:a|an)\s+_{2,}\s+of\b", cloze_slot_frame, re.IGNORECASE):
-                cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "another ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
+                cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "a(n) ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
             else:
                 cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "the ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
+
+        if has_mixed_vc_initials and ldoce_cloze_frame:
+            ldoce_cloze_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "a(n) ____", ldoce_cloze_frame, flags=re.IGNORECASE).strip()
 
         if anchor_downgrade == "sense_recognition":
             cloze_slot_frame = None

@@ -254,7 +254,7 @@ def _verify_cure_level1(
         banned_sentences=banned_quiz_sentences,
         unit_headwords=unit_headwords,
         strict_distractor_recycling=True,
-        allow_authentic_cloze=False,
+        allow_authentic_cloze=True,
     )
     return item_slot in cure_l1_flagged
 
@@ -356,7 +356,7 @@ def run_expert_audit_and_cure(
                 quiz_dict_eval,
                 banned_sentences=prompt_ctx.banned_quiz_sentences,
                 unit_headwords=prompt_ctx.unit_headwords,
-                allow_authentic_cloze=False,
+                allow_authentic_cloze=True,
                 strict_distractor_recycling=not prompt_ctx.has_prescribed_options,
             )
 

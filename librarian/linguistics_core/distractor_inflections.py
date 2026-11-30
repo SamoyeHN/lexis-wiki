@@ -482,11 +482,7 @@ class DistractorInflectionsMixin:
             and (_inflected_entry.get("word") or "").strip().lower() == new_target.lower()
         ):
             _inflected_pos = (_inflected_entry.get("pos") or "").lower()
-            all_poses = [p.lower() for p in _inflected_entry.get("all_poses", [])]
-            has_adj = "adjective" in all_poses or any(
-                (h.get("pos") or "").lower() == "adjective" for h in _inflected_entry.get("homographs", [])
-            )
-            if (_inflected_pos and _inflected_pos not in ("verb", "v")) or (tag == "VBN" and has_adj):
+            if _inflected_pos and _inflected_pos not in ("verb", "v", "adjective", "adj"):
                 return inflection_desc, base_options, target_word, "VB"
 
         return cls._VERB_FORM_LABELS.get(tag, "base form"), inflected, new_target, tag
