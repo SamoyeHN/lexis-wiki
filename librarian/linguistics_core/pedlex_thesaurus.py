@@ -546,6 +546,18 @@ class PedlexThesaurusMixin:
             # 2. Sense-gating: If multiple candidate topics exist, score against context/definition/synsets
             winning_slugs = cand_slugs
             has_context = bool(quote or definition or target_synsets or anchor)
+            if len(cand_slugs) > 1:
+                # Niche sports topic pruning: if non-sports topics exist and context lacks sports cues,
+                # prune domain-skewed sports topics (e.g. 'sports-ball-and-racket-sports' for 'advantage' in tennis).
+                _niche_sports = {"sports-ball-and-racket-sports", "sports-other-sports", "sports-water-sports", "games-and-toys"}
+                non_sports_slugs = [s for s in cand_slugs if s not in _niche_sports]
+                if non_sports_slugs and any(s in _niche_sports for s in cand_slugs):
+                    all_text = f"{quote or ''} {definition or ''} {anchor or ''}".lower()
+                    sports_cues = {"sport", "sports", "game", "match", "tennis", "ball", "racket", "tournament", "race", "team", "player", "athlete", "championship"}
+                    if not any(sc in all_text for sc in sports_cues):
+                        cand_slugs = non_sports_slugs
+                        winning_slugs = non_sports_slugs
+
             if len(cand_slugs) > 1 and has_context:
                 context_text = f"{quote or ''} {definition or ''} {anchor or ''}"
                 if target_synsets:

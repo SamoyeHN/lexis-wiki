@@ -83,7 +83,7 @@ def test_oxford_topics_sense_gating_and_cross_domain_block():
         limit=12,
     )
     assert "money" not in bank_peers
-    assert any(w in bank_peers for w in ("coast", "lake", "ocean", "valley", "forest", "pool", "waterfall"))
+    assert any(w in bank_peers for w in ("coast", "lake", "ocean", "valley", "forest", "pool", "waterfall", "river", "beach", "island", "mountain"))
 
 
 def test_verb_ontology_compatibility_and_inflection_symmetry():

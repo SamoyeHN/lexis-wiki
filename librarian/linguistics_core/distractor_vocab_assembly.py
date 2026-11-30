@@ -1003,6 +1003,7 @@ class DistractorVocabAssemblyMixin:
                             or cls.get_word_gram_profile(u_word, pos="noun").get("pure_uncountable")
                         )
                         and cls.is_cefr_compliant_distractor(u_word, clean_target)
+                        and cls.is_noun_ontology_compatible(clean_target, u_word, target_synsets=target_synsets)
                     ):
                         picked_uncountable = u_word
                         break

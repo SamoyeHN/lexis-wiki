@@ -360,3 +360,48 @@ def evaluate_distractor_by_construct(
     - **Tier 1 (Oxford Topics 优先)**：优先从目标词锁定主题的候选池中抽取未使用动词（例如 `warn` 优先匹配 `suggestions-and-advice` 中的 `advise` -> `advised`, `suggest` -> `suggested`, `recommend` -> `recommended`）；
     - **Tier 2 (Corpus Fallback 兜底)**：若主题库无合适动词，调用语料库离散取样；
     - **Tier 3 (Supersense 硬门禁拦截)**：任何备选动词必须 100% 通过 `is_verb_ontology_compatible` 校验，并同步回写更新底层 `base_options` 与 `inflected`，确保题干蓝图与最终试卷一致。
+
+---
+
+## 11. 全等级 CEFR 地板门禁与精细化名词本体解耦（CEFR Floor Gate & Noun Ontology Isolation）
+
+### 11.1 动态 CEFR 地板门禁（Dynamic CEFR Floor Gate）
+- **核心痛点**：
+  - 以往系统仅设立了 CEFR 天花板门禁（Ceiling Gate），防止低阶试卷出现超纲词，但在高阶（C1、C2）考核中，未设下限导致高阶词（如 C2 `proliferation`）被低阶小词（如 A2 `accident`、A1 `dog`、`car`）侵占，形成认知负荷塌陷（Cognitive Underload）。
+- **物理地板公式**：
+  $$\text{floor\_rank} = \max(1, \text{effective\_base\_rank} - 2)$$
+  - **A1**（rank 1） $\rightarrow$ floor rank 1（A1，允许 A1–B1 基础词同行）；
+  - **A2**（rank 2） $\rightarrow$ floor rank 1（A1，允许 A1–B1 基础词同行）；
+  - **B1**（rank 3） $\rightarrow$ floor rank 1（A1，允许 A1–B2 词汇）；
+  - **B2**（rank 4） $\rightarrow$ floor rank 2（A2，严禁 A1 极简词，允许 A2–C1）；
+  - **C1**（rank 5） $\rightarrow$ floor rank 3（B1，严禁 A1、A2 词，允许 B1–C2）；
+  - **C2**（rank 6） $\rightarrow$ floor rank 4（B2，严禁 A1、A2、B1 词，严格锁定 B2–C2 高阶梯队）。
+- **权威词典 CEFR 优先锚定**：
+  - 接入 `pedlex_oxford_topics` 中 13,901 条由牛津权威词典（OALD 10 / Oxford 3000 / 5000 / OPAL）标定的 CEFR 等级；
+  - 多义词采用基底义项等级策略（`MIN(CEFR)`），确保 `school`、`car` 准确回锚为 A1，而单义高阶词 `proliferation` 稳定锁定为 C2。
+
+### 11.2 名词精细化本体解耦（Macro-Process vs Discrete-Event vs Abstract-Attribute）
+- **解耦依据**：
+  - 原名词本体树将 `noun.process`、`noun.event`、`noun.act` 统一归入 `event_action`，导致宏观演变过程（`proliferation`，核扩散/扩散）与离散突发事件（`accident`，事故）在本体上被误判为同类互通；
+  - 将 `abstract_attribute`（属性/状态）与 `event_action` 隔离，阻断如 `advantage`（优势/属性）被 `game`、`soccer` 等活动/事件充当干扰项。
+- **重构映射体系**（`librarian/data/linguistic_rules.json` & `linguistic_rules_loader.py`）：
+  - `noun.process` $\rightarrow$ `macro_process`（宏观连续过程，如 proliferation, growth, deterioration）；
+  - `noun.event` $\rightarrow$ `discrete_event`（离散事件/事故，如 accident, meeting, disaster）；
+  - `noun.act` $\rightarrow$ `event_action`（具体动作行为）；
+  - `noun.attribute` / `noun.state` $\rightarrow$ `abstract_attribute`（抽象属性/特质，如 advantage, beauty, honesty）。
+- **互斥矩阵约束（Forbidden Categories）**：
+  - `macro_process` 严格互斥：`["discrete_event", "role_agent", "facility_place", "concrete_object"]`；
+  - `abstract_attribute` 严格互斥：`["concrete_object", "role_agent", "event_action", "discrete_event"]`。
+  - 从根本上确保 `proliferation` 绝不匹配 `accident`，`advantage` 绝不匹配 `soccer` 或 `accident`。
+
+### 11.3 细分小众领域主题动态裁剪与不可数对比本体护栏
+- **小众球类/棋牌主题动态裁剪（Niche Sports Topic Pruning）**：
+  - 牛津词典将 `advantage` 的网球局末平分后占先（Advantage Server）划入 `sports-ball-and-racket-sports`。在非体育语境中，因上下文与 tennis/sports 零重合，原算法在零分平手时会保留该主题，导致候选池混入 `soccer`、`basketball`。
+  - 新增动态裁剪：当候选主题包含小众球类/棋牌主题且同时存在非体育主题时，若题干与释义中均无体育关键词（`sport`, `game`, `match`, `tennis` 等），自动在打分前物理剔除小众球类主题，杜绝跨界污染。
+- **不可数干扰项本体护栏（Uncountable Foil Guard）**：
+  - 在 `distractor_vocab_assembly.py` 的可数/不可数对称性对比池（`countability_contrast_uncountable`）中，强行注入 `is_noun_ontology_compatible` 检查，彻底杜绝单复数对比机制跨界抓取不兼容名词（如将 `soccer` 作为 `advantage` 的不可数干扰项）。
+
+### 11.4 介词后接动名词挖空切片自愈（Preposition Gerund Slicing）
+- **切片规则**（`quiz_frames_slot_slicing.py`）：
+  - 当题干为介词宾语结构（如 `He was recognized for saving lives`）时，解析引擎识别介词引导词（`pcomp`），强制将其还原为屈折动名词（`VBG`，`saving`）并保留后接直接宾语与修饰成分（`saving lives` / `saving many lives`）；
+  - 彻底修复以往因底层词元过去分词还原导致的 `"... was ____ for saved"` 破损框架，产出纯正 SLA 原生框架：`"... was ____ for saving lives"`。

@@ -219,6 +219,36 @@ class CefrCalibrationMixin:
             return default
         try:
             clean = re.sub(r"\[.*?\]|\(.*?\)", "", word.lower()).strip()
+            # 1. Authoritative Oxford Topics CEFR (OALD 10 / Oxford 3000/5000 / OPAL, 13,900+ curated headwords)
+            # When a word spans multiple senses/topics (e.g. 'school' as A1 education vs C2 school of fish),
+            # the base headword CEFR is anchored at its foundational entry level (MIN CEFR rank).
+            if not cls._is_ldoce_disabled() and " " not in clean:
+                if cls._ldoce_conn is None:
+                    cls.get_ldoce_entry("the")
+                if cls._ldoce_conn and cls._ldoce_table_exists("pedlex_oxford_topics"):
+                    try:
+                        cur = cls._ldoce_conn.execute(
+                            """
+                            SELECT cefr FROM pedlex_oxford_topics
+                            WHERE word = ? AND cefr IS NOT NULL AND cefr != ''
+                            ORDER BY CASE cefr
+                                WHEN 'A1' THEN 1
+                                WHEN 'A2' THEN 2
+                                WHEN 'B1' THEN 3
+                                WHEN 'B2' THEN 4
+                                WHEN 'C1' THEN 5
+                                WHEN 'C2' THEN 6
+                                ELSE 9 END ASC
+                            LIMIT 1
+                            """,
+                            (clean,),
+                        )
+                        r = cur.fetchone()
+                        if r and r[0] and str(r[0]).upper() in cls.CEFR_ORDER:
+                            return str(r[0]).upper()
+                    except Exception:
+                        pass
+
             res = analyzer.get_average_word_level_CEFR(clean)
             if res and " " not in clean:
                 lvl_str = str(res).upper()
@@ -870,6 +900,19 @@ class CefrCalibrationMixin:
             )
         )
         if c_rank > ceiling_rank and not is_direct_negation:
+            return False
+
+        # Distractor Floor Gate: a distractor may not sit excessively below the target
+        # floor_rank = max(1, effective_base_rank - 2)
+        # Prevents high-level items (C1, C2) from being overwhelmed by trivial elementary distractors (A1, A2)
+        # e.g., C2 target (rank 6) -> floor rank 4 (B2) (blocks A1, A2, B1 like 'accident' for 'proliferation')
+        # e.g., C1 target (rank 5) -> floor rank 3 (B1) (blocks A1, A2)
+        # e.g., B2 target (rank 4) -> floor rank 2 (A2) (blocks A1)
+        # e.g., B1 target (rank 3) -> floor rank 1 (A1) (allows A1..B2)
+        # e.g., A2 target (rank 2) -> floor rank 1 (A1) (allows A1..B1)
+        # e.g., A1 target (rank 1) -> floor rank 1 (A1) (allows A1..B1)
+        floor_rank = max(1, effective_base_rank - 2)
+        if c_rank < floor_rank and not is_direct_negation and not is_paronym_peer:
             return False
 
         # SLA & Psychometric Ceiling Gate for Foundational Levels (A1, A2, B1) and C2 Accessibility:

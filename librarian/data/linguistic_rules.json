@@ -121,8 +121,8 @@
       "noun.person": "role_agent",
       "noun.group": "collective_agent",
       "noun.act": "event_action",
-      "noun.event": "event_action",
-      "noun.process": "event_action",
+      "noun.event": "discrete_event",
+      "noun.process": "macro_process",
       "noun.location": "facility_place",
       "noun.artifact": "concrete_object",
       "noun.object": "concrete_object",
@@ -142,11 +142,13 @@
     "forbidden_categories": {
       "role_agent": ["event_action", "facility_place", "concrete_object"],
       "collective_agent": ["facility_place", "metonymic_container", "concrete_object"],
-      "event_action": ["role_agent", "facility_place", "concrete_object"],
+      "event_action": ["role_agent", "facility_place", "concrete_object", "abstract_attribute", "macro_process"],
+      "discrete_event": ["role_agent", "facility_place", "concrete_object", "abstract_attribute", "macro_process"],
+      "macro_process": ["discrete_event", "role_agent", "facility_place", "concrete_object"],
       "facility_place": ["role_agent", "collective_agent"],
-      "concrete_object": ["abstract_attribute", "event_action"],
+      "concrete_object": ["abstract_attribute", "event_action", "discrete_event", "macro_process"],
       "metonymic_container": ["collective_agent", "abstract_attribute"],
-      "abstract_attribute": ["concrete_object", "role_agent"]
+      "abstract_attribute": ["concrete_object", "role_agent", "event_action", "discrete_event"]
     },
     "metonymy_clash_pairs": {
       "staff": ["suite", "room", "bread", "stave"],
