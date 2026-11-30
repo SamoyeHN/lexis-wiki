@@ -48,10 +48,18 @@ class DistractorVocabWsdMixin:
                 prim_pos = (cand_ent.get("pos") or "").lower()
                 all_senses = cand_ent.get("senses") or []
                 noun_senses = [s for s in all_senses if cls._pos_code(s.get("pos") or prim_pos) == "n"]
-                if prim_pos == "noun" or len(noun_senses) >= 2:
+                if prim_pos == "noun":
                     return False
-                if prim_pos in ("verb", "adjective", "adverb") and len(noun_senses) == 0:
-                    return True
+                if prim_pos in ("verb", "adjective", "adverb"):
+                    if len(noun_senses) == 0:
+                        return True
+                    if prim_pos in ("adjective", "adverb"):
+                        prim_code = cls._pos_code(prim_pos)
+                        prim_senses = [s for s in all_senses if cls._pos_code(s.get("pos") or prim_pos) == prim_code]
+                        if len(prim_senses) >= 2 and len(prim_senses) >= len(noun_senses) * 2:
+                            return True
+                if len(noun_senses) >= 2:
+                    return False
             wn = cls.get_wordnet()
             if wn:
                 pos_list = [w.pos for w in wn.words(lemma)]

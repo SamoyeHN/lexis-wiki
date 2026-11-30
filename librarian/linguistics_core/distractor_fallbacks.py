@@ -6,6 +6,7 @@ import logging
 import math
 import re
 import zlib
+from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 logger = logging.getLogger("librarian.linguistics.fallbacks")
@@ -358,6 +359,11 @@ class DistractorFallbacksMixin:
                     continue
                 if cls.double_key_collision(clean_target, cand, pos=pos_norm)[0]:
                     continue
+                if p_code == "n" and (
+                    cls._is_primarily_adj_or_verb(cand)
+                    or not cls.is_noun_ontology_compatible(clean_target, cand)
+                ):
+                    continue
                 if min_cand_rank > 1:
                     c_lvl = cls.get_word_cefr(cand)
                     c_rank = cls.CEFR_ORDER.get(c_lvl, 0) if c_lvl else 0
@@ -389,11 +395,117 @@ class DistractorFallbacksMixin:
                         continue
                     if cls.double_key_collision(clean_target, cand, pos=pos_norm)[0]:
                         continue
+                    if p_code == "n" and (
+                        cls._is_primarily_adj_or_verb(cand)
+                        or not cls.is_noun_ontology_compatible(clean_target, cand)
+                    ):
+                        continue
                     candidates.append(cand)
                     if len(candidates) >= target_count:
                         return candidates
 
         return candidates
+
+    _CONFUSABLE_SUFFIXES: Tuple[str, ...] = (
+        "serve", "press", "spect", "tract", "tion", "sion", "ment", "ness", "ship",
+        "ance", "ence", "able", "ible", "less", "tain", "duce", "ject", "pose", "vert",
+        "cede", "ceed", "ity", "dom", "ous", "ful", "ive", "ing", "ist", "ize", "ise",
+        "ate", "ify", "al", "ic", "ed", "er", "or",
+    )
+
+    @classmethod
+    def get_orthographic_confusables(
+        cls,
+        target_word: str,
+        pos: str = "noun",
+        limit: int = 8,
+        exclude_words: Optional[Union[Set[str], List[str]]] = None,
+        passage_level: Optional[str] = None,
+        target_synsets: Optional[List[Any]] = None,
+        context_anchor: Optional[str] = None,
+        anchor_type: Optional[str] = None,
+        quote: Optional[str] = None,
+    ) -> List[str]:
+        """Deterministically harvests same-POS, CEFR-compliant, ontology-compatible
+        orthographic/morphological confusables from the cached core lexicon."""
+        t = (target_word or "").strip().lower()
+        if not t or not t.isalpha() or len(t) < 4:
+            return []
+
+        pos_low = (pos or "noun").strip().lower()
+        if "adv" in pos_low or pos_low == "r":
+            p = "r"
+        elif "verb" in pos_low or pos_low == "v":
+            p = "v"
+        elif "noun" in pos_low or pos_low == "n":
+            p = "n"
+        elif "adj" in pos_low or pos_low in ("a", "s"):
+            p = "a"
+        else:
+            return []
+
+        excl = {t}
+        if exclude_words:
+            excl.update(str(w).strip().lower() for w in exclude_words if w)
+
+        index = cls._ensure_corpus_fallback_index()
+        raw_pool: List[str] = []
+        seen_pool: Set[str] = set()
+        for tier_k in ("tier1", "tier2"):
+            for w in index.get(tier_k, {}).get(p, {}).get("all", []):
+                if w not in seen_pool:
+                    seen_pool.add(w)
+                    raw_pool.append(w)
+        if not raw_pool:
+            return []
+
+        t_suf = next(
+            (s for s in cls._CONFUSABLE_SUFFIXES if t.endswith(s) and len(t) > len(s) + 1),
+            "",
+        )
+        t_pre = t[:3]
+
+        scored: List[Tuple[float, str]] = []
+        for cand in raw_pool:
+            if cand == t or cand in excl:
+                continue
+            same_suf = bool(t_suf and cand.endswith(t_suf))
+            same_pre = cand.startswith(t_pre)
+            sim = SequenceMatcher(None, t, cand).ratio()
+            if not (same_suf or same_pre or sim >= 0.62):
+                continue
+            sc = sim + (0.25 if same_suf else 0.0) + (0.20 if same_pre else 0.0)
+            scored.append((sc, cand))
+
+        scored.sort(key=lambda x: (-x[0], x[1]))
+        out: List[str] = []
+        for _, cand in scored:
+            if cand in excl:
+                continue
+            if cls.are_same_word_family(cand, t):
+                continue
+            if any(cls.are_same_word_family(cand, existing) for existing in out):
+                continue
+            if not cls.is_cefr_compliant_distractor(cand, t, passage_level=passage_level):
+                continue
+            if p == "n" and (
+                cls._is_primarily_adj_or_verb(cand)
+                or not cls.is_noun_ontology_compatible(t, cand, target_synsets=target_synsets)
+            ):
+                continue
+            if cls.double_key_collision(
+                t,
+                cand,
+                anchor=context_anchor,
+                anchor_type=anchor_type,
+                pos=pos,
+                quote=quote,
+            )[0]:
+                continue
+            out.append(cand)
+            if len(out) >= limit:
+                break
+        return out
 
     _CORREL_FIRST_ARMS: Dict[str, List[str]] = {
         "not only": ["neither", "either", "no sooner", "hardly", "whether", "scarcely"],

@@ -382,6 +382,94 @@ class DistractorVocabHarvestMixin:
                     if len(tier0_ldoce_thesaurus) >= target_count * 2:
                         break
 
+        # Tier 3a (Open-Slot Orthographic/Morphological Confusables Track):
+        # For non-prepositional open slots where semantic peers risk double-keys, harvest
+        # same-POS, ontology-compatible orthographic/suffix confusables (e.g. freedom -> wisdom, kingdom;
+        # preserve -> reserve, deserve, observe; attention -> intention, invention).
+        _clean_prep_anc = (context_anchor or "").strip().lower()
+        if len(tier0_ldoce_thesaurus) < target_count * 2 and not (
+            anchor_type == "prep" and _clean_prep_anc not in ("", "of", "in")
+        ):
+            conf_peers = cls.get_orthographic_confusables(
+                clean_target,
+                pos=pos or wn_pos,
+                limit=max(target_count * 2, 6),
+                exclude_words=seen | global_synonyms | set(exclude_words),
+                target_synsets=target_synsets,
+                context_anchor=context_anchor,
+                anchor_type=anchor_type,
+                quote=quote,
+            )
+            added_conf = 0
+            for raw_peer in conf_peers:
+                peer = (raw_peer or "").strip().lower()
+                if (
+                    not peer
+                    or not peer.isalpha()
+                    or peer == clean_target
+                    or peer in seen
+                    or peer in global_synonyms
+                    or not cls.is_exact_pedlex_headword(peer)
+                    or not _pos_ok(peer)
+                    or not cls.is_cefr_compliant_distractor(peer, clean_target)
+                    or _is_informal_or_slang_distractor(peer)
+                    or cls.are_same_word_family(peer, clean_target)
+                ):
+                    continue
+                if wn_pos == "n" and _is_primarily_adj_or_verb(peer):
+                    continue
+                if cls.double_key_collision(
+                    clean_target,
+                    peer,
+                    anchor=context_anchor,
+                    anchor_type=anchor_type,
+                    pos=pos,
+                    quote=quote,
+                )[0]:
+                    continue
+                seen.add(peer)
+                tier0_ldoce_thesaurus.append(peer)
+                added_conf += 1
+                if added_conf >= target_count or len(tier0_ldoce_thesaurus) >= target_count * 2:
+                    break
+
+        # Tier 3b (Distributional Semantic-Field Track): LDOCE Collocation Bipartite Graph Peers
+        # Covers cross-topic / abstract words absent from OALD 10 Oxford Topics (e.g. freedom, ability, awareness)
+        if len(tier0_ldoce_thesaurus) < target_count * 2:
+            coll_peers = cls.get_collocation_graph_peers(
+                clean_target, pos or wn_pos, limit=30
+            )
+            for raw_peer in coll_peers:
+                peer = (raw_peer or "").strip().lower()
+                if (
+                    not peer
+                    or not peer.isalpha()
+                    or peer == clean_target
+                    or peer in seen
+                    or peer in global_synonyms
+                    or not cls.is_exact_pedlex_headword(peer)
+                    or not _pos_ok(peer)
+                    or not cls.is_cefr_compliant_distractor(peer, clean_target)
+                    or _is_informal_or_slang_distractor(peer)
+                    or cls.are_same_word_family(peer, clean_target)
+                ):
+                    continue
+                if wn_pos == "n" and _is_primarily_adj_or_verb(peer):
+                    continue
+                if cls.double_key_collision(
+                    clean_target,
+                    peer,
+                    anchor=context_anchor,
+                    anchor_type=anchor_type,
+                    pos=pos,
+                    quote=quote,
+                )[0]:
+                    continue
+                seen.add(peer)
+                tier0_ldoce_thesaurus.append(peer)
+                if len(tier0_ldoce_thesaurus) >= target_count * 2:
+                    break
+
         tier1_synonyms: List[str] = []
         tier2_satellites: List[str] = []
         tier3_attributes: List[str] = []

@@ -153,14 +153,23 @@ class DistractorVocabAssemblyMixin:
             clean_anchor = context_anchor.strip().lower()
             if (wn_pos in ("a", "n") or not wn_pos) and anchor_type == "prep":
                 # Preposition Valency Gate - reject candidates that also govern the target preposition
-                # (except orthogonal collective/partitive nouns on 'of', e.g. 'lump of' vs 'drop/slice/sheet of',
-                # which share 'of' syntactically while remaining mutually exclusive by physical substance).
-                for cand in candidates:
-                    if clean_anchor == "of" and cls._are_orthogonal_collective_nouns(clean_target, cand):
-                        continue
-                    cand_preps = cls.get_governed_prepositions(cand, pos=pos)
-                    if clean_anchor in cand_preps or cls.lookup_ldoce_phrase(f"{cand} {clean_anchor}"):
-                        forbidden_words.add(cand)
+                # (except universal noun 'of' postmodification, adjective adjunct prepositions,
+                # and orthogonal collective/partitive nouns on 'of').
+                skip_prep_ban = bool(
+                    (wn_pos == "n" and clean_anchor == "of")
+                    or (
+                        wn_pos == "a"
+                        and clean_anchor not in cls.get_governed_prepositions(clean_target, pos=pos)
+                        and not cls.lookup_ldoce_phrase(f"{clean_target} {clean_anchor}")
+                    )
+                )
+                if not skip_prep_ban:
+                    for cand in candidates:
+                        if clean_anchor == "of" and cls._are_orthogonal_collective_nouns(clean_target, cand):
+                            continue
+                        cand_preps = cls.get_governed_prepositions(cand, pos=pos)
+                        if clean_anchor in cand_preps or cls.lookup_ldoce_phrase(f"{cand} {clean_anchor}"):
+                            forbidden_words.add(cand)
             elif wn_pos == "a" and anchor_type == "modified_noun":
                 # Modified Noun Collocation Clash - reject legal adjectives that also collocate with the noun
                 anchor_entry = cls.get_pedlex_collocations(clean_anchor) or {}

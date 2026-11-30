@@ -342,6 +342,8 @@ class DistractorGuardsValencyMixin:
         c_cats = cls.classify_noun_ontology(c_raw)
         if not t_cats or not c_cats:
             return True
+        if "concrete_object" not in t_cats and "concrete_object" in c_cats:
+            return False
         if t_cats & c_cats:
             return True
 
@@ -699,6 +701,12 @@ class DistractorGuardsValencyMixin:
             if gov_prep == "of" and (wn_pos == "n" or pos_norm in ("n", "noun")):
                 pass
             elif gov_prep == "by" and (wn_pos == "a" or pos_norm in ("a", "adj", "adjective")) and c.endswith("ed"):
+                pass
+            elif (
+                (wn_pos == "a" or pos_norm in ("a", "adj", "adjective"))
+                and gov_prep not in cls.get_governed_prepositions(t, pos=pos)
+                and not cls.lookup_ldoce_phrase(f"{t} {gov_prep}")
+            ):
                 pass
             else:
                 c_preps = cls.get_governed_prepositions(c, pos=pos)

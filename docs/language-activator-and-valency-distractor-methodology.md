@@ -76,6 +76,7 @@ $$\textbf{Distractor} = \textbf{Extreme Surface Likeness (Same Concept/Field)} +
    - `core_synonyms`：在**配价/搭配题**构念下经物理排他门禁放行后晋升为高混淆干扰项；
    - `antonyms`：作为极性对立干扰项的第一真理源。
 3. **Tier 3（同场同级：`OALD 10 Oxford Topics`）**：提取同义项、同 POS、同 CEFR 等级的现代语义场同位词。
+   - **Tier 3b（分布语义场补全：`pedlex_collocation_peers`）**：针对 OALD 10 未覆盖的跨域/抽象词（如 `freedom`, `ability`, `awareness`, `attention`），基于 `ldoce.collocations`（剔除 `uncertain_ambiguous`）构建的二分图共现同位词表 `pedlex_collocation_peers`（351,188 条同词性排序关系）进行零硬规则语义召回，避免跌入无语义约束的盲兜底池。
 4. **Tier 4（安全兜底：动态 8,102 核心词池）**：由 `_ensure_corpus_fallback_index` 提供最后兜底，彻底取代早期 WordNet 上位词兄弟节点遍历。
 
 ### 4.2 双构念分流与配价排他准入机制（Dual-Construct Valency Gate）

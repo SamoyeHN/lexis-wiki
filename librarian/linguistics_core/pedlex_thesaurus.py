@@ -533,6 +533,49 @@ class PedlexThesaurusMixin:
         except Exception:
             return []
 
+    @classmethod
+    def get_collocation_graph_peers(
+        cls,
+        word: str,
+        pos: str,
+        limit: int = 30,
+    ) -> List[str]:
+        """Retrieves same-POS distributional semantic-field peers from `pedlex_collocation_peers`."""
+        w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word or "")).strip().lower()
+        if not w_clean or cls._is_ldoce_disabled():
+            return []
+
+        pos_low = (pos or "").strip().lower()
+        norm_pos = (
+            "noun" if pos_low.startswith("n")
+            else "verb" if pos_low.startswith("v")
+            else "adjective" if pos_low.startswith("a") or pos_low == "j"
+            else ""
+        )
+        if not norm_pos:
+            return []
+
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        conn = cls._ldoce_conn
+        if not conn or not cls._ldoce_table_exists("pedlex_collocation_peers"):
+            return []
+
+        try:
+            cur = conn.execute(
+                """
+                SELECT peer
+                FROM pedlex_collocation_peers
+                WHERE word = ? AND pos = ?
+                ORDER BY score DESC, peer ASC
+                LIMIT ?
+                """,
+                (w_clean, norm_pos, int(limit)),
+            )
+            return [r[0] for r in cur.fetchall() if r and r[0]]
+        except Exception:
+            return []
+
     _pedlex_ox_syn_ant_cache: Dict[Tuple[str, str, str, str], Tuple[FrozenSet[str], Tuple[str, ...]]] = {}
 
     @classmethod
