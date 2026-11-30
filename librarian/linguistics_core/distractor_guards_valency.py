@@ -26,6 +26,14 @@ class DistractorGuardsValencyMixin:
         "about", "towards", "against", "over", "between", "through", "under", "upon"
     }
 
+    _LOW_LEVEL_GIVEAWAY_CLASHES = frozenset({
+        "adj_only_before_noun_in_predicative_slot",
+        "adj_not_before_noun_in_attributive_slot",
+        "uncountable_noun_in_countable_slot",
+        "countable_singular_noun_in_uncountable_slot",
+        "non_inverting_candidate_in_fronted_inversion_slot",
+    })
+
     @classmethod
     def get_governed_prepositions(cls, word: str, pos: Optional[str] = None) -> Set[str]:
         """Returns the set of bound/governed prepositions for `word` (noun, adjective, or verb).
@@ -746,6 +754,40 @@ class DistractorGuardsValencyMixin:
 
         return False, ""
 
+    @classmethod
+    def evaluate_distractor_by_construct(
+        cls,
+        target: str,
+        candidate: str,
+        slot_context: Optional[Dict[str, Any]] = None,
+        construct_mode: str = "semantic_meaning",
+    ) -> Tuple[bool, str]:
+        """Dual-Construct Valency Gate over `evaluate_syntactic_slot_clash()`.
+
+        - `semantic_meaning`: enforces syntactic isomorphism to prevent test-wiseness giveaways;
+          rejects any syntactic clash.
+        - `valency_collocation`: admits near-synonyms iff `evaluate_syntactic_slot_clash()` detects
+          a genuine high-confusion valency/word-order clash while barring low-level giveaway clashes.
+        """
+        ctx = slot_context or {}
+        has_clash, clash_reason = cls.evaluate_syntactic_slot_clash(
+            target,
+            candidate,
+            anchor=ctx.get("anchor"),
+            anchor_type=ctx.get("anchor_type"),
+            pos=ctx.get("pos"),
+            quote=ctx.get("quote"),
+        )
+        if construct_mode == "semantic_meaning":
+            if has_clash:
+                return False, f"reject_semantic_giveaway:{clash_reason}"
+            return True, "admitted_semantic_isomorphic"
+
+        if has_clash and clash_reason in cls._LOW_LEVEL_GIVEAWAY_CLASHES:
+            return False, f"reject_low_level_giveaway:{clash_reason}"
+        if has_clash:
+            return True, f"admitted_valency_clash:{clash_reason}"
+        return False, "reject_valency_double_key_risk"
 
 
 __all__ = ["DistractorGuardsValencyMixin"]

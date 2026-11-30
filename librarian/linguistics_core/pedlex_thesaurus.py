@@ -477,6 +477,62 @@ class PedlexThesaurusMixin:
         cls._oxford_thesaurus_cache[w_clean] = out
         return out
 
+    @classmethod
+    def get_oxford_topic_peers(
+        cls,
+        word: str,
+        pos: str,
+        max_cefr: str = "B1",
+        limit: int = 12,
+    ) -> List[str]:
+        """Retrieves same-POS, CEFR-bounded thematic co-hyponym peers from `pedlex_oxford_topics`."""
+        w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word or "")).strip().lower()
+        if not w_clean or cls._is_ldoce_disabled():
+            return []
+
+        pos_low = (pos or "").strip().lower()
+        norm_pos = (
+            "noun" if pos_low.startswith("n")
+            else "verb" if pos_low.startswith("v")
+            else "adjective" if pos_low.startswith("a") or pos_low == "j"
+            else "adverb" if pos_low.startswith("r") or pos_low == "adv"
+            else ""
+        )
+        if not norm_pos:
+            return []
+
+        cefr_order = getattr(cls, "CEFR_ORDER", {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6})
+        max_rank = cefr_order.get((max_cefr or "B1").strip().upper(), 3)
+        allowed_cefrs = tuple(k for k, v in cefr_order.items() if v <= max_rank)
+        if not allowed_cefrs:
+            return []
+
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        conn = cls._ldoce_conn
+        if not conn or not cls._ldoce_table_exists("pedlex_oxford_topics"):
+            return []
+
+        placeholders = ",".join("?" for _ in allowed_cefrs)
+        try:
+            cur = conn.execute(
+                f"""
+                SELECT DISTINCT t2.word
+                FROM pedlex_oxford_topics t1
+                JOIN pedlex_oxford_topics t2
+                  ON t1.topic_slug = t2.topic_slug AND t1.pos = t2.pos
+                WHERE t1.word = ? AND t1.pos = ?
+                  AND t2.word != ?
+                  AND t2.cefr IN ({placeholders})
+                ORDER BY t2.word
+                LIMIT ?
+                """,
+                (w_clean, norm_pos, w_clean, *allowed_cefrs, int(limit)),
+            )
+            return [r[0] for r in cur.fetchall() if r and r[0]]
+        except Exception:
+            return []
+
     _pedlex_ox_syn_ant_cache: Dict[Tuple[str, str, str, str], Tuple[FrozenSet[str], Tuple[str, ...]]] = {}
 
     @classmethod

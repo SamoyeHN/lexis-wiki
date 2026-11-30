@@ -307,6 +307,43 @@ class DistractorVocabHarvestMixin:
                 if len(tier0_ldoce_thesaurus) >= target_count * 2:
                     break
 
+        # Tier 2: oxford_thesaurus valency-clash harvesting when LDOCE LLA/Thesaurus is sparse
+        if (
+            len(tier0_ldoce_thesaurus) < target_count
+            and anchor_type in ("prep", "to_inf", "gerund", "sb_to_do", "that_clause")
+            and ped_ox_syns
+        ):
+            for ox_cand in sorted(ped_ox_syns):
+                cand = (ox_cand or "").strip().lower()
+                if (
+                    not cand
+                    or not cand.isalpha()
+                    or cand == clean_target
+                    or cand in seen
+                    or not cls.is_exact_pedlex_headword(cand)
+                    or not _pos_ok(cand)
+                    or not cls.is_cefr_compliant_distractor(cand, clean_target)
+                    or _is_informal_or_slang_distractor(cand)
+                    or cls.are_same_word_family(cand, clean_target)
+                ):
+                    continue
+                admitted, _ = cls.evaluate_distractor_by_construct(
+                    clean_target,
+                    cand,
+                    slot_context={
+                        "anchor": context_anchor,
+                        "anchor_type": anchor_type,
+                        "pos": pos,
+                        "quote": quote,
+                    },
+                    construct_mode="valency_collocation",
+                )
+                if admitted:
+                    seen.add(cand)
+                    tier0_ldoce_thesaurus.append(cand)
+                    if len(tier0_ldoce_thesaurus) >= target_count * 2:
+                        break
+
         tier1_synonyms: List[str] = []
         tier2_satellites: List[str] = []
         tier3_attributes: List[str] = []

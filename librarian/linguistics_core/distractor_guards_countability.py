@@ -319,6 +319,8 @@ class DistractorGuardsCountabilityMixin:
             "pure_intransitive": False,
             "no_passive": False,
             "no_progressive": False,
+            "non_gradable": False,
+            "collective_type": "",
             "forbidden_frames": set(),
             "allowed_frames": set(),
             "comparison_peers": set(),
@@ -440,6 +442,36 @@ class DistractorGuardsCountabilityMixin:
                 profile["forbidden_frames"].add(ff)
             for af in syn_c.get("allowed_frames") or []:
                 profile["allowed_frames"].add(af)
+
+        # Merge offline-enriched LLOCE syntax_codes from matching_senses (supplement only, never override LDOCE 6)
+        _POSITIVE_CAPABILITY_PREFIXES = ("F_", "F3", "F4", "F5", "F6", "V3", "T2", "T4", "T5", "D1_for", "D1_to")
+        sense_code_sets = [set(s.get("syntax_codes") or []) for s in matching_senses]
+        non_empty_code_sets = [cs for cs in sense_code_sets if cs]
+        for cs in non_empty_code_sets:
+            for code in cs:
+                if code == "F3":
+                    profile["allowed_frames"].add("F3_to_inf")
+                elif code == "F4":
+                    profile["allowed_frames"].add("F4_ing")
+                elif code == "F5":
+                    profile["allowed_frames"].add("F5_that")
+                elif code == "F6":
+                    profile["allowed_frames"].add("F6_wh")
+                elif code in _POSITIVE_CAPABILITY_PREFIXES or code.startswith("F_"):
+                    profile["allowed_frames"].add(code)
+
+        if matching_senses and len(non_empty_code_sets) == len(matching_senses):
+            if all("Wa5" in cs for cs in non_empty_code_sets):
+                profile["non_gradable"] = True
+            if all("GU" in cs for cs in non_empty_code_sets):
+                profile["collective_type"] = "GU"
+            elif all("GC" in cs for cs in non_empty_code_sets):
+                profile["collective_type"] = "GC"
+            if not grams:
+                if all("A" in cs and "F" not in cs and "B" not in cs for cs in non_empty_code_sets):
+                    profile["only_before_noun"] = True
+                elif all("F" in cs and "A" not in cs and "B" not in cs for cs in non_empty_code_sets):
+                    profile["not_before_noun"] = True
 
         return profile
 

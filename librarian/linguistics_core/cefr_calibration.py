@@ -937,6 +937,60 @@ class CefrCalibrationMixin:
         return in_pedlex or is_acad or analyzer.is_word_in_database(resolved) or is_direct_negation
 
     @classmethod
+    def is_bounded_antonym_cefr_compliant(
+        cls,
+        candidate: str,
+        target_word: str,
+        passage_level: Optional[str] = None,
+    ) -> bool:
+        """Bounded +1 CEFR exemption for authoritative dictionary antonyms in B2/C1 contexts.
+
+        Permits an antonym 1 CEFR band above the B2/C1 context ceiling ONLY when it belongs
+        to the LDOCE 3000 defining core (`core_level >= 1`), barring unstarred C2/GRE words
+        (e.g. 'benignity', 'prepense', 'inveigle').
+        """
+        if cls.is_cefr_compliant_distractor(candidate, target_word, passage_level=passage_level):
+            return True
+
+        c_clean = (candidate or "").lower().strip()
+        t_clean = (target_word or "").lower().strip()
+        if not c_clean or c_clean == t_clean:
+            return False
+        if len(c_clean) > max(11, len(t_clean) + 4):
+            return False
+        for probe in cls._obscure_affix_forms(c_clean):
+            if any(probe.endswith(bad) for bad in ("ableness", "lessness", "icalness", "fulness")):
+                return False
+        if c_clean in cls._REGISTER_BANNED_WORDS or c_clean in cls._ANCHOR_STOPWORDS:
+            return False
+
+        in_pedlex, is_acad, c_lvl_str, resolved = cls._lexicon_profile(c_clean)
+        if not (in_pedlex or is_acad):
+            return False
+
+        t_lvl_str = cls._lexicon_profile(t_clean)[2] or "B2"
+        effective_passage = (passage_level or cls.get_current_passage_cefr() or "").strip().upper()
+        ctx_rank = (
+            cls.CEFR_ORDER[effective_passage]
+            if effective_passage in cls.CEFR_ORDER
+            else cls.CEFR_ORDER.get(t_lvl_str, 4)
+        )
+        # Strictly B2 (4) or C1 (5) contexts only
+        if ctx_rank not in (4, 5):
+            return False
+
+        c_rank = cls.CEFR_ORDER.get(c_lvl_str, 6)
+        if c_rank > ctx_rank + 1:
+            return False
+
+        if not cls._is_ldoce_disabled():
+            c_core, _, _, _ = cls._pedlex_accessibility_profile(c_clean, resolved=resolved)
+            if c_core < 1:
+                return False
+
+        return True
+
+    @classmethod
     def distractor_familiarity_key(
         cls,
         word: str,

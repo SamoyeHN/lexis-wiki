@@ -203,7 +203,7 @@ class DistractorVocabAssemblyMixin:
                     clean_target, ant, anchor=context_anchor, anchor_type=anchor_type, pos=pos, quote=quote
                 )[0]:
                     continue
-                if cls.is_cefr_compliant_distractor(ant, clean_target):
+                if cls.is_bounded_antonym_cefr_compliant(ant, clean_target):
                     safe_distractors.append(ant)
                     distractor_metadata[ant] = "antonym"
 

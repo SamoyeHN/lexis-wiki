@@ -670,13 +670,10 @@ class DistractorVocabWsdMixin:
             ):
                 if cls.is_cefr_compliant_distractor(al, clean_target):
                     cefr_penalty = 0
+                elif cls.is_bounded_antonym_cefr_compliant(al, clean_target):
+                    cefr_penalty = 2
                 else:
-                    t_lvl_ant = cls._lexicon_profile(clean_target)[2] or "B1"
-                    al_lvl_ant = cls._lexicon_profile(al)[2] or "C2"
-                    text_ceil_rank = cls.CEFR_ORDER.get(cls.cefr_ceiling(t_lvl_ant, mode="text"), 4)
-                    if cls.CEFR_ORDER.get(al_lvl_ant, 6) > text_ceil_rank:
-                        return
-                    cefr_penalty = 4
+                    return
                 al_ent = cls.get_ldoce_entry(al)
                 if al_ent:
                     al_primary = (al_ent.get("pos") or "").lower()
