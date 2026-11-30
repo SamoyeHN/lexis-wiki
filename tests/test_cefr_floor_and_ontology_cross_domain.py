@@ -172,6 +172,13 @@ def test_multi_level_cefr_nouns_verbs_adjectives(engine):
             ["cheap", "hot", "cold", "sad"],
             "C2",
         ),
+        (
+            "extinct", "adj",
+            "Inexpensive and seemingly abundant non-renewable energy from dead plants and extinct animals fueled the 20th-century economy, but geologists warn that many species are at risk.",
+            "an extinct type of animal or plant does not exist any more",
+            ["furry", "active", "hot", "cheap"],
+            "B2",
+        ),
     ]
 
     for word, pos, quote, defn, forbidden_words, p_lvl in test_cases:

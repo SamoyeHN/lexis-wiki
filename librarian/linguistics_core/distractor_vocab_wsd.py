@@ -481,7 +481,24 @@ class DistractorVocabWsdMixin:
                     if not is_music_context and ("music" in chain_str_low or "melody" in s_def_low or "musical" in s_def_low or "polyphonic" in s_def_low):
                         penalty += 14
 
+                    # Domain Qualification Parenthetical Mismatch Penalty:
+                    # WordNet definitions often begin with domain constraints, e.g. '(of e.g. volcanoes)', '(of plants)'.
+                    # If the domain restriction is not reflected in the curriculum definition or context, penalize heavily.
+                    _dom_m = re.match(r"^\s*\((?:of|used\s+especially\s+of|used\s+of)\s+(?:e\.g\.\s+)?([^)]+)\)", s_def_low)
+                    if _dom_m:
+                        _dom_raw_toks = set(re.findall(r"[a-z]{3,}", _dom_m.group(1).lower())) - cls._ANCHOR_STOPWORDS
+                        _dom_toks = {_dom_t for _dom_t in _dom_raw_toks if not any(_dom_t.startswith(sf) or sf.startswith(_dom_t) for sf in self_forms)}
+                        _ctx_def_toks = def_tokens | quote_tokens
+                        _ctx_def_stems = {t[:4] for t in _ctx_def_toks if len(t) >= 4}
+                        _dom_stems = {t[:4] for t in _dom_toks if len(t) >= 4}
+                        if _dom_toks and not (_dom_toks & _ctx_def_toks) and not (_dom_stems & _ctx_def_stems):
+                            penalty += 15
+
                     def_ov = len(def_tokens.intersection(s_direct_lemmas)) * 6 + len(def_tokens.intersection(chain_lemmas)) * 3
+                    self_stems = {t[:4] for t in self_forms if len(t) >= 4}
+                    def_stems = ({t[:4] for t in def_tokens if len(t) >= 4}) - self_stems
+                    s_stems = ({t[:4] for t in s_direct_lemmas if len(t) >= 4}) - self_stems
+                    def_ov += len(def_stems.intersection(s_stems)) * 3
                     quote_ov = (
                         len(quote_tokens.intersection(s_def_lemmas)) * 2 +
                         len((quote_tokens - def_tokens).intersection(chain_lemmas)) * 1

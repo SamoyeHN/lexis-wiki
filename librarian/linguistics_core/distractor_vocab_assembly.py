@@ -210,6 +210,11 @@ class DistractorVocabAssemblyMixin:
             if len([s for s in safe_distractors if distractor_metadata.get(s) == "antonym"]) >= max_antonyms:
                 break
             if ant not in safe_distractors and ant not in exclude_words and len(ant) >= 2:
+                # Same-lemma deduplication: prevent cognate/inflectional variants of already selected
+                # distractors (e.g. 'live' and 'living') from consuming multiple assessment slots.
+                ant_lem = cls.lemma_of(ant)
+                if any(cls.lemma_of(s) == ant_lem for s in safe_distractors):
+                    continue
                 if wn_pos == "v" and anchor_type == "prep" and cls.double_key_collision(
                     clean_target, ant, anchor=context_anchor, anchor_type=anchor_type, pos=pos, quote=quote
                 )[0]:

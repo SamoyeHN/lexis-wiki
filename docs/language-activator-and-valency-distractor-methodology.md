@@ -425,3 +425,15 @@ def evaluate_distractor_by_construct(
     - `noun.time` $\rightarrow$ `temporal_unit`（年代、世纪、时期等时间维度）。
   - 在互斥矩阵（`forbidden_categories`）中，严密规定 `communication_text` 绝对互斥于 `concrete_object`（物理器具如 tray）、`event_action`（身体徒步如 trek）以及 `role_agent` / `facility_place`。
   - 彻底杜绝像 `treaty` 这样的话语/协议类名词被实体托盘（tray）或野外跋涉（trek）等无关语义原语渗透。
+
+### 11.7 牛津主题语境语义相关度重排与多义词词形/领域对齐机制（Semantic Relevance & WSD Alignment）
+- **牛津主题候选语境相关度重排（Oxford Topics Semantic Relevance Ranking）**：
+  - 在牛津主题（Oxford Topics）同位词候选池中，以往仅依据 CEFR 等级距离与哈希排序（`cefr_dist, def_rank, h`），在等级相近时易导致表层特征无关词（如毛茸茸的 `furry`）凭借哈希碰撞挤掉物种濒危状态词（如 `endangered`）；
+  - 在 `get_oxford_topic_peers` 中引入 `cand_rel_scores`：通过对候选词的朗文释义词元与当前题干、课标释义及语境锚点进行重合度打分（词元重合 + 4字符词干重合），并纳入多维排序元组 `(cefr_dist, -rel_score, def_rank, h)`；
+  - 确保与物种存续语境密切匹配的词汇（如 `endangered`, `domesticated`）获得显著优先权，表层物理外观词（如 `furry`）自然落后。
+- **多义词形态词干对齐与 WordNet 领域限定惩罚（Stem Alignment & Domain Mismatch Penalty）**：
+  - 针对词根相同但词性屈折不同导致的语义重合失效（如课标释义包含动词 `exist`，而 WordNet 生物学义项 `extinct.a.01` 包含名词 `existence`），在 WSD 义项打分中引入 4 字符前缀词干对齐（`def_stems & s_stems`，剔除目标词自身词干），为匹配义项提供加分；
+  - 识别 WordNet 释义首部的领域限定括号（如 `(of e.g. volcanoes)`），当上下文和课标释义中完全不包含该限定领域时，触发物理扣分（`penalty += 15`），彻底阻断地质火山义项（`extinct.s.02`）向生物物种题目的渗透，杜绝将 `active`（火山活跃）错误作为物种灭绝的反义词。
+- **干扰项同词元屈折变体去重（Same-Lemma Foil Deduplication）**：
+  - 在 `_assemble_vocab_distractors` 的 Slot 1 反义词装配与后续候选选择中，增加词元去重防护（`cls.lemma_of(ant) == cls.lemma_of(s)`）；
+  - 杜绝同一题目的选项池中同时出现相同词根的屈折形态（如同时出现 `living` 和 `live`），保障 4 个选项各具独立、充分的辨析价值。

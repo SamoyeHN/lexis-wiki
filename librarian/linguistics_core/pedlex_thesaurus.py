@@ -633,13 +633,42 @@ class PedlexThesaurusMixin:
                     if new_dist < old_dist:
                         seen_words[w] = cefr
 
-            def _sort_key(item: Tuple[str, str]) -> Tuple[int, int, int]:
+            # 5. Semantic relevance scoring: candidates whose definitions/examples match context cues
+            # (e.g. 'endangered' matching 'animal'/'exist') rank higher than unrelated topic peers (e.g. 'furry').
+            cand_rel_scores: Dict[str, int] = {}
+            ctx_text_for_rel = f"{quote or ''} {definition or ''} {anchor or ''}".lower()
+            if target_synsets:
+                for s in target_synsets[:2]:
+                    try:
+                        ctx_text_for_rel += f" {s.definition()} " + " ".join(s.examples())
+                    except Exception:
+                        pass
+            ctx_raw_toks = set(re.findall(r"[a-z]{3,}", ctx_text_for_rel)) - {w_clean, cls.lemma_of(w_clean)}
+            _stopwords = {"the", "and", "for", "with", "from", "that", "this", "type", "something", "someone", "very", "have", "been"}
+            ctx_content_toks = ctx_raw_toks - _stopwords
+
+            if ctx_content_toks:
+                for cand in seen_words:
+                    cand_ent = cls.get_ldoce_entry(cand) if hasattr(cls, "get_ldoce_entry") else None
+                    if cand_ent:
+                        cand_senses = cand_ent.get("senses") or []
+                        cand_def_text = " ".join(str(s.get("definition") or "") for s in cand_senses).lower()
+                        cand_def_toks = set(re.findall(r"[a-z]{3,}", cand_def_text))
+                        score = len(cand_def_toks & ctx_content_toks) * 2
+                        cand_stems = {t[:4] for t in cand_def_toks if len(t) >= 4}
+                        ctx_stems = {t[:4] for t in ctx_content_toks if len(t) >= 4}
+                        score += len(cand_stems & ctx_stems)
+                        if score > 0:
+                            cand_rel_scores[cand] = score
+
+            def _sort_key(item: Tuple[str, str]) -> Tuple[int, int, int, int]:
                 cand, cefr = item
                 cefr_dist = abs(cefr_order.get(cefr, 1) - t_rank)
+                rel_score = cand_rel_scores.get(cand, 0)
                 is_def = cls._lexicon_profile(cand)[0] if hasattr(cls, "_lexicon_profile") else False
                 def_rank = 0 if is_def else 1
                 h = zlib.crc32(f"{w_clean}:{cand}".encode("utf-8"))
-                return (cefr_dist, def_rank, h)
+                return (cefr_dist, -rel_score, def_rank, h)
 
             sorted_candidates = sorted(seen_words.items(), key=_sort_key)
             return [cand for cand, _ in sorted_candidates[:int(limit)]]
@@ -790,16 +819,15 @@ class PedlexThesaurusMixin:
                 matched_sense_syns.add(def_low)
 
             ped_senses = entry.get("senses", [])
+            _norm_d = lambda text: re.sub(r"[\s\-]+", "", re.sub(r"^\[.*?\]\s*", "", str(text or "")).strip().lower())
+            norm_def_low = _norm_d(def_low)
             any_sense_matched_def = any(
                 bool(
                     def_low
                     and (
-                        re.sub(r"^\[.*?\]\s*", "", str(s.get("definition", "")).strip().lower()) == def_low
-                        or def_low in re.sub(r"^\[.*?\]\s*", "", str(s.get("definition", "")).strip().lower())
-                        or (
-                            len(re.sub(r"^\[.*?\]\s*", "", str(s.get("definition", "")).strip().lower())) >= 10
-                            and re.sub(r"^\[.*?\]\s*", "", str(s.get("definition", "")).strip().lower()) in def_low
-                        )
+                        _norm_d(s.get("definition", "")) == norm_def_low
+                        or (len(norm_def_low) >= 10 and norm_def_low in _norm_d(s.get("definition", "")))
+                        or (len(_norm_d(s.get("definition", ""))) >= 10 and _norm_d(s.get("definition", "")) in norm_def_low)
                     )
                 )
                 for s in ped_senses
@@ -807,12 +835,13 @@ class PedlexThesaurusMixin:
             unmatched_opps: Set[str] = set()
             for s in ped_senses:
                 s_def = re.sub(r"^\[.*?\]\s*", "", str(s.get("definition", "")).strip().lower())
+                norm_s_def = _norm_d(s.get("definition", ""))
                 is_matched_sense = bool(
                     def_low
                     and (
-                        s_def == def_low
-                        or def_low in s_def
-                        or (len(s_def) >= 10 and s_def in def_low)
+                        norm_s_def == norm_def_low
+                        or (len(norm_def_low) >= 10 and norm_def_low in norm_s_def)
+                        or (len(norm_s_def) >= 10 and norm_s_def in norm_def_low)
                     )
                 )
                 s_def_toks = set(re.findall(r"[a-z]{3,}", s_def))
