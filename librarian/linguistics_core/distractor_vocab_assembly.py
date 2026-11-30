@@ -44,6 +44,8 @@ class DistractorVocabAssemblyMixin:
         pedlex_units = wsd_ctx["pedlex_units"]
 
         tier0_ldoce_thesaurus = harvest_ctx["tier0_ldoce_thesaurus"]
+        tier0_oxford_topics = harvest_ctx.get("tier0_oxford_topics", [])
+        tier0_orthographic_confusables = harvest_ctx.get("tier0_orthographic_confusables", [])
         tier1_synonyms = harvest_ctx["tier1_synonyms"]
         tier2_hyponyms = harvest_ctx["tier2_hyponyms"]
         tier2_satellites = harvest_ctx["tier2_satellites"]
@@ -67,7 +69,7 @@ class DistractorVocabAssemblyMixin:
         # 3. Oxford Collision Clearance (Anti Double-Key Gate - Schemes 3 & 4)
         # Exempt candidates that have a verified syntactic slot clash with target's slot
         # or are anchor-discriminated Tier 0 PedLex Thesaurus peers from global_synonyms ban.
-        tier0_set = set(tier0_ldoce_thesaurus)
+        tier0_set = set(tier0_ldoce_thesaurus) | set(tier0_oxford_topics) | set(tier0_orthographic_confusables)
         forbidden_words = {
             gw for gw in global_synonyms
             if gw not in tier0_set
@@ -347,9 +349,13 @@ class DistractorVocabAssemblyMixin:
                     distractor_metadata[cand] = "countability_contrast_uncountable"
                 elif cand in tier0_ldoce_thesaurus:
                     distractor_metadata[cand] = "ldoce_thesaurus"
+                elif cand in tier0_oxford_topics:
+                    distractor_metadata[cand] = "oxford_topic"
+                elif cand in tier0_orthographic_confusables:
+                    distractor_metadata[cand] = "orthographic_confusable"
                 elif anchor_type == "prep" and has_cand_clash and cand_clash_r == "unattested_prepositional_government_clash":
                     is_sem_peer = (
-                        cand in tier0_ldoce_thesaurus
+                        cand in tier0_set
                         or cand in tier2_hyponyms
                         or cand in tier3_coordinates
                         or (wn_pos == "n" and _is_aligned_noun_coord(cand))

@@ -67,6 +67,8 @@ class DistractorVocabHarvestMixin:
 
         # PedLex 6th Edition Thesaurus, Grammar Box Comparison Peers & Activator Integration (Tier 0: Primary Pedagogical Lexical Source)
         tier0_ldoce_thesaurus: List[str] = []
+        tier0_oxford_topics: List[str] = []
+        tier0_orthographic_confusables: List[str] = []
         seen = {clean_target}
         seen.update(sense_antonyms)
 
@@ -344,16 +346,17 @@ class DistractorVocabHarvestMixin:
                     if len(tier0_ldoce_thesaurus) >= target_count * 2:
                         break
 
-        # Tier 3 (A1-B1 Thematic Co-hyponym Track): OALD 10 Oxford Topics + Discriminative Cue Gate
-        if len(tier0_ldoce_thesaurus) < target_count * 2:
+        # Tier 3 (Universal Thematic Co-hyponym Track): OALD 10 Oxford Topics + Discriminative Cue Gate
+        # Unlocked across all CEFR levels (A1 through C2). Gated by target ceiling rank and physical CEFR floor.
+        if len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) < target_count * 2:
             t_cefr = cls._lexicon_profile(clean_target)[2] or "B1"
-            t_rank = cls.CEFR_ORDER.get(t_cefr, 3)
+            target_ceiling = cls.cefr_ceiling(t_cefr, "support")
             has_discriminative_cue = bool(context_anchor) or bool(quote and len(quote.split()) >= 5)
-            if t_rank <= 3 and has_discriminative_cue:
+            if has_discriminative_cue:
                 topic_peers = cls.get_oxford_topic_peers(
                     clean_target,
                     pos or wn_pos,
-                    max_cefr=t_cefr,
+                    max_cefr=target_ceiling,
                     limit=16,
                     quote=quote,
                     definition=definition,
@@ -393,8 +396,8 @@ class DistractorVocabHarvestMixin:
                     )[0]:
                         continue
                     seen.add(peer)
-                    tier0_ldoce_thesaurus.append(peer)
-                    if len(tier0_ldoce_thesaurus) >= target_count * 2:
+                    tier0_oxford_topics.append(peer)
+                    if len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) >= target_count * 2:
                         break
 
         # Tier 3a (Open-Slot Orthographic/Morphological Confusables Track):
@@ -402,7 +405,7 @@ class DistractorVocabHarvestMixin:
         # same-POS, ontology-compatible orthographic/suffix confusables (e.g. freedom -> wisdom, kingdom;
         # preserve -> reserve, deserve, observe; attention -> intention, invention).
         _clean_prep_anc = (context_anchor or "").strip().lower()
-        if len(tier0_ldoce_thesaurus) < target_count * 2 and not (
+        if len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) < target_count * 2 and not (
             anchor_type == "prep" and _clean_prep_anc not in ("", "of", "in")
         ):
             conf_peers = cls.get_orthographic_confusables(
@@ -443,14 +446,14 @@ class DistractorVocabHarvestMixin:
                 )[0]:
                     continue
                 seen.add(peer)
-                tier0_ldoce_thesaurus.append(peer)
+                tier0_orthographic_confusables.append(peer)
                 added_conf += 1
-                if added_conf >= target_count or len(tier0_ldoce_thesaurus) >= target_count * 2:
+                if added_conf >= target_count or len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) + len(tier0_orthographic_confusables) >= target_count * 2:
                     break
 
         # Tier 3b (Distributional Semantic-Field Track): LDOCE Collocation Bipartite Graph Peers
         # Covers cross-topic / abstract words absent from OALD 10 Oxford Topics (e.g. freedom, ability, awareness)
-        if len(tier0_ldoce_thesaurus) < target_count * 2:
+        if len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) + len(tier0_orthographic_confusables) < target_count * 2:
             coll_peers = cls.get_collocation_graph_peers(
                 clean_target, pos or wn_pos, limit=30
             )
@@ -482,7 +485,7 @@ class DistractorVocabHarvestMixin:
                     continue
                 seen.add(peer)
                 tier0_ldoce_thesaurus.append(peer)
-                if len(tier0_ldoce_thesaurus) >= target_count * 2:
+                if len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) + len(tier0_orthographic_confusables) >= target_count * 2:
                     break
 
         tier1_synonyms: List[str] = []
@@ -1577,12 +1580,13 @@ class DistractorVocabHarvestMixin:
                 tier3_coordinates.sort(key=_coord_sort_key)
 
         # Candidate prioritization: PedLex Thesaurus & Activators are primary (Tier 0); WordNet is secondary/fallback
+        tier0_combined = tier0_ldoce_thesaurus + tier0_oxford_topics + tier0_orthographic_confusables
         if wn_pos == "v":
             antonym_candidates = [
                 ant for ant in sense_antonyms
                 if ant != clean_target and cls.is_cefr_compliant_distractor(ant, clean_target)
             ]
-            candidates = tier0_ldoce_thesaurus + tier2_hyponyms + tier3_coordinates + antonym_candidates
+            candidates = tier0_combined + tier2_hyponyms + tier3_coordinates + antonym_candidates
         elif wn_pos == "a":
             # For adjectives: retain satellite_synonyms first to satisfy existing fine-grained satellite tests,
             # then inject PedLex thesaurus peers, compliant antonyms, followed by attribute coordinates.
@@ -1590,7 +1594,7 @@ class DistractorVocabHarvestMixin:
                 ant for ant in sense_antonyms
                 if ant != clean_target and cls.is_cefr_compliant_distractor(ant, clean_target)
             ]
-            candidates = tier2_satellites + tier0_ldoce_thesaurus + antonym_candidates + tier3_attributes + tier1_synonyms
+            candidates = tier2_satellites + tier0_combined + antonym_candidates + tier3_attributes + tier1_synonyms
             # Preposition valency cloze (): prioritize academic adjectives governing DIFFERENT prepositions
             if anchor_type == "prep" and context_anchor and not (
                 clean_target.endswith("ed") and context_anchor.strip().lower() in ("by", "with")
@@ -1604,21 +1608,23 @@ class DistractorVocabHarvestMixin:
                                 valency_candidates.append(a)
                 # Prioritize local semantic peers (satellites, PedLex thesaurus) for domain relevance,
                 # then complement with academic adjectives governing distinct prepositions
-                candidates = tier2_satellites + tier0_ldoce_thesaurus + antonym_candidates + valency_candidates + tier3_attributes + tier1_synonyms
+                candidates = tier2_satellites + tier0_combined + antonym_candidates + valency_candidates + tier3_attributes + tier1_synonyms
         elif wn_pos == "n":
             extra_noun_ants = [
                 a for a in sense_antonyms[1:]
                 if cls.is_cefr_compliant_distractor(a, clean_target) and not _is_informal_or_slang_distractor(a)
             ]
             if _is_collective_noun_target:
-                candidates = tier3_coordinates + tier0_ldoce_thesaurus + tier2_hyponyms + tier1_synonyms + extra_noun_ants
+                candidates = tier3_coordinates + tier0_combined + tier2_hyponyms + tier1_synonyms + extra_noun_ants
             else:
-                candidates = tier0_ldoce_thesaurus + tier1_synonyms + tier2_hyponyms + tier3_coordinates + extra_noun_ants
+                candidates = tier0_combined + tier1_synonyms + tier2_hyponyms + tier3_coordinates + extra_noun_ants
         else:
-            candidates = tier0_ldoce_thesaurus + tier1_synonyms + tier2_hyponyms + tier3_coordinates
+            candidates = tier0_combined + tier1_synonyms + tier2_hyponyms + tier3_coordinates
 
         return {
             "tier0_ldoce_thesaurus": tier0_ldoce_thesaurus,
+            "tier0_oxford_topics": tier0_oxford_topics,
+            "tier0_orthographic_confusables": tier0_orthographic_confusables,
             "tier1_synonyms": tier1_synonyms,
             "tier2_hyponyms": tier2_hyponyms,
             "tier2_satellites": tier2_satellites,

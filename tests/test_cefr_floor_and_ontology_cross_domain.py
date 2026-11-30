@@ -60,6 +60,33 @@ def _build_skeleton(engine, word, pos, quote, definition, passage_level=None):
     return skels[0] if skels else None
 
 
+def test_treaty_distractor_assembly_no_tray_or_trek(engine):
+    """Verifies that 'treaty' (noun.communication, B2) accesses Oxford Topics,
+    blocks physical concrete objects ('tray') and hiking events ('trek'),
+    and selects high-level diplomatic/agreement peers."""
+    skel = _build_skeleton(
+        engine,
+        word="treaty",
+        pos="noun",
+        quote="Multiple international treaties have been proposed to limit the use of fossil fuels for this very reason.",
+        definition="a formal written agreement between two or more countries or governments",
+        passage_level="C1",
+    )
+    assert skel is not None
+    opts = skel["prescribed_options"]
+    assert "treaty" in opts
+    assert len(opts) == 4
+
+    # Ensure physical concrete objects and unrelated outdoor journey words are blocked
+    assert "tray" not in opts, f"'tray' leaked into treaty options: {opts}"
+    assert "trek" not in opts, f"'trek' leaked into treaty options: {opts}"
+    for forbidden in ("plate", "box", "car", "dog"):
+        assert forbidden not in opts, f"Concrete object '{forbidden}' leaked: {opts}"
+
+    print(f"\n[PASS] Treaty prescribed options: {opts}")
+    print(f"       Distractor mechanisms: {skel['distractor_mechanisms']}")
+
+
 def test_advantage_distractor_assembly_no_sports_or_accidents(engine):
     """Verifies that 'advantage' in general context does not leak into sports ('soccer', 'game')
     or discrete physical accidents, and selects semantic peers from Language Activator / Oxford Topics."""

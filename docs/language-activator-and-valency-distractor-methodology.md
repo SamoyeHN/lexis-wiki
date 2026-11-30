@@ -405,3 +405,23 @@ def evaluate_distractor_by_construct(
 - **切片规则**（`quiz_frames_slot_slicing.py`）：
   - 当题干为介词宾语结构（如 `He was recognized for saving lives`）时，解析引擎识别介词引导词（`pcomp`），强制将其还原为屈折动名词（`VBG`，`saving`）并保留后接直接宾语与修饰成分（`saving lives` / `saving many lives`）；
   - 彻底修复以往因底层词元过去分词还原导致的 `"... was ____ for saved"` 破损框架，产出纯正 SLA 原生框架：`"... was ____ for saving lives"`。
+
+### 11.5 全等级主题同位词轨道解锁与元数据解耦（Universal Oxford Topics & Metadata Decoupling）
+- **全等级门限废除（Abolishing `t_rank <= 3`）**：
+  - 彻底移除以往在 Tier 3 中限制目标词必须为 A1–B1 的硬编码门禁（`if t_rank <= 3`）。
+  - 将 Oxford Topics 全面放开给 B2、C1、C2 高级目标词（如 `treaty`），传入天花板等级 `target_ceiling = cefr_ceiling(t_cefr, "support")`，并结合已建立的 CEFR 地板门禁（`floor_rank = max(1, target_rank - 2)`）与本体护栏，安全汲取牛津 10 官方标定的同领域高级同位词（如 `negotiation`, `bribe`, `alliance`, `compromise`）。
+- **干扰项机制元数据独立解耦**：
+  - 摒弃将所有候选统一塞入 `tier0_ldoce_thesaurus` 的历史遗留逻辑，将主题同位词与拼写混淆词彻底解耦分流：
+    - `tier0_ldoce_thesaurus` $\rightarrow$ `distractor_metadata: "ldoce_thesaurus"`（朗文原生同义词/概念群）
+    - `tier0_oxford_topics` $\rightarrow$ `distractor_metadata: "oxford_topic"`（牛津主题同位词）
+    - `tier0_orthographic_confusables` $\rightarrow$ `distractor_metadata: "orthographic_confusable"`（拼写形似混淆词）
+  - 杜绝因元数据混淆导致的“朗文推荐托盘（tray）”误解。
+
+### 11.6 名词通信/文本与资源本体闭环（Communication Text & Resource Ontologies）
+- **本体补全**：
+  - 针对 WordNet 26 个名词 Lexfile 中长期缺席映射的抽象/通信领域，新增专属本体原语：
+    - `noun.communication` $\rightarrow$ `communication_text`（协议、条约、文件、报导、声明等文本/交流实义词）；
+    - `noun.possession` $\rightarrow$ `possession_resource`（资产、资金、财产、债务等经济资源）；
+    - `noun.time` $\rightarrow$ `temporal_unit`（年代、世纪、时期等时间维度）。
+  - 在互斥矩阵（`forbidden_categories`）中，严密规定 `communication_text` 绝对互斥于 `concrete_object`（物理器具如 tray）、`event_action`（身体徒步如 trek）以及 `role_agent` / `facility_place`。
+  - 彻底杜绝像 `treaty` 这样的话语/协议类名词被实体托盘（tray）或野外跋涉（trek）等无关语义原语渗透。
