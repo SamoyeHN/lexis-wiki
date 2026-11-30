@@ -326,3 +326,37 @@ def evaluate_distractor_by_construct(
 - **负样本本体过滤**（`distractor_guards_valency.py`）：
   - 扩展 `is_noun_ontology_compatible`，当目标词为非处所名词时（如抽象属性 `freedom`），若候选词包含 `facility_place` 本体属性（如 `kingdom`，其在朗文和主要词义中属于国家/领域处所），立即物理拦截；
   - 彻底杜绝仅因词尾 `-dom` 同源而将 `kingdom` 等地缘/处所名词作为抽象状态名词干扰项的“送分假题”（Trivial Giveaway）瑕疵。
+
+---
+
+## 10. 三层跨界阻断机制（Three-Tier Cross-Domain Leakage Block）与义项主题门禁（Sense-Gated Oxford Topics）
+
+### 10.1 义项主题锁定与字母序偏差根除（Sense-Gated Oxford Topics & Anti A-Z Bias）
+- **病因分析**：
+  - 原 `get_oxford_topic_peers` 纯以 Lemma 检索，导致多义词跨义项主题合并（如 `group` 合并 `business`、`music` 与 `people-in-society`；`plant` 合并 `business` 与 `plants-and-trees`；`bank` 合并 `geography` 与 `money`）。
+  - SQL 原生 `ORDER BY t2.word` 带来致命的 A-Z 字母序偏差，使得任何涉及 `business` 主题的题目（即便真实语境是“一群学生”）始终首选 `ad`、`advert`、`advertisement` 等以 A 开头的干扰项。
+- **物理自愈方案**（`pedlex_thesaurus.py`）：
+  - **义项主题打分（Topic Sense-Gating）**：当目标词存在多个主题 slug 时，将上下文真实例句（`quote`）、锁定释义（`definition`）、WSD Synsets 及锚点词汇与各主题 slug 的词素重合度及主题内词汇覆盖率进行量化打分（排除目标词自身避免自投票），锁定真实语境的主题（例如将“a group of students”严格锁定至 `people-in-society`，杜绝 `business`）。
+  - **难度逼近与确定性离散排序**：移除字母序 `ORDER BY t2.word`，改为三级元组排序 `(cefr_dist, def_rank, h)`：
+    1. 候选词与目标词 CEFR 距离绝对值（`abs(cand_cefr - target_cefr)`），确保难度梯队紧密对齐；
+    2. 朗文 1000/2000/3000 核心定义词优先标记（`is_defining`）；
+    3. 基于 `target:cand` 的 CRC32 确定性哈希散列，实现全字母表的均匀离散，彻底消除 A-Z 头部聚焦。
+
+### 10.2 动词本体超义项阻断门禁（`is_verb_ontology_compatible`）
+- **理论依据**：WordNet 定义了 15 个动词顶级超义项（Supersenses / Lexicographer Files，如 `verb.communication`, `verb.change`, `verb.consumption`, `verb.weather` 等）。跨越极度不兼容语义原语（如将烹饪/物理变化类 `fry` 作为言语警告类 `warn` 的干扰项）会大幅削弱题目的 SLA 辨析效度，形成认知上不协调的“弱干扰项”。
+- **物理门禁机制**（`distractor_guards_valency.py`）：
+  - 提取目标词与候选动词的 WordNet Supersenses 及 Oxford Topics；
+  - 对敏感动词域（`verb.communication`, `verb.consumption`, `verb.weather`, `verb.body`）实施强制超义项交集检查：交集为空时直接判定为不兼容（如 `warn` 属于 `verb.communication`，`fry` 属于 `verb.change`，交集为空拦截）；
+  - 对 Oxford Topics 施加反向跨界规则（如建议/争论类主题严禁混入 `cooking-and-eating` 动词）。
+  - 在全系统三大关口统一生效：
+    1. `distractor_vocab_harvest.py`：Oxford Topics 候选抽取关口；
+    2. `distractor_vocab_assembly.py`：通用组卷候选准入关口；
+    3. `distractor_fallbacks.py`：动态语料库兜底第一通道与第二通道。
+
+### 10.3 屈折对称性替换的三层渐进优选（Inflection Symmetry Concordance Priority）
+- **机制重构**（`distractor_inflections.py`）：
+  - 当目标动词为规则过去式/分词（`-ed` 结尾）时，为保证试卷四个选项在词尾形态上的完全对称，必须替换同形零标记动词（如 `let`, `cost`, `hit`, `set`）。
+  - 摒弃以往直接调用通用字典兜底导致抓取 `fry` -> `fried` 的做法，重构为三层渐进优选流水线：
+    - **Tier 1 (Oxford Topics 优先)**：优先从目标词锁定主题的候选池中抽取未使用动词（例如 `warn` 优先匹配 `suggestions-and-advice` 中的 `advise` -> `advised`, `suggest` -> `suggested`, `recommend` -> `recommended`）；
+    - **Tier 2 (Corpus Fallback 兜底)**：若主题库无合适动词，调用语料库离散取样；
+    - **Tier 3 (Supersense 硬门禁拦截)**：任何备选动词必须 100% 通过 `is_verb_ontology_compatible` 校验，并同步回写更新底层 `base_options` 与 `inflected`，确保题干蓝图与最终试卷一致。

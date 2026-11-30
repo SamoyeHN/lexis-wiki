@@ -252,6 +252,10 @@ class DistractorVocabAssemblyMixin:
                 clean_target, cand, target_synsets=target_synsets
             ):
                 continue
+            if wn_pos == "v" and not cls.is_verb_ontology_compatible(
+                clean_target, cand, target_synsets=target_synsets
+            ):
+                continue
             has_cand_clash, cand_clash_r = cls.evaluate_syntactic_slot_clash(
                 clean_target, cand, anchor=context_anchor, anchor_type=anchor_type, pos=pos, quote=quote
             )

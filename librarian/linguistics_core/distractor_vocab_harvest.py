@@ -351,7 +351,14 @@ class DistractorVocabHarvestMixin:
             has_discriminative_cue = bool(context_anchor) or bool(quote and len(quote.split()) >= 5)
             if t_rank <= 3 and has_discriminative_cue:
                 topic_peers = cls.get_oxford_topic_peers(
-                    clean_target, pos or wn_pos, max_cefr=t_cefr, limit=16
+                    clean_target,
+                    pos or wn_pos,
+                    max_cefr=t_cefr,
+                    limit=16,
+                    quote=quote,
+                    definition=definition,
+                    target_synsets=target_synsets,
+                    anchor=context_anchor,
                 )
                 for raw_peer in topic_peers:
                     peer = (raw_peer or "").strip().lower()
@@ -366,6 +373,14 @@ class DistractorVocabHarvestMixin:
                         or not cls.is_cefr_compliant_distractor(peer, clean_target)
                         or _is_informal_or_slang_distractor(peer)
                         or cls.are_same_word_family(peer, clean_target)
+                    ):
+                        continue
+                    if wn_pos == "n" and not cls.is_noun_ontology_compatible(
+                        clean_target, peer, target_synsets=target_synsets
+                    ):
+                        continue
+                    if wn_pos == "v" and not cls.is_verb_ontology_compatible(
+                        clean_target, peer, target_synsets=target_synsets
                     ):
                         continue
                     if cls.double_key_collision(

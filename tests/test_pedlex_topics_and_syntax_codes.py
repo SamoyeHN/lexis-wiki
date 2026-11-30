@@ -44,3 +44,78 @@ def test_lloce_syntax_codes_enriched_in_gram_profile():
     assert opiate_entry is not None
     verb_senses = [s for s in (opiate_entry.get("senses") or []) if "verb" in str(s.get("pos") or "").lower()]
     assert not verb_senses
+
+
+def test_oxford_topics_sense_gating_and_cross_domain_block():
+    """Verify Oxford Topics sense-gating prevents cross-domain distractor leakage."""
+    # 1. Polysemous 'group' in human social context retrieves society/organization, NEVER 'advert'
+    group_peers = LinguisticEngine.get_oxford_topic_peers(
+        "group",
+        "noun",
+        max_cefr="B1",
+        quote="A group of students gathered in the hall.",
+        definition="several people or things that are connected with each other",
+        limit=12,
+    )
+    assert "advert" not in group_peers
+    assert "accident" not in group_peers
+    assert any(w in group_peers for w in ("society", "class", "race", "generation", "organization", "princess"))
+
+    # 2. Polysemous 'plant' in botanical context retrieves flora, NEVER 'advert'
+    plant_peers = LinguisticEngine.get_oxford_topic_peers(
+        "plant",
+        "noun",
+        max_cefr="B1",
+        quote="She watered the house plant on the windowsill.",
+        definition="a living thing that has leaves and roots and grows in earth, especially one that is smaller than a tree",
+        limit=12,
+    )
+    assert "advert" not in plant_peers
+    assert any(w in plant_peers for w in ("grass", "mushroom", "tree", "flower", "leaf", "seed", "branch"))
+
+    # 3. Polysemous 'bank' in river context retrieves geography, NEVER 'money' or 'bicycle'
+    bank_peers = LinguisticEngine.get_oxford_topic_peers(
+        "bank",
+        "noun",
+        max_cefr="B1",
+        quote="They sat on the grassy river bank watching the sunset.",
+        definition="land along the side of a river or lake",
+        limit=12,
+    )
+    assert "money" not in bank_peers
+    assert any(w in bank_peers for w in ("coast", "lake", "ocean", "valley", "forest", "pool", "waterfall"))
+
+
+def test_verb_ontology_compatibility_and_inflection_symmetry():
+    """Verify is_verb_ontology_compatible blocks cross-domain verbs (e.g. fried for warned)."""
+    # 1. Negative domain filter: communication vs change/cooking/consumption
+    assert not LinguisticEngine.is_verb_ontology_compatible("warn", "fry")
+    assert not LinguisticEngine.is_verb_ontology_compatible("warn", "boil")
+    assert not LinguisticEngine.is_verb_ontology_compatible("eat", "talk")
+    assert not LinguisticEngine.is_verb_ontology_compatible("rain", "cook")
+
+    # Positive domain matches
+    assert LinguisticEngine.is_verb_ontology_compatible("warn", "advise")
+    assert LinguisticEngine.is_verb_ontology_compatible("warn", "suggest")
+    assert LinguisticEngine.is_verb_ontology_compatible("warn", "praise")
+    assert LinguisticEngine.is_verb_ontology_compatible("eat", "drink")
+    assert LinguisticEngine.is_verb_ontology_compatible("rain", "snow")
+
+    # 2. Prescribed inflection reconciliation: zero-marked 'let' for 'warned' replaced by Oxford peer 'advised'
+    res = LinguisticEngine._reconcile_prescribed_inflection(
+        base_options=["warn", "let", "agree", "decide"],
+        target_index=0,
+        target_word="warn",
+        canonical_pos="verb",
+        inflection_desc="base form",
+        authentic_example="The scientists warned that climate change would accelerate.",
+        quote="The report warned governments of rising temperatures.",
+    )
+    desc, options, new_target, tag = res
+    assert desc == "past tense (VBD)"
+    assert new_target == "warned"
+    assert "let" not in options
+    assert "fried" not in options
+    assert "advised" in options
+    assert all(opt.endswith("ed") for opt in options)
+

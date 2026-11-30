@@ -417,27 +417,48 @@ class DistractorInflectionsMixin:
         # If target verb is past tense / participle ending in '-ed', distractors whose past form
         # equals their base lemma (zero-marked irregulars e.g. 'cost', 'cast', 'hit', 'cut', 'put', 'set')
         # cause morphological confusion. Replace zero-marked distractors with overt past forms.
+        # Enforces Oxford Topic peers (Priority 1) and WordNet supersense compatibility (Priority 2)
+        # to strictly block cross-domain verbs (e.g. cooking 'fried' for communication/policy 'warned').
         if tag in ("VBD", "VBN") and new_target.endswith("ed"):
             has_zero_marked = any(
                 idx != target_index and inflected[idx].lower() == (base_options[idx] if cls._is_base_verb_lemma(base_options[idx]) else (cls.lemma_of(base_options[idx]) or base_options[idx])).lower()
                 for idx in range(len(inflected))
             )
             if has_zero_marked:
-                fb_verbs = cls.get_corpus_fallback_candidates(
-                    target_word=target_word, pos="v", target_count=10, exclude_words=set(base_options) | set(inflected) | {target_word}
+                # Priority 1: Unused peers from target's Oxford Topics
+                t_v_cefr = cls.get_word_cefr(target_word) or "B1"
+                topic_v_peers = cls.get_oxford_topic_peers(
+                    target_word, "v", max_cefr=t_v_cefr, limit=20
                 )
-                fb_idx = 0
+                # Priority 2: Corpus fallback verbs
+                fb_verbs = cls.get_corpus_fallback_candidates(
+                    target_word=target_word, pos="v", target_count=15, exclude_words=set(base_options) | set(inflected) | {target_word}
+                )
+                replacement_pool = []
+                for v in topic_v_peers:
+                    v_low = (v or "").strip().lower()
+                    if v_low and v_low not in [x.lower() for x in base_options] and v_low not in [x.lower() for x in inflected] and v_low != target_word.lower():
+                        replacement_pool.append(v_low)
+                for v in fb_verbs:
+                    v_low = (v or "").strip().lower()
+                    if v_low and v_low not in replacement_pool:
+                        replacement_pool.append(v_low)
+
+                pool_idx = 0
                 for idx in range(len(inflected)):
                     if idx == target_index:
                         continue
                     b_lem = base_options[idx] if cls._is_base_verb_lemma(base_options[idx]) else (cls.lemma_of(base_options[idx]) or base_options[idx])
                     if inflected[idx].lower() == b_lem.lower():
-                        while fb_idx < len(fb_verbs):
-                            cand_v = fb_verbs[fb_idx]
-                            fb_idx += 1
+                        while pool_idx < len(replacement_pool):
+                            cand_v = replacement_pool[pool_idx]
+                            pool_idx += 1
+                            if not cls.is_verb_ontology_compatible(target_word, cand_v):
+                                continue
                             cand_inf = cls._inflect_verb(cand_v, tag)
                             if cand_inf and cand_inf.endswith("ed") and cand_inf.lower() not in [x.lower() for x in inflected]:
                                 inflected[idx] = cand_inf
+                                base_options[idx] = cand_v
                                 break
 
         # A1: an inflected target that is not an attested English form must never ship,

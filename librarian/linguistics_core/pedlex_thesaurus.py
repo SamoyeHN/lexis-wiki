@@ -484,8 +484,20 @@ class PedlexThesaurusMixin:
         pos: str,
         max_cefr: str = "B1",
         limit: int = 12,
+        quote: Optional[str] = None,
+        definition: Optional[str] = None,
+        target_synsets: Optional[List[Any]] = None,
+        anchor: Optional[str] = None,
     ) -> List[str]:
-        """Retrieves same-POS, CEFR-bounded thematic co-hyponym peers from `pedlex_oxford_topics`."""
+        """
+        Retrieves same-POS, CEFR-bounded thematic co-hyponym peers from `pedlex_oxford_topics`.
+
+        Applies sense-gating when the target word has multiple topic slugs, filtering to the
+        topics best matching contextual quote, definition, target synsets, or anchor.
+        Eliminates alphabetical A-Z bias by sorting candidates by CEFR distance, core defining
+        lexicon priority, and deterministic hash.
+        """
+        import zlib
         w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word or "")).strip().lower()
         if not w_clean or cls._is_ldoce_disabled():
             return []
@@ -513,23 +525,112 @@ class PedlexThesaurusMixin:
         if not conn or not cls._ldoce_table_exists("pedlex_oxford_topics"):
             return []
 
-        placeholders = ",".join("?" for _ in allowed_cefrs)
         try:
+            # 1. Retrieve all candidate topics for this word and POS
             cur = conn.execute(
-                f"""
-                SELECT DISTINCT t2.word
-                FROM pedlex_oxford_topics t1
-                JOIN pedlex_oxford_topics t2
-                  ON t1.topic_slug = t2.topic_slug AND t1.pos = t2.pos
-                WHERE t1.word = ? AND t1.pos = ?
-                  AND t2.word != ?
-                  AND t2.cefr IN ({placeholders})
-                ORDER BY t2.word
-                LIMIT ?
-                """,
-                (w_clean, norm_pos, w_clean, *allowed_cefrs, int(limit)),
+                "SELECT DISTINCT topic_slug FROM pedlex_oxford_topics WHERE word = ? AND pos = ?",
+                (w_clean, norm_pos),
             )
-            return [r[0] for r in cur.fetchall() if r and r[0]]
+            cand_slugs = [r[0] for r in cur.fetchall() if r and r[0]]
+            if not cand_slugs:
+                lem = cls.lemma_of(w_clean)
+                if lem and lem != w_clean:
+                    cur = conn.execute(
+                        "SELECT DISTINCT topic_slug FROM pedlex_oxford_topics WHERE word = ? AND pos = ?",
+                        (lem, norm_pos),
+                    )
+                    cand_slugs = [r[0] for r in cur.fetchall() if r and r[0]]
+            if not cand_slugs:
+                return []
+
+            # 2. Sense-gating: If multiple candidate topics exist, score against context/definition/synsets
+            winning_slugs = cand_slugs
+            has_context = bool(quote or definition or target_synsets or anchor)
+            if len(cand_slugs) > 1 and has_context:
+                context_text = f"{quote or ''} {definition or ''} {anchor or ''}"
+                if target_synsets:
+                    for s in target_synsets[:2]:
+                        try:
+                            context_text += f" {s.definition()} " + " ".join(s.examples())
+                        except Exception:
+                            pass
+
+                raw_toks = set(re.findall(r"[a-zA-Z]{3,}", context_text.lower()))
+                t_lem = cls.lemma_of(w_clean)
+                raw_toks.discard(w_clean)
+                if t_lem:
+                    raw_toks.discard(t_lem)
+                context_lemmas = {cls.lemma_of(t) for t in raw_toks} | raw_toks
+                context_lemmas.discard("")
+
+                if context_lemmas:
+                    scored_slugs = []
+                    for slug in cand_slugs:
+                        score = 0
+                        slug_raw_words = set(slug.split("-"))
+                        slug_words = {cls.lemma_of(sw) for sw in slug_raw_words} | slug_raw_words
+                        slug_words.discard("and")
+                        slug_words.discard("the")
+                        slug_words.discard("etc")
+
+                        # Direct slug match in context
+                        slug_overlap = slug_words & context_lemmas
+                        score += len(slug_overlap) * 10
+
+                        # Context words belonging to this topic
+                        placeholders_ctx = ",".join("?" for _ in context_lemmas)
+                        q_ctx = f"SELECT count(DISTINCT word) FROM pedlex_oxford_topics WHERE topic_slug = ? AND word IN ({placeholders_ctx})"
+                        cnt = conn.execute(q_ctx, (slug, *context_lemmas)).fetchone()[0]
+                        score += cnt * 2
+                        scored_slugs.append((score, slug))
+
+                    scored_slugs.sort(key=lambda x: x[0], reverse=True)
+                    if scored_slugs[0][0] > 0:
+                        best_score = scored_slugs[0][0]
+                        winning_slugs = [s for sc, s in scored_slugs if sc >= max(1, int(best_score * 0.7))]
+
+            # 3. Fetch candidate words from winning topics
+            slug_placeholders = ",".join("?" for _ in winning_slugs)
+            cefr_placeholders = ",".join("?" for _ in allowed_cefrs)
+            query = f"""
+                SELECT word, cefr
+                FROM pedlex_oxford_topics
+                WHERE topic_slug IN ({slug_placeholders})
+                  AND pos = ?
+                  AND word != ?
+                  AND cefr IN ({cefr_placeholders})
+            """
+            cur = conn.execute(query, (*winning_slugs, norm_pos, w_clean, *allowed_cefrs))
+            rows = cur.fetchall()
+            if not rows:
+                return []
+
+            # 4. Target CEFR reference for optimal distance ranking
+            t_lvl = cls.get_word_cefr(w_clean) or max_cefr
+            t_rank = cefr_order.get(t_lvl, max_rank)
+
+            seen_words: Dict[str, str] = {}
+            for w, cefr in rows:
+                if not w or w == w_clean or not w.isalpha():
+                    continue
+                if w not in seen_words:
+                    seen_words[w] = cefr
+                else:
+                    old_dist = abs(cefr_order.get(seen_words[w], 1) - t_rank)
+                    new_dist = abs(cefr_order.get(cefr, 1) - t_rank)
+                    if new_dist < old_dist:
+                        seen_words[w] = cefr
+
+            def _sort_key(item: Tuple[str, str]) -> Tuple[int, int, int]:
+                cand, cefr = item
+                cefr_dist = abs(cefr_order.get(cefr, 1) - t_rank)
+                is_def = cls._lexicon_profile(cand)[0] if hasattr(cls, "_lexicon_profile") else False
+                def_rank = 0 if is_def else 1
+                h = zlib.crc32(f"{w_clean}:{cand}".encode("utf-8"))
+                return (cefr_dist, def_rank, h)
+
+            sorted_candidates = sorted(seen_words.items(), key=_sort_key)
+            return [cand for cand, _ in sorted_candidates[:int(limit)]]
         except Exception:
             return []
 

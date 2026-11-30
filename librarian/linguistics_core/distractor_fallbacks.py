@@ -364,6 +364,8 @@ class DistractorFallbacksMixin:
                     or not cls.is_noun_ontology_compatible(clean_target, cand)
                 ):
                     continue
+                if p_code == "v" and not cls.is_verb_ontology_compatible(clean_target, cand):
+                    continue
                 if min_cand_rank > 1:
                     c_lvl = cls.get_word_cefr(cand)
                     c_rank = cls.CEFR_ORDER.get(c_lvl, 0) if c_lvl else 0
@@ -399,6 +401,8 @@ class DistractorFallbacksMixin:
                         cls._is_primarily_adj_or_verb(cand)
                         or not cls.is_noun_ontology_compatible(clean_target, cand)
                     ):
+                        continue
+                    if p_code == "v" and not cls.is_verb_ontology_compatible(clean_target, cand):
                         continue
                     candidates.append(cand)
                     if len(candidates) >= target_count:

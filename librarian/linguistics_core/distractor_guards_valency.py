@@ -358,6 +358,99 @@ class DistractorGuardsValencyMixin:
         return True
 
     @classmethod
+    def is_verb_ontology_compatible(
+        cls,
+        target: str,
+        candidate: str,
+        target_synsets: Optional[List[Any]] = None,
+    ) -> bool:
+        """
+        Negative filter blocking category cross-over and domain clash for verb distractors.
+        Uses WordNet verb lexicographer files (supersenses e.g. 'verb.communication', 'verb.change')
+        and Oxford Topics semantic fields to prevent cross-domain drift
+        (e.g. blocking cooking 'fried' for environmental/policy 'warned').
+        """
+        t_raw = (target or "").strip().lower()
+        c_raw = (candidate or "").strip().lower()
+        if not t_raw or not c_raw or t_raw == c_raw:
+            return True
+
+        t = cls.lemma_of(t_raw) or t_raw
+        c = cls.lemma_of(c_raw) or c_raw
+        if t == c:
+            return True
+
+        # 1. WordNet supersense (lexfile) compatibility check
+        t_supersenses: Set[str] = set()
+        if target_synsets:
+            for s in target_synsets:
+                try:
+                    lf = s.lexfile()
+                    if lf and "verb" in lf:
+                        t_supersenses.add(lf)
+                except Exception:
+                    pass
+        if not t_supersenses:
+            t_supersenses = {
+                lf for lf in cls.get_wordnet_supersenses(t, pos="v")
+                if "verb" in lf
+            }
+
+        c_supersenses = {
+            lf for lf in cls.get_wordnet_supersenses(c, pos="v")
+            if "verb" in lf
+        }
+
+        # If both words have identified verb supersenses:
+        if t_supersenses and c_supersenses:
+            _SENSITIVE_VERB_DOMAINS = {
+                "verb.communication",
+                "verb.consumption",
+                "verb.weather",
+                "verb.body",
+            }
+            if t_supersenses & _SENSITIVE_VERB_DOMAINS:
+                if not (t_supersenses & c_supersenses):
+                    return False
+            elif not (t_supersenses & c_supersenses):
+                if cls._ensure_ldoce_conn() and cls._ldoce_table_exists("pedlex_oxford_topics"):
+                    cur = cls._ldoce_conn.execute(
+                        """
+                        SELECT count(*)
+                        FROM pedlex_oxford_topics t1
+                        JOIN pedlex_oxford_topics t2
+                          ON t1.topic_slug = t2.topic_slug AND t1.pos = t2.pos
+                        WHERE t1.word = ? AND t2.word = ? AND t1.pos = 'verb'
+                        """,
+                        (t, c),
+                    )
+                    shared_topics = cur.fetchone()[0]
+                    if not shared_topics:
+                        return False
+
+        # 2. Check Oxford Topics cross-domain clash (e.g. cooking vs suggestions/advice)
+        if cls._ensure_ldoce_conn() and cls._ldoce_table_exists("pedlex_oxford_topics"):
+            cur = cls._ldoce_conn.execute(
+                "SELECT DISTINCT topic_slug FROM pedlex_oxford_topics WHERE word = ? AND pos = 'verb'",
+                (t,),
+            )
+            t_topics = {r[0] for r in cur.fetchall()}
+            if t_topics:
+                cur = cls._ldoce_conn.execute(
+                    "SELECT DISTINCT topic_slug FROM pedlex_oxford_topics WHERE word = ? AND pos = 'verb'",
+                    (c,),
+                )
+                c_topics = {r[0] for r in cur.fetchall()}
+                if c_topics:
+                    if (
+                        ("suggestions-and-advice" in t_topics or "opinion-and-argument" in t_topics)
+                        and "cooking-and-eating" in c_topics
+                    ):
+                        return False
+
+        return True
+
+    @classmethod
     def classify_adj_gradability(cls, adj: str) -> Optional[str]:
         """Classify an adjective as 'extreme' or 'scalar' via static rules and PedLex adverb collocations."""
         a = (adj or "").strip().lower()
