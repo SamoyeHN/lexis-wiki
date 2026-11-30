@@ -107,3 +107,36 @@ def test_generate_vocab_distractors_open_slot_antonym_and_confusables():
             assert not LinguisticEngine.double_key_collision(
                 word, d, anchor=anchor, anchor_type=a_type, pos=pos, quote=quote
             )[0]
+
+
+def test_freedom_definitional_genus_blocks_ability_and_frame_retains_pobj():
+    # 1. Definitional genus gate blocks 'ability' as near-synonym double key for 'freedom'
+    assert LinguisticEngine.double_key_collision("freedom", "ability", anchor="of", anchor_type="prep", pos="noun")[0] is True
+
+    # 2. Frame slicing retains prepositional object and does not insert bogus 'the' before comparative 'more'
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="Patients should have more freedom of choice.",
+        final_target="freedom",
+        base_word="freedom",
+        canonical_pos="noun",
+        anchor="of",
+        anchor_type="prep",
+    )
+    assert frame == "... have more ____ of choice"
+
+    # 3. facility_place ontology gate blocks 'kingdom' from non-place abstract noun 'freedom'
+    assert LinguisticEngine.is_noun_ontology_compatible("freedom", "kingdom") is False
+
+    # 4. End-to-end distractor generation for freedom excludes ability and kingdom
+    dists = LinguisticEngine.generate_vocab_distractors(
+        target_word="freedom",
+        pos="noun",
+        context_anchor="of",
+        anchor_type="prep",
+        definition="the right or ability to choose whatever you want to do or have",
+        quote="However, the new ways of communication could give them freedom and chance to make smart choices.",
+    )
+    assert "ability" not in dists
+    assert "kingdom" not in dists
+    assert "freedom" not in dists
+    assert len(dists) == 3

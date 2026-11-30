@@ -1144,8 +1144,10 @@ class QuizFramesSlotSlicingMixin:
                             det_for_amod = "an" if amod_txt[0] in "aeiou" else "a"
                     else:
                         det_for_amod = _normalize_det(raw_d, det_tok_obj=det_tok)
+                elif amod_txt.lower() in ("more", "less", "much", "enough", "greater", "further", "little", "fewer"):
+                    det_for_amod = ""
                 elif not is_pure_uncountable_target and not is_plural_noun:
-                    det_for_amod = ("an" if amod_txt[0] in "aeiou" else "a") if (is_target_strictly_countable or has_uncountable_contrast_foil) else "the"
+                    det_for_amod = ("an" if amod_txt[0] in "aeiou" else "a") if (is_target_strictly_countable or has_uncountable_contrast_foil) else ""
             prep_after = next(
                 (c for c in t_tok.children if c.dep_ == "prep" and c.i == t_tok.i + 1 and c.text.lower() in ("of", "for", "in", "to", "on", "with", "over", "between", "from", "into", "against", "towards", "about", "behind", "throughout", "under")),
                 None,
@@ -1207,7 +1209,7 @@ class QuizFramesSlotSlicingMixin:
                     else:
                         np_mid = f"{det_str} " if det_str else ""
                     if prep_after is not None:
-                        return f"... {v_phrase} {np_mid}____ {prep_after.text.lower()}"
+                        return f"... {v_phrase} {np_mid}____ {prep_after.text.lower()}{_pobj_phrase(prep_after)}"
                     return f"... {v_phrase} {np_mid}____"
 
             # 4a2. Predicate nominal / copular complement (`is a ____`, `was a ____`, `became a ____`)
@@ -1231,7 +1233,7 @@ class QuizFramesSlotSlicingMixin:
             if amod_tok is not None and amod_txt:
                 np_mid = f"{det_for_amod} {amod_txt}".strip()
                 if prep_after is not None:
-                    return f"... {np_mid} ____ {prep_after.text.lower()}"
+                    return f"... {np_mid} ____ {prep_after.text.lower()}{_pobj_phrase(prep_after)}"
                 # If target noun is direct object of a verb, preserve governing verb (e.g. 'replaces plastic ____', 'boost retail ____')
                 if t_tok.dep_ in ("dobj", "obj") and t_tok.head and t_tok.head.pos_ == "VERB" and t_tok.head.i < t_tok.i:
                     v_head = t_tok.head

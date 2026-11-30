@@ -344,6 +344,8 @@ class DistractorGuardsValencyMixin:
             return True
         if "concrete_object" not in t_cats and "concrete_object" in c_cats:
             return False
+        if "facility_place" not in t_cats and "facility_place" in c_cats:
+            return False
         if t_cats & c_cats:
             return True
 

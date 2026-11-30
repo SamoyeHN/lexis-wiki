@@ -282,6 +282,17 @@ class DistractorGuardsCollisionMixin:
                     near.add(d)
                     near.add(d_lem)
 
+        # Definitional Genus / Core Component Gate:
+        # If candidate `d_lem` is an explicit content word defining `t_lem`
+        # (e.g. 'ability' in freedom: 'the right or ability to choose...'),
+        # or `t_lem` defines `d_lem`, treat them as near-synonyms to prevent double keys.
+        if (not pos or str(pos).lower().startswith("n")) and " " not in t_lem and " " not in d_lem:
+            t_def_c = cls._get_def_content_words(t_lem, "n")
+            d_def_c = cls._get_def_content_words(d_lem, "n")
+            if d_lem in t_def_c or t_lem in d_def_c:
+                near.add(d)
+                near.add(d_lem)
+
         # Co-directional Scalar Verb Gate (e.g., swell vs gain / boost / grow / climb):
         # Scalar verbs sharing the identical increase or decrease directional primitive in their definitions
         # act as near-synonyms in change-of-state / magnitude contexts and must not collide as double keys.

@@ -300,3 +300,29 @@ def evaluate_distractor_by_construct(
 1. 从 2,225 个无锚点搭配框中分层抽样 **200 条人工标注金集**（覆盖高/中/低多义度名词、动词与形容词）；
 2. 在金集上实测 Stage 1 召回率与精度、Stage 2 单阶段准确率，并据此校准 `uncertain_ambiguous` 的最佳 Margin 阈值（目标采纳精度 $\ge 99\%$）；
 3. 评测报告与实测数据归档后再执行全库离线回写。
+
+---
+
+## 9. 释义核心属概念近义词拦截（Definitional Genus Gate）与介词宾语整块保留（Prepositional Object Retention）
+
+### 9.1 释义核心词双解拦截门禁（Definitional Genus Gate）
+- **SLA 理论依据**：在二语习得测评中，若干扰项属于目标词词典定义中的定义核心词（Defining Genus / Core Component），掌握目标词基础释义的学习者极易误判为同义双解或合法替换。
+- **物理实现机制**（`distractor_guards_collision.py`）：
+  - 通过 `_get_def_content_words` 抽取目标词与候选词定义中的过滤实词；
+  - 若候选词 $d$ 出现在目标词 $t$ 的释义核心词中（例如 `freedom` 的定义 `"the right or ability to choose..."` 中包含 `ability`），或 $t$ 属于 $d$ 的释义核心词，全系统强制将 $d$ 判定为语义邻居（`near.add(d)`）；
+  - 在介词槽位（`anchor_type == "prep"`）或开放槽位下，自动触发 `double_key_prep` 或 `double_key_slot` 物理拦截，100% 杜绝 `freedom` 与 `ability` 的同构双解。
+
+### 9.2 介词后置搭配宾语完整保留（Prepositional Object Retention）
+- **骨架切片病因根除**（`quiz_frames_slot_slicing.py`）：
+  - 针对直接宾语动词搭配（4a）与前置修饰名词搭配（4b），原切片逻辑遗漏了对介词后置宾语的提取，导致 `freedom of choice` 退化为宽泛介词框架 `... have the more ____ of`，丢失了右侧强排他锚点 `choice`；
+  - 统一在 4a 与 4b 切片出水口引入 `{_pobj_phrase(prep_after)}`，完整保留搭配后置语境（例如 `... have more ____ of choice`），天然激活固定搭配的单一解排他性（如 `*ability of choice` 在英语中绝对不合法）。
+
+### 9.3 比较级修饰语冠词纯净化（Comparative Bare Determiner Invariant）
+- **切片病句自愈**：
+  - 当修饰语为 `more`, `less`, `much`, `enough`, `greater`, `further`, `little`, `fewer` 且真实例句无定冠词时，严禁向下层强制补充定冠词 `the`；
+  - 消除不可数名词前拼接 `the more ____` 的语法瑕疵，输出自然真实的纯净题干。
+
+### 9.4 处所名词本体互斥门禁（`facility_place` Ontology Guard）
+- **负样本本体过滤**（`distractor_guards_valency.py`）：
+  - 扩展 `is_noun_ontology_compatible`，当目标词为非处所名词时（如抽象属性 `freedom`），若候选词包含 `facility_place` 本体属性（如 `kingdom`，其在朗文和主要词义中属于国家/领域处所），立即物理拦截；
+  - 彻底杜绝仅因词尾 `-dom` 同源而将 `kingdom` 等地缘/处所名词作为抽象状态名词干扰项的“送分假题”（Trivial Giveaway）瑕疵。
