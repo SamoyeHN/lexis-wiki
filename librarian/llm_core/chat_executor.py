@@ -731,10 +731,10 @@ class ChatExecutorMixin:
                                     has_vowel_init = any(init in 'aeiou' for init in initials)
                                     has_cons_init = any(init.isalpha() and init not in 'aeiou' for init in initials)
                                     if has_vowel_init and has_cons_init:
-                                        # Self-heal to 'the ____' to preserve grammaticality and avoid evaluator fatal flag on 'a(n) ____'
+                                        # Auto-heal to neutral 'a(n) ____' to preserve grammaticality and prevent test-wiseness answer leakage
                                         stem = re.sub(
                                             r"\b(a\(n\)|a/an|a|an)\s+(_{2,})\b",
-                                            lambda m: ("The " if m.group(1)[0].isupper() else "the ") + m.group(2),
+                                            lambda m: ("A(n) " if m.group(1)[0].isupper() else "a(n) ") + m.group(2),
                                             stem,
                                             flags=re.IGNORECASE,
                                         )

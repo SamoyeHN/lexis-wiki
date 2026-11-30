@@ -10,10 +10,7 @@ Create a high-quality multiple-choice vocabulary assessment from the supplied ta
    - Generate EXACTLY {count} questions corresponding strictly to the {count} target items provided below.
    - Do NOT omit items, reorder items, or invent new target words.
 
-2. **Immutable Input Contract (Prescribed Options, Index & Stem Frame)**:
-   - 🔒 **COPY REQUIRED STEM FRAME VERBATIM ("严谨照抄")**:
-     * When `Required Stem Frame` is a complete sentence (it does not start with `...` and ends with terminal punctuation `.`, `?`, or `!`), **YOU MUST COPY `Required Stem Frame` VERBATIM INTO `question` CHARACTER-FOR-CHARACTER**. Do NOT alter, rewrite, paraphrase, add, or delete any words, determiners (such as `a(n)`), or punctuation.
-     * When `Required Stem Frame` is a partial frame (starts with `...`), preserve the exact collocational anchors, prepositions, auxiliaries, and articles in `Required Stem Frame` explicitly around `____` and complete the sentence naturally.
+2. **Immutable Input Contract (Prescribed Options & Index)**:
    - 🔒 **COPY PRESCRIBED OPTIONS VERBATIM**: For each item, copy `prescribed_options` directly into `options` character-for-character. Do NOT alter, substitute, add, or shuffle words.
    - 🔒 **PRESERVE CORRECT ANSWER INDEX**: Set `correct_answer_index` to match the exact index specified in the item blueprint. The target word `target_word` MUST match `options[correct_answer_index]` exactly.
 
@@ -23,14 +20,14 @@ Create a high-quality multiple-choice vocabulary assessment from the supplied ta
      * **Verbs & Verbal Phrases**: Match the exact declared inflection (`base form`, `past tense`, `-s` form, `past participle`, or `-ing` form). Never place a verb target into a subject/object noun position (e.g. NEVER write `"strict ____ for meetings"` or `"the unauthorized ____ of funds"`).
      * **Nouns & Determiners**: Place `____` in a noun phrase position matching the target's countability and number. When completing a partial frame, never place bare `'a'` or `'an'` directly before `____` when `prescribed_options` mix vowel and consonant initials — use `'a(n)'` or `'the'` instead.
      * **Adjectives & Adverbs**: For predicate adjectives (`... are ____ to`, `... fell ____`), include the linking verb so the clause is complete; for attributive-only adjectives (`[only before noun]`), place `____` directly before the modified noun.
-   - 🎯 **Execute `Required Stem Frame` & Instantiate Bracketed Slots**:
-     * When `Required Stem Frame` is a complete sentence, copy it verbatim as mandated above.
-     * When `Required Stem Frame` is a partial frame, preserve the surrounding collocational anchors, prepositions, and auxiliaries in `Required Stem Frame` (e.g. `... suspected of ____`, `... repay a ____`, `... ____ in`) explicitly next to `____` — NEVER swallow the governing verb, preposition, auxiliary, or article into `____`.
-     * When `Required Stem Frame` contains a bracketed slot — such as `[concrete physical object, e.g. the lid]`, `[concrete physical object/animal, e.g. the elephants]`, `[verb]`, or `[noun]` — replace the entire bracketed placeholder with a natural word or concrete noun phrase (using one of the `e.g.` exemplars or a comparable physical noun), and choose the matching singular or plural auxiliary (`was` vs. `were`, `is` vs. `are`, `has` vs. `have`) to agree with your chosen subject.
+   - 🎯 **Execute `Required Stem Frame` & Syntactic Slot Fidelity**:
+     * `Required Stem Frame` provides the authoritative syntactic slot and surrounding collocations.
+     * You may use the provided frame directly, OR adapt the scenario to naturally suit CEFR {cefr_level} learners and satisfy any explicit `🎯 Slot / Grammar Note` requirements (such as causal clues or polarity locks to rule out antonyms).
+     * When adapting, you MUST preserve the core syntactic slot, governing prepositions, auxiliaries, and articles around `____` (e.g. `suspected of ____`, `found ... a(n) ____`, `____ with ...`).
+     * When `Required Stem Frame` contains a bracketed placeholder (`[concrete physical object...]`, `[verb]`, `[noun]`), replace it with a natural, concrete phrase agreeing in number.
    - **Authentic Scenarios at CEFR {cefr_level}**: Construct natural, communicative or academic sentences suitable for CEFR {cefr_level} learners. Do not write unnecessarily convoluted philosophical clauses for foundational A1–B1 levels.
    - 🚫 **NO STEM TARGET LEAKAGE**: The target word or its root cognates must NEVER appear anywhere in the stem outside the blank `____`.
-   - 🔒 **VERBATIM AUTHENTIC STEM PRESERVATION**: Authentic dictionary sentences provided in `Required Stem Frame` are authoritative SLA exemplars. Copying them verbatim ("严谨照抄") is strictly required; never invent synthetic alterations when a complete authentic frame is provided.
-   - 🚫 **NO DEFINITION PARAPHRASING IN STEMS**: When completing a partial frame, write a situational context sentence rather than copying the `Contextual Definition` wording verbatim into the stem. You ARE encouraged to preserve the exact collocations, auxiliaries, and physical noun exemplars specified in `Required Stem Frame` and `🎯 Micro-Task for LLM`.
+   - 🚫 **NO DEFINITION PARAPHRASING IN STEMS**: Write a situational context sentence rather than copying the `Contextual Definition` wording verbatim into the stem. You ARE encouraged to preserve the exact collocations, auxiliaries, and physical noun exemplars specified in `Required Stem Frame` and `🎯 Micro-Task for LLM`.
    - 🚫 **NO SCAFFOLDING OR RAW BRACKET LEAKAGE**: NEVER output meta-instructions (`"Fit into frame..."`, `"Plural noun slot required..."`) or raw brackets (`[concrete physical object...]`, `[sb]`, `[sth]`, `[verb]`) into the question stem.
    - 🎯 **Declared Inflection Is Binding**: For verb targets, the prescribed options are already cast in a specific inflectional form (e.g. past tense, `-s` form, past participle, or base form), and the stem syntax must grammatically require that exact form.
 

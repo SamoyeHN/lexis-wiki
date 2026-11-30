@@ -472,16 +472,10 @@ class QuizHydratorMixin:
                 else:
                     setattr(q_item, field, val)
 
-            # 1. Authentic Complete Sentence Invariant & Stem Post-Repair
+            # 1. Stem post-repair and fallback
             stem_str = str(_get("question", "") or "")
             req_frame = str(spec.get("cloze_slot_frame") or "").strip()
-            is_complete_sentence = (
-                req_frame
-                and not req_frame.startswith("...")
-                and bool(re.search(r"[.?!]$", req_frame))
-                and "____" in req_frame
-            )
-            if is_complete_sentence:
+            if not stem_str and req_frame:
                 stem_str = req_frame
                 _set("question", stem_str)
             else:

@@ -246,19 +246,14 @@ def validate_quiz_item(
 
         # Article Leakage Gate
         no_article_leak = True
-        if re.search(r"\ba\s*(?:\(\s*n\s*\)|/\s*an)\s*_{2,}\b", question, flags=re.IGNORECASE):
-            no_article_leak = False
-            flags.append(
-                f"❌ Quiz item '{target}': Question stem uses artificial 'a(n) ____' or 'a/an ____' before blank; use 'the ____', a possessive, an intervening adjective ('a remarkable ____'), or plural instead."
-            )
-        elif options and re.search(r"\b(?:a|an)\s+_{2,}\b", question, flags=re.IGNORECASE):
+        if options and re.search(r"\b(?:a|an)\s+_{2,}\b", question, flags=re.IGNORECASE):
             initials = {str(opt).strip()[:1].lower() for opt in options if str(opt).strip()}
             has_vowel_init = any(init in 'aeiou' for init in initials)
             has_cons_init = any(init.isalpha() and init not in 'aeiou' for init in initials)
             if has_vowel_init and has_cons_init:
                 no_article_leak = False
                 flags.append(
-                    f"❌ Quiz item '{target}': Question stem has indefinite article ('a/an') immediately preceding blank with mixed vowel/consonant options (fatal test-wiseness leakage); use 'the ____', plural, or possessive instead."
+                    f"❌ Quiz item '{target}': Question stem has indefinite article ('a/an') immediately preceding blank with mixed vowel/consonant options (fatal test-wiseness leakage); use 'a(n) ____' instead."
                 )
 
         bp_info = prompt_blueprints.get(target.lower(), {}) if prompt_blueprints else {}
