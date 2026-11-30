@@ -32,6 +32,7 @@ class DistractorGuardsValencyMixin:
         "uncountable_noun_in_countable_slot",
         "countable_singular_noun_in_uncountable_slot",
         "non_inverting_candidate_in_fronted_inversion_slot",
+        "non_gradable_adj_in_scalar_adverb_slot",
     })
 
     @classmethod
@@ -65,6 +66,11 @@ class DistractorGuardsValencyMixin:
         entry = cls.get_ldoce_entry(w)
         if entry:
             for s in entry.get("senses", []):
+                for code in (s.get("syntax_codes") or []):
+                    if isinstance(code, str) and code.startswith("F_"):
+                        p_code = code[2:].lower()
+                        if p_code in cls._STANDARD_PREPOSITIONS:
+                            preps.add(p_code)
                 all_pats = s.get("patterns", []) + [
                     b.get("pattern", "") for b in s.get("pattern_bundles", []) if isinstance(b, dict)
                 ]
@@ -673,6 +679,8 @@ class DistractorGuardsValencyMixin:
                     return True, "scalar_adj_in_totality_adverb_slot"
                 if deg_adv in scalar_advs and t_grad == "scalar" and c_grad == "extreme":
                     return True, "extreme_adj_in_scalar_adverb_slot"
+                if deg_adv in scalar_advs and c_prof.get("non_gradable") and not t_prof.get("non_gradable"):
+                    return True, "non_gradable_adj_in_scalar_adverb_slot"
 
         # 6. Bound Prepositional Government Clash (e.g. insight into vs overview of / description of; allergic to vs aware of)
         gov_prep = None

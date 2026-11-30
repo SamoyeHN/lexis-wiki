@@ -520,6 +520,8 @@ class ZeroCollisionAnchorsMixin:
                 other_sense_lemmas = set()
 
         def _score_colloc_item(it_c: Dict[str, Any]) -> int:
+            if it_c.get("align_status") == "uncertain_ambiguous":
+                return -100
             it_s_indices = it_c.get("sense_indices")
             if isinstance(it_s_indices, list) and it_s_indices and locked_s_idx is not None:
                 return 100 if locked_s_idx in it_s_indices else -100
@@ -1099,6 +1101,8 @@ class ZeroCollisionAnchorsMixin:
                         o_kws |= {w for w in re.findall(r"[a-z]{4,}", o_str) if w != tw_l and w not in cls._ANCHOR_STOPWORDS and w not in s_kws}
 
                 def _colloc_matches_locked_sense(item_obj: Dict[str, Any]) -> bool:
+                    if item_obj.get("align_status") == "uncertain_ambiguous":
+                        return False
                     if item_obj.get("pos") and locked_sense is not None:
                         t_pos = locked_sense.get("pos") or t_entry.get("pos")
                         if t_pos and cls._pos_code(item_obj["pos"]) != cls._pos_code(t_pos):

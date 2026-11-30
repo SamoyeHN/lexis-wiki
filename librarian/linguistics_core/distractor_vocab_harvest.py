@@ -344,6 +344,44 @@ class DistractorVocabHarvestMixin:
                     if len(tier0_ldoce_thesaurus) >= target_count * 2:
                         break
 
+        # Tier 3 (A1-B1 Thematic Co-hyponym Track): OALD 10 Oxford Topics + Discriminative Cue Gate
+        if len(tier0_ldoce_thesaurus) < target_count * 2:
+            t_cefr = cls._lexicon_profile(clean_target)[2] or "B1"
+            t_rank = cls.CEFR_ORDER.get(t_cefr, 3)
+            has_discriminative_cue = bool(context_anchor) or bool(quote and len(quote.split()) >= 5)
+            if t_rank <= 3 and has_discriminative_cue:
+                topic_peers = cls.get_oxford_topic_peers(
+                    clean_target, pos or wn_pos, max_cefr=t_cefr, limit=16
+                )
+                for raw_peer in topic_peers:
+                    peer = (raw_peer or "").strip().lower()
+                    if (
+                        not peer
+                        or not peer.isalpha()
+                        or peer == clean_target
+                        or peer in seen
+                        or peer in global_synonyms
+                        or not cls.is_exact_pedlex_headword(peer)
+                        or not _pos_ok(peer)
+                        or not cls.is_cefr_compliant_distractor(peer, clean_target)
+                        or _is_informal_or_slang_distractor(peer)
+                        or cls.are_same_word_family(peer, clean_target)
+                    ):
+                        continue
+                    if cls.double_key_collision(
+                        clean_target,
+                        peer,
+                        anchor=context_anchor,
+                        anchor_type=anchor_type,
+                        pos=pos,
+                        quote=quote,
+                    )[0]:
+                        continue
+                    seen.add(peer)
+                    tier0_ldoce_thesaurus.append(peer)
+                    if len(tier0_ldoce_thesaurus) >= target_count * 2:
+                        break
+
         tier1_synonyms: List[str] = []
         tier2_satellites: List[str] = []
         tier3_attributes: List[str] = []
