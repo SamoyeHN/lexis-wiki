@@ -18,7 +18,114 @@ class QuizFramesSlotSlicingMixin:
     })
 
     @classmethod
+    def validate_cloze_slot_frame_roundtrip(
+        cls,
+        frame_str: Optional[str],
+        final_target: str,
+        canonical_pos: str,
+    ) -> Tuple[bool, List[str]]:
+        """Round-Trip Plug-Back Self-Check Gate (Principle 3, <1ms, 0 tokens).
+
+        Substitutes `final_target` back into `____` and rejects malformed fragments
+        (multiple/missing blanks, double determiners, residual `a very ____`, dangling tails,
+        verb-after-determiner, bare `to ____` for nouns, and aux-less `NOUN + VBG + target`).
+        """
+        if not frame_str or not final_target:
+            return False, ["empty frame or target"]
+        f_clean = str(frame_str).strip()
+        f_low = f_clean.lower()
+        tw = final_target.strip()
+        pos = (canonical_pos or "").strip().lower()
+        reasons: List[str] = []
+
+        if len(re.findall(r"_{2,}", f_clean)) != 1:
+            reasons.append("blank count != 1")
+        if re.search(r"\b(the|a|an|a\(n\)|his|her|their|its|my|our|your|this|that)\s+(the|a|an|a\(n\))\b", f_low):
+            reasons.append("double determiner")
+        if re.search(r"\ba\s+very\s+_{2,}\b", f_low):
+            reasons.append("residual 'a very ____'")
+        if re.search(r"\b(?:and|or|but|that|which|who|a|an|the|a\(n\))\s*$", f_low):
+            reasons.append("dangling tail token")
+        if pos == "verb" and re.search(r"\b(?:the|a|an|a\(n\)|their|his|her|its|our|my)\s+_{2,}\b", f_low):
+            reasons.append("verb target directly after determiner")
+        if pos == "noun" and re.match(r"^(?:\.\.\.\s*)?to\s+_{2,}\b", f_low):
+            reasons.append("noun target directly after bare 'to'")
+
+        nlp = cls.get_spacy()
+        if nlp is not None and not reasons:
+            plugged = re.sub(r"^\.\.\.\s*", "", f_clean)
+            plugged = re.sub(r"\s*\.\.\.$", "", plugged)
+            plugged = re.sub(
+                r"\ba\(n\)\s+_{2,}",
+                ("an " if tw[:1].lower() in "aeiou" else "a ") + tw,
+                plugged,
+                flags=re.IGNORECASE,
+            )
+            plugged = re.sub(r"_{2,}", tw, plugged, count=1)
+            doc = nlp(plugged)
+            toks = [t for t in doc if not t.is_punct]
+            target_last = tw.lower().split()[-1]
+            if (
+                len(toks) >= 3
+                and toks[0].pos_ in ("NOUN", "PROPN")
+                and toks[1].tag_ == "VBG"
+                and toks[2].text.lower() == target_last
+            ):
+                reasons.append("aux-less progressive participle before target")
+
+        return len(reasons) == 0, reasons
+
+    @classmethod
     def derive_cloze_slot_frame_from_example(
+        cls,
+        example_text: Optional[str],
+        final_target: str,
+        base_word: str,
+        canonical_pos: str,
+        anchor: Optional[str] = None,
+        anchor_type: Optional[str] = None,
+        is_copula_adj: bool = False,
+        is_attributive_only_adj: bool = False,
+        is_plural_noun: bool = False,
+        is_pure_uncountable_target: bool = False,
+        is_target_strictly_countable: bool = False,
+        is_singular_only_noun: bool = False,
+        has_mixed_vc_initials: bool = False,
+        has_uncountable_contrast_foil: bool = False,
+        verb_form_tag: Optional[str] = None,
+        forbidden_words: Optional[Set[str]] = None,
+        patient_ontology_slot: Optional[str] = None,
+    ) -> Optional[str]:
+        """
+        Slices a compact, authentic 2-to-5-word `cloze_slot_frame` directly from the winning example's
+        syntactic neighborhood around the target word, gated by `validate_cloze_slot_frame_roundtrip`.
+        """
+        raw_frame = cls._derive_cloze_slot_frame_raw(
+            example_text=example_text,
+            final_target=final_target,
+            base_word=base_word,
+            canonical_pos=canonical_pos,
+            anchor=anchor,
+            anchor_type=anchor_type,
+            is_copula_adj=is_copula_adj,
+            is_attributive_only_adj=is_attributive_only_adj,
+            is_plural_noun=is_plural_noun,
+            is_pure_uncountable_target=is_pure_uncountable_target,
+            is_target_strictly_countable=is_target_strictly_countable,
+            is_singular_only_noun=is_singular_only_noun,
+            has_mixed_vc_initials=has_mixed_vc_initials,
+            has_uncountable_contrast_foil=has_uncountable_contrast_foil,
+            verb_form_tag=verb_form_tag,
+            forbidden_words=forbidden_words,
+            patient_ontology_slot=patient_ontology_slot,
+        )
+        if not raw_frame:
+            return None
+        is_ok, _ = cls.validate_cloze_slot_frame_roundtrip(raw_frame, final_target, canonical_pos)
+        return raw_frame if is_ok else None
+
+    @classmethod
+    def _derive_cloze_slot_frame_raw(
         cls,
         example_text: Optional[str],
         final_target: str,
@@ -1199,10 +1306,10 @@ class QuizFramesSlotSlicingMixin:
                 elif not is_pure_uncountable_target and not is_plural_noun:
                     det_for_amod = ("an" if amod_txt[0] in "aeiou" else "a") if (is_target_strictly_countable or has_uncountable_contrast_foil) else ""
             prep_after = next(
-                (c for c in t_tok.children if c.dep_ == "prep" and c.i == t_tok.i + 1 and c.text.lower() in ("of", "for", "in", "to", "on", "with", "over", "between", "from", "into", "against", "towards", "about", "behind", "throughout", "under")),
+                (c for c in t_tok.children if c.dep_ == "prep" and c.i == t_tok.i + 1 and c.text.lower() in ("of", "for", "in", "to", "on", "with", "over", "between", "from", "into", "against", "towards", "about", "behind", "throughout", "under", "like")),
                 None,
             )
-            if prep_after is None and t_tok.i + 1 < len(doc) and doc[t_tok.i + 1].pos_ == "ADP" and doc[t_tok.i + 1].text.lower() in ("of", "for", "in", "to", "on", "with", "over", "between", "from", "into", "against", "towards", "about", "behind", "throughout", "under"):
+            if prep_after is None and t_tok.i + 1 < len(doc) and doc[t_tok.i + 1].pos_ == "ADP" and doc[t_tok.i + 1].text.lower() in ("of", "for", "in", "to", "on", "with", "over", "between", "from", "into", "against", "towards", "about", "behind", "throughout", "under", "like"):
                 prep_after = doc[t_tok.i + 1]
 
             # 4.0 Noun + infinitive complement (`a ____ to [verb]`, `several ____ to detect`, or support verb + noun + infinitive `made a ____ to visit`)
@@ -1379,6 +1486,23 @@ class QuizFramesSlotSlicingMixin:
                     ):
                         d_cap = (det_str or "the").capitalize()
                         return f"{d_cap} ____ {v_head.text.lower()} that ..."
+                    if v_head.lemma_.lower() == "be":
+                        _be_comp = next(
+                            (
+                                c for c in v_head.children
+                                if c.dep_ in ("acomp", "attr") and c.i > v_head.i and c.is_alpha and not _is_forbidden(c.lemma_.lower())
+                            ),
+                            None,
+                        )
+                        if _be_comp is not None:
+                            is_plural = is_plural_noun or t_tok.tag_ in ("NNS", "NNPS")
+                            if det_tok is not None:
+                                d_pref = _normalize_det(det_tok.text, det_tok_obj=det_tok)
+                            elif is_plural or is_pure_uncountable_target:
+                                d_pref = ""
+                            else:
+                                d_pref = det_str or ""
+                            return f"... {d_pref + ' ' if d_pref else ''}____ {v_head.text.lower()} {_be_comp.text.lower()}"
                 elif v_head.lemma_.lower() not in cls._DELEXICAL_VERBS and not _is_forbidden(v_head.lemma_.lower()):
                     is_plural = is_plural_noun or t_tok.tag_ in ("NNS", "NNPS")
                     if det_tok is not None:
@@ -1416,8 +1540,8 @@ class QuizFramesSlotSlicingMixin:
                     prefix_d = f"{d_pref} " if d_pref else ""
                     return f"... {prefix_d}____ {aux_mid}{v_head.text.lower()}{tail_comp}"
 
-            # 4e. Object of a preposition (`in ____`, `on the ____`, `under ____`)
-            if t_tok.dep_ == "pobj" and t_tok.head and t_tok.head.dep_ == "prep":
+            # 4e. Object of a preposition or passive agent (`in ____`, `on the ____`, `approved by ____`)
+            if t_tok.dep_ == "pobj" and t_tok.head and t_tok.head.dep_ in ("prep", "agent"):
                 p_left = t_tok.head.text.lower()
                 det_in_ex = _normalize_det(det_tok.text, det_tok_obj=det_tok) if det_tok is not None else ""
                 # Sentence-initial prepositional adjunct followed by comma: "By convention, ...", "In theory, ..."
@@ -1448,6 +1572,30 @@ class QuizFramesSlotSlicingMixin:
                             obj_str = f"{obj_det} {_tok_surface(dobj)}".strip()
                             return f"... {_gov.text.lower()} {obj_str} {p_left} {det_in_ex + ' ' if det_in_ex else ''}____"
                 return f"... {p_left} {det_in_ex + ' ' if det_in_ex else ''}____"
+
+            # 4f. Compound-modifier noun (`crowdfunding services` -> `... ____ services`)
+            _comp_head = None
+            if (
+                t_tok.dep_ in ("compound", "amod")
+                and t_tok.head
+                and t_tok.head.pos_ in ("NOUN", "PROPN")
+                and t_tok.head.i > t_tok.i
+            ):
+                _comp_head = t_tok.head
+            elif (
+                t_tok.i + 1 < len(doc)
+                and doc[t_tok.i + 1].pos_ in ("NOUN", "PROPN")
+                and doc[t_tok.i + 1].head == t_tok
+                and doc[t_tok.i + 1].dep_ in ("dobj", "obj")
+            ):
+                _comp_head = doc[t_tok.i + 1]
+            if (
+                _comp_head is not None
+                and _comp_head.is_alpha
+                and not _is_forbidden(_comp_head.lemma_.lower())
+            ):
+                _comp_det = f"{det_str} " if (det_str and det_tok is not None) else ""
+                return f"... {_comp_det}____ {_comp_head.text.lower()}"
 
             is_plural = is_plural_noun or t_tok.tag_ in ("NNS", "NNPS")
             if det_tok is not None:

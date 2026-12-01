@@ -69,3 +69,65 @@ def test_compulsory_preserves_attributive_collocation():
         has_mixed_vc_initials=True,
     )
     assert frame == "... ____ education"
+
+
+def test_copular_subject_noun_preserves_be_complement():
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "If you live in an area where burglary is common, it may be worth investing in an alarm system.",
+        "burglary",
+        "burglary",
+        "noun",
+        is_pure_uncountable_target=True,
+    )
+    assert frame == "... ____ is common"
+
+
+def test_passive_agent_by_noun_preserved():
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The acquisition of the 61 Gateway stores was approved by shareholders.",
+        "shareholders",
+        "shareholder",
+        "noun",
+        is_plural_noun=True,
+    )
+    assert frame == "... approved by ____"
+
+
+def test_exemplar_preposition_like_preserved():
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "luxuries like chocolate and perfume",
+        "luxuries",
+        "luxury",
+        "noun",
+        is_plural_noun=True,
+    )
+    assert frame is not None
+    assert "____ like chocolate" in frame
+
+
+def test_compound_modifier_noun_preserves_head_noun():
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Seeed gives you the tools from hardware to crowdfunding services to bring your concept to life.",
+        "crowdfunding",
+        "crowdfunding",
+        "noun",
+        is_pure_uncountable_target=True,
+    )
+    assert frame == "... ____ services"
+
+
+def test_roundtrip_gate_rejects_malformed_and_accepts_valid_frames():
+    ok_n, r_n = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... found [something] a(n) ____", "annoyance", "noun")
+    assert ok_n and not r_n
+
+    bad_det, r_det = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... the a ____", "treaty", "noun")
+    assert not bad_det and "double determiner" in r_det
+
+    bad_very, r_very = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... begin a very ____ strike", "indefinite", "adj")
+    assert not bad_very and "residual 'a very ____'" in r_very
+
+    bad_v, r_v = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... the ____", "triple", "verb")
+    assert not bad_v and "verb target directly after determiner" in r_v
+
+    bad_vbg, r_vbg = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... species becoming ____", "extinct", "adj")
+    assert not bad_vbg and "aux-less progressive participle before target" in r_vbg
