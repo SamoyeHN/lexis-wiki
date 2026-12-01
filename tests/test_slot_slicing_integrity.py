@@ -187,3 +187,18 @@ def test_incidental_adverb_not_sliced_as_verb_complement():
     )
     assert frame is not None
     assert not frame.endswith("rather")
+
+
+def test_groan_pron_subject_before_vb_preserves_you_and_gramexa_prep():
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Richard's jokes make you groan rather than laugh.",
+        "groan",
+        "groan",
+        "verb",
+        verb_form_tag="VB",
+        patient_ontology_slot="[situation/event, e.g. the sound]",
+        locked_sense={"gramexa": ["groan with"]},
+    )
+    assert frame == "... you ____ with"
+    assert "rather" not in frame
+    assert "the sound" not in frame

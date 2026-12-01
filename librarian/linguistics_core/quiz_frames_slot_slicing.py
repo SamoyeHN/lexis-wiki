@@ -179,6 +179,13 @@ class QuizFramesSlotSlicingMixin:
         "metal", "golden", "nuclear", "solar", "medical", "legal", "financial", "economic",
         "local", "national", "international", "public", "private", "ancient", "historical",
     })
+    _INCIDENTAL_VERB_ADVS = frozenset({
+        "next", "last", "this", "that", "every", "each", "all", "both",
+        "today", "yesterday", "tomorrow", "rather", "instead", "however",
+        "therefore", "too", "also", "either", "neither", "then", "still",
+        "already", "yet", "just", "even", "only", "almost", "quite",
+        "never", "always", "often", "sometimes",
+    })
 
     @classmethod
     def validate_cloze_slot_frame_roundtrip(
@@ -1283,6 +1290,7 @@ class QuizFramesSlotSlicingMixin:
                 if (
                     nxt_t.dep_ in ("prt", "advmod")
                     and nxt_t.is_alpha
+                    and nxt_t.text.lower() not in cls._INCIDENTAL_VERB_ADVS
                     and not ctx.is_forbidden(nxt_t.lemma_.lower())
                 ):
                     post_adv = f" {nxt_t.text.lower()}"
@@ -1321,7 +1329,11 @@ class QuizFramesSlotSlicingMixin:
                     _raw_p_aux = re.sub(r"\b(?:has|have)\b", "has/have", _raw_p_aux)
                     return f"... {ctx.patient_ontology_slot} {_raw_p_aux}____{post_adv}"
                 if subj_c.pos_ == "PRON":
-                    if ctx.patient_ontology_slot:
+                    if ctx.patient_ontology_slot and (
+                        is_tok_passive
+                        or ctx.verb_form_tag in ("VBD", "VBG", "VBN")
+                        or bool(xcomp_bridge or mid_aux)
+                    ):
                         _aux_norm = xcomp_bridge or mid_aux or ""
                         if is_tok_passive:
                             _aux_norm = _aux_norm or "was/were "
@@ -1367,13 +1379,7 @@ class QuizFramesSlotSlicingMixin:
             ctx.t_tok.i + 1 < len(ctx.doc)
             and ctx.doc[ctx.t_tok.i + 1].is_alpha
             and ctx.doc[ctx.t_tok.i + 1].pos_ in ("ADP", "PART", "ADV")
-            and ctx.doc[ctx.t_tok.i + 1].text.lower() not in (
-                "next", "last", "this", "that", "every", "each", "all", "both",
-                "today", "yesterday", "tomorrow", "rather", "instead", "however",
-                "therefore", "too", "also", "either", "neither", "then", "still",
-                "already", "yet", "just", "even", "only", "almost", "quite",
-                "never", "always", "often", "sometimes",
-            )
+            and ctx.doc[ctx.t_tok.i + 1].text.lower() not in cls._INCIDENTAL_VERB_ADVS
             and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i + 1].lemma_.lower())
         ):
             return f"... {left_aux}____ {ctx.doc[ctx.t_tok.i + 1].text.lower()}"
