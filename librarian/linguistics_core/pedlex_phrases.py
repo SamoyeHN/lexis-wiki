@@ -758,3 +758,205 @@ class PedlexPhrasesMixin:
             return True
         return "before" not in positions
 
+    _SLOT_FUNCTION_STOPWORDS = frozenset({
+        "a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "at",
+        "for", "with", "by", "from", "as", "into", "onto", "upon", "his",
+        "her", "their", "my", "your", "our", "its", "one", "some", "any",
+        "all", "both", "each", "every", "this", "that", "these", "those",
+        "be", "is", "are", "was", "were", "been", "being", "have", "has",
+        "had", "do", "does", "did", "no", "not", "so", "too", "very",
+        "january", "february", "march", "april", "may", "june", "july",
+        "august", "september", "october", "november", "december",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    })
+
+    @classmethod
+    def is_attested_phrase_slot(cls, slot_template: str, candidate: str) -> bool:
+        """Return True iff substituting `candidate` into `____` yields an attested `ldoce_phrase_index` key."""
+        if not slot_template or "____" not in slot_template or not candidate:
+            return False
+        hyp = re.sub(r"_{2,}", candidate.strip().lower(), slot_template.strip().lower(), count=1)
+        hyp = re.sub(r"\s+", " ", hyp).strip()
+        if not hyp:
+            return False
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        conn = cls._ldoce_conn
+        if not conn or not cls._ldoce_table_exists("ldoce_phrase_index"):
+            return False
+        try:
+            row = conn.execute(
+                "SELECT 1 FROM ldoce_phrase_index WHERE phrase_key = ? OR phrase_key LIKE ? LIMIT 1",
+                (hyp, f"{hyp} %"),
+            ).fetchone()
+            return row is not None
+        except Exception:
+            return False
+
+    @classmethod
+    def query_phrase_slot_peers(
+        cls,
+        slot_template: str,
+        target_word: str,
+        target_pos: Optional[str] = None,
+        *,
+        tiers: Tuple[str, ...] = ("phrase_row", "sense_unit", "phrasal_verb"),
+        host_word: Optional[str] = None,
+        max_slot_words: int = 1,
+        max_cefr: Optional[str] = None,
+        exclude_words: Optional[Set[str]] = None,
+        limit: int = 20,
+    ) -> List[str]:
+        """Unified `ldoce_phrase_index` slot-template peer query across single-word and MWU families.
+
+        Matches `slot_template` (containing a single `____`, e.g. `in ____`, `in ____ of`,
+        `give ____ to`, `at a ____`, `get ____`, `____ secret`) against `ldoce_phrase_index`,
+        filters by word-count/POS/CEFR ceiling, and ranks by LDOCE `core_level` & CEFR proximity.
+        """
+        if not slot_template or not re.search(r"_{2,}", slot_template):
+            return []
+        parts = re.split(r"_{2,}", slot_template.strip().lower(), maxsplit=2)
+        if len(parts) != 2:
+            return []
+        left_ctx = re.sub(r"\s+", " ", parts[0]).strip()
+        right_ctx = re.sub(r"\s+", " ", parts[1]).strip()
+        if not left_ctx and not right_ctx:
+            return []
+
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        conn = cls._ldoce_conn
+        if not conn or not cls._ldoce_table_exists("ldoce_phrase_index"):
+            return []
+
+        if left_ctx and right_ctx:
+            like_pat = f"{left_ctx} % {right_ctx}"
+        elif left_ctx:
+            like_pat = f"{left_ctx} %"
+        else:
+            like_pat = f"% {right_ctx}"
+
+        sql = "SELECT DISTINCT phrase_key FROM ldoce_phrase_index WHERE phrase_key LIKE ?"
+        params: List[Any] = [like_pat]
+        if tiers:
+            tier_ph = ",".join("?" for _ in tiers)
+            sql += f" AND tier IN ({tier_ph})"
+            params.extend(tiers)
+        if host_word:
+            sql += " AND host_word = ?"
+            params.append(host_word.strip().lower())
+
+        try:
+            rows = [r[0] for r in conn.execute(sql, params).fetchall() if r and r[0]]
+        except Exception:
+            return []
+
+        tw_low = (target_word or "").strip().lower()
+        ex_set = {w.strip().lower() for w in (exclude_words or set()) if w}
+        ex_set.add(tw_low)
+
+        cefr_order = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+        max_rank = cefr_order.get((max_cefr or "").strip().upper(), 6) if max_cefr else 6
+        t_cefr = cls.get_word_cefr(tw_low) if tw_low else None
+        t_rank = cefr_order.get((t_cefr or "").upper(), max_rank) if t_cefr else max_rank
+        norm_pos = (target_pos or "").strip().lower()
+        pos_map = {"n": "noun", "v": "verb", "a": "adjective", "adj": "adjective", "r": "adverb", "adv": "adverb"}
+        canon_pos = pos_map.get(norm_pos, norm_pos)
+        is_content_pos = canon_pos in ("noun", "verb", "adjective", "adverb")
+        tw_is_plural = canon_pos == "noun" and tw_low.endswith("s") and not tw_low.endswith(("ss", "us", "is", "ics"))
+
+        scored: List[Tuple[int, int, str]] = []
+        seen_cands: Set[str] = set()
+        for pk in rows:
+            if left_ctx and not pk.startswith(left_ctx + " "):
+                continue
+            if right_ctx and not pk.endswith(" " + right_ctx):
+                continue
+            start_idx = len(left_ctx) + 1 if left_ctx else 0
+            end_idx = len(pk) - len(right_ctx) - 1 if right_ctx else len(pk)
+            if end_idx <= start_idx:
+                continue
+            cand = pk[start_idx:end_idx].strip()
+            if not cand or cand in seen_cands or cand in ex_set:
+                continue
+            cand_toks = cand.split()
+            if not (1 <= len(cand_toks) <= max_slot_words):
+                continue
+            if not all(all(ch.isalpha() or ch == "-" for ch in t) and any(ch.isalpha() for ch in t) for t in cand_toks):
+                continue
+            if max_slot_words == 1 and is_content_pos and cand in cls._SLOT_FUNCTION_STOPWORDS:
+                continue
+            if max_slot_words == 1 and canon_pos == "noun" and not tw_is_plural and cand.endswith("s") and not cand.endswith(("ss", "us", "is", "ics")):
+                continue
+
+            core_lvl = 0
+            cand_rank = t_rank
+            if max_slot_words == 1:
+                ent = cls.get_ldoce_entry(cand)
+                if is_content_pos:
+                    if not ent:
+                        continue
+                    ent_poses = {str(ent.get("pos") or "").lower()} | {str(p).lower() for p in (ent.get("all_poses") or [])}
+                    if canon_pos not in ent_poses:
+                        continue
+                if ent:
+                    core_lvl = int(ent.get("core_level") or 0)
+                c_cefr = cls.get_word_cefr(cand)
+                if c_cefr:
+                    cand_rank = cefr_order.get(c_cefr.upper(), 4)
+                    if max_cefr and cand_rank > max_rank:
+                        continue
+                elif max_cefr and core_lvl < 2:
+                    continue
+
+            seen_cands.add(cand)
+            scored.append((core_lvl, abs(cand_rank - t_rank), cand))
+
+        scored.sort(key=lambda x: (-x[0], x[1], x[2]))
+        return [c for _, _, c in scored[:limit]]
+
+    @classmethod
+    def extract_bound_phrase_slot_template(
+        cls,
+        pattern_or_quote: Optional[str],
+        target_word: str,
+        canonical_pos: str,
+        anchor: Optional[str] = None,
+        anchor_type: Optional[str] = None,
+    ) -> Optional[str]:
+        """Detect a bound phrase-slot template (`in ____`, `in ____ of`, `give ____ to`, `at a ____`) for a single-word target."""
+        tw = (target_word or "").strip().lower()
+        if not tw or " " in tw:
+            return None
+        pos = (canonical_pos or "").strip().lower()
+        anc = (anchor or "").strip().lower()
+        text_low = re.sub(r"\s+", " ", str(pattern_or_quote or "").strip().lower())
+
+        # Family 7 (`Prep + ____ + Prep`) / Family 8 (`Verb + ____ + Prep`)
+        m_tri = re.search(
+            rf"\b(in|on|at|by|for|with|under|give|cast|shed|set|lose|pay|make|take|keep)\s+{re.escape(tw)}\s+(of|to|on|with|for|at|in)\b",
+            text_low,
+        )
+        if m_tri and pos == "noun":
+            return f"{m_tri.group(1)} ____ {m_tri.group(2)}"
+
+        # Idiom (`Prep + a/an/the + ____`)
+        m_art = re.search(
+            rf"\b(at|in|on|by|for|with|under)\s+(a|an|the)\s+{re.escape(tw)}\b",
+            text_low,
+        )
+        if m_art and pos == "noun":
+            cand_tpl = f"{m_art.group(1)} {m_art.group(2)} ____"
+            if cls.is_attested_phrase_slot(cand_tpl, tw):
+                return cand_tpl
+
+        # Family 9 (`Prep + bare ____`, e.g. `in advance`, `by accident`, `on purpose`)
+        if pos == "noun" and anchor_type == "prep" and anc in ("in", "on", "at", "by", "under", "for", "with"):
+            if not text_low or re.search(rf"\b{re.escape(anc)}\s+{re.escape(tw)}\b", text_low):
+                cand_tpl = f"{anc} ____"
+                if cls.is_attested_phrase_slot(cand_tpl, tw):
+                    return cand_tpl
+
+        return None
+
+

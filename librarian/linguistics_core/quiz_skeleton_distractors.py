@@ -173,7 +173,7 @@ class QuizSkeletonDistractorsMixin:
                         target_word=w_lower, pos=canonical_pos,
                         context_anchor=anchor, anchor_type=anchor_type,
                         target_count=8, exclude_words=excl_set,
-                        definition=it.get("definition"), quote=it.get("quote"),
+                        definition=it.get("definition"), quote=it.get("quote") or ctx.ldoce_pattern_example or ctx.best_pattern,
                         return_metadata=True,
                         passage_level=ctx.passage_cefr,
                     )
@@ -385,7 +385,7 @@ class QuizSkeletonDistractorsMixin:
                 target_count=3,
                 exclude_words=used_distractors,
                 definition=it.get("definition"),
-                quote=it.get("quote"),
+                quote=it.get("quote") or ctx.ldoce_pattern_example or best_pattern,
                 return_metadata=True,
                 passage_level=ctx.passage_cefr,
             )
@@ -596,7 +596,7 @@ class QuizSkeletonDistractorsMixin:
                             target_word=w_lower, pos=canonical_pos,
                             context_anchor=anchor, anchor_type=anchor_type,
                             target_count=8, exclude_words=excl_set,
-                            definition=it.get("definition"), quote=it.get("quote"),
+                            definition=it.get("definition"), quote=it.get("quote") or ctx.ldoce_pattern_example or ctx.best_pattern,
                             return_metadata=True
                         )
                         r_meta = r_meta or {}
@@ -858,7 +858,7 @@ class QuizSkeletonDistractorsMixin:
                 lookup_anchor,
                 locked_sense=locked_sense,
                 definition=it.get("definition"),
-                quote=it.get("quote"),
+                quote=it.get("quote") or ctx.ldoce_pattern_example or best_pattern,
                 pos=canonical_pos
             )
             pattern_anchor = anchor
@@ -875,7 +875,7 @@ class QuizSkeletonDistractorsMixin:
                 pos=canonical_pos,
                 distractors=dist_list,
                 definition=it.get("definition"),
-                quote=it.get("quote"),
+                quote=it.get("quote") or ctx.ldoce_pattern_example or best_pattern,
                 locked_sense=locked_sense
             )
             if ld_anchor and not (
@@ -930,14 +930,14 @@ class QuizSkeletonDistractorsMixin:
                 pos=canonical_pos,
                 distractors=dist_list,
                 definition=it.get("definition"),
-                quote=it.get("quote"),
+                quote=it.get("quote") or ctx.ldoce_pattern_example or best_pattern,
                 locked_sense=locked_sense
             )
             if alt_anchor and not cls._prep_anchor_sense_conflict(
                 final_target,
                 alt_anchor,
                 definition=it.get("definition"),
-                quote=it.get("quote"),
+                quote=it.get("quote") or ctx.ldoce_pattern_example or best_pattern,
                 canonical_pos=canonical_pos
             ):
                 anchor, anchor_type = alt_anchor, (alt_type or "collocation")

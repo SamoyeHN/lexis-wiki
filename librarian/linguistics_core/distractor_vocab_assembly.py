@@ -43,6 +43,7 @@ class DistractorVocabAssemblyMixin:
         pedlex_signpost = wsd_ctx["pedlex_signpost"]
         pedlex_units = wsd_ctx["pedlex_units"]
 
+        tier0_phrase_slot_peers = harvest_ctx.get("tier0_phrase_slot_peers", [])
         tier0_ldoce_thesaurus = harvest_ctx["tier0_ldoce_thesaurus"]
         tier0_oxford_topics = harvest_ctx.get("tier0_oxford_topics", [])
         tier0_orthographic_confusables = harvest_ctx.get("tier0_orthographic_confusables", [])
@@ -69,7 +70,7 @@ class DistractorVocabAssemblyMixin:
         # 3. Oxford Collision Clearance (Anti Double-Key Gate - Schemes 3 & 4)
         # Exempt candidates that have a verified syntactic slot clash with target's slot
         # or are anchor-discriminated Tier 0 PedLex Thesaurus peers from global_synonyms ban.
-        tier0_set = set(tier0_ldoce_thesaurus) | set(tier0_oxford_topics) | set(tier0_orthographic_confusables)
+        tier0_set = set(tier0_phrase_slot_peers) | set(tier0_ldoce_thesaurus) | set(tier0_oxford_topics) | set(tier0_orthographic_confusables)
         forbidden_words = {
             gw for gw in global_synonyms
             if gw not in tier0_set
@@ -255,14 +256,15 @@ class DistractorVocabAssemblyMixin:
                 continue
             if _is_informal_or_slang_distractor(cand):
                 continue
-            if wn_pos == "n" and not cls.is_noun_ontology_compatible(
-                clean_target, cand, target_synsets=target_synsets
-            ):
-                continue
-            if wn_pos == "v" and not cls.is_verb_ontology_compatible(
-                clean_target, cand, target_synsets=target_synsets
-            ):
-                continue
+            if cand not in tier0_phrase_slot_peers:
+                if wn_pos == "n" and not cls.is_noun_ontology_compatible(
+                    clean_target, cand, target_synsets=target_synsets
+                ):
+                    continue
+                if wn_pos == "v" and not cls.is_verb_ontology_compatible(
+                    clean_target, cand, target_synsets=target_synsets
+                ):
+                    continue
             has_cand_clash, cand_clash_r = cls.evaluate_syntactic_slot_clash(
                 clean_target, cand, anchor=context_anchor, anchor_type=anchor_type, pos=pos, quote=quote
             )
@@ -352,6 +354,8 @@ class DistractorVocabAssemblyMixin:
                     distractor_metadata[cand] = "countability_contrast_countable"
                 elif wn_pos == "n" and target_strictly_countable and cls._is_primarily_uncountable_noun(cand):
                     distractor_metadata[cand] = "countability_contrast_uncountable"
+                elif cand in tier0_phrase_slot_peers:
+                    distractor_metadata[cand] = "phrase_slot_peer"
                 elif cand in tier0_ldoce_thesaurus:
                     distractor_metadata[cand] = "ldoce_thesaurus"
                 elif cand in tier0_oxford_topics:

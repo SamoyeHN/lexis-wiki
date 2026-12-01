@@ -66,6 +66,7 @@ class DistractorVocabHarvestMixin:
         _is_aligned_noun_coord = lambda cand_lem, sis_syn=None, hyper_syn=None: True
 
         # PedLex 6th Edition Thesaurus, Grammar Box Comparison Peers & Activator Integration (Tier 0: Primary Pedagogical Lexical Source)
+        tier0_phrase_slot_peers: List[str] = []
         tier0_ldoce_thesaurus: List[str] = []
         tier0_oxford_topics: List[str] = []
         tier0_orthographic_confusables: List[str] = []
@@ -346,11 +347,63 @@ class DistractorVocabHarvestMixin:
                     if len(tier0_ldoce_thesaurus) >= target_count * 2:
                         break
 
+        # Tier 2.8 (Unified Bound-Phrase Slot-Template Track via ldoce_phrase_index):
+        # For single-word targets inside bound phrase slots (`in ____`, `in ____ of`, `give ____ to`, `at a ____`),
+        # harvest attested slot-filling peers ahead of free-word Oxford Topics & orthographic confusables.
+        t_cefr = cls._lexicon_profile(clean_target)[2] or "B1"
+        target_ceiling = cls.cefr_ceiling(t_cefr, "support")
+        _eff_passage = (cls.get_current_passage_cefr() or "").strip().upper()
+        _slot_ceiling = cls.cefr_ceiling(_eff_passage, "support") if _eff_passage else target_ceiling
+        if cls.CEFR_ORDER.get(target_ceiling, 6) < cls.CEFR_ORDER.get(_slot_ceiling, 6):
+            _slot_ceiling = target_ceiling
+        _canon_pos_slot = {"n": "noun", "v": "verb", "a": "adj", "r": "adv"}.get(wn_pos, str(pos or "").lower())
+        _slot_tpl = cls.extract_bound_phrase_slot_template(
+            quote,
+            clean_target,
+            _canon_pos_slot,
+            anchor=context_anchor,
+            anchor_type=anchor_type,
+        )
+        if _slot_tpl and len(tier0_phrase_slot_peers) < target_count * 2:
+            slot_peers = cls.query_phrase_slot_peers(
+                _slot_tpl,
+                clean_target,
+                pos or wn_pos,
+                max_cefr=_slot_ceiling,
+                exclude_words=seen | global_synonyms,
+                limit=40,
+            )
+            for sp_cand in slot_peers:
+                if (
+                    not sp_cand
+                    or not sp_cand.isalpha()
+                    or sp_cand == clean_target
+                    or sp_cand in seen
+                    or sp_cand in global_synonyms
+                    or not cls.is_exact_pedlex_headword(sp_cand)
+                    or not _pos_ok(sp_cand)
+                    or not cls.is_cefr_compliant_distractor(sp_cand, clean_target)
+                    or _is_informal_or_slang_distractor(sp_cand)
+                    or cls.are_same_word_family(sp_cand, clean_target)
+                ):
+                    continue
+                if cls.double_key_collision(
+                    clean_target,
+                    sp_cand,
+                    anchor=context_anchor,
+                    anchor_type=anchor_type,
+                    pos=pos,
+                    quote=quote,
+                )[0]:
+                    continue
+                seen.add(sp_cand)
+                tier0_phrase_slot_peers.append(sp_cand)
+                if len(tier0_phrase_slot_peers) >= target_count * 2:
+                    break
+
         # Tier 3 (Universal Thematic Co-hyponym Track): OALD 10 Oxford Topics + Discriminative Cue Gate
         # Unlocked across all CEFR levels (A1 through C2). Gated by target ceiling rank and physical CEFR floor.
-        if len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) < target_count * 2:
-            t_cefr = cls._lexicon_profile(clean_target)[2] or "B1"
-            target_ceiling = cls.cefr_ceiling(t_cefr, "support")
+        if len(tier0_phrase_slot_peers) + len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) < target_count * 2:
             has_discriminative_cue = bool(context_anchor) or bool(quote and len(quote.split()) >= 5)
             if has_discriminative_cue:
                 topic_peers = cls.get_oxford_topic_peers(
@@ -386,6 +439,16 @@ class DistractorVocabHarvestMixin:
                         clean_target, peer, target_synsets=target_synsets
                     ):
                         continue
+                    if wn_pos == "v" and anchor_type != "prep":
+                        _t_ent_v = cls.get_ldoce_entry(clean_target) or {}
+                        _t_s0 = ((_t_ent_v.get("senses") or [{}])[0]).get("grammar") or ""
+                        _t_trans_only = "transitive" in _t_s0.lower() and "intransitive" not in _t_s0.lower()
+                        if anchor_type == "object" or _t_trans_only:
+                            _p_ent_v = cls.get_ldoce_entry(peer) or {}
+                            _p_s0 = ((_p_ent_v.get("senses") or [{}])[0]).get("grammar") or ""
+                            _p_s0_low = _p_s0.lower()
+                            if "intransitive" in _p_s0_low and "transitive" not in _p_s0_low.replace("intransitive", ""):
+                                continue
                     if cls.double_key_collision(
                         clean_target,
                         peer,
@@ -397,7 +460,7 @@ class DistractorVocabHarvestMixin:
                         continue
                     seen.add(peer)
                     tier0_oxford_topics.append(peer)
-                    if len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) >= target_count * 2:
+                    if len(tier0_phrase_slot_peers) + len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) >= target_count * 2:
                         break
 
         # Tier 3a (Open-Slot Orthographic/Morphological Confusables Track):
@@ -405,7 +468,7 @@ class DistractorVocabHarvestMixin:
         # same-POS, ontology-compatible orthographic/suffix confusables (e.g. freedom -> wisdom, kingdom;
         # preserve -> reserve, deserve, observe; attention -> intention, invention).
         _clean_prep_anc = (context_anchor or "").strip().lower()
-        if len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) < target_count * 2 and not (
+        if len(tier0_phrase_slot_peers) + len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) < target_count * 2 and not (
             anchor_type == "prep" and _clean_prep_anc not in ("", "of", "in")
         ):
             conf_peers = cls.get_orthographic_confusables(
@@ -1580,7 +1643,7 @@ class DistractorVocabHarvestMixin:
                 tier3_coordinates.sort(key=_coord_sort_key)
 
         # Candidate prioritization: PedLex Thesaurus & Activators are primary (Tier 0); WordNet is secondary/fallback
-        tier0_combined = tier0_ldoce_thesaurus + tier0_oxford_topics + tier0_orthographic_confusables
+        tier0_combined = tier0_phrase_slot_peers + tier0_ldoce_thesaurus + tier0_oxford_topics + tier0_orthographic_confusables
         if wn_pos == "v":
             antonym_candidates = [
                 ant for ant in sense_antonyms
@@ -1622,6 +1685,7 @@ class DistractorVocabHarvestMixin:
             candidates = tier0_combined + tier1_synonyms + tier2_hyponyms + tier3_coordinates
 
         return {
+            "tier0_phrase_slot_peers": tier0_phrase_slot_peers,
             "tier0_ldoce_thesaurus": tier0_ldoce_thesaurus,
             "tier0_oxford_topics": tier0_oxford_topics,
             "tier0_orthographic_confusables": tier0_orthographic_confusables,
