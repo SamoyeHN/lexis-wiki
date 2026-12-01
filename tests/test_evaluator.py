@@ -912,7 +912,7 @@ class TestBlueprintConcordanceGates(unittest.TestCase):
     def test_vocabulary_quiz_prompt_restores_the_copying_guard(self):
         prompt_path = Path(__file__).resolve().parent.parent / "librarian" / "prompts" / "vocabulary_quiz.md"
         text = prompt_path.read_text(encoding="utf-8")
-        self.assertIn("Execute `Required Stem Frame`", text)
+        self.assertIn("NO COPYING INPUT EXAMPLES", text)
         self.assertIn("NO DISTRACTOR SELF-DEFINITION", text)
         self.assertIn("Declared Inflection Is Binding", text)
 

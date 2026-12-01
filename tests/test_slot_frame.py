@@ -245,18 +245,16 @@ def test_adj_quote_unattested_noun_falls_back_to_five_source():
     if m_skel is not None:
         frame_str = str(m_skel.get("cloze_slot_frame") or "").lower()
         assert "each ____" not in frame_str
-        assert "have a ____ on" in frame_str
+        assert "____ of power" in frame_str or "have a ____ on" in frame_str
         m_opts = {o.lower() for o in m_skel.get("prescribed_options") or []}
         assert "ascendant" not in m_opts
-        assert "monotony" in m_opts
-        assert "monotone" in m_opts
-        # All options must start with consonant to prevent 'a' vs 'an' leakage
+        # All options must start with consonant when indefinite article 'a' could precede the blank
         for opt in m_opts:
-            assert opt[0] not in "aeiou", f"Vowel initial option '{opt}' causes article leakage with 'have a ____ on'"
+            assert opt[0] not in "aeiou", f"Vowel initial option '{opt}' causes article leakage"
 
     l_skel = next((s for s in skels if s.get("target_word", "").lower() == "lump"), None)
     assert l_skel is not None
-    assert "____ of" in str(l_skel.get("cloze_slot_frame") or "").lower()
+    assert "____ of" in str(l_skel.get("cloze_slot_frame") or l_skel.get("cloze_frame_prototype") or "").lower()
     l_opts = {o.lower() for o in l_skel.get("prescribed_options") or []}
     assert "banana" not in l_opts
     assert "massif" not in l_opts

@@ -82,15 +82,10 @@ class QuizFramesSlotSlicingMixin:
                             return "the" if has_mixed_vc_initials else "a"
                         return "each" if has_mixed_vc_initials else "a"
                 elif has_mixed_vc_initials and d_l in ("a", "an"):
-                    return "each" if (has_uncountable_contrast_foil and not is_singular_only_noun) else "the"
+                    return "each" if (has_uncountable_contrast_foil and not is_singular_only_noun) else "a(n)"
             elif canonical_pos == "adj":
                 if has_mixed_vc_initials and d_l in ("a", "an"):
-                    is_non_gradable = (
-                        is_attributive_only_adj
-                        or bw_low in cls._NON_GRADABLE_ADJS
-                        or ft_low in cls._NON_GRADABLE_ADJS
-                    )
-                    return "the" if is_non_gradable else "a very"
+                    return "a(n)"
             return d_l
 
         def _tok_surface(t) -> str:
@@ -641,6 +636,13 @@ class QuizFramesSlotSlicingMixin:
                     raw_cop = eff_head.head.text.lower()
                     cop_word = _cop_contraction_map.get(raw_cop, raw_cop)
                     gov_v = eff_head.head
+                    _gov_auxs = sorted(
+                        [c for c in gov_v.children if c.dep_ in ("aux", "auxpass") and c.i < gov_v.i],
+                        key=lambda c: c.i,
+                    )
+                    if _gov_auxs:
+                        _aux_str = " ".join(_cop_contraction_map.get(a.text.lower(), a.text.lower()) for a in _gov_auxs)
+                        cop_word = f"{_aux_str} {cop_word}"
                 else:
                     for c in list(eff_head.children) + list(t_tok.children):
                         if c.dep_ in ("cop", "aux", "auxpass") and c.i < t_start_i:
@@ -809,6 +811,11 @@ class QuizFramesSlotSlicingMixin:
                     and not _is_forbidden(prev_t.lemma_.lower())
                 ):
                     left_aux = f"{doc[t_tok.i - 2].text.lower()} {prev_t.text.lower()} "
+                elif (
+                    verb_form_tag in ("VB", None)
+                    and prev_t.text.lower() in ("to", "will", "would", "could", "can", "might", "may", "should", "must")
+                ):
+                    left_aux = prev_t.text.lower() + " "
 
             # Intransitive / Ergative Inchoative / Passive verb flag
             is_tok_passive = (
@@ -1229,6 +1236,40 @@ class QuizFramesSlotSlicingMixin:
                         return f"... {v_phrase} {np_mid}____ {inf_tail}"
 
                 return f"... {d_shell + ' ' if d_shell else ''}____ {inf_tail}"
+
+            # 4.0b Object-complement noun (`found [something] a(n) ____`, `consider [someone] a ____`)
+            if t_tok.dep_ in ("oprd", "appos") and t_tok.head:
+                _oc_v_head = None
+                _oc_obj_tok = None
+                if t_tok.head.pos_ == "VERB" and t_tok.head.i < t_tok.i:
+                    _oc_v_head = t_tok.head
+                    _oc_obj_tok = next((c for c in _oc_v_head.children if c.dep_ in ("dobj", "obj") and _oc_v_head.i < c.i < t_tok.i), None)
+                elif t_tok.head.dep_ in ("dobj", "obj") and t_tok.head.head and t_tok.head.head.pos_ == "VERB" and t_tok.head.head.i < t_tok.i:
+                    _oc_obj_tok = t_tok.head
+                    _oc_v_head = t_tok.head.head
+                if _oc_v_head is not None and _oc_obj_tok is not None:
+                    v_lem = _oc_v_head.lemma_.lower()
+                    if not _is_forbidden(v_lem):
+                        prt_tok = next((c.text.lower() for c in _oc_v_head.children if c.dep_ == "prt" and c.i < t_tok.i), "")
+                        v_surface = _oc_v_head.text.lower() if _oc_v_head.tag_ in ("VBD", "VBN", "VB", "VBP") else v_lem
+                        v_phrase = f"{v_surface} {prt_tok}".strip()
+                        is_human_obj = (
+                            _oc_obj_tok.text.lower() in ("someone", "somebody", "sb", "her", "him", "them", "us", "me")
+                            or _oc_obj_tok.ent_type_ == "PERSON"
+                            or _oc_obj_tok.lemma_.lower() in {
+                                "person", "people", "man", "men", "woman", "women", "child", "children",
+                                "student", "teacher", "worker", "employee", "colleague", "friend",
+                            }
+                        )
+                        obj_slot = "[someone]" if is_human_obj else "[something]"
+                        if amod_txt:
+                            np_mid_str = f"{det_for_amod} {amod_txt}".strip()
+                            np_mid = f"{np_mid_str} " if np_mid_str else ""
+                        else:
+                            np_mid = f"{det_str} " if det_str else ""
+                        if prep_after is not None:
+                            return f"... {v_phrase} {obj_slot} {np_mid}____ {prep_after.text.lower()}{_pobj_phrase(prep_after)}"
+                        return f"... {v_phrase} {obj_slot} {np_mid}____"
 
             # 4a. Direct object of a lexical or support verb (`take out a ____`, `make a large ____ to`, `take a ten-minute ____`)
             _SUPPORT_VERBS_NOUN = {

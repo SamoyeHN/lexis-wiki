@@ -1269,7 +1269,7 @@ class QuizPatternsMixin:
                 if 6 <= n_words <= 22:
                     sc += 15
 
-                # Upstream Clean Example Hygiene: down-rank conversational openers, spaced-hyphen artifacts, and localized proper nouns
+                # Upstream Clean Example Hygiene: down-rank conversational openers and spaced-hyphen artifacts
                 if re.match(
                     r"^(?:anyway|well|oh|hey|look|listen|yeah|yes|no|sure|okay|ok|you know|i mean|by the way)\b\s*,",
                     ex_clean,
@@ -1278,20 +1278,6 @@ class QuizPatternsMixin:
                     sc -= 35
                 if re.search(r"\b[a-z]+\s+-\s+[a-z]+\b", ex_clean, re.IGNORECASE):
                     sc -= 12
-                _n_geo_org = 0
-                _n_person = 0
-                for _ent in getattr(doc, "ents", ()):
-                    _ent_low = _ent.text.strip().lower()
-                    if _ent_low in (ft_low, bw_low):
-                        continue
-                    if _ent.label_ in ("GPE", "ORG", "NORP"):
-                        _n_geo_org += 1
-                    elif _ent.label_ == "PERSON":
-                        _n_person += 1
-                if _n_geo_org:
-                    sc -= min(45, 18 * _n_geo_org)
-                if _n_person:
-                    sc -= min(16, 8 * _n_person)
 
                 # Find target token (or hyphenated compound span) in `doc`
                 t_start_i, t_end_i, t_tok = (None, None, None)

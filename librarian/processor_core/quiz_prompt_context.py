@@ -14,7 +14,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from ..linguistics import LinguisticEngine
 
@@ -32,104 +32,6 @@ class QuizPromptContext:
     vocab_sense_map: Dict[str, str] = dataclasses.field(default_factory=dict)
     has_prescribed_options: bool = False
     blueprint_specs: List[Dict[str, Any]] = dataclasses.field(default_factory=list)
-
-
-def _deanchor_complete_stem_frame(
-    frame_str: str,
-    cefr_level: Optional[str] = None,
-) -> Tuple[str, Optional[str]]:
-    """De-anchor complete sentence frames from localized entities/openers and emit expansion triggers.
-
-    Preserves the exact syntactic skeleton around `____`, strips conversational discourse openers,
-    masks non-adjacent GPE/ORG/NORP entities and bare historical years into `[...]` slot placeholders
-    so small LLMs cannot lazily copy localized proper nouns, and emits a CEFR context-expansion
-    trigger for short complete stems at B2–C2.
-    """
-    if not frame_str:
-        return frame_str, None
-
-    cleaned = frame_str.strip()
-    is_complete_sentence = (
-        not cleaned.startswith("...")
-        and bool(re.search(r"[.?!]$", cleaned))
-        and len(re.findall(r"_{2,}", cleaned)) == 1
-    )
-    if not is_complete_sentence:
-        return frame_str, None
-
-    # 1. Strip leading spoken discourse opener (e.g. "Anyway, we're here..." -> "We're here...")
-    opener_match = re.match(
-        r"^(?:anyway|well|oh|hey|look|listen|yeah|yes|no|sure|okay|ok|actually|by the way)\s*,\s*",
-        cleaned,
-        flags=re.IGNORECASE,
-    )
-    if opener_match:
-        cleaned = cleaned[opener_match.end():].lstrip()
-        if cleaned:
-            cleaned = cleaned[0].upper() + cleaned[1:]
-
-    orig_alpha_count = len(re.findall(r"[A-Za-z]+", cleaned))
-
-    # 2. Mask non-adjacent GPE/ORG/NORP entities and bare historical years
-    probe_text = re.sub(r"_{2,}", "TARGETSLOT", cleaned, count=1)
-    replacements: List[Tuple[int, int, str]] = []
-
-    nlp = LinguisticEngine.get_spacy()
-    if nlp is not None:
-        doc = nlp(probe_text)
-        target_i = next((t.i for t in doc if t.text == "TARGETSLOT"), None)
-        for ent in getattr(doc, "ents", ()):
-            if target_i is not None and ent.start <= target_i < ent.end:
-                continue
-            if ent.label_ not in ("GPE", "ORG", "NORP"):
-                continue
-            ent_txt = ent.text.strip()
-            ent_low = ent_txt.lower()
-            has_the = ent_low.startswith("the ")
-            has_poss = ent_low.endswith("'s") or ent_low.endswith("’s")
-            if ent.label_ == "GPE":
-                core = "the country" if has_the else "a neighboring country"
-            elif ent.label_ == "ORG":
-                core = "the organization" if has_the else "an organization"
-            else:
-                core = "the group" if has_the else "a group"
-            if ent.start_char == 0:
-                core = core[0].upper() + core[1:]
-            repl = f"{core}'s" if has_poss else core
-            replacements.append((ent.start_char, ent.end_char, repl))
-
-    # Mask bare 4-digit historical years preceded by 'in ' (e.g. "in 1870" -> "in that era")
-    for m_year in re.finditer(r"\bin\s+(1[5-9]\d{2}|20[0-2]\d)\b", probe_text):
-        y_start, y_end = m_year.start(1), m_year.end(1)
-        if any(not (y_end <= r_s or y_start >= r_e) for r_s, r_e, _ in replacements):
-            continue
-        replacements.append((y_start, y_end, "that era"))
-
-    if replacements:
-        # Deduplicate/sort non-overlapping spans and apply in reverse offset order
-        replacements.sort(key=lambda x: (x[0], x[1]))
-        non_overlapping: List[Tuple[int, int, str]] = []
-        last_end = -1
-        for r_s, r_e, r_txt in replacements:
-            if r_s >= last_end:
-                non_overlapping.append((r_s, r_e, r_txt))
-                last_end = r_e
-        chars = probe_text
-        for r_s, r_e, r_txt in reversed(non_overlapping):
-            chars = chars[:r_s] + r_txt + chars[r_e:]
-        cleaned = chars.replace("TARGETSLOT", "____")
-
-    # 3. Trigger-driven context expansion for short complete stems at B2–C2
-    cefr_up = str(cefr_level or "B2").strip().upper()
-    expansion_note: Optional[str] = None
-    if cefr_up in ("B2", "C1", "C2") and orig_alpha_count <= 9:
-        expansion_note = (
-            f"CEFR {cefr_up} Context Expansion: preserve the core syntactic slot around '____', "
-            f"and expand the sentence with a concise {cefr_up}-level causal, contrastive, or "
-            f"situational clause that uniquely rules out all three distractors."
-        )
-
-    return cleaned, expansion_note
 
 
 def _build_vocabulary_context(
@@ -161,39 +63,7 @@ def _build_vocabulary_context(
         if tw_key and s.get("definition"):
             ctx.vocab_sense_map[tw_key] = f"({s.get('part_of_speech', '')}) {s['definition']}".strip()
         prescribed_opts = s.get("prescribed_options", [])
-        raw_frame_str = None
-        proto_frame = s.get("cloze_frame_prototype")
-        if proto_frame:
-            proto_clean = proto_frame.strip()
-            # Clean punctuation spacing and contractions
-            proto_clean = re.sub(r"\s+([.,!?;:\'])", r"\1", proto_clean)
-            proto_clean = re.sub(r"(\w)\s+'\s*s\b", r"\1's", proto_clean)
-            proto_clean = re.sub(r"(\w)\s+n\s*'\s*t\b", r"\1n't", proto_clean)
-            proto_clean = re.sub(r"\(\s+", "(", proto_clean)
-            proto_clean = re.sub(r"\s+\)", ")", proto_clean)
-            proto_clean = re.sub(r'\"\s+', '"', proto_clean)
-            proto_clean = re.sub(r'\s+\"', '"', proto_clean)
-            proto_clean = re.sub(r"\s+", " ", proto_clean).strip()
-
-            # Check for vowel-consonant initial agreement with a/an
-            if prescribed_opts and re.search(r"\b(?:a|an)\s+_{2,}\b", proto_clean, flags=re.IGNORECASE):
-                initials = {str(opt).strip()[:1].lower() for opt in prescribed_opts if str(opt).strip()}
-                has_vowel_init = any(init in 'aeiou' for init in initials)
-                has_cons_init = any(init.isalpha() and init not in 'aeiou' for init in initials)
-                if has_vowel_init and has_cons_init:
-                    proto_clean = re.sub(r"\b(?:a|an)\s+(_{2,}\b)", r"a(n) \1", proto_clean, flags=re.IGNORECASE)
-
-            # Check verbal inflection concordance
-            v_tag = s.get("verb_form_tag")
-            pos_tag = str(s.get("part_of_speech") or "").lower()
-            is_base_verb = pos_tag == "verb" and v_tag in ("VB", None) and (s.get("inflection") or "base form") == "base form"
-            has_passive_aux = bool(re.search(r"\b(?:is|are|was|were|been|being)\s+_{2,}\b", proto_clean, re.IGNORECASE))
-
-            if not (is_base_verb and has_passive_aux) and len(re.findall(r"_{2,}", proto_clean)) == 1:
-                raw_frame_str = proto_clean
-
-        if not raw_frame_str:
-            raw_frame_str = s.get("cloze_slot_frame")
+        raw_frame_str = s.get("cloze_slot_frame")
         if not raw_frame_str and s.get("best_pattern"):
             pat = str(s["best_pattern"]).strip()
             if tw_key and re.search(rf"\b{re.escape(tw_key)}\b", pat, flags=re.IGNORECASE):
@@ -207,7 +77,6 @@ def _build_vocabulary_context(
         if not raw_frame_str:
             raw_frame_str = "... ____ ..."
         frame_str, surface_notes = processor._render_llm_surface_frame(raw_frame_str, s)
-        frame_str, expansion_note = _deanchor_complete_stem_frame(frame_str, cefr_level=unit_cefr)
 
         # Pipeline Exit Invariant: Ensure target word or base headword NEVER leaks into Required Stem Frame outside '____'
         tw_val = str(s.get("target_word") or "").strip().lower()
@@ -269,8 +138,6 @@ def _build_vocabulary_context(
                 f"include an explicit causal or result clue that strictly rules out '{ant_opts[0]}'."
             )
             extra_note = f"{extra_note} {pol_note}".strip() if extra_note else pol_note
-        elif expansion_note and "Polarity Lock:" not in (extra_note or ""):
-            extra_note = f"{extra_note} {expansion_note}".strip() if extra_note else expansion_note
         note_line = f"\n- 🎯 Slot / Grammar Note: {extra_note}" if extra_note else ""
         skeleton_bullets.append(
             f"### Item {idx} ###\n"
