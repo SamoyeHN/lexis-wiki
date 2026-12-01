@@ -138,6 +138,7 @@ wiki/<UnitName>/
 - [docs/esp-trade-logistics-roadmap-and-validation.md](docs/esp-trade-logistics-roadmap-and-validation.md): Technical roadmap, corpus collection checklist, and 6-stage model validation specification for foreign trade and logistics specialized English (ESP).
 - [docs/cli.md](docs/cli.md): CLI commands, compilation flags, and dashboard workflows.
 - [docs/language-activator-and-valency-distractor-methodology.md](docs/language-activator-and-valency-distractor-methodology.md): Technical specification and SLA rationale for the `pedlex.db` 3-pillar SSOT distractor architecture (LDOCE `Language Activator`, `oxford_thesaurus`, and OALD 10 `Oxford Topics` for A1–B1), one-time offline LLOCE `syntax_codes` enrichment, Dual-Construct Valency Gate, in-place collocation WSD alignment, and the 2,897-item Exam2900 benchmark.
+- [docs/cloze-slot-slicing-and-anti-copy-lessons.md](docs/cloze-slot-slicing-and-anti-copy-lessons.md): Chronological record of failed full-sentence Copy-Bias experiments (`859c4df`, `c57e7a5`, `578c5a5`), historical determiner hacks, the validated minimal syntactic slot-frame baseline (`af8c4af`), and the 3-principle roadmap (Pattern-First, X-bar Minimal Projection, Round-Trip Plug-Back Gate) for cutting minimal yet unbreakable frames.
 
 ### 6.2 Project Roadmap
 - [x] **100% Deterministic Extraction & Neuro-Symbolic WSD**: Pure symbolic Top-$K$ + 1-token LLM arbitration.
