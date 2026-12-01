@@ -64,9 +64,9 @@ class _SlotSlicingContext:
                 if d_l in ("a", "an", "the"):
                     if self.is_singular_only_noun:
                         return "the" if self.has_mixed_vc_initials else "a"
-                    return "each" if self.has_mixed_vc_initials else "a"
+                    return "a(n)" if self.has_mixed_vc_initials else "a"
             elif self.has_mixed_vc_initials and d_l in ("a", "an"):
-                return "each" if (self.has_uncountable_contrast_foil and not self.is_singular_only_noun) else "a(n)"
+                return "a(n)"
         elif self.canonical_pos == "adj":
             if self.has_mixed_vc_initials and d_l in ("a", "an"):
                 return "a(n)"
@@ -1440,7 +1440,7 @@ class QuizFramesSlotSlicingMixin:
             if prev_det_i >= 0 and ctx.doc[prev_det_i].text.lower() in ("a", "an", "the", "each", "every", "his", "her", "their", "its", "our", "my", "your", "no"):
                 det_tok = ctx.doc[prev_det_i]
         default_noun_det = (
-            ("several" if ctx.is_plural_noun else ("the" if (ctx.has_mixed_vc_initials and ctx.is_singular_only_noun) else ("each" if ctx.has_mixed_vc_initials else "a")))
+            ("several" if ctx.is_plural_noun else ("the" if (ctx.has_mixed_vc_initials and ctx.is_singular_only_noun) else ("a(n)" if ctx.has_mixed_vc_initials else "a")))
             if ctx.has_uncountable_contrast_foil
             else ("a" if ctx.is_target_strictly_countable and not ctx.is_plural_noun and not ctx.has_mixed_vc_initials else ("the" if not ctx.is_pure_uncountable_target else ""))
         )

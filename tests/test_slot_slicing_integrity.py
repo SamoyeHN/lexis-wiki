@@ -202,3 +202,16 @@ def test_groan_pron_subject_before_vb_preserves_you_and_gramexa_prep():
     assert frame == "... you ____ with"
     assert "rather" not in frame
     assert "the sound" not in frame
+
+
+def test_uncountable_contrast_uses_neutral_article_not_each():
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "They tried to agree an agenda for the meeting.",
+        "agenda",
+        "agenda",
+        "noun",
+        has_mixed_vc_initials=True,
+        has_uncountable_contrast_foil=True,
+    )
+    assert frame == "... agree a(n) ____ for the meeting"
+    assert "each ____" not in frame

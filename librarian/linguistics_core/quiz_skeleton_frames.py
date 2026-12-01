@@ -912,7 +912,7 @@ class QuizSkeletonFramesMixin:
                     det_fb = "" if is_pure_uncountable_target else "the "
                     cloze_slot_frame = f"... {det_fb}____ {anchor}"
                 else:
-                    det_fb = "their" if is_pure_uncountable_target else ("each" if has_uncountable_contrast_foil and not is_plural_noun else "the")
+                    det_fb = "their" if is_pure_uncountable_target else ("a(n)" if has_uncountable_contrast_foil and not is_plural_noun else "the")
                     cloze_slot_frame = f"... {det_fb} ____"
             elif canonical_pos == "adv":
                 if anchor_type == "discourse":
@@ -1049,7 +1049,7 @@ class QuizSkeletonFramesMixin:
                 or bool(re.search(r"\b(?:have|has|had|hold|holds|held|gain|gained|take|took|make|made)\s+(?:a|an|each)\s+_{2,}\b", cloze_slot_frame, flags=re.IGNORECASE))
             )
             if has_uncountable_contrast_foil and not is_plural_noun and not is_fixed_singular_idiom:
-                cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "each ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
+                cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "a(n) ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
             elif is_fixed_singular_idiom and re.search(r"\b(?:a|an|each)\s+_{2,}\b", cloze_slot_frame, flags=re.IGNORECASE):
                 cloze_slot_frame = re.sub(r"\b(?:a|an|each)\s+_{2,}\b", "the ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
             elif canonical_pos in ("adj", "noun"):
@@ -1235,7 +1235,7 @@ class QuizSkeletonFramesMixin:
             else:
                 stem_core += (
                     " (Countability contrast active against uncountable distractor: precede '____' with a singular countable determiner "
-                    "like 'each ____', 'every ____', or 'a single ____' — NEVER use 'the', 'some', 'any', or a bare noun before '____')."
+                    "like 'a(n) ____' or 'a single ____' — NEVER use 'the', 'some', 'any', or a bare noun before '____')."
                 )
         elif is_pure_uncountable_target and not _blank_after_prep:
             stem_core += (
