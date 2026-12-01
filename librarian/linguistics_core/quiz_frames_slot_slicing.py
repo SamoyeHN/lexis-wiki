@@ -34,6 +34,7 @@ class _SlotSlicingContext:
     verb_form_tag: Optional[str]
     forbidden_words: Optional[Set[str]]
     patient_ontology_slot: Optional[str]
+    locked_sense: Optional[Dict[str, Any]] = None
     t_start_i: Optional[int] = None
     t_end_i: Optional[int] = None
     t_tok: Any = None
@@ -238,6 +239,59 @@ class QuizFramesSlotSlicingMixin:
         return len(reasons) == 0, reasons
 
     @classmethod
+    def _extract_verb_gramexa_valency(
+        cls,
+        locked_sense: Optional[Dict[str, Any]],
+        base_word: str,
+    ) -> Dict[str, Any]:
+        """Extract attested verb valency constraints (`to_inf`, `gerund`, `bound_preps`) from `locked_sense` `gramexa`."""
+        result: Dict[str, Any] = {
+            "takes_to_inf": False,
+            "takes_gerund": False,
+            "bound_preps": [],
+        }
+        if not locked_sense or not base_word:
+            return result
+        bw = base_word.strip().lower()
+        if not bw:
+            return result
+        v_forms = {bw} | set(cls.inflected_forms(bw))
+        v_alt = "|".join(re.escape(f) for f in sorted(v_forms, key=len, reverse=True))
+        prep_alt = (
+            "against|with|for|from|into|to|in|on|of|at|about|over|by|upon|towards|as"
+        )
+        raw_pats: List[str] = []
+        for g in (locked_sense.get("gramexa") or []):
+            p = g.get("pattern") if isinstance(g, dict) else str(g)
+            if p:
+                raw_pats.append(str(p).strip())
+        for p in (locked_sense.get("patterns") or []):
+            if p:
+                raw_pats.append(str(p).strip())
+
+        seen_preps: Set[str] = set()
+        for pat in raw_pats:
+            p_low = re.sub(r"\s+", " ", pat.lower()).strip()
+            if not re.search(rf"\b(?:{v_alt})\b", p_low):
+                continue
+            # Exclude nominal/support-verb occurrences (e.g. "make a pledge", "the struggle")
+            if re.search(rf"\b(?:a|an|the|my|your|his|her|their|our|its|make|made|take|took|give|gave)\s+(?:{v_alt})\b", p_low):
+                continue
+            if re.search(rf"\b(?:{v_alt})\s+(?:(?:sb|somebody|someone|sth|something|sb/sth)\s+)?to\s+do\b", p_low):
+                result["takes_to_inf"] = True
+            if re.search(rf"\b(?:{v_alt})\s+(?:\(doing\)|doing\b)", p_low):
+                result["takes_gerund"] = True
+            for m_p in re.finditer(
+                rf"\b(?:{v_alt})\s+(?:(?:sb|somebody|someone|sth|something|sb/sth)\s+)?({prep_alt})\b(?!\s+do\b)",
+                p_low,
+            ):
+                pr = m_p.group(1)
+                if pr not in seen_preps:
+                    seen_preps.add(pr)
+                    result["bound_preps"].append(pr)
+        return result
+
+    @classmethod
     def derive_cloze_slot_frame_from_example(
         cls,
         example_text: Optional[str],
@@ -257,6 +311,7 @@ class QuizFramesSlotSlicingMixin:
         verb_form_tag: Optional[str] = None,
         forbidden_words: Optional[Set[str]] = None,
         patient_ontology_slot: Optional[str] = None,
+        locked_sense: Optional[Dict[str, Any]] = None,
     ) -> Optional[str]:
         """
         Slices a compact, authentic 2-to-5-word `cloze_slot_frame` directly from the winning example's
@@ -280,6 +335,7 @@ class QuizFramesSlotSlicingMixin:
             verb_form_tag=verb_form_tag,
             forbidden_words=forbidden_words,
             patient_ontology_slot=patient_ontology_slot,
+            locked_sense=locked_sense,
         )
         if not raw_frame:
             return None
@@ -306,6 +362,7 @@ class QuizFramesSlotSlicingMixin:
         verb_form_tag: Optional[str] = None,
         forbidden_words: Optional[Set[str]] = None,
         patient_ontology_slot: Optional[str] = None,
+        locked_sense: Optional[Dict[str, Any]] = None,
     ) -> Optional[str]:
         """
         Slices a compact, authentic 2-to-5-word `cloze_slot_frame` directly from the winning example's
@@ -314,7 +371,6 @@ class QuizFramesSlotSlicingMixin:
         `... ____ for`, `... is ____ in`) and zero bare `None` frames.
         """
         if not example_text or not final_target:
-            return None
             return None
         nlp = cls.get_spacy()
         if not nlp:
@@ -352,6 +408,7 @@ class QuizFramesSlotSlicingMixin:
             verb_form_tag=verb_form_tag,
             forbidden_words=forbidden_words,
             patient_ontology_slot=patient_ontology_slot,
+            locked_sense=locked_sense,
         )
 
         if " " in ctx.ft_low or ctx.canonical_pos == "phrase":
@@ -1272,12 +1329,36 @@ class QuizFramesSlotSlicingMixin:
                             _aux_norm = re.sub(r"\b(?:is|are)\b", "is/are", _aux_norm)
                             _aux_norm = re.sub(r"\b(?:has|have)\b", "has/have", _aux_norm)
                         return f"... {ctx.patient_ontology_slot} {_aux_norm}____{post_adv}".replace("  ", " ")
+                    if not (xcomp_bridge or mid_aux):
+                        _pron_val = cls._extract_verb_gramexa_valency(ctx.locked_sense, ctx.bw_low)
+                        for _bp in _pron_val["bound_preps"]:
+                            if not ctx.is_forbidden(_bp):
+                                return f"... {subj_c.text.lower()} ____ {_bp}"
+                        if _pron_val["takes_to_inf"]:
+                            return f"... {subj_c.text.lower()} ____ to [verb]"
+                        if _pron_val["takes_gerund"]:
+                            return f"... {subj_c.text.lower()} ____ [doing sth]"
                     return f"... {subj_c.text.lower()} {xcomp_bridge or mid_aux}____"
                 s_det = next((c.text.lower() for c in subj_c.children if c.dep_ in ("det", "poss") and c.i < subj_c.i), "")
                 s_prefix = f"{s_det} {ctx.tok_surface(subj_c)}".strip()
                 return f"... {s_prefix} {xcomp_bridge or mid_aux}____{post_adv}"
 
+        v_val = cls._extract_verb_gramexa_valency(ctx.locked_sense, ctx.bw_low)
+
+        def _apply_gramexa_valency_tail(prefix_aux: str) -> Optional[str]:
+            for bp in v_val["bound_preps"]:
+                if not ctx.is_forbidden(bp):
+                    return f"... {prefix_aux}____ {bp}"
+            if v_val["takes_to_inf"] and prefix_aux.strip().lower() != "to":
+                return f"... {prefix_aux}____ to [verb]"
+            if v_val["takes_gerund"]:
+                return f"... {prefix_aux}____ [doing sth]"
+            return None
+
         if left_aux:
+            _val_up = _apply_gramexa_valency_tail(left_aux)
+            if _val_up:
+                return _val_up
             return f"... {left_aux}____"
 
         if prep_c is not None:
@@ -1286,12 +1367,21 @@ class QuizFramesSlotSlicingMixin:
             ctx.t_tok.i + 1 < len(ctx.doc)
             and ctx.doc[ctx.t_tok.i + 1].is_alpha
             and ctx.doc[ctx.t_tok.i + 1].pos_ in ("ADP", "PART", "ADV")
-            and ctx.doc[ctx.t_tok.i + 1].text.lower() not in ("next", "last", "this", "that", "every", "each", "all", "both", "today", "yesterday", "tomorrow")
+            and ctx.doc[ctx.t_tok.i + 1].text.lower() not in (
+                "next", "last", "this", "that", "every", "each", "all", "both",
+                "today", "yesterday", "tomorrow", "rather", "instead", "however",
+                "therefore", "too", "also", "either", "neither", "then", "still",
+                "already", "yet", "just", "even", "only", "almost", "quite",
+                "never", "always", "often", "sometimes",
+            )
             and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i + 1].lemma_.lower())
         ):
             return f"... {left_aux}____ {ctx.doc[ctx.t_tok.i + 1].text.lower()}"
         if ctx.anchor and ctx.anchor_type == "prep" and not ctx.is_forbidden(str(ctx.anchor).lower()):
             return f"... {left_aux}____ {str(ctx.anchor).lower()}"
+        _val_bare = _apply_gramexa_valency_tail(left_aux)
+        if _val_bare:
+            return _val_bare
         if (
             ctx.t_tok.i > 0
             and not (ctx.t_tok.i >= 2 and ctx.doc[ctx.t_tok.i - 2].text in ("-", "–"))

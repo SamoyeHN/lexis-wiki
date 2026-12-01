@@ -131,3 +131,59 @@ def test_roundtrip_gate_rejects_malformed_and_accepts_valid_frames():
 
     bad_vbg, r_vbg = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... species becoming ____", "extinct", "adj")
     assert not bad_vbg and "aux-less progressive participle before target" in r_vbg
+
+
+def test_extract_verb_gramexa_valency_and_pos_exclusion():
+    v_struggle = LinguisticEngine._extract_verb_gramexa_valency(
+        {"gramexa": ["struggle to do something", "struggle with", "struggle for"]},
+        "struggle",
+    )
+    assert v_struggle["takes_to_inf"] is True
+    assert v_struggle["bound_preps"] == ["with", "for"]
+
+    v_resist = LinguisticEngine._extract_verb_gramexa_valency(
+        {"gramexa": ["cannot resist (doing) something"]},
+        "resist",
+    )
+    assert v_resist["takes_gerund"] is True
+
+    v_pledge = LinguisticEngine._extract_verb_gramexa_valency(
+        {"gramexa": ["make a pledge", "pledge to do something"]},
+        "pledge",
+    )
+    assert v_pledge["takes_to_inf"] is True
+    assert v_pledge["bound_preps"] == []
+
+
+def test_bare_verb_example_upgraded_by_gramexa_valency():
+    f_inf = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "She struggled.",
+        "struggled",
+        "struggle",
+        "verb",
+        verb_form_tag="VBD",
+        locked_sense={"gramexa": ["struggle to do something"]},
+    )
+    assert f_inf == "... she ____ to [verb]"
+
+    f_prep = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "They protested.",
+        "protested",
+        "protest",
+        "verb",
+        verb_form_tag="VBD",
+        locked_sense={"gramexa": ["protest against"]},
+    )
+    assert f_prep == "... they ____ against"
+
+
+def test_incidental_adverb_not_sliced_as_verb_complement():
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Richard's jokes make you groan rather than laugh.",
+        "groan",
+        "groan",
+        "verb",
+        verb_form_tag="VB",
+    )
+    assert frame is not None
+    assert not frame.endswith("rather")

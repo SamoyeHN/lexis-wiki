@@ -858,6 +858,7 @@ class QuizSkeletonFramesMixin:
                     verb_form_tag=verb_form_tag,
                     forbidden_words=batch_target_words,
                     patient_ontology_slot=patient_ontology_slot,
+                    locked_sense=locked_sense,
                 )
             if sliced_frame:
                 _sliced_is_bare = bool(
