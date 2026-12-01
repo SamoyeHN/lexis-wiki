@@ -22,7 +22,7 @@ Create a high-quality multiple-choice vocabulary assessment from the supplied ta
      * **Adjectives & Adverbs**: For predicate adjectives (`... are ____ to`, `... fell ____`), include the linking verb so the clause is complete; for attributive-only adjectives (`[only before noun]`), place `____` directly before the modified noun.
    - 🎯 **Execute `Required Stem Frame` & Syntactic Slot Fidelity**:
      * `Required Stem Frame` provides the authoritative syntactic slot and surrounding collocations.
-     * You may use the provided frame directly, OR adapt the scenario to naturally suit CEFR {cefr_level} learners and satisfy any explicit `🎯 Slot / Grammar Note` requirements (such as causal clues or polarity locks to rule out antonyms).
+     * You may use the provided frame directly, OR adapt the scenario to naturally suit CEFR {cefr_level} learners; you MUST satisfy any explicit `🎯 Slot / Grammar Note` requirements (such as `Polarity Lock` or `CEFR {cefr_level} Context Expansion` clauses).
      * When adapting, you MUST preserve the core syntactic slot, governing prepositions, auxiliaries, and articles around `____` (e.g. `suspected of ____`, `found ... a(n) ____`, `____ with ...`).
      * When `Required Stem Frame` contains a bracketed placeholder (`[concrete physical object...]`, `[verb]`, `[noun]`), replace it with a natural, concrete phrase agreeing in number.
    - **Authentic Scenarios at CEFR {cefr_level}**: Construct natural, communicative or academic sentences suitable for CEFR {cefr_level} learners. Do not write unnecessarily convoluted philosophical clauses for foundational A1–B1 levels.
