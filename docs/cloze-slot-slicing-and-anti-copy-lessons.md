@@ -62,9 +62,25 @@ Restoring the `3af92bb` compact frame baseline + `NO COPYING INPUT EXAMPLES OR M
 
 To prevent new syntactic slicing regressions as more edge cases appear, future refactors should follow three structural principles instead of adding ad-hoc `if/elif` patches:
 
-### Principle 1 — Pattern-First, Example-Second
-PedLex already stores structured grammatical skeletons (`gramexa` patterns such as `find sth an annoyance`, `negotiate a treaty with sb`, `have a monopoly on/of sth`, `become extinct`).
-- **Rule**: Derive the minimal frame from the structured **syntactic pattern** first (instantiating abstract slots like `sth`/`sb` from the winning example's concrete head noun/pronoun), and only fall back to slicing raw prose sentences when no structured pattern exists.
+### Principle 1 — POS-Routed `gramexa` Valency + Five-Source Example Projection (Data-Validated)
+
+An empirical audit across all **37 extraction units (713 unique headwords)** in Books 1–4 disproved the assumption that `gramexa` should universally take priority over five-source examples across every POS:
+
+| POS | Unique Headwords | `gramexa` / `patterns` | Curated `collocations` | `sense.examples` | `thesaurus` | `language_activator` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **verb** | 183 | **77.6%** (142) | 48.1% (88) | **98.4%** (180) | 45.9% (84) | 82.0% (150) |
+| **noun** | 317 | **76.0%** (241) | 63.7% (202) | **91.2%** (289) | 35.6% (113) | 68.8% (218) |
+| **adj** | 196 | **59.7%** (117) | 53.1% (104) | **98.0%** (192) | 38.3% (75) | 69.4% (136) |
+| **adv** | 17 | **41.2%** (7) | 41.2% (7) | **100.0%** (17) | 11.8% (2) | 76.5% (13) |
+
+**Observed `gramexa` Quality Traps (Why One-Size-Fits-All Fails)**:
+1. **High Missing Rate for Adj/Adv**: 40.3% of adjectives and 58.8% of adverbs lack `gramexa` entries entirely (and coverage drops further when restricted to a single `locked_sense`).
+2. **Metasyntax & Fragment Noise**: Entries contain bare fragments (`'doing'` for `conduct`), slash enumerations (`'comprehensive review/study/survey/account etc'`), or ellipsis templates (`'keep ... simple'`).
+3. **Syntactic Role Shift**: Nouns such as `consumer` and `retail` list attributive modifier patterns (`Consumer demand`, `retail price`) rather than head-noun slots, while example-derived slices like `... a(n) ____ question` (`simple`) are far cleaner than `gramexa`'s `perfectly simple`.
+
+**Revised POS-Routed Rule**:
+- **Verbs & Constructional Valency Families**: Use `gramexa` as the **valency constraint & primary anchor** (locking `to do` vs. `-ing` vs. bound prepositions such as `struggle with`, `resist doing`, `protest against`), aligned with the winning five-source example's X-bar projection.
+- **Nouns, Adjectives & Adverbs**: Keep **five-source authentic examples** (`sense.examples` 91%–100% coverage + curated `collocations`, `language_activator`, `thesaurus`) as the **primary source** for X-bar minimal projection (Principle 2), using `gramexa` strictly as a secondary collocation-voting/validation signal.
 
 ### Principle 2 — Declarative X-bar Minimal Projection per POS
 Instead of mixing dependency traversal with raw token-window slicing (`doc[i-2 : i+2]`), each POS should map deterministically to one minimal syntactic projection:
