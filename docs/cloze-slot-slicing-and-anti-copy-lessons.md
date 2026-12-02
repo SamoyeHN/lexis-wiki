@@ -58,9 +58,9 @@ Restoring the `3af92bb` compact frame baseline + `NO COPYING INPUT EXAMPLES OR M
 
 ---
 
-## 3. Better Architecture for "Minimal Yet Unbreakable" Slicing (Future Roadmap)
+## 3. Stabilized Minimal-Projection Architecture
 
-To prevent new syntactic slicing regressions as more edge cases appear, future refactors should follow three structural principles instead of adding ad-hoc `if/elif` patches:
+To prevent syntactic slicing regressions cleanly without ad-hoc `if/elif` patches, the production slicer follows four structural principles:
 
 ### Principle 1 — POS-Routed `gramexa` Valency + Five-Source Example Projection (Data-Validated)
 
@@ -83,19 +83,26 @@ An empirical audit across all **37 extraction units (713 unique headwords)** in 
 - **Nouns, Adjectives & Adverbs**: Keep **five-source authentic examples** (`sense.examples` 91%–100% coverage + curated `collocations`, `language_activator`, `thesaurus`) as the **primary source** for X-bar minimal projection (Principle 2), using `gramexa` strictly as a secondary collocation-voting/validation signal.
 
 ### Principle 2 — Declarative X-bar Minimal Projection per POS
-Instead of mixing dependency traversal with raw token-window slicing (`doc[i-2 : i+2]`), each POS should map deterministically to one minimal syntactic projection:
-- **Verb (`VP_min`)**: `[left_aux/to] + ____ + [required_particle/prep/patient_slot]`
+Instead of mixing dependency traversal with raw token-window slicing (`doc[i-2 : i+2]`), each POS maps deterministically to its minimal syntactic projection:
+- **Verb (`VP_min`)**: `[left_aux/to (crossed adv/neg)] + ____ + [required_particle/prep/patient_slot]`
+  - Strict `[intransitive]` senses never inject `patient_ontology_slot`; base `VB` never enters passive `was/were ____` or bare singular-subject slots.
 - **Adjective (`AP_min`)**:
-  - Attributive: `[det] + ____ + [head_noun (+ trailing_prep)]`
-  - Predicative: `[subj_slot] + [finite_aux + copula/linking_verb] + ____ + [prep_complement]`
-- **Noun (`NP_min`)**: `[governing_verb (+ obj_slot)] + [det/poss] + ____ + [post_prep]`
-- **Adverb (`AdvP_min`)**: `[____ + modified_adj/verb]` or `[finite_verb + ____]`
+  - Attributive: `[det] + ____ + [head_noun (+ trailing_prep)]` (strips quantifier trailing `of`, e.g. `a lot of ____ advice` $\rightarrow$ `... ____ advice`).
+  - Predicative: `[subj_slot] + [copula/linking_verb] + ____ + [prep_complement | mandatory right complement]` (preserves `worth seeing`; pronominal `one` $\rightarrow$ `[something]`).
+- **Noun (`NP_min`)**: `[governing_verb] + [det/poss] + ____ + [post_prep (+ <=2-mod pobj_phrase)]` (expands leading `'s` $\rightarrow$ `is`, recovers bound prep on bare determiners like `hunt` $\rightarrow$ `... a(n) ____ for`).
+- **Adverb (`AdvP_min`)**:
+  - `discourse` / `evaluative_stance` / conjunctive: `____, ...`
+  - `sentence_adv` / `frequency_adv`: `... will ____ [verb phrase]` / `... ____ [verb phrase]`
+  - `fronted_inv`: `____ + Aux + Subj + V`
+  - `modifies_adj` / `modifies_verb`: `... ____ [adj]` or `... [intrans_v] ____` / `... [trans_v] [sth] ____`.
+- **Preposition & Function Word (`PP/Conj_min`)**: `____, ...` (conjunctive adv), `... ____ [clause]` (subordinator), `... ____ [noun phrase]` (topic/concession/contrast prep), `... ____ [time period]` / `... ____ [place]`.
 - **Invariant**: Never inject synthetic modifiers (`very`, `another`) during slicing; only normalize determiner agreement (`a`/`an` $\rightarrow$ `a(n)`).
 
 ### Principle 3 — Round-Trip Plug-Back Self-Check Gate
 Before emitting any `cloze_slot_frame` to the LLM prompt (`<1ms`, `0` tokens):
-1. Substitute `final_target` back into `____` (e.g., `... found [something] an annoyance`).
-2. Verify via `spaCy` POS/dependency check on the substituted fragment that:
-   - `final_target` still holds its intended POS (`NOUN`/`VERB`/`ADJ`/`ADV`);
-   - There are no orphan trailing prepositions/determiners (`NOUN + DET + ____` like `traffic a(n) ____`) or auxiliary-less participles (`becoming ____` without finite aux when finite clause is required).
-3. If the round-trip self-check fails, fall back cleanly to the POS's minimal X-bar pattern skeleton (`... [verb] a(n) ____`, `... be ____`) rather than shipping a broken fragment.
+1. Substitute `final_target` back into `____` and verify via `spaCy` that `final_target` holds its intended POS without orphan trailing prepositions/determiners or auxiliary-less participles.
+2. On failure, fall back cleanly to the POS's minimal X-bar pattern skeleton.
+
+### Principle 4 — Prompt Left/Right Lock & L1 Dangling-Preposition Gate
+- `librarian/prompts/vocabulary_quiz.md` explicitly enforces preserving `Required Stem Frame` tokens on the **exact same side of `____`** (left-side vs. right-side frames).
+- `librarian/evaluator_core/scorer_pedagogy_quiz.py` runs an L1 zero-token check rejecting dangling inverted prepositions immediately before punctuation/end (`filled with ____ in.` against `... in ____`) while passing complete post-blank prepositional phrases (`a look of ____ in her eyes.`).

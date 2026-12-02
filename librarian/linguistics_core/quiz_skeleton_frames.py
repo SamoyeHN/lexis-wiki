@@ -130,6 +130,27 @@ class QuizSkeletonFramesMixin:
                 if expr_ex:
                     ldoce_pattern_example = expr_ex.strip().strip('"').strip()
 
+        # Universal corpus hygiene at the upstream example exit (phrases[].examples, anchor examples,
+        # sense examples): if the chosen example is a dirty corpus artifact (e.g. glued 'DornanSanchez'),
+        # fall through the remaining clean sources instead of slicing a frame from it.
+        if ldoce_pattern_example and cls._is_dirty_example(ldoce_pattern_example):
+            _clean_alt = None
+            _alt_sources = [
+                cls.ldoce_sense_example(
+                    final_target,
+                    pos=canonical_pos,
+                    definition=it.get("definition"),
+                    quote=it.get("quote"),
+                    locked_sense=locked_sense,
+                ),
+                (it.get("example_usage") or "").strip().strip('"').strip(),
+            ]
+            for _alt in _alt_sources:
+                if _alt and not cls._is_dirty_example(_alt):
+                    _clean_alt = _alt
+                    break
+            ldoce_pattern_example = _clean_alt
+
         # Co-variant Example Guard for Multi-Word Expressions:
         # If final_target is a multi-word expression (e.g. 'date back to' / 'date back', 'talk of') sharing a PedLex block
         # with a co-variant ('date from', 'talk ... out of'), ensure ldoce_pattern_example actually instantiates final_target
@@ -188,6 +209,8 @@ class QuizSkeletonFramesMixin:
                         corpus_hits = cls.search_corpus_examples(final_target, limit=5)
                         for ch in (corpus_hits or []):
                             if ch.strip().lower() != (it.get("quote") or "").strip().lower():
+                                if cls._is_dirty_example(ch):
+                                    continue
                                 if raw_pos in ("phrasal verb", "verb") and re.search(
                                     rf"\b(?:a|an|the|one|major|key|main|important|crucial|decisive)\s+{re.escape(ft_toks[0])}\b",
                                     ch.lower(),
@@ -332,7 +355,7 @@ class QuizSkeletonFramesMixin:
         # like 'follow' for 'closely'), NEVER overwrite it with an unrelated partner from the dictionary example.
         if (
             canonical_pos == "adv"
-            and anchor_type != "discourse"
+            and anchor_type not in ("discourse", "sentence_adv", "frequency_adv")
             and not anchor
             and ldoce_pattern_example
         ):
@@ -514,22 +537,53 @@ class QuizSkeletonFramesMixin:
             )
             if _m_fp and _m_fp.group(1).lower() != (anchor or "").lower():
                 anchor = _m_fp.group(1).lower()
+        if ldoce_cloze_frame and canonical_pos == "adj" and (not anchor or anchor_type == "collocation"):
+            _m_fn = re.search(r"_{2,}\s+([a-z]{3,})\b", ldoce_cloze_frame, flags=re.IGNORECASE)
+            if _m_fn:
+                _fn_cand = _m_fn.group(1).lower()
+                if _fn_cand not in (
+                    "and", "for", "with", "from", "into", "that", "this", "than",
+                    "one", "ones", "way", "thing", "things", "very", "much",
+                ) and cls.get_pedlex_collocations(_fn_cand):
+                    anchor = _fn_cand
+                    anchor_type = "modified_noun"
+        _modified_noun_coll_adjs: Set[str] = set()
+        if canonical_pos == "adj" and anchor_type == "modified_noun" and anchor:
+            _mn_coll = cls.get_pedlex_collocations(anchor.strip().lower()) or {}
+            _modified_noun_coll_adjs = {
+                a.split()[0].lower() for a in _mn_coll.get("adj", []) if a
+            }
+
         has_double_key_collision = (
             not half_slice_target
             and canonical_pos != "function_word"
             and any(
-                opt.lower() != final_target.lower() and cls.double_key_collision(
-                    final_target, opt, anchor, anchor_type, pos=eff_pos, quote=it.get("quote")
-                )[0]
+                opt.lower() != final_target.lower()
+                and (
+                    cls.double_key_collision(
+                        final_target, opt, anchor, anchor_type, pos=eff_pos, quote=it.get("quote")
+                    )[0]
+                    or (
+                        dist_meta.get(opt) != "antonym"
+                        and opt.lower() in _modified_noun_coll_adjs
+                    )
+                )
                 for opt in final_options
             )
         )
         if has_double_key_collision:
             bad_bases = {
                 b for b, f in zip(_base_options, final_options)
-                if f.lower() != final_target.lower() and cls.double_key_collision(
-                    final_target, f, anchor, anchor_type, pos=eff_pos, quote=it.get("quote")
-                )[0]
+                if f.lower() != final_target.lower()
+                and (
+                    cls.double_key_collision(
+                        final_target, f, anchor, anchor_type, pos=eff_pos, quote=it.get("quote")
+                    )[0]
+                    or (
+                        dist_meta.get(b) != "antonym"
+                        and f.lower() in _modified_noun_coll_adjs
+                    )
+                )
             }
             filtered_base_dists = [d for d in distractors if d not in bad_bases]
             distractors, dist_meta = _clear_and_refill_distractors(filtered_base_dists, dist_meta, extra_exclude=bad_bases)
@@ -712,17 +766,37 @@ class QuizSkeletonFramesMixin:
         )
 
         # 5.4 Direct Example-to-Slot-Frame Slicing & Context-Rich Frame Synthesis
-        patient_ontology_info = cls._extract_verb_patient_ontology(
-            word=w_lower,
-            canonical_pos=canonical_pos,
-            target_entry=target_entry,
-            locked_sense=locked_sense,
-            definition=str(it.get("definition") or ""),
-            authentic_example=ldoce_pattern_example or "",
-            quote=str(it.get("quote") or it.get("raw_quote") or ""),
-            forbidden_words=batch_target_words,
+        _v_sense_gram = str((locked_sense or {}).get("grammar") or "").lower() if canonical_pos == "verb" else ""
+        _is_strictly_intransitive_sense = (
+            canonical_pos == "verb"
+            and bool(re.search(r"\bintransitive\b", _v_sense_gram))
+            and not re.search(r"\btransitive\b", _v_sense_gram)
         )
-        patient_ontology_slot = (patient_ontology_info or {}).get("slot_label")
+        if _is_strictly_intransitive_sense:
+            patient_ontology_info = None
+            patient_ontology_slot = None
+            if anchor_type == "object":
+                _PREP_SET = {
+                    "in", "on", "at", "to", "of", "for", "with", "from", "into",
+                    "by", "about", "as", "around", "over", "under", "through",
+                    "across", "along", "out", "up", "down",
+                }
+                if anchor and str(anchor).strip().lower() in _PREP_SET:
+                    anchor_type = "prep"
+                else:
+                    anchor, anchor_type = None, "collocation"
+        else:
+            patient_ontology_info = cls._extract_verb_patient_ontology(
+                word=w_lower,
+                canonical_pos=canonical_pos,
+                target_entry=target_entry,
+                locked_sense=locked_sense,
+                definition=str(it.get("definition") or ""),
+                authentic_example=ldoce_pattern_example or "",
+                quote=str(it.get("quote") or it.get("raw_quote") or ""),
+                forbidden_words=batch_target_words,
+            )
+            patient_ontology_slot = (patient_ontology_info or {}).get("slot_label")
         _is_cxn_family = bool(
             cxn_override_frame
             or causative_extraposition_pat
@@ -836,7 +910,13 @@ class QuizSkeletonFramesMixin:
             or (ldoce_pattern_example and (not _raw_q or ldoce_pattern_example.strip().lower() != _raw_q.strip().lower()))
         )
         sliced_frame = None
-        if not _is_cxn_family and not is_quantifier_frame and not half_slice_frame and anchor_type != "partitive":
+        if (
+            not _is_cxn_family
+            and not is_quantifier_frame
+            and not half_slice_frame
+            and canonical_pos != "function_word"
+            and anchor_type not in ("partitive", "discourse")
+        ):
             # If pedlex is not available or no authentic dictionary example was found,
             # do not slice an unsafe frame from the lesson quote; provide pure prompt without frame.
             if _has_pedlex_source and ldoce_pattern_example:
@@ -883,6 +963,24 @@ class QuizSkeletonFramesMixin:
                     if not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj:
                         cloze_slot_frame = sliced_frame
 
+        # Preserve bound preposition `anchor` when noun example-slicing degraded to a bare determiner frame
+        if (
+            canonical_pos == "noun"
+            and anchor
+            and anchor_type == "prep"
+            and cloze_slot_frame
+            and re.match(
+                r"^\.\.\.\s*(?:a\(n\)|a|an|the|his|her|their|its|our|my|your)\s+_{2,}\s*$",
+                cloze_slot_frame.strip(),
+                re.IGNORECASE,
+            )
+            and not re.search(rf"\b{re.escape(str(anchor).lower())}\b", cloze_slot_frame.lower())
+        ):
+            if cls.is_attested_phrase_slot(f"{anchor} ____", w_lower):
+                cloze_slot_frame = f"... {anchor} ____"
+            else:
+                cloze_slot_frame = f"{cloze_slot_frame.strip()} {anchor}"
+
         # Guaranteed POS-grounded fallback if no example/quote token matched
         if not cloze_slot_frame:
             if canonical_pos == "adj":
@@ -897,39 +995,96 @@ class QuizSkeletonFramesMixin:
             elif canonical_pos == "verb":
                 if anchor and anchor_type == "prep":
                     cloze_slot_frame = f"... ____ {anchor}"
+                elif _is_strictly_intransitive_sense:
+                    cloze_slot_frame = "... ____"
                 elif anchor and anchor_type == "object":
                     cloze_slot_frame = f"... ____ {anchor}"
                 else:
                     cloze_slot_frame = f"... ____ {resolved_obj_anim}"
             elif canonical_pos == "noun":
                 if anchor and anchor_type == "verb":
-                    det_fb = "" if (is_pure_uncountable_target or is_plural_noun) else ("the " if has_mixed_vc_initials else "a ")
+                    det_fb = "" if (is_pure_uncountable_target or is_plural_noun) else ("a(n) " if has_mixed_vc_initials else "a ")
                     cloze_slot_frame = f"... {anchor} {det_fb}____"
                 elif anchor and anchor_type == "adj":
-                    det_fb = "" if (is_pure_uncountable_target or is_plural_noun) else ("the " if has_mixed_vc_initials else "a ")
+                    det_fb = "" if (is_pure_uncountable_target or is_plural_noun) else ("a(n) " if has_mixed_vc_initials else "a ")
                     cloze_slot_frame = f"... {det_fb}{anchor} ____"
                 elif anchor and anchor_type == "prep":
-                    det_fb = "" if is_pure_uncountable_target else "the "
-                    cloze_slot_frame = f"... {det_fb}____ {anchor}"
+                    if cls.is_attested_phrase_slot(f"{anchor} ____", w_lower):
+                        cloze_slot_frame = f"... {anchor} ____"
+                    else:
+                        det_fb = "" if is_pure_uncountable_target else "the "
+                        cloze_slot_frame = f"... {det_fb}____ {anchor}"
                 else:
                     det_fb = "their" if is_pure_uncountable_target else ("a(n)" if has_uncountable_contrast_foil and not is_plural_noun else "the")
                     cloze_slot_frame = f"... {det_fb} ____"
             elif canonical_pos == "adv":
                 if anchor_type == "discourse":
                     cloze_slot_frame = "____, ..."
+                elif anchor_type == "sentence_adv":
+                    cloze_slot_frame = "... will ____ [verb phrase]"
+                elif anchor_type == "frequency_adv":
+                    cloze_slot_frame = "... ____ [verb phrase]"
                 elif anchor and anchor_type == "modifies_adj":
                     cloze_slot_frame = f"... ____ {anchor}"
                 elif anchor and anchor_type == "modifies_verb":
-                    cloze_slot_frame = f"... {anchor} ____"
+                    _anc_prof = cls.get_word_gram_profile(anchor, pos="verb")
+                    _anc_pure_intrans = bool(_anc_prof.get("pure_intransitive"))
+                    _anc_needs_obj = False
+                    if not _anc_pure_intrans:
+                        _anc_ent = cls.get_ldoce_entry(anchor)
+                        _anc_senses = (_anc_ent or {}).get("senses") or []
+                        if _anc_senses:
+                            _top_grams = [str(s.get("grammar") or "").lower() for s in _anc_senses[:3]]
+                            if any("transitive" in g and "intransitive" not in g for g in _top_grams):
+                                _anc_needs_obj = True
+                        if not _anc_needs_obj and it.get("quote") and nlp is not None:
+                            try:
+                                _q_doc = nlp(it["quote"])
+                                for _qt in _q_doc:
+                                    if _qt.pos_ == "VERB" and _qt.lemma_.lower() == anchor.lower():
+                                        if any(ch.dep_ in ("dobj", "obj", "dative", "ccomp") for ch in _qt.children):
+                                            _anc_needs_obj = True
+                                            break
+                            except Exception:
+                                pass
+                    if _anc_needs_obj:
+                        cloze_slot_frame = f"... {anchor} [sth] ____"
+                    else:
+                        cloze_slot_frame = f"... {anchor} ____"
                 else:
                     cloze_slot_frame = "... act ____"
             elif canonical_pos == "function_word":
-                _fw_def = str(it.get("definition") or "").lower()
-                _fw_ex = str(ldoce_pattern_example or "").lower()
-                if re.search(r"\b(?:period of time|time|hours?|days?|weeks?|months?|years?|minutes?|seconds?|deadline|before|during|until)\b", f"{_fw_def} {_fw_ex}"):
-                    cloze_slot_frame = "... ____ [time period, e.g. three days]"
-                elif re.search(r"\b(?:distance|place|area|city|town|country|building|road|street|side|river)\b", f"{_fw_def} {_fw_ex}"):
-                    cloze_slot_frame = "... ____ [place, e.g. the city]"
+                _fw_idx = cls._get_function_word_index()
+                _fw_fam, _fw_stype = (_fw_idx.get(w_lower) or [("", "")])[0]
+                if anchor_type == "discourse" or _fw_stype == "adverbial":
+                    cloze_slot_frame = "____, ..."
+                elif _fw_stype == "clausal":
+                    cloze_slot_frame = "... ____ [clause]"
+                elif w_lower in (
+                    "despite", "in spite of", "regardless of", "notwithstanding",
+                    "unlike", "regarding", "concerning", "amid", "against", "about",
+                    "except", "besides", "versus", "considering", "involving",
+                    "including", "excluding",
+                ):
+                    cloze_slot_frame = "... ____ [noun phrase]"
+                else:
+                    _fw_def = str(it.get("definition") or "").lower()
+                    _fw_ex = str(ldoce_pattern_example or "").lower()
+                    if _fw_fam == "time" or re.search(r"\b(?:period of time|time|hours?|days?|weeks?|months?|years?|minutes?|seconds?|deadline|before|during|until)\b", f"{_fw_def} {_fw_ex}"):
+                        cloze_slot_frame = "... ____ [time period]"
+                    elif _fw_fam == "scope" or w_lower in ("beyond", "beneath", "above", "below", "behind", "beside", "between", "via", "across", "along", "among", "toward", "towards") or re.search(r"\b(?:distance|place|area|city|town|country|building|road|street|side|river)\b", f"{_fw_def} {_fw_ex}"):
+                        cloze_slot_frame = "... ____ [place]"
+                    else:
+                        cloze_slot_frame = "... ____ [noun phrase]"
+            elif canonical_pos == "phrase":
+                _p_words_fb = [t for t in re.findall(r"[a-z]+", final_target.lower()) if t]
+                _TRAILING_PREPS_FB = {
+                    "on", "in", "at", "for", "with", "to", "of", "from", "into", "about",
+                    "by", "over", "under", "through", "up", "down", "out", "off", "away",
+                    "back", "after", "against",
+                }
+                if len(_p_words_fb) >= 2 and _p_words_fb[-1] not in _TRAILING_PREPS_FB:
+                    cloze_slot_frame = "... ____"
                 else:
                     cloze_slot_frame = f"... ____ {resolved_obj_anim}"
             else:
@@ -1034,9 +1189,7 @@ class QuizSkeletonFramesMixin:
                     "or progressive 'is/are/was/were')."
                 )
 
-        if is_pure_uncountable_target and cloze_slot_frame:
-            cloze_slot_frame = re.sub(r"\b(?:a|an|each|every)\s+_{2,}\b", "____", cloze_slot_frame, flags=re.IGNORECASE).strip()
-        elif is_plural_noun and cloze_slot_frame:
+        if is_plural_noun and cloze_slot_frame:
             cloze_slot_frame = re.sub(
                 r"\b(have|has|had)\s+the\s+(_{2,})\b",
                 r"\1 \2",
@@ -1057,11 +1210,34 @@ class QuizSkeletonFramesMixin:
             else:
                 cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "a(n) ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
 
+        is_bound_phrase_slot = (
+            not half_slice_target
+            and any(v == "phrase_slot_peer" for v in (dist_meta or {}).values())
+        )
+        _bound_phrase_surface = ""
+        if is_bound_phrase_slot:
+            _bound_src = it.get("quote") or it.get("raw_quote") or ldoce_pattern_example or ""
+            _bound_tpl = cls.extract_bound_phrase_slot_template(
+                _bound_src,
+                w_lower,
+                canonical_pos,
+                anchor=anchor,
+                anchor_type=anchor_type,
+            )
+            if _bound_tpl:
+                _bound_phrase_surface = _bound_tpl.replace("____", final_target)
+
         if anchor_downgrade == "sense_recognition":
             cloze_slot_frame = None
             stem_core = "Write a natural sentence matching the Definition above."
         elif cloze_slot_frame:
             if not _is_cxn_family:
+                # Expand leading contracted clitics right after '...' (e.g. "... 's a(n) ____" -> "... is a(n) ____")
+                cloze_slot_frame = re.sub(r"^\.\.\.\s+'s\b", "... is", cloze_slot_frame)
+                cloze_slot_frame = re.sub(r"^\.\.\.\s+'re\b", "... are", cloze_slot_frame)
+                cloze_slot_frame = re.sub(r"^\.\.\.\s+'ve\b", "... have", cloze_slot_frame)
+                cloze_slot_frame = re.sub(r"^\.\.\.\s+'m\b", "... am", cloze_slot_frame)
+                cloze_slot_frame = re.sub(r"^\.\.\.\s+'ll\b", "... will", cloze_slot_frame)
                 # Resolve any remaining metasyntax brackets ('[sb]', '[sb/sth]', '[sth]', 'to do [sth]') to concrete single-choice cues
                 cloze_slot_frame = re.sub(r"\bto\s+do\s+\[sth\]", "to [verb]", cloze_slot_frame, flags=re.IGNORECASE)
                 cloze_slot_frame = re.sub(r"\[sb\]", "someone", cloze_slot_frame, flags=re.IGNORECASE)
@@ -1100,12 +1276,15 @@ class QuizSkeletonFramesMixin:
                 stem_core = f"Fit into frame '{cloze_slot_frame}'."
                 _frame_already_has_vbn_aux = bool(
                     verb_form_tag == "VBN"
-                    and re.search(r"\b(?:has|have|had|is|are|was|were|been|be|got|get)\b", cloze_slot_frame.lower())
+                    and re.search(
+                        r"\b(?:has|have|had|is|are|was|were|been|be|got|get|feel|felt|seem|seemed|appear|appeared|look|looked|become|became|remain|remained|stay|stayed)\b",
+                        cloze_slot_frame.lower(),
+                    )
                 )
                 _frame_already_has_vbg_gov = bool(
                     verb_form_tag == "VBG"
                     and re.search(
-                        r"\b(?:of|in|on|at|for|from|by|with|without|about|after|before|into|upon|is|are|was|were|been|be)\b",
+                        r"\b(?:of|in|on|at|for|from|by|with|without|about|after|before|into|upon|is|are|was|were|been|be|keep|kept|start|started|stop|stopped|avoid|avoided|enjoy|enjoyed|finish|finished)\b",
                         cloze_slot_frame.lower(),
                     )
                 )
@@ -1117,6 +1296,8 @@ class QuizSkeletonFramesMixin:
                     stem_core += f" (Quantifier head noun slot: blank only '{quant_head_noun}' inside '{w_lower}')."
                 elif half_slice_target:
                     stem_core += f" (Collocation slot: blank only '{half_slice_target}' inside expression '{w_lower}')."
+                elif is_bound_phrase_slot and _bound_phrase_surface:
+                    stem_core += f" (Set phrase: '{_bound_phrase_surface}' — blank only '{final_target}')."
                 elif is_plural_noun and not re.search(r"\b(?:several|many|few|fewer|two|three|four|these|those|various)\s+_{2,}", cloze_slot_frame.lower()):
                     stem_core += plural_noun_slot_hint
                 elif is_copula_adj and not _frame_has_copula:
@@ -1237,7 +1418,11 @@ class QuizSkeletonFramesMixin:
                     " (Countability contrast active against uncountable distractor: precede '____' with a singular countable determiner "
                     "like 'a(n) ____' or 'a single ____' — NEVER use 'the', 'some', 'any', or a bare noun before '____')."
                 )
-        elif is_pure_uncountable_target and not _blank_after_prep:
+        elif (
+            is_pure_uncountable_target
+            and not _blank_after_prep
+            and not re.search(r"\b(?:a|an|a\(n\))\s+_{2,}", (cloze_slot_frame or "").lower())
+        ):
             stem_core += (
                 " (Uncountable noun slot required: precede '____' with 'the', a possessive like 'their/its', "
                 "or use bare uncountable '____' — NEVER use 'a', 'an', 'each', or 'every' before '____')."
@@ -1315,16 +1500,52 @@ class QuizSkeletonFramesMixin:
         ):
             ctx.anchor = anchor
             ctx.anchor_type = anchor_type
-            _colliding_dk = [
-                d for d in dist_list
-                if (dist_meta or {}).get(d) not in ("antonym", "countability_contrast_uncountable")
-                and cls.double_key_collision(
+            _frame_gov_verb = None
+            if canonical_pos == "noun" and cloze_slot_frame:
+                _m_fgv = re.search(
+                    r"\b([a-z]{3,})\s+(?:a\(n\)|a|an|the|his|her|their|its|our|my|your)\s+_{2,}",
+                    cloze_slot_frame.lower(),
+                )
+                if _m_fgv:
+                    _fgv_raw = _m_fgv.group(1)
+                    _FGV_NON_VERBS = {
+                        "has", "have", "had", "is", "are", "was", "were", "been", "being",
+                        "will", "would", "can", "could", "should", "must", "may", "might",
+                        "with", "from", "into", "for", "about", "over", "under", "after",
+                        "before", "through", "between", "against", "without", "within",
+                        "upon", "onto", "until", "during", "among", "around", "behind",
+                        "beyond", "despite", "except", "like", "near", "past", "since",
+                        "toward", "towards", "that", "this", "what", "which", "when",
+                        "where", "while", "and", "but", "not",
+                    }
+                    if _fgv_raw not in _FGV_NON_VERBS:
+                        _fgv_lem = cls.lemma_of(_fgv_raw) or _fgv_raw
+                        if _fgv_lem != str(anchor or "").lower():
+                            _frame_gov_verb = _fgv_lem
+
+            _colliding_dk = []
+            for d in dist_list:
+                if (dist_meta or {}).get(d) in ("antonym", "countability_contrast_uncountable"):
+                    continue
+                _dk1, _dk1_kind = cls.double_key_collision(
                     w_lower, d.lower(), anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
-                )[0]
-                and not cls.evaluate_syntactic_slot_clash(
+                )
+                _sc1, _sc1_r = cls.evaluate_syntactic_slot_clash(
                     w_lower, d.lower(), anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
-                )[0]
-            ]
+                )
+                # Do not let unattested_prepositional_government_clash mask a direct double_key_prep collision
+                if _dk1 and (not _sc1 or (_dk1_kind == "double_key_prep" and _sc1_r == "unattested_prepositional_government_clash")):
+                    _colliding_dk.append(d)
+                    continue
+                if _frame_gov_verb:
+                    _dk2, _ = cls.double_key_collision(
+                        w_lower, d.lower(), anchor=_frame_gov_verb, anchor_type="verb", pos="noun", quote=it.get("quote")
+                    )
+                    _sc2, _ = cls.evaluate_syntactic_slot_clash(
+                        w_lower, d.lower(), anchor=_frame_gov_verb, anchor_type="verb", pos="noun", quote=it.get("quote")
+                    )
+                    if _dk2 and not _sc2:
+                        _colliding_dk.append(d)
             if _colliding_dk:
                 distractors, dist_meta = _clear_and_refill_distractors(
                     distractors, dist_meta, extra_exclude={d.lower() for d in _colliding_dk}
@@ -1409,10 +1630,18 @@ class QuizSkeletonFramesMixin:
             return None
 
 
+        _out_pos = canonical_pos
+        if half_slice_target or is_bound_phrase_slot:
+            _out_pos = (
+                f"{canonical_pos} (set phrase)"
+                if canonical_pos in ("noun", "verb", "adj", "adv")
+                else "set phrase"
+            )
+
         return {
             "target_word": final_target,
             "base_headword": w,
-            "part_of_speech": canonical_pos if not half_slice_target else "phrase_slot",
+            "part_of_speech": _out_pos,
             "is_multi_word": bool(canonical_pos == "phrase" or " " in w_lower),
             "inflection": inflection_desc,
             "verb_form_tag": verb_form_tag,

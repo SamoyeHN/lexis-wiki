@@ -383,7 +383,7 @@ class QuizSkeletonDistractorsMixin:
                 context_anchor=anchor,
                 anchor_type=anchor_type,
                 target_count=3,
-                exclude_words=used_distractors,
+                exclude_words=set(used_distractors) | (set(batch_target_words or set()) - {w_lower}),
                 definition=it.get("definition"),
                 quote=it.get("quote") or ctx.ldoce_pattern_example or best_pattern,
                 return_metadata=True,
@@ -560,7 +560,7 @@ class QuizSkeletonDistractorsMixin:
         def _clear_and_refill_distractors(curr_distractors: List[str], curr_meta: Dict[str, str], extra_exclude: Optional[Set[str]] = None) -> Tuple[List[str], Dict[str, str]]:
             near_s, ants_s = cls.semantic_fields(w_lower, pos=canonical_pos)
             near_only_s = near_s - ants_s
-            excl_set = set(used_distractors) | set(extra_exclude or set())
+            excl_set = set(used_distractors) | set(extra_exclude or set()) | (set(batch_target_words or set()) - {w_lower})
             cleared_list: List[str] = []
             for d in curr_distractors:
                 if d in excl_set or not _is_valid_distractor(d):
@@ -769,20 +769,27 @@ class QuizSkeletonDistractorsMixin:
             preferred_anchor=anchor
         )
         if atomic_bundle:
-            best_pattern = atomic_bundle.get("pattern")
-            if atomic_bundle.get("example"):
-                ldoce_pattern_example = atomic_bundle["example"]
             v_anc = atomic_bundle.get("verb_anchor")
             p_anc = atomic_bundle.get("prep")
-            if v_anc and anchor_type not in _cxn_anchor_types:
-                if str(v_anc).lower() in cls.GENERIC_COLLOCATION_VERBS and p_anc:
-                    anchor = p_anc
-                    anchor_type = "prep"
-                    pattern_anchor = p_anc
-                else:
-                    anchor = v_anc
-                    anchor_type = "verb"
-                    pattern_anchor = v_anc
+            _keep_existing_adj_anchor = (
+                anchor
+                and anchor_type == "adj"
+                and v_anc
+                and not atomic_bundle.get("from_quote_verb")
+            )
+            if not _keep_existing_adj_anchor:
+                best_pattern = atomic_bundle.get("pattern")
+                if atomic_bundle.get("example"):
+                    ldoce_pattern_example = atomic_bundle["example"]
+                if v_anc and anchor_type not in _cxn_anchor_types:
+                    if str(v_anc).lower() in cls.GENERIC_COLLOCATION_VERBS and p_anc:
+                        anchor = p_anc
+                        anchor_type = "prep"
+                        pattern_anchor = p_anc
+                    else:
+                        anchor = v_anc
+                        anchor_type = "verb"
+                        pattern_anchor = v_anc
             elif p_anc and anchor_type not in _cxn_anchor_types:
                 pat_prep = p_anc
                 anchor_in_bundle_ex = bool(
@@ -867,7 +874,7 @@ class QuizSkeletonDistractorsMixin:
             and (atomic_bundle.get("inf_valency") or atomic_bundle.get("gerund_valency"))
             and ldoce_pattern_example
         )
-        if anchor_type not in _cxn_anchor_types and anchor_type not in ("verb_subject", "discourse") and not has_atomic_valency_ex and (
+        if anchor_type not in _cxn_anchor_types and anchor_type not in ("verb_subject", "discourse", "sentence_adv", "frequency_adv") and not has_atomic_valency_ex and (
                 not anchor or anchor_type == "contextual"
                 or (not ldoce_pattern_example and not quote_shown_prep and not quote_shown_partitive)):
             ld_anchor, ld_atype, ld_fdesc, ld_ex = cls.find_ldoce_zero_collision_anchor(
@@ -879,6 +886,14 @@ class QuizSkeletonDistractorsMixin:
                 locked_sense=locked_sense
             )
             if ld_anchor and not (
+                canonical_pos == "noun"
+                and ld_ex
+                and re.search(rf"\b{re.escape(w_lower)}\w*\s+of\s+[a-z]+\b", ld_ex.lower())
+                and (cls.get_wordnet_supersenses(w_lower, pos="n") & {"noun.artifact", "noun.person", "noun.animal", "noun.plant", "noun.food"})
+                and not re.search(r"\b(?:symbol|idea|series|amount|group|kind|type|piece)\b", str(it.get("definition") or "").lower())
+                and isinstance(locked_sense, dict)
+                and locked_sense.get("examples")
+            ) and not (
                 canonical_pos == "verb"
                 and (quote_is_transitive or anchor_type == "object")
                 and ld_atype == "prep"

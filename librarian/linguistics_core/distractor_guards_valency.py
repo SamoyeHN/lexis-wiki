@@ -36,6 +36,39 @@ class DistractorGuardsValencyMixin:
     })
 
     @classmethod
+    def _has_post_head_governed_prep(cls, word: str, prep: str, pos: Optional[str] = None) -> bool:
+        """
+        Checks whether `word` governs `prep` in post-head position (`word + prep`),
+        distinguishing post-nominal complementation (`insight into`, `solution to`) from
+        pre-nominal adjuncts (`in crisis`, `at risk`).
+        """
+        w = (word or "").strip().lower()
+        p = (prep or "").strip().lower()
+        if not w or not p:
+            return False
+        if cls.lookup_ldoce_phrase(f"{w} {p}"):
+            return True
+        entry = cls.get_ldoce_entry(w)
+        if not entry:
+            return False
+        post_re = re.compile(rf"\b{re.escape(w)}(?:s|es)?\s+(?:\w+\s+)?{re.escape(p)}\b", re.IGNORECASE)
+        f_code = f"F_{p}".lower()
+        for s in entry.get("senses", []):
+            s_pos = str(s.get("pos") or entry.get("pos") or "").lower()
+            if pos and "noun" in str(pos).lower() and s_pos and "noun" not in s_pos:
+                continue
+            for code in (s.get("syntax_codes") or []):
+                if isinstance(code, str) and code.lower() == f_code:
+                    return True
+            all_pats = list(s.get("patterns") or []) + [
+                b.get("pattern", "") for b in (s.get("pattern_bundles") or []) if isinstance(b, dict)
+            ]
+            for pat in all_pats:
+                if isinstance(pat, str) and post_re.search(pat):
+                    return True
+        return False
+
+    @classmethod
     def get_governed_prepositions(cls, word: str, pos: Optional[str] = None) -> Set[str]:
         """Returns the set of bound/governed prepositions for `word` (noun, adjective, or verb).
         
@@ -338,13 +371,65 @@ class DistractorGuardsValencyMixin:
         if t_raw in metonymy_pairs.get(c, []) or t in metonymy_pairs.get(c, []):
             return False
 
+        wn = cls.get_wordnet() if hasattr(cls, "get_wordnet") else None
+        c_syns_wn: List[Any] = []
+        if wn:
+            t_syns_wn = target_synsets or wn.synsets(t_raw, "n")
+            _raw_c_syns = wn.synsets(c_raw, "n")
+            c_syns_wn = [
+                s for s in _raw_c_syns
+                if any(lm[:1].islower() for lm in (s.lemmas() or []))
+            ] or _raw_c_syns
+            t_lfs = {s.lexfile() for s in t_syns_wn if hasattr(s, "lexfile")}
+            c_lfs = {s.lexfile() for s in c_syns_wn if hasattr(s, "lexfile")}
+            # Sense-aligned representative synset: a distractor is read in the sense the slot invites
+            # ('a ____ of wild geese' -> 'pack' as a group, not 'pack' as a quantity), but only among its
+            # top-3 frequency-ranked senses so rare readings never rescue a cross-category candidate.
+            if t_syns_wn and c_syns_wn and hasattr(t_syns_wn[0], "lexfile"):
+                _t0 = t_syns_wn[0].lexfile()
+                if c_syns_wn[0].lexfile() != _t0:
+                    _aligned = next((s for s in c_syns_wn[1:3] if s.lexfile() == _t0), None)
+                    if _aligned is not None:
+                        c_syns_wn = [_aligned] + [s for s in c_syns_wn if s is not _aligned]
+            if t_lfs and c_syns_wn:
+                c0_lf = c_syns_wn[0].lexfile()
+                t0_lf = t_syns_wn[0].lexfile() if t_syns_wn else ""
+                if (t_lfs == {"noun.person"} or t0_lf == "noun.person") and c0_lf != "noun.person":
+                    return False
+                if "noun.person" not in t_lfs and (c_lfs == {"noun.person"} or c0_lf == "noun.person"):
+                    return False
+                if "noun.group" not in t_lfs and c0_lf == "noun.group":
+                    return False
+                if t_lfs == {"noun.group"} and c0_lf in {
+                    "noun.artifact", "noun.location", "noun.body",
+                    "noun.substance", "noun.object", "noun.food", "noun.plant",
+                }:
+                    return False
+                _bio_lfs = {"noun.body", "noun.animal", "noun.plant"}
+                if not (t_lfs & _bio_lfs) and c0_lf in _bio_lfs and not (c_lfs & t_lfs):
+                    return False
+
+        if not t_raw.endswith("s") and c_raw.endswith("s") and hasattr(cls, "get_ldoce_entry"):
+            c_ent_n = cls.get_ldoce_entry(c_raw) or {}
+            c_senses_n = [
+                sn for sn in (c_ent_n.get("senses") or [])
+                if not sn.get("pos") or cls._pos_code(sn.get("pos")) == "n"
+            ] or (c_ent_n.get("senses") or [])
+            if c_senses_n:
+                g0_low = str(c_senses_n[0].get("grammar") or "").lower()
+                if "plural" in g0_low and "countable" not in re.sub(r"\buncountable\b", "", g0_low):
+                    return False
+
         t_cats = cls.classify_noun_ontology(t_raw, synsets=target_synsets)
-        c_cats = cls.classify_noun_ontology(c_raw)
+        c_cats = cls.classify_noun_ontology(c_raw, synsets=c_syns_wn[:1] if c_syns_wn else None)
+        c_cats_top2 = cls.classify_noun_ontology(c_raw, synsets=c_syns_wn[:2] if c_syns_wn else None)
         if not t_cats or not c_cats:
             return True
-        if "concrete_object" not in t_cats and "concrete_object" in c_cats:
+        if "role_agent" not in t_cats and "role_agent" in c_cats:
             return False
-        if "facility_place" not in t_cats and "facility_place" in c_cats:
+        if "concrete_object" not in t_cats and "concrete_object" in c_cats_top2:
+            return False
+        if "facility_place" not in t_cats and "facility_place" in c_cats_top2:
             return False
         if t_cats & c_cats:
             return True
@@ -794,6 +879,11 @@ class DistractorGuardsValencyMixin:
             # lack of an explicit LDOCE [+of] code on a noun never constitutes a prepositional government clash.
             # Similarly, agentive 'by' is universally permissible for participial -ed adjectives ('fascinated by', 'interested by').
             if gov_prep == "of" and (wn_pos == "n" or pos_norm in ("n", "noun")):
+                pass
+            elif (
+                (wn_pos == "n" or pos_norm in ("n", "noun"))
+                and not cls._has_post_head_governed_prep(t, gov_prep, pos=pos)
+            ):
                 pass
             elif gov_prep == "by" and (wn_pos == "a" or pos_norm in ("a", "adj", "adjective")) and c.endswith("ed"):
                 pass

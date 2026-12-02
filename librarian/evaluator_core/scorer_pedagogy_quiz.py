@@ -134,6 +134,8 @@ def validate_quiz_item(
     no_verb_inflection_clash = True
     no_comparative_defect = True
     comp_defect_reason = ""
+    no_frame_order_violation = True
+    frame_violation_reason = ""
     leaked_words: List[str] = []
 
     if is_comparative_translation:
@@ -397,6 +399,41 @@ def validate_quiz_item(
                     f"{prescribed_idx}, item shipped {idx}"
                 )
 
+        # Required Stem Frame Positional Anchor-Order Gate
+        no_frame_order_violation = True
+        frame_violation_reason = ""
+        req_frame = str(bp_info.get("required_stem_frame") or "").strip()
+        if req_frame and "____" in req_frame and "____" in question and not is_translation:
+            _STRUCT_PREPS = (
+                "in|on|at|to|of|for|with|from|into|by|about|as|against|upon|over|under|through"
+            )
+            m_left_prep = re.search(rf"\b({_STRUCT_PREPS})\s+_{{2,}}", req_frame, re.IGNORECASE)
+            m_right_prep = re.search(rf"_{{2,}}\s+({_STRUCT_PREPS})\b", req_frame, re.IGNORECASE)
+            left_prep = m_left_prep.group(1).lower() if m_left_prep else None
+            right_prep = m_right_prep.group(1).lower() if m_right_prep else None
+            if left_prep and left_prep != right_prep:
+                has_left = bool(re.search(rf"\b{re.escape(left_prep)}\s+_{{2,}}", question, re.IGNORECASE))
+                has_dangling_inv_right = bool(
+                    re.search(rf"_{{2,}}\s+{re.escape(left_prep)}\s*(?:[.,;!?]|\Z)", question, re.IGNORECASE)
+                )
+                if not has_left and has_dangling_inv_right:
+                    no_frame_order_violation = False
+                    frame_violation_reason = (
+                        f"Required Stem Frame '{req_frame}' violated: expected '{left_prep} ____'"
+                        + f", got inverted '____ {left_prep}'"
+                    )
+                    flags.append(f"❌ Quiz item '{target}': {frame_violation_reason}")
+            elif right_prep and right_prep != left_prep:
+                has_right = bool(re.search(rf"_{{2,}}\s+{re.escape(right_prep)}\b", question, re.IGNORECASE))
+                has_inv_left = bool(re.search(rf"\b{re.escape(right_prep)}\s+_{{2,}}", question, re.IGNORECASE))
+                if not has_right and has_inv_left:
+                    no_frame_order_violation = False
+                    frame_violation_reason = (
+                        f"Required Stem Frame '{req_frame}' violated: expected '____ {right_prep}', "
+                        f"got inverted '{right_prep} ____'"
+                    )
+                    flags.append(f"❌ Quiz item '{target}': {frame_violation_reason}")
+
         # Verbatim Copy Gate
         no_verbatim_example = True
         verbatim_label = "dictionary example"
@@ -518,6 +555,7 @@ def validate_quiz_item(
         and options_match_blueprint
         and index_match_blueprint
         and no_comparative_defect
+        and no_frame_order_violation
     )
 
     if item_passed:
@@ -556,6 +594,8 @@ def validate_quiz_item(
         reasons.append(f"prescribed options altered from blueprint {bp_info.get('prescribed_options')}")
     if not index_match_blueprint:
         reasons.append(f"prescribed answer index altered from blueprint index {bp_info.get('prescribed_index')}")
+    if not no_frame_order_violation:
+        reasons.append(frame_violation_reason or "required stem frame anchor order violated")
 
     if not no_in_list_recycling:
         reasons.append(f"recycles study list headwords in distractors {recycled_in_distractors}")

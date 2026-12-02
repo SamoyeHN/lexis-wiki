@@ -44,6 +44,10 @@ class DistractorVocabAssemblyMixin:
         pedlex_units = wsd_ctx["pedlex_units"]
 
         tier0_phrase_slot_peers = harvest_ctx.get("tier0_phrase_slot_peers", [])
+        tier0_compound_adj_peers = harvest_ctx.get("tier0_compound_adj_peers", [])
+        tier0_compound_noun_peers = harvest_ctx.get("tier0_compound_noun_peers", [])
+        tier0_adv_functional_peers = harvest_ctx.get("tier0_adv_functional_peers", [])
+        tier0_adv_derived_peers = harvest_ctx.get("tier0_adv_derived_peers", [])
         tier0_ldoce_thesaurus = harvest_ctx["tier0_ldoce_thesaurus"]
         tier0_oxford_topics = harvest_ctx.get("tier0_oxford_topics", [])
         tier0_orthographic_confusables = harvest_ctx.get("tier0_orthographic_confusables", [])
@@ -70,7 +74,16 @@ class DistractorVocabAssemblyMixin:
         # 3. Oxford Collision Clearance (Anti Double-Key Gate - Schemes 3 & 4)
         # Exempt candidates that have a verified syntactic slot clash with target's slot
         # or are anchor-discriminated Tier 0 PedLex Thesaurus peers from global_synonyms ban.
-        tier0_set = set(tier0_phrase_slot_peers) | set(tier0_ldoce_thesaurus) | set(tier0_oxford_topics) | set(tier0_orthographic_confusables)
+        tier0_set = (
+            set(tier0_phrase_slot_peers)
+            | set(tier0_compound_adj_peers)
+            | set(tier0_compound_noun_peers)
+            | set(tier0_adv_functional_peers)
+            | set(tier0_adv_derived_peers)
+            | set(tier0_ldoce_thesaurus)
+            | set(tier0_oxford_topics)
+            | set(tier0_orthographic_confusables)
+        )
         forbidden_words = {
             gw for gw in global_synonyms
             if gw not in tier0_set
@@ -168,6 +181,8 @@ class DistractorVocabAssemblyMixin:
                 )
                 if not skip_prep_ban:
                     for cand in candidates:
+                        if cand in tier0_phrase_slot_peers:
+                            continue
                         if clean_anchor == "of" and cls._are_orthogonal_collective_nouns(clean_target, cand):
                             continue
                         cand_preps = cls.get_governed_prepositions(cand, pos=pos)
@@ -206,11 +221,15 @@ class DistractorVocabAssemblyMixin:
         # collocational plausibility is deliberate, to be eliminated by sentence polarity/logic.
         # However, when a Construction Family subcategorization contrast (`cxn_cand_set`) is active,
         # subcategorization-contrasting candidates take primary slots so syntactic frame contrast is tested.
-        max_antonyms = 0 if cxn_cand_set else (1 if (wn_pos != "a" or len(tier2_satellites) >= 2) else 2)
+        max_antonyms = 0 if (cxn_cand_set or len(tier0_compound_adj_peers) >= target_count) else (1 if (wn_pos != "a" or len(tier2_satellites) >= 2) else 2)
         for ant in sense_antonyms:
             if len([s for s in safe_distractors if distractor_metadata.get(s) == "antonym"]) >= max_antonyms:
                 break
             if ant not in safe_distractors and ant not in exclude_words and len(ant) >= 2:
+                if cls.is_morphological_negation_pair(clean_target, ant) or any(
+                    cls.is_morphological_negation_pair(ant, s) for s in safe_distractors
+                ):
+                    continue
                 # Same-lemma deduplication: prevent cognate/inflectional variants of already selected
                 # distractors (e.g. 'live' and 'living') from consuming multiple assessment slots.
                 ant_lem = cls.lemma_of(ant)
@@ -256,7 +275,7 @@ class DistractorVocabAssemblyMixin:
                 continue
             if _is_informal_or_slang_distractor(cand):
                 continue
-            if cand not in tier0_phrase_slot_peers:
+            if cand not in tier0_phrase_slot_peers and cand not in tier0_compound_noun_peers:
                 if wn_pos == "n" and not cls.is_noun_ontology_compatible(
                     clean_target, cand, target_synsets=target_synsets
                 ):
@@ -289,13 +308,20 @@ class DistractorVocabAssemblyMixin:
                     if sum(1 for s in safe_distractors if cls._is_primarily_uncountable_noun(s)) >= 1:
                         continue
             # Attributive position check: if modifying a noun, reject predicative-only adjectives
-            if anchor_type == "modified_noun" and cand in cls._PREDICATIVE_ONLY_ADJS:
+            if anchor_type == "modified_noun" and (
+                cand in cls._PREDICATIVE_ONLY_ADJS
+                or cls.get_word_gram_profile(cand, pos="adj").get("not_before_noun")
+            ):
                 continue
             # Allomorph / Word Family Guard: prevent morphological double-keys (e.g. resiliency vs resilience)
             if (
                 cls.are_same_word_family(cand, clean_target)
                 and not (wn_pos == "n" and cls.is_cross_ontology_derivational_noun_pair(cand, clean_target))
             ) or any(cls.are_same_word_family(cand, s) for s in safe_distractors):
+                continue
+            if cls.is_morphological_negation_pair(clean_target, cand) or any(
+                cls.is_morphological_negation_pair(cand, s) for s in safe_distractors
+            ):
                 continue
             # Cross-distractor mutual synonym exclusion: avoid multiple distractors being mutual synonyms
             # (For nouns, if non-antonym coordinates are exhausted and we are filling from `sense_antonyms`,
@@ -356,11 +382,22 @@ class DistractorVocabAssemblyMixin:
                     distractor_metadata[cand] = "countability_contrast_uncountable"
                 elif cand in tier0_phrase_slot_peers:
                     distractor_metadata[cand] = "phrase_slot_peer"
+                elif cand in tier0_compound_adj_peers:
+                    distractor_metadata[cand] = "compound_adj_peer"
+                elif cand in tier0_compound_noun_peers:
+                    distractor_metadata[cand] = "compound_noun_peer"
+                elif cand in tier0_adv_functional_peers:
+                    distractor_metadata[cand] = "adv_semantic_contrast"
+                elif cand in tier0_adv_derived_peers:
+                    distractor_metadata[cand] = "adv_derived_peer"
                 elif cand in tier0_ldoce_thesaurus:
                     distractor_metadata[cand] = "ldoce_thesaurus"
                 elif cand in tier0_oxford_topics:
                     distractor_metadata[cand] = "oxford_topic"
                 elif cand in tier0_orthographic_confusables:
+                    if wn_pos == "r" and sum(1 for s in safe_distractors if distractor_metadata.get(s) == "orthographic_confusable") >= 1:
+                        safe_distractors.pop()
+                        continue
                     distractor_metadata[cand] = "orthographic_confusable"
                 elif anchor_type == "prep" and has_cand_clash and cand_clash_r == "unattested_prepositional_government_clash":
                     is_sem_peer = (
@@ -757,6 +794,7 @@ class DistractorVocabAssemblyMixin:
                             and _adv_c not in exclude_words
                             and _adv_c not in safe_distractors
                             and not cls.are_same_word_family(_adv_c, clean_target)
+                            and not cls.is_morphological_negation_pair(_adv_c, clean_target)
                             and not any(cls.are_same_word_family(_adv_c, s) for s in safe_distractors)
                         ):
                             safe_distractors.append(_adv_c)
@@ -789,7 +827,7 @@ class DistractorVocabAssemblyMixin:
                     (
                         distractor_metadata.get(safe_distractors[-1]) in (
                             "coordinate", "troponym", "attribute_coordinate", "ldoce_thesaurus",
-                            *(("synonym",) if wn_pos == "n" else ()),
+                            *(("synonym", "oxford_topic", "orthographic_confusable", "countability_contrast_countable", "countability_contrast_uncountable") if wn_pos == "n" else ()),
                         )
                         and (
                             wn_pos in ("n", "v")
@@ -890,7 +928,7 @@ class DistractorVocabAssemblyMixin:
                                     replace_idx = c_indices[-1]
                                 else:
                                     can_replace_coord = False
-                            elif target_strictly_countable and cls._is_primarily_uncountable_noun(best_p_word):
+                            elif target_strictly_countable and cls._is_primarily_uncountable_noun(best_p_word) and not (clean_target.endswith("ics") and best_p_word.endswith("ics")):
                                 u_indices = [idx for idx, s in enumerate(safe_distractors) if cls._is_primarily_uncountable_noun(s)]
                                 if len(u_indices) >= 1:
                                     replace_idx = u_indices[-1]

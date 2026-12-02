@@ -6,6 +6,8 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
+from .linguistic_rules_loader import get_adverb_functional_classes
+
 logger = logging.getLogger("librarian.linguistics.guards")
 
 
@@ -229,9 +231,25 @@ class DistractorGuardsCollisionMixin:
             t, d, anchor=anchor, anchor_type=anchor_type, pos=pos, quote=quote
         )
         if has_slot_clash:
-            if clash_reason.startswith("forbidden_frame_"):
-                return False, "none"
-            return False, "frame_only"
+            if clash_reason == "unattested_prepositional_government_clash":
+                _t_ent_th = cls.get_ldoce_entry(t) or cls.get_ldoce_entry(t_lem) or {}
+                _d_ent_th = cls.get_ldoce_entry(d) or cls.get_ldoce_entry(d_lem) or {}
+                _t_th_w = {
+                    str(x.get("word") or "").strip().lower().split()[0]
+                    for x in (_t_ent_th.get("thesaurus") or [])
+                    if isinstance(x, dict) and str(x.get("word") or "").strip()
+                }
+                _d_th_w = {
+                    str(x.get("word") or "").strip().lower().split()[0]
+                    for x in (_d_ent_th.get("thesaurus") or [])
+                    if isinstance(x, dict) and str(x.get("word") or "").strip()
+                }
+                if (d in _t_th_w or d_lem in _t_th_w or t in _d_th_w or t_lem in _d_th_w):
+                    has_slot_clash = False
+            if has_slot_clash:
+                if clash_reason.startswith("forbidden_frame_"):
+                    return False, "none"
+                return False, "frame_only"
 
         near, antonyms = cls.semantic_fields(t, pos=pos)
         if t_lem != t:
@@ -318,12 +336,36 @@ class DistractorGuardsCollisionMixin:
 
         # Adverb syntactic modification frame discrimination
         if anchor_type in ("modifies_adj", "modifies_verb"):
+            _adv_cls = get_adverb_functional_classes() or {}
+            _adv_deg = set(_adv_cls.get("degree") or [])
+            _adv_eval = set(_adv_cls.get("evaluative_stance") or [])
+            _adv_downtoners = {
+                "fairly", "rather", "quite", "pretty", "moderately", "slightly",
+                "mildly", "faintly", "marginally", "partially", "partly", "barely",
+                "reasonably", "somewhat",
+            }
+            _adv_boosters = (_adv_deg - _adv_downtoners) | _adv_eval | {
+                "extraordinarily", "remarkably", "amazingly", "incredibly",
+                "unusually", "exceptionally", "wonderfully",
+            }
+            if (
+                anchor_type == "modifies_adj"
+                and d not in antonyms
+                and d_lem not in antonyms
+                and t_lem in _adv_boosters
+                and d_lem in _adv_boosters
+            ):
+                return True, "double_key_slot"
+
             d_entry = cls.get_ldoce_entry(d) or cls.get_ldoce_entry(d_lem)
             if d_entry:
                 d_senses = d_entry.get("senses", [])
-                has_adj_mod = any(
-                    any(k in (s.get("grammar") or "").lower() for k in ("adjective", "adverb", "[+adjective"))
-                    for s in d_senses
+                has_adj_mod = (
+                    d_lem in (_adv_deg | _adv_eval)
+                    or any(
+                        any(k in (s.get("grammar") or "").lower() for k in ("adjective", "adverb", "[+adjective"))
+                        for s in d_senses
+                    )
                 )
                 has_verb_mod = any(
                     any(k in (s.get("grammar") or "").lower() for k in ("verb", "[+verb"))
@@ -434,6 +476,25 @@ class DistractorGuardsCollisionMixin:
             if anchor.lower() in d_preps:
                 if d in near or d_lem in near:
                     return True, "double_key_prep"
+                if d not in antonyms and d_lem not in antonyms:
+                    def _thes_box_words(w_q: str, w_lem_q: str) -> Set[str]:
+                        ent_q = cls.get_ldoce_entry(w_q) or cls.get_ldoce_entry(w_lem_q) or {}
+                        out_w: Set[str] = set()
+                        for th_it in (ent_q.get("thesaurus") or []):
+                            if isinstance(th_it, dict):
+                                cw = str(th_it.get("word") or "").strip().lower()
+                                if cw:
+                                    out_w.add(cw)
+                                    out_w.add(cw.split()[0])
+                        return out_w
+
+                    if (
+                        d in _thes_box_words(t, t_lem)
+                        or d_lem in _thes_box_words(t, t_lem)
+                        or t in _thes_box_words(d, d_lem)
+                        or t_lem in _thes_box_words(d, d_lem)
+                    ):
+                        return True, "double_key_prep"
                 return False, "frame_only"
             if (d in near or d_lem in near) and d not in antonyms and d_lem not in antonyms:
                 # For nouns (`pos` starting with 'n'), a near-synonym in `near` is ONLY allowed under a
@@ -461,7 +522,15 @@ class DistractorGuardsCollisionMixin:
                     if not d_preps:
                         return True, "double_key_prep"
                 if pos and str(pos).lower().startswith(("a", "j")) and not str(pos).lower().startswith("adv"):
-                    if anchor.lower() in ("for", "in", "at", "with", "by") and not d_preps:
+                    _t_ent_a = cls.get_ldoce_entry(t) or cls.get_ldoce_entry(t_lem) or {}
+                    _t_th_a = {
+                        str(x.get("word") or "").strip().lower().split()[0]
+                        for x in (_t_ent_a.get("thesaurus") or [])
+                        if isinstance(x, dict) and str(x.get("word") or "").strip()
+                    }
+                    if d in _t_th_a or d_lem in _t_th_a:
+                        return True, "double_key_prep"
+                    if anchor.lower() in ("of", "for", "in", "at", "with", "by") and not d_preps:
                         d_strict_a_syns = (
                             cls.get_synonyms(t)
                             | cls.get_synonyms(t_lem)

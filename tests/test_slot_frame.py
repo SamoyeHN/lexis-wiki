@@ -258,3 +258,66 @@ def test_adj_quote_unattested_noun_falls_back_to_five_source():
     l_opts = {o.lower() for o in l_skel.get("prescribed_options") or []}
     assert "banana" not in l_opts
     assert "massif" not in l_opts
+
+
+def test_adverb_functional_classes_and_transitive_verb_fallback_frame():
+    from librarian.linguistics import LinguisticEngine
+    items = [
+        {
+            "word": "certainly",
+            "pos": "adv",
+            "definition": "[spoken] used to agree or give your permission",
+            "quote": "'You certainly did give me a surprise!' said the vicar.",
+        },
+        {
+            "word": "fortunately",
+            "pos": "adv",
+            "definition": "happening because of good luck",
+            "quote": "Fortunately, the train arrived on time.",
+        },
+        {
+            "word": "generously",
+            "pos": "adv",
+            "definition": "in a generous way",
+            "quote": "He generously gave all his spare money to the shelter.",
+        },
+    ]
+    skels = LinguisticEngine.build_precomputed_target_skeletons(items, passage_level="B1")
+    by_word = {s["target_word"].lower(): s for s in skels}
+
+    assert by_word["certainly"]["anchor_type"] == "sentence_adv"
+    assert by_word["certainly"]["cloze_slot_frame"] == "... will ____ [verb phrase]"
+    assert "... give ____" not in by_word["certainly"]["cloze_slot_frame"]
+
+    assert by_word["fortunately"]["anchor_type"] == "discourse"
+    assert by_word["fortunately"]["cloze_slot_frame"] == "____, ..."
+
+    # Authentic example 'Please give generously to the refugee fund.' uses intransitive 'give'
+    assert by_word["generously"]["cloze_slot_frame"] == "... give ____"
+
+    # When fallback runs with a strictly transitive verb anchor (no example), it must emit '... repair [sth] ____'
+    from librarian.linguistics_core.quiz_skeleton_context import SkeletonContext
+    nlp = LinguisticEngine._get_nlp() if hasattr(LinguisticEngine, "_get_nlp") else None
+    ctx = SkeletonContext(
+        w="carefully",
+        w_lower="carefully",
+        raw_w_item="carefully",
+        raw_pos="adv",
+        canonical_pos="adv",
+        it={"word": "carefully", "pos": "adv", "definition": "with attention", "quote": "He carefully repaired the clock."},
+        final_target="carefully",
+        anchor="repair",
+        anchor_type="modifies_verb",
+        anchor_source="quote",
+        final_options=["carefully", "loudly", "brightly", "heavily"],
+        correct_answer_index=0,
+        dist_list=["loudly", "brightly", "heavily"],
+        dist_str="loudly, brightly, heavily",
+        skeleton_definition="with attention",
+    )
+    res = LinguisticEngine._assemble_skeleton_micro_task(ctx, set(), set(), nlp)
+    assert res is not None
+    assert res["cloze_slot_frame"] != "... repair ____"
+    assert res["cloze_slot_frame"] != "... folded ____"
+    assert any(tok in res["cloze_slot_frame"] for tok in ("[sth]", "something", "letter", "clock"))
+

@@ -150,6 +150,17 @@ class ExtractionVocabCandidatesMixin:
                     continue
                 surf_low = token.text.lower().strip()
                 lemma = token.lemma_.lower().strip()
+                if (
+                    token.pos_ == "VERB"
+                    and surf_low != lemma
+                    and surf_low.endswith(("ing", "ed"))
+                    and lemma.isalpha()
+                    and surf_low not in cls.inflected_forms(lemma)
+                ):
+                    if not lemma.endswith("e") and surf_low in cls.inflected_forms(lemma + "e"):
+                        lemma = lemma + "e"
+                    elif lemma.endswith("e") and len(lemma) > 3 and surf_low in cls.inflected_forms(lemma[:-1]):
+                        lemma = lemma[:-1]
                 if (lemma == "accord" and surf_low == "according") or (lemma == "depend" and surf_low == "depending"):
                     continue
                 if lemma == "prime" and token.i + 1 < len(doc) and doc[token.i + 1].text.lower() in ("minister", "ministers"):

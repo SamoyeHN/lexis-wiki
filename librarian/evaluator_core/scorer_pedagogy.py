@@ -112,6 +112,8 @@ def _score_pedagogy(
             backup_dist_val = [o.strip() for o in m_bk.group(1).split(",") if o.strip()] if m_bk else []
             m_pidx = re.search(r"-\s*Correct Answer Index:\s*(\d+)", block, re.IGNORECASE)
             prescribed_index_val = int(m_pidx.group(1)) if m_pidx else None
+            m_frame = re.search(r"-\s*Required Stem Frame:\s*([^\n\r]+)", block, re.IGNORECASE)
+            required_frame_val = m_frame.group(1).strip() if m_frame else ""
 
             prompt_blueprints[b_word] = {
                 "target_word": b_word,
@@ -128,6 +130,7 @@ def _score_pedagogy(
                 "attested_phrase_pool": attested_pool_val,
                 "backup_distractors": backup_dist_val,
                 "prescribed_index": prescribed_index_val,
+                "required_stem_frame": required_frame_val,
             }
 
     grammar_skeletons: List[Dict[str, str]] = []

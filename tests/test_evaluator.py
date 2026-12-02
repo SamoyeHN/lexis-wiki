@@ -1210,5 +1210,83 @@ class TestExpertAuditSchemaAndTruncationGate(unittest.TestCase):
         self.assertIn("audit truncated (2/10 items evaluated)", reconciled["summary_verdict"])
 
 
+class TestRequiredStemFrameOrderGate(unittest.TestCase):
+    def test_left_prep_frame_inversion_rejected_and_valid_accepted(self):
+        user_prompt = """### Item 1 ###
+- Target Word: surprise
+- Part of Speech: noun
+- Contextual Definition: the feeling you have when something unexpected or unusual happens
+- Required Stem Frame: ... in ____
+- Prescribed Options: [surprise, smile, stress, laugh]
+- Correct Answer Index: 0
+"""
+        bad_items = [{
+            "target_word": "surprise",
+            "question": "When my sister walked into the room with a huge bouquet of flowers, I was filled with ____ in.",
+            "options": ["surprise", "smile", "stress", "laugh"],
+            "correct_answer_index": 0,
+            "definition": "the feeling you have when something unexpected or unusual happens",
+            "explanation": "The correct answer is 'surprise' rather than 'smile', 'stress', or 'laugh'.",
+        }]
+        score_bad, flags_bad = _score_pedagogy(bad_items, "quiz", user_prompt=user_prompt)
+        self.assertLess(score_bad, W_PEDAGOGY)
+        self.assertTrue(any("Required Stem Frame" in f for f in flags_bad), flags_bad)
+
+        good_items = [{
+            "target_word": "surprise",
+            "question": "When my sister walked into the room with a huge bouquet of flowers, I gasped in ____.",
+            "options": ["surprise", "smile", "stress", "laugh"],
+            "correct_answer_index": 0,
+            "definition": "the feeling you have when something unexpected or unusual happens",
+            "explanation": "The correct answer is 'surprise' rather than 'smile', 'stress', or 'laugh'.",
+        }]
+        score_good, _ = _score_pedagogy(good_items, "quiz", user_prompt=user_prompt)
+        self.assertEqual(score_good, W_PEDAGOGY)
+
+        # Valid PP after blank ('in her eyes') must NOT trigger a false-alarm inversion
+        valid_pp_items = [{
+            "target_word": "surprise",
+            "question": "When the guests walked into the room and saw the decorations, there was a look of ____ in her eyes.",
+            "options": ["surprise", "smile", "stress", "laugh"],
+            "correct_answer_index": 0,
+            "definition": "the feeling you have when something unexpected or unusual happens",
+            "explanation": "The correct answer is 'surprise' rather than 'smile', 'stress', or 'laugh'.",
+        }]
+        score_pp, flags_pp = _score_pedagogy(valid_pp_items, "quiz", user_prompt=user_prompt)
+        self.assertEqual(score_pp, W_PEDAGOGY, flags_pp)
+
+    def test_right_prep_frame_inversion_rejected(self):
+        user_prompt = """### Item 1 ###
+- Target Word: insight
+- Part of Speech: noun
+- Contextual Definition: a clear understanding of something
+- Required Stem Frame: ... ____ into
+- Prescribed Options: [insight, opinion, thought, view]
+- Correct Answer Index: 0
+"""
+        bad_items = [{
+            "target_word": "insight",
+            "question": "The researcher looked carefully into ____ during the study.",
+            "options": ["insight", "opinion", "thought", "view"],
+            "correct_answer_index": 0,
+            "definition": "a clear understanding of something",
+            "explanation": "The correct answer is 'insight' rather than 'opinion', 'thought', or 'view'.",
+        }]
+        score_bad, flags_bad = _score_pedagogy(bad_items, "quiz", user_prompt=user_prompt)
+        self.assertLess(score_bad, W_PEDAGOGY)
+        self.assertTrue(any("Required Stem Frame" in f for f in flags_bad), flags_bad)
+
+        good_items = [{
+            "target_word": "insight",
+            "question": "The report offered valuable ____ into the causes of the crisis.",
+            "options": ["insight", "opinion", "thought", "view"],
+            "correct_answer_index": 0,
+            "definition": "a clear understanding of something",
+            "explanation": "The correct answer is 'insight' rather than 'opinion', 'thought', or 'view'.",
+        }]
+        score_good, _ = _score_pedagogy(good_items, "quiz", user_prompt=user_prompt)
+        self.assertEqual(score_good, W_PEDAGOGY)
+
+
 if __name__ == "__main__":
     unittest.main()

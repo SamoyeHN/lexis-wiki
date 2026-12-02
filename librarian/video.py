@@ -172,6 +172,57 @@ class VideoService:
         if not has_internal_split and len(segments) >= 3 and (terminal_ok / len(segments)) >= 0.85:
             return lines_or_text if is_str_input else raw_lines
 
+        # Guard for unpunctuated auto-captions (e.g. YouTube automatic VTT with zero .?!):
+        # never collapse an entire multi-minute video into a single timestamped line.
+        punctuated_segs = sum(
+            1 for _, txt in segments if any(_is_sentence_end(w) for w in txt.split())
+        )
+        if len(segments) >= 3 and (punctuated_segs / len(segments)) < 0.05:
+            reflowed = []
+            chunk_start_sec = None
+            chunk_tokens = []
+            prev_sec = None
+            for i, (sec, txt) in enumerate(segments):
+                words = txt.split()
+                if not words:
+                    continue
+                starts_cue = bool(re.match(r"^\[[A-Za-z][^\]]*\]$", words[0]))
+                if chunk_tokens and (
+                    (prev_sec is not None and (sec - prev_sec) >= 4.0)
+                    or starts_cue
+                    or len(chunk_tokens) >= 18
+                ):
+                    reflowed.append(f"{_fmt_ts(chunk_start_sec)} {' '.join(chunk_tokens)}")
+                    chunk_start_sec = None
+                    chunk_tokens = []
+
+                if len(words) > 25:
+                    if chunk_tokens:
+                        reflowed.append(f"{_fmt_ts(chunk_start_sec)} {' '.join(chunk_tokens)}")
+                        chunk_start_sec = None
+                        chunk_tokens = []
+                    next_sec = segments[i + 1][0] if i + 1 < len(segments) else (sec + max(3.0, len(words) * 0.35))
+                    span = max(2.0, next_sec - sec)
+                    step = 20
+                    for offset in range(0, len(words), step):
+                        sub_sec = sec + span * (offset / len(words))
+                        reflowed.append(f"{_fmt_ts(sub_sec)} {' '.join(words[offset : offset + step])}")
+                    prev_sec = sec
+                    continue
+
+                if chunk_start_sec is None:
+                    chunk_start_sec = sec
+                chunk_tokens.extend(words)
+                prev_sec = sec
+
+            if chunk_tokens and chunk_start_sec is not None:
+                reflowed.append(f"{_fmt_ts(chunk_start_sec)} {' '.join(chunk_tokens)}")
+
+            if is_str_input:
+                out_lines = header_lines + reflowed
+                return "\n".join(out_lines) + ("\n" if lines_or_text.endswith("\n") else "")
+            return reflowed
+
         reflowed = []
         cur_words = []  # list of (sec, word)
 
@@ -193,7 +244,7 @@ class VideoService:
                 w_sec = sec + (dur * (cum_w / total_w))
                 cum_w += weights[j]
                 cur_words.append((w_sec, w))
-                if _is_sentence_end(w) or (len(cur_words) >= 42 and w.endswith((",", ";", ":", "—", "-"))):
+                if _is_sentence_end(w) or (len(cur_words) >= 42 and w.endswith((",", ";", ":", "—", "-"))) or len(cur_words) >= 60:
                     sent_start = cur_words[0][0]
                     sent_str = " ".join(x[1] for x in cur_words)
                     reflowed.append(f"{_fmt_ts(sent_start)} {sent_str}")
@@ -531,7 +582,7 @@ class VideoService:
 
                 _compat_open._lexis_patched = True
                 av.open = _compat_open
-        except (AttributeError, TypeError):
+        except (AttributeError, TypeError, ValueError):
             pass
 
     @staticmethod

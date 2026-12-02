@@ -154,9 +154,18 @@ class WsdLockMixin:
         # the quote and 'new' in the example 'smart new offices' is not evidence that
         # 'make smart choices' is about clothing, yet it was worth 8 points to the
         # clothes sense and helped it beat 'intelligent or sensible'.
-        meta_stopwords = stopwords | target_inflections | {'time', 'likely', 'someone', 'something', 'somebody', 'things', 'people', 'used', 'make',
-                                                          'new', 'old', 'own', 'real', 'thing', 'kind', 'sort', 'part', 'side', 'end',
-                                                          'only', 'just', 'friend', 'friends'}
+        delexical_stops = getattr(cls, "_DELEXICAL_META_STOPWORDS", None)
+        if delexical_stops is None:
+            delexical_stops = set()
+            for dv in getattr(cls, "_DELEXICAL_VERBS", ()):
+                delexical_stops.add(dv)
+                delexical_stops.update(cls.inflected_forms(dv))
+            cls._DELEXICAL_META_STOPWORDS = frozenset(delexical_stops)
+        meta_stopwords = stopwords | target_inflections | cls._DELEXICAL_META_STOPWORDS | {
+            'time', 'likely', 'someone', 'something', 'somebody', 'things', 'people', 'used', 'make',
+            'new', 'old', 'own', 'real', 'thing', 'kind', 'sort', 'part', 'side', 'end',
+            'only', 'just', 'friend', 'friends',
+        }
 
         # Query pedagogical sense cue index for authoritative contextual domain clues.
         #

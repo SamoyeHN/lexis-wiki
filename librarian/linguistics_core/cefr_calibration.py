@@ -85,9 +85,12 @@ class CefrCalibrationMixin:
             "adverbial": ["therefore", "consequently", "thus"]
         },
         "condition": {
-            "clausal": ["if", "unless", "provided that", "providing that", "as long as"],
+            "clausal": ["if", "unless", "provided", "providing", "supposing", "assuming", "provided that", "providing that", "as long as"],
             "prepositional": ["without", "but for"],
             "adverbial": ["otherwise"]
+        },
+        "reference": {
+            "prepositional": ["regarding", "concerning", "considering", "involving", "about", "including", "excluding"]
         },
         "addition": {
             "clausal": ["not only...but also"],
@@ -100,7 +103,13 @@ class CefrCalibrationMixin:
             "adverbial": ["meanwhile", "afterwards"]
         },
         "scope": {
-            "prepositional": ["beyond", "within", "across", "throughout", "along", "among"]
+            "prepositional": [
+                "beyond", "within", "across", "throughout", "along", "among",
+                "beneath", "above", "below", "behind", "beside", "between", "via", "toward", "towards",
+            ]
+        },
+        "contrast_prep": {
+            "prepositional": ["unlike", "against", "amid", "except", "versus", "despite", "without", "beyond"]
         },
         "noun_clause": {
             "clausal": ["whether", "that", "what", "whatever", "how", "why"]
@@ -146,18 +155,44 @@ class CefrCalibrationMixin:
         """
         t_clean = target_word.strip().lower()
         idx = cls._get_function_word_index()
-        if t_clean not in idx:
-            return [], {}
-
         exclude = set(exclude_words or set())
         exclude.add(t_clean)
+        _SYNONYM_GROUPS = (
+            {"regarding", "concerning", "about"},
+            {"despite", "in spite of", "notwithstanding"},
+            {"although", "though", "even though"},
+            {"beneath", "below", "underneath", "under"},
+            {"toward", "towards"},
+            {"because of", "due to", "owing to", "on account of"},
+            {"besides", "in addition to", "as well as"},
+        )
+        for _sg in _SYNONYM_GROUPS:
+            if t_clean in _sg:
+                exclude.update(_sg)
+
+        if t_clean not in idx:
+            _fb_preps = [w for w in ("beyond", "within", "despite", "without", "across", "throughout") if w not in exclude]
+            return _fb_preps[:target_count], {
+                "target_word": t_clean,
+                "paradigm_family": "generic_prep",
+                "syntactic_type": "prepositional",
+                "distractor_strategy": "scope_preposition_contrast",
+            }
 
         fam, stype = idx[t_clean][0]
         fam_dict = cls._FUNCTION_WORD_PARADIGMS[fam]
 
-        if fam == "scope":
+        if fam in ("scope", "contrast_prep"):
             pool = [w for w in fam_dict.get("prepositional", []) if w not in exclude]
             strategy = "scope_preposition_contrast"
+        elif fam == "reference":
+            pool = [w for w in fam_dict.get("prepositional", []) if w not in exclude]
+            for _sup in ("despite", "without", "beyond", "unlike", "excluding"):
+                if len(pool) >= target_count:
+                    break
+                if _sup not in exclude and _sup not in pool:
+                    pool.append(_sup)
+            strategy = "reference_preposition_contrast"
         elif fam == "noun_clause":
             pool = [w for w in fam_dict.get("clausal", []) if w not in exclude]
             strategy = "noun_clause_complementizer_contrast"
@@ -219,9 +254,11 @@ class CefrCalibrationMixin:
             return default
         try:
             clean = re.sub(r"\[.*?\]|\(.*?\)", "", word.lower()).strip()
-            # 1. Authoritative Oxford Topics CEFR (OALD 10 / Oxford 3000/5000 / OPAL, 13,900+ curated headwords)
-            # When a word spans multiple senses/topics (e.g. 'school' as A1 education vs C2 school of fish),
-            # the base headword CEFR is anchored at its foundational entry level (MIN CEFR rank).
+            # 1. Oxford Topics CEFR (OALD 10 topic lists). Each row rates ONE topical sense
+            # ('focus' in the-environment = C2 earthquake focus, 'box' in sports = C2 penalty box,
+            # 'matter' in physics = B2), so it is an upper bound on the headword level, not the
+            # headword level itself. The general-sense headword level is resolved below.
+            topic_lvl: Optional[str] = None
             if not cls._is_ldoce_disabled() and " " not in clean:
                 if cls._ldoce_conn is None:
                     cls.get_ldoce_entry("the")
@@ -245,28 +282,47 @@ class CefrCalibrationMixin:
                         )
                         r = cur.fetchone()
                         if r and r[0] and str(r[0]).upper() in cls.CEFR_ORDER:
-                            return str(r[0]).upper()
+                            topic_lvl = str(r[0]).upper()
                     except Exception:
                         pass
 
             res = analyzer.get_average_word_level_CEFR(clean)
             if res and " " not in clean:
                 lvl_str = str(res).upper()
+                ent = cls.get_ldoce_entry(clean) if not cls._is_ldoce_disabled() else None
+                if ent:
+                    c_core, c_freq, c_awl, c_exs = cls._pedlex_accessibility_profile(clean)
+                else:
+                    c_core, c_freq, c_awl, c_exs = (0, False, False, 0)
                 if (
                     lvl_str in ("A1", "A2")
-                    and not cls._is_ldoce_disabled()
+                    and ent
                     and clean not in cls._CEFR_FUNCTION_WORDS
+                    and c_core == 0 and not c_freq and not c_awl
                 ):
-                    ent = cls.get_ldoce_entry(clean)
-                    if ent:
-                        c_core, c_freq, c_awl, c_exs = cls._pedlex_accessibility_profile(clean)
-                        if c_core == 0 and not c_freq and not c_awl:
-                            senses = ent.get("senses") or []
-                            regs = " ".join(str(s.get("register") or "").lower() for s in senses)
-                            is_high_reg = any(r in regs for r in ("formal", "literary", "rare", "old-fashioned"))
-                            if is_high_reg or c_exs <= 1 or len(clean) >= 7:
-                                return "C1" if c_exs >= 1 else "C2"
+                    senses = ent.get("senses") or []
+                    regs = " ".join(str(s.get("register") or "").lower() for s in senses)
+                    is_high_reg = any(r in regs for r in ("formal", "literary", "rare", "old-fashioned"))
+                    if is_high_reg or c_exs <= 1 or len(clean) >= 7:
+                        lvl_str = "C1" if c_exs >= 1 else "C2"
+                if topic_lvl:
+                    # Only override a higher Oxford Topic CEFR level when PedLex grounds the word AND
+                    # the topical sense sits >= 2 CEFR bands above the general-sense level (niche-sense inflation:
+                    # e.g. 'matter' A2 vs B2 physics, 'box' A1 vs B2 sports, 'focus' A2 vs C2 environment, 'flock' B1 vs C1).
+                    is_grounded = bool(c_freq or c_core >= 2 or (c_core == 0 and c_exs >= 3 and lvl_str == "B1"))
+                    if is_grounded and (cls.CEFR_ORDER.get(topic_lvl, 0) - cls.CEFR_ORDER.get(lvl_str, 9)) >= 2:
+                        return lvl_str
+                    return topic_lvl
                 return lvl_str
+            if topic_lvl:
+                return topic_lvl
+            # Single-token inflection unknown to the analyzer ('reappoints', 'costlinesses'):
+            # resolve through its inflectional surface lemma only, never through a min-over-stems guess.
+            if " " not in clean and "-" not in clean:
+                s_lem = cls._surface_lemma(clean) if hasattr(cls, "_surface_lemma") else None
+                if s_lem and s_lem != clean:
+                    return cls.get_word_cefr(s_lem, default=default)
+                return default
             tokens = [
                 t for t in re.findall(r"[a-z]+", clean)
                 if t not in ("be", "a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "with", "from", "about", "as", "into", "up", "down", "out", "off", "over", "one", "ones", "sth", "sb")
@@ -277,17 +333,26 @@ class CefrCalibrationMixin:
             best_rank = 0
             for tok in tokens:
                 cand_cands = [tok]
-                lemma = cls.lookup_surface_lemma(tok)
-                if lemma and lemma != tok:
+                lemma = cls._surface_lemma(tok) if hasattr(cls, "_surface_lemma") else None
+                if lemma and lemma != tok and lemma not in cand_cands:
                     cand_cands.append(lemma)
+                if hasattr(cls, "lemma_of"):
+                    sp_lem = cls.lemma_of(tok)
+                    if sp_lem and sp_lem != tok and sp_lem not in cand_cands:
+                        cand_cands.append(sp_lem)
+                tok_best_lvl = None
+                tok_best_rank = 99
                 for c_tok in cand_cands:
                     t_res = analyzer.get_average_word_level_CEFR(c_tok)
                     if t_res:
                         lvl_str = str(t_res).upper()
                         rank = cls.CEFR_ORDER.get(lvl_str, 0)
-                        if rank > best_rank:
-                            best_rank = rank
-                            best_lvl = lvl_str
+                        if rank > 0 and rank < tok_best_rank:
+                            tok_best_rank = rank
+                            tok_best_lvl = lvl_str
+                if tok_best_lvl and tok_best_rank > best_rank:
+                    best_rank = tok_best_rank
+                    best_lvl = tok_best_lvl
             if best_lvl:
                 return best_lvl
             return str(res).upper() if res else default
@@ -696,7 +761,15 @@ class CefrCalibrationMixin:
         in_pedlex = cls.is_exact_pedlex_headword(f)
         level = cls.get_word_cefr(f)
         resolved = f
-        if not (in_pedlex or level):
+        analyzer = cls.get_cefr_analyzer()
+        literal_listed = bool(analyzer and analyzer.get_average_word_level_CEFR(f))
+        if not in_pedlex and not literal_listed:
+            lemma = cls._surface_lemma(f)
+            if lemma and lemma != f:
+                resolved = lemma
+                in_pedlex = cls.is_exact_pedlex_headword(lemma)
+                level = cls.get_word_cefr(lemma) or level
+        elif not (in_pedlex or level):
             lemma = cls._surface_lemma(f)
             if lemma:
                 resolved = lemma
@@ -777,6 +850,15 @@ class CefrCalibrationMixin:
                         c_freq = c_freq or lem_freq
                         c_awl = c_awl or lem_awl
                         break
+
+        if "-" in w and " " not in w and c_entry is not None and c_core == 0 and not c_freq:
+            _comp_stop = {"a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "with", "up", "out", "off"}
+            parts = [p for p in w.split("-") if p and p not in _comp_stop] or [p for p in w.split("-") if p]
+            if parts:
+                part_profiles = [cls._pedlex_accessibility_profile(p) for p in parts]
+                c_core = min(p[0] for p in part_profiles)
+                c_freq = all((p[0] >= 2 or p[1]) for p in part_profiles)
+                c_awl = any(p[2] for p in part_profiles)
         return (c_core, c_freq, c_awl, c_exs)
 
     @classmethod

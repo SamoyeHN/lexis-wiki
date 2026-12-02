@@ -35,6 +35,7 @@ class DistractorInflectionsMixin:
 
         kept: List[str] = []
         soft_rejected: List[str] = []   # real words sitting at the wrong CEFR level
+        morph_rejected: List[str] = []  # overlong / obscure multi-affix formations
         hard_rejected: List[str] = []   # spellings that are not English word forms
         reasons: Dict[str, str] = {}
         for cand in pool:
@@ -43,17 +44,31 @@ class DistractorInflectionsMixin:
                 reasons[cand] = "unattested_form"
                 continue
             if not cls.is_cefr_compliant_distractor(cand, target):
-                soft_rejected.append(cand)
+                c_core, c_freq, c_awl, c_exs = cls._pedlex_accessibility_profile(cand)
+                is_ungrounded_obscure = (c_core == 0 and not c_freq and not c_awl and c_exs == 0)
+                is_morph_monster = (
+                    is_ungrounded_obscure
+                    or len(cand) > max(11, len(target) + 4)
+                    or any(
+                        probe.endswith(bad_sfx)
+                        for probe in cls._obscure_affix_forms(cand)
+                        for bad_sfx in ("ableness", "lessness", "icalness", "fulness")
+                    )
+                )
+                if is_morph_monster:
+                    morph_rejected.append(cand)
+                else:
+                    soft_rejected.append(cand)
                 reasons[cand] = "cefr_ceiling"
                 continue
             kept.append(cand)
 
         # A four-option item is a hard schema requirement, so a screened-out candidate is
         # replaced by another candidate - never by a repaired spelling. When the compliant
-        # pool runs dry, padding prefers a real word at the wrong level over a spelling
-        # that is not a word at all: the item degrades to 'too hard', not to 'wrong English'.
+        # pool runs dry, padding prefers a real word at the wrong level over a morph monster
+        # or a spelling that is not a word at all: the item degrades to 'too hard', not to 'wrong English'.
         if len(kept) < count:
-            for cand in soft_rejected + hard_rejected:
+            for cand in soft_rejected + morph_rejected + hard_rejected:
                 if len(kept) >= count:
                     break
                 kept.append(cand)
@@ -63,7 +78,7 @@ class DistractorInflectionsMixin:
                 "target": target,
                 "kept": list(kept),
                 "rejected": reasons,
-                "padded": len(kept) > len([k for k in kept if k not in soft_rejected + hard_rejected]),
+                "padded": len(kept) > len([k for k in kept if k not in soft_rejected + morph_rejected + hard_rejected]),
             })
         return kept[:count]
 
@@ -184,7 +199,9 @@ class DistractorInflectionsMixin:
                     )
                 )
                 if tok.i > 0 and doc[tok.i - 1].text.lower() in (
-                    "to", "will", "would", "could", "can", "might", "may", "should", "must", "did", "do", "does", "'ll", "'d"
+                    "to", "will", "would", "could", "can", "cannot", "can't", "couldn't", "won't",
+                    "wouldn't", "shouldn't", "mustn't", "might", "may", "should", "must", "did",
+                    "do", "does", "don't", "doesn't", "didn't", "not", "n't", "'ll", "'d"
                 ):
                     return "VB"
                 if tag_up == "VBG":
@@ -364,9 +381,15 @@ class DistractorInflectionsMixin:
                 and bool(cls._wordnet_pos(head_w) & {"v"})
             )
             if is_verbal_phrase:
+                _INVARIANT_VERBS = {
+                    "put", "cast", "cut", "set", "hit", "let", "shut", "cost", "hurt", "spread", "split",
+                }
+                q_pv_tag = cls._verbal_phrase_target_tag(quote, target_word) if quote else None
                 pv_tag = cls._verbal_phrase_target_tag(authentic_example, target_word)
-                if not pv_tag and quote:
-                    pv_tag = cls._verbal_phrase_target_tag(quote, target_word)
+                if head_w in _INVARIANT_VERBS and q_pv_tag == "VB":
+                    pv_tag = "VB"
+                elif not pv_tag and q_pv_tag:
+                    pv_tag = q_pv_tag
                 if pv_tag in ("VBN", "VBD", "VBZ", "VBG"):
                     inflected_pv: List[str] = []
                     all_pv_ok = True

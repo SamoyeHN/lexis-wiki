@@ -301,16 +301,7 @@ class ExtractionVocabExtractorMixin:
                 ) if matching_sent else []
                 if cand_pool:
                     chosen = None
-                    top_c = cand_pool[0]
-                    # If Stage 1 symbolic lock achieved high confidence with a decisive margin,
-                    # respect the symbolic engine directly (0ms, 0 tokens, zero hallucination).
-                    # Only invoke Stage 2 LLM arbitration when candidates compete closely (margin < 15.0 or low confidence).
-                    is_symbolically_locked = (
-                        top_c.get("confidence") == "high"
-                        and float(top_c.get("margin", 0.0)) >= 15.0
-                        and float(top_c.get("score", 0.0)) >= 25.0
-                    )
-                    if len(cand_pool) > 1 and enable_llm_disambiguation and not is_symbolically_locked:
+                    if len(cand_pool) > 1 and enable_llm_disambiguation:
                         chosen_idx = cls.disambiguate_via_llm(
                             w, matching_sent, cand_pool, discourse_context=discourse_ctx, target_pos=pos
                         )

@@ -324,6 +324,25 @@ class DistractorPhrasesMixin:
                     or cls.is_inappropriate_phrase(cand)
                     or not (cand in phrase_index or cls.is_attested_phrase(cand))):
                 return False
+            # Reject archaic / old-fashioned / literary phrase distractors (e.g. 'dance attendance on')
+            p_reg_info = cls.lookup_ldoce_phrase(cand)
+            if p_reg_info:
+                _pr_hw, _pr_idx = p_reg_info[0], p_reg_info[1]
+                _pr_ent = cls.get_ldoce_entry(_pr_hw)
+                if _pr_ent and _pr_idx is not None and 0 <= _pr_idx < len(_pr_ent.get("senses") or []):
+                    _pr_s = _pr_ent["senses"][_pr_idx]
+                    _pr_reg = str(_pr_s.get("register") or "").lower()
+                    _pr_def = str(_pr_s.get("definition") or "").lower()
+                    if any(r_tag in _pr_reg or f"[{r_tag}" in _pr_def for r_tag in ("old-fashioned", "archaic", "literary")):
+                        return False
+            # CEFR ceiling gate for multi-word phrase tokens: prevent C1/C2 nouns/verbs (e.g. 'attendance')
+            # from leaking into A1-B1 phrase items (e.g. 'cast doubt on').
+            _cefr_ord = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+            _t_max_c = max((_cefr_ord.get((cls.get_word_cefr(tw) or "B1").upper(), 3) for tw in words if tw.isalpha()), default=3)
+            if _t_max_c <= 3:
+                for _cw_c in cand.split():
+                    if _cw_c.isalpha() and _cefr_ord.get((cls.get_word_cefr(_cw_c) or "A1").upper(), 1) >= 5:
+                        return False
             # Front-loaded unified multi-word phrase double key collision gate
             if cls.double_key_collision(phrase_clean, cand, pos="phrase", quote=quote)[0]:
                 return False
@@ -1299,9 +1318,16 @@ class DistractorPhrasesMixin:
                         if len(cands_found) >= count + 3:
                             break
 
+            _seen_tails_3p: Set[Tuple[str, ...]] = set()
             for item in cands_found:
+                _it_w = item.split()
+                _it_tail = tuple(_it_w[-2:]) if len(_it_w) >= 3 else ()
+                if _it_tail and _it_tail in _seen_tails_3p:
+                    continue
                 if item not in distractors:
                     distractors.append(item)
+                    if _it_tail:
+                        _seen_tails_3p.add(_it_tail)
                 if len(distractors) >= count:
                     break
 

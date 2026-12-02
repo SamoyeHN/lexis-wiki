@@ -15,10 +15,12 @@
    - [5.3 Adjectives (形容词精选例句的语言学原理)](#53-adjectives-形容词精选例句的语言学原理)
    - [5.4 Adverbs (副词精选例句的语言学原理)](#54-adverbs-副词精选例句的语言学原理)
    - [5.5 Multi-Word Expressions & Idioms (多词短语与习语精选例句的语言学原理)](#55-multi-word-expressions--idioms-多词短语与习语精选例句的语言学原理)
+   - [5.6 Prepositions & Function Words (介词与功能词)](#56-prepositions--function-words-介词与功能词)
 6. [Valency Cascades & Single-Fit Collocational Anchors](#6-valency-cascades--single-fit-collocational-anchors)
 7. [Distractor Generation Architecture & Universal Double-Key Guard](#7-distractor-generation-architecture--universal-double-key-guard)
 8. [Eight Lexico-Syntactic Construction Families](#8-eight-lexico-syntactic-construction-families)
 9. [Nine Multi-Word Unit (MWU) Slicing Families](#9-nine-multi-word-unit-mwu-slicing-families)
+10. [Per-POS Distractor Refactoring & Guardrails](#10-per-pos-distractor-refactoring--guardrails)
 
 ---
 
@@ -114,12 +116,14 @@ In educational assessment, word meaning, syntactic function, and pedagogical dis
 ## 3. Two-Stage Neuro-Symbolic WSD & Domain Register Penalty
 
 ### 3.1 Two-Stage Sense Disambiguation Architecture
-- **Stage 1 — Pure Symbolic Candidate Gating (0ms / 0 tokens, ~71% Fast Path)**:
+- **Stage 1 — Symbolic Candidate Gating & Lemmatization Hygiene (0ms / 0 tokens)**:
   - Filters `pedlex.db` and WordNet (`oewn:2025+`) using POS hard gates (cross-homograph resolution `word_1`..`word_6`), `<gram>` slot constraints (`[only before noun]`, `[uncountable]`), register/attitude tags (`[spoken]`, `[disapproving]`), conditional-subject ontology gates, and syntactic pattern intersection.
-  - Monosemous entries and items with decisive syntactic margins lock instantaneously.
-- **Stage 2 — 1-Token Local LLM Arbitration (~29% Polysemous Cases)**:
-  - Formats Top-$K$ ($K \le 4$) candidate senses — explicitly surfacing lexicographic `[SIGNPOST]` cues, `<gram>` tags, and syntactic patterns — alongside passage context into a 100-token prompt.
-  - Resolved via a 1-token (`A`/`B`/`C`/`D`) local LLM call (~0.3s, 100% benchmark accuracy). Zero free-generation authority.
+  - **Delexical / Light-Verb Stopword Filtering (`_DELEXICAL_META_STOPWORDS`)**: All light verbs (`give/gave/given`, `get/got/gotten`, `take/took/taken`, `make/made`, `go/went/gone`, `come/came`, `say/said`, `see/saw/seen`) are excluded from `meta_stopwords` so high-frequency light verbs never inflate PedLex definition, example, or cue overlap scores.
+  - **Morphological Round-Trip Lemmatization Guard**: Verifies spaCy `-ing`/`-ed` verb lemmas against `inflected_forms(lemma)` and auto-repairs CVC-doubling vs. silent-`e` mis-lemmatizations (`hoping → hope`, `taping → tape`, `staring → stare`).
+  - Monosemous entries (`len(cand_pool) == 1`) lock instantaneously at 0 token cost.
+- **Stage 2 — 1-Token Local LLM Arbitration (All Polysemous Cases, `len(cand_pool) > 1`)**:
+  - Every polysemous candidate pool (`len(cand_pool) > 1`, when `enable_llm_disambiguation=True`) routes through Stage 2 without letting heuristic Stage 1 margins bypass arbitration.
+  - Formats Top-$K$ ($K \le 4$) candidate senses — surfacing lexicographic `[SIGNPOST]` cues, `<gram>` tags, and syntactic patterns — alongside passage context into a 100-token prompt resolved via a 1-token (`A`/`B`/`C`/`D`) local LLM call (~0.35s/word). Zero free-generation authority.
 
 ### 3.2 Universal Domain Register Penalty
 Unless the passage explicitly contains verified domain anchor tokens (e.g., *doctor, patient, hospital, disease* for medical), narrow specialized senses receive immediate penalties (-35 to -80 points):
@@ -156,7 +160,7 @@ To eliminate bare frames (`... ____ ...`) and pattern–example desynchronizatio
    - Attributive adjectives paired against `[not before noun]` distractors receive an attributive pre-noun example (`det/poss + ____ + noun`).
    - Countable singular nouns paired against `[uncountable]` distractors receive an explicit singular indefinite article example (`verb + a/an + noun`).
 3. **Pattern Hierarchy**: `gramexa` core valency $\gg$ general collocations $\gg$ narrow coordinate idioms (`colloinexa`).
-4. **Length & Hygiene**: Sentences of 6–22 everyday words outrank technical extracts.
+4. **Length & Universal Hygiene (`_is_dirty_example`)**: Sentences of 6–22 everyday words outrank technical extracts. Across all 5 tiers (including native sense examples and `pick_atomic_pattern_bundle`), `_is_dirty_example` blocks glued proper-noun artifacts (`DornanSanchez`), BNC spoken-transcript headers, over-long run-ons (`> 45` words), and classroom-unsafe phrases (`making bombs`, `sexual harassment`, `burned alive`).
 
 ---
 
@@ -165,66 +169,56 @@ To eliminate bare frames (`... ____ ...`) and pattern–example desynchronizatio
 To ensure assessment items achieve maximum psychometric validity, cognitive focus, and SLA naturalness, candidate examples are screened against rigorous linguistic principles tailored to each word class.
 
 ### 5.1 Nouns (名词精选例句的语言学原理)
-1. **Ontological Tiering (1st-Order Entity vs. 2nd/3rd-Order Relational & Shell Nouns)**:
-   - **1st-Order Concrete Entities** (*vehicle, telescope, timber*): Examples must feature canonical physical predicates and perceptual settings, avoiding abstract metaphoric uses.
-   - **2nd-Order Eventive / Process Nouns** (*attempt, collision, reform*): Examples must contain authentic **Support Verbs (Light Verbs)** (`make an attempt`, `undergo reform`, `survive a collision`) that define the noun's operational syntactic frame.
-   - **3rd-Order Relational & Shell Nouns** (*ability, tendency, hypothesis, dilemma*): Examples must explicitly attest their **Post-Nominal Complements** (`ability to adapt`, `tendency to overestimate`, `hypothesis that ...`).
-2. **Countability Licensing & Determiner Symmetry**:
-   - For countable nouns (*loan, benchmark, precedent*), examples must explicitly attest singular indefinite articles (`take out a loan`, `set a benchmark`) or plural inflection (`set precedents`).
-   - **Rejection of Pre-Nominal Compound Modifiers**: Sentences where the target noun is demoted to a pre-noun modifier (*loan application*, *timber industry*) are rejected because they strip the noun of its determiner valency and confuse learners regarding countability.
-3. **Finite Sentence Over Fragmentary Headings**:
-   - Dictionary noun entries frequently supply verbless title fragments (*"a loan of £60,000"*, *"earthy language"*). The selector enforces finite clausal structure (`ROOT` verb present) to supply subject/predicate context.
+1. **Stabilized 5-Layer Anchor & Example Precedence**:
+   - **P0 Shell Noun Complements** (*reluctance to do*, *possibility of doing*, *evidence that*): Quote-attested shell complements lock first.
+   - **P1 Quote-Attested Collocations**: `N + bound prep` (*insight into*, *hunt for*), fixed `prep + N` (*in surprise*, *in possession of*), `V + N` (*repay a loan*, *lodge a complaint*), and `Adj + N` (*worthy cause*) — preserved against unattested external `sense_verb_colloc` overrides (`from_quote_verb=False`).
+   - **P2 Dictionary Fallback (Bare Passage Nouns)**: Tier 1/2 `sense_native_prep` (`grammar_boxes` / `gramexa`, e.g. `expert on`) strictly outranks Tier 5 `verb_before` (`talk to / consult`) when the passage quote itself has no collocation.
+2. **Sense-Isolation & Concrete-Noun Metaphor Guard**:
+   - **Sense-Isolated `prep`**: Entry-level `n_entry["prep"]` fallbacks must be attested inside `locked_sense`, and partitive `of` (`piece of equipment`) is barred from leaking onto non-partitive senses (`equipment`).
+   - **1st-Order Concrete Entities** (*torch*, *vicar*): Concrete `noun.artifact`/`noun.person` entries reject metaphorical `target_word + of + <abstract noun>` collocations (`carry the torch of freedom`) whenever `locked_sense.examples` provides a literal finite sentence (`We shone our torches around the cavern.`).
+3. **Countability Licensing, Clitic Expansion & Concise `pobj_phrase` Tails**:
+   - Countable singulars paired against `[uncountable]` distractors use `a(n) ____`; bare-determiner frames recover bound prepositions (`hunt` $\rightarrow$ `... a(n) ____ for`).
+   - Leading contracted clitics (`... 's a(n) ____`) normalize to `... is a(n) ____`; `pobj_phrase()` caps modifiers to at most 2 tokens (`... is a(n) ____ on marine mammals`) so domain context stays intact without Copy-Bias, and maps pronominal `one` to `[something]`.
 
 ### 5.2 Verbs (动词精选例句的语言学原理)
-1. **Four-Tier Valency Cascades**:
-   - **Class I: Monotransitive Verbs** (*solve, abandon, accelerate*): Examples must provide an explicit, prototypical nominal direct object.
-   - **Class II: Ditransitive & Complex Transitive Verbs** (*provide [sb] with [sth]*, *remind [sb] of [sth]*, *elect [sb] [as NP]*): Examples must complete both the patient argument and the secondary prepositional/predicative argument.
-   - **Class III: Intransitive with Obligatory Preposition** (*depend on, originate in, adhere to*): Examples must attest the bound prepositional complement.
-   - **Class IV: Pure Intransitive & Ergative Verbs** (*hesitate, collapse, vanish*): Examples must provide an authentic agent/experiencer subject and manner/adverbial adjunct.
-2. **First-Principles Verb Patient Ontology**:
-   - For transitive action and event verbs, the example's direct object (or passive subject) is mapped to one of 6 cognitive subdomains via WordNet Supersenses:
-     - `situation/crisis` (*escalate, defuse*): `[situation/crisis, e.g. the war / the conflict]`
-     - `problem/issue` (*resolve, tackle*): `[problem/issue, e.g. the crisis / the issue]`
-     - `process/activity` (*facilitate, accelerate*): `[process/activity, e.g. the development / the training]`
-     - `feeling/state` (*intensify, trigger*): `[feeling/state, e.g. the anger / the tension]`
-     - `funds/resources` (*allocate*): `[funds/resources, e.g. the funds / the budget]`
-     - `opinion/concern` (*express, voice*): `[opinion/concern, e.g. the concern / the view]`
-     - `person/recipient` (*comfort, reassure*): `[person/group, e.g. the passengers / the parents]`
-     - `concrete_physical_object` (*fasten, peel, carve*): `[concrete physical object, e.g. the cloth / the lid]`
-3. **Explicit Post-Verbal Object Priority (Banning Interrogative Fronting)**:
-   - Examples exhibiting interrogative or relative pronoun fronting (*"Who should we invite to the party?"*, *"the house which they abandoned"*) displace the object before the verb, causing the cloze frame to degrade into a meaningless `... we ____`. Examples must place the direct object in canonical post-verbal position (*"They abandoned the project..."*).
-4. **Passive Transformation & Ergative Subject Projection**:
-   - When a winning example is in passive voice (*"The war was escalated by external powers"*), the frame generator projects it cleanly either to an active frame (`... ____ [situation/crisis, e.g. the war]`) or an authentic passive frame with tense auxiliary (`... [situation/crisis] was/were ____`).
-5. **Protection of Ellipsis Collocations & Measure Objects**:
-   - Preserves discontinuous collocations with internal ellipsis (*"exceeded ... expectations"*) and quantitative measure objects (*"walked 42 hours"*, *"tons of salt"*).
+1. **Four-Tier Valency Cascades & Strict Intransitive Gate**:
+   - **Class I–IV**: Monotransitive (`V + NP`), Ditransitive/Trivalent (`prevent [sth] from`, `accuse [sb] of`), Intransitive + Bound Prep (`depend on`, `complain of`), and Pure Intransitive (`accumulate around`, `collapse`).
+   - **Strict `[intransitive]` Gate**: Senses tagged `\bintransitive\b` without `\btransitive\b` never receive a `patient_ontology_slot` (`accumulate` $\rightarrow$ `... ____ around`, never `... ____ [funds/resources]`).
+2. **Inflection–Auxiliary Agreement Invariant (`VB / VBN / VBD / VBZ / VBG`)**:
+   - **Base Form (`VB`)**: Never placed inside passive `was/were ____` (`accuse` $\rightarrow$ `... to ____ [person/group] of`), never preceded by an unmodalized singular subject (`*smoking ____ your health`), and recovers modals across intervening adverbs (`can seriously damage` $\rightarrow$ `... can ____ your health`).
+   - **Past Participle (`VBN`)**: Recovers auxiliaries across negation/adverbs (`hadn't recognized` $\rightarrow$ `... had ____ the symptoms`), bars person `PROPN` subjects (`Lee ____`), and suppresses conflicting `has/have/had` hints when the frame already contains a linking verb (`... feel ____ to [verb]`).
+   - **Gerund / Participle (`VBG`)**: Preserves immediate governing verbs (`kept insisting` $\rightarrow$ `... kept ____ on her innocence`).
+3. **First-Principles Verb Patient Ontology**:
+   - Transitive verbs map direct objects/passive subjects to 8 cognitive subdomains (`situation/crisis`, `problem/issue`, `process/activity`, `feeling/state`, `funds/resources`, `opinion/concern`, `person/recipient`, `concrete_physical_object`).
+   - Interrogative/relative fronting examples (*"Who should we invite?"*) are rejected in favor of canonical post-verbal objects.
 
 ### 5.3 Adjectives (形容词精选例句的语言学原理)
-1. **Three Syntactic Distribution Classes**:
-   - **Class I: Attributive-Only Adjectives (`[only before noun]`, e.g., `mere`, `sheer`, `received`, `urban`, `indoor`)**: Examples must position the target as a pre-nominal modifier (`det/poss + ____ + noun`). Predicative copular sentences are strictly barred.
-   - **Class II: Predicative-Only Adjectives (`[not before noun]` / Copular Complements, e.g., `accustomed`, `prone`, `aware`, `full`)**: Examples must feature copular matrix clauses with their bound complements (`be accustomed to`, `be aware of`).
-   - **Class III: Alternating Adjectives**: Examples are aligned with the passage quote's distribution (attributive or predicative).
-2. **For-To Infinitival Guard**:
-   - In extraposition frames (*"It is important for children to read"*), the preposition `for` introduces the infinitival subject (`for children to read`), NOT a lexical preposition governed by `important`. The selector strictly forbids extracting `for` as a bound preposition collocation for adjectives.
-3. **Cross-POS Homograph & Participle Interception**:
-   - Intercepts verbal past participles used as active verbs (*"He exhausted his energy"* when testing adjective `exhausted`) and homograph nouns (*veteran*, *doctoral*).
+1. **Three Syntactic Distribution Classes & Right-Complement Preservation**:
+   - **Attributive-Only (`[only before noun]`)**: Framed as `det/poss + ____ + noun` (`... its ____ size`); strips dangling quantifier `of` (`a lot of ____ advice` $\rightarrow$ `... ____ advice`).
+   - **Predicative-Only (`[not before noun]`)**: Framed with linking verbs and required complements (`aware of`, `convinced of`, `It is ____ to do [sth]`); transitive/preposition-like predicatives (`worth`) preserve mandatory right-hand complements (`... the film is ____ seeing`, never bare `... is ____`).
+   - **Pronominal `one` Guard**: Excludes pronominal `one` (`similar to one given by...`) from `[number/amount]` abstraction, projecting `similar to [something]`.
+2. **For-To Infinitival & Cross-POS Homograph Guards**:
+   - Forbids extracting `for` from `It is <adj> for [sb] to do` as a lexical preposition, and intercepts active-verb past participles (`He exhausted his energy`).
 
 ### 5.4 Adverbs (副词精选例句的语言学原理)
-1. **Three Functional Modification Domains**:
-   - **Discourse & Stance Connectors** (*similarly, hence, nevertheless, conversely*): Examples must position the adverb in sentence-initial or clause-linking stance (`"Similarly, other studies found..."`).
-   - **Degree & Viewpoint Modifiers** (*vaguely, deeply, highly, thoroughly*): Examples must pair the adverb with a scalar adjective or participle (`"looked vaguely familiar"`, `"deeply concerned"`).
-   - **Manner & Frequency Modifiers** (*broadly, abruptly, frequently*): Examples must modify a finite lexical action verb (`"smiled broadly"`, `"stopped abruptly"`).
-2. **Exact Surface Form Matching**:
-   - Example search must match the exact inflected surface form, preventing base adjectives or stems from producing false matches.
-3. **Filtering Dangling Participial Fragments**:
-   - Eliminates verbless advertising or directory fragments (*"Conveniently located near the airport"*).
+1. **Functional-Class Framing Matrix (`adverb_functional_classes` + `[sentence adverb]`)**:
+   - **Discourse & Evaluative Stance** (`however`, `therefore`, `fortunately`): Always framed as `____, ...` (never `... ____ something` or trailing `modifies_verb`).
+   - **Epistemic / Sentence Adverbs** (`certainly`, `apparently`, `probably`): Locked to `sentence_adv` mid-position (`... will ____ [verb phrase]`) and protected across both anchor resolution and `find_ldoce_zero_collision_anchor` fallbacks so they never attach as post-verbal `... give ____` / `... delay ____`.
+   - **Frequency & Fronted Negative Inversion**: `frequency` adverbs default to mid-position (`... ____ [verb phrase]`), while inverted quotes (`Seldom had...`) lock to `fronted_inv` (`____ + Aux + Subj + V`).
+   - **Degree & Manner (`modifies_adj` / `modifies_verb`)**: Degree/focusing adverbs modify scalar adjectives (`... ____ lucky`); manner adverbs modifying strictly transitive verbs include `[sth]` in fallback (`... repair [sth] ____`) instead of leaving a dangling transitive verb.
 
 ### 5.5 Multi-Word Expressions & Idioms (多词短语与习语精选例句的语言学原理)
-1. **Co-variant Example Guard**:
-   - Prevents search engines from matching unrelated particles or pronoun fragments (e.g. treating `"s"` from `one's` as a matching token, or matching `talk ... out of` when querying `talk of`).
-2. **Whole-Idiom Preservation in Cloze Testing**:
-   - Idioms containing internal possessive slots (*come to one's aid*, *turn one's attention to*, *a roof over one's head*) are preserved in their entirety inside the blank `____`, rather than fractured into single words.
-3. **Possessive Determiner & Tense Synchronization**:
-   - The winning example's possessive determiner is normalized to concrete 3rd-person (`her`, `his`, `their`), and the leading verb is inflected to match passage narrative tense across all 4 options simultaneously (`came to her aid`, `got to her feet`, `had to her credit`, `looked to her laurels`).
+1. **Co-variant Example Guard**: Prevents matching unrelated particle/pronoun fragments (`talk ... out of` when querying `talk of`).
+2. **Whole-Idiom Preservation & Tense Synchronization**: Idioms with internal possessives (*come to one's aid*) stay intact inside `____`, with possessives (`her/his/their`) and leading verb tense synchronized across all 4 options (`came to her aid`).
+
+### 5.6 Prepositions & Function Words (介词与功能词)
+1. **Unconditional `function_word` Mapping**: Every item tagged `preposition` or `conjunction` maps unconditionally to `canonical_pos = "function_word"` (never degrading to `noun` with noun-paronym distractors).
+2. **Complement-Typed Frame Matrix**:
+   - **Conjunctive Adverbs** (`however`, `therefore`): `____, ...`
+   - **Clausal Subordinators** (`whereas`, `although`, `unless`): `... ____ [clause]`
+   - **Concession / Topic / Contrast Prepositions** (`despite`, `unlike`, `regarding`, `concerning`, `amid`, `against`, `about`): `... ____ [noun phrase]` (avoiding rare reflexive idioms like `despite oneself`)
+   - **Temporal / Spatial Prepositions**: `... ____ [time period]` (`within`, `during`) / `... ____ [place]` (`beyond`, `beneath`, `via`).
+3. **Exact-Synonym Mutual Exclusion**: Blocks interchangeable function-word pairs in the same MCQ (`regarding` $\leftrightarrow$ `concerning` $\leftrightarrow$ `about`, `despite` $\leftrightarrow$ `in spite of`, `beneath` $\leftrightarrow$ `below`/`under`, `although` $\leftrightarrow$ `though`).
 
 ---
 
@@ -270,11 +264,11 @@ In symbolic frame slicing (`derive_cloze_slot_frame_from_example`), authentic ex
    - Dynamically loads 8,102 core headwords from `pedlex.db` partitioned by CEFR (Tier 1: A1-B1, Tier 2: B2-C1), sampling via CRC32 + golden ratio stride (`0.618`). Zero hardcoded fallback lists.
 
 ### 7.2 Universal Post-Assembly Double-Key Guard
-Once the final options are assembled and inflected, `has_double_key_collision` checks all distractors against the target in the context of the **final context anchor, anchor type, and sentence quote**:
-- Detects bound preposition sharing (`transform` vs. `work` under `into`).
-- Detects light-verb collocation sharing (`take [sth] into practice`).
-- Detects predicate phrase collisions via `ldoce_phrase_index` (`be through with`).
-- Auto-refills colliding distractors from the dynamic fallback pool, guaranteeing **0 double keys across all items**.
+Once the final options are assembled and inflected, `double_key_collision` checks all distractors against the target in the context of the **final context anchor, anchor type, sentence quote, and sliced frame**:
+- **Bound Preposition & LDOCE Thesaurus Sharing**: Detects shared bound prepositions (`transform` vs. `work` under `into`) and LDOCE Thesaurus synonyms sharing a preposition (`convinced` vs. `positive` under `of`, unmasked by `unattested_prepositional_government_clash`).
+- **Post-Frame Governing-Verb Re-Screen**: Re-screens noun distractors against any governing verb newly introduced by the sliced `cloze_slot_frame` (`consult` + `doctor` for `expert` in `... consult a(n) ____`).
+- **Adverb `modifies_adj` Booster/Evaluative Overlap**: Flags intensifier/evaluative collisions (`extraordinarily` vs. `surprisingly` modifying `lucky`) while preserving downtoners (`reasonably`, `slightly`) as valid degree contrasts.
+- **Light-Verb & Phrase Collisions**: Detects light-verb collocation sharing (`take [sth] into practice`) and `ldoce_phrase_index` collisions (`be through with`), auto-refilling colliding distractors from the dynamic pool.
 
 ### 7.3 Dual-Track CEFR Ceiling & SLA Lexical Accessibility Matrix (`is_cefr_compliant_distractor`)
 
@@ -444,19 +438,18 @@ For comprehensive technical specifications on cloze slot extraction, inflection 
 
 ---
 
-## 10. Tripartite Distractor Optimization (Consolidated Rules, Soft "2+1", Noun Ontology Filter & Gradability Arena)
+## 10. Per-POS Distractor Refactoring & Guardrails
 
-1. **Consolidated Declarative Rules (`librarian/data/linguistic_rules.json`)**:
-   - All noun taxonomy exclusion rules (`noun_taxonomy_exclusion`) and degree adverb gradability rules (`gradability_rules`) are consolidated into `librarian/data/linguistic_rules.json` and loaded with mtime-cached fallbacks via `get_noun_taxonomy_exclusion()` and `get_gradability_rules()` in `librarian/linguistics_core/linguistic_rules_loader.py`.
-2. **Morpho-Phonetic Paronyms & Soft "2 + 1" Quota (`distractor_paronyms.py`, `distractor_vocab_assembly.py`)**:
-   - `_ensure_orthographic_pos_index()` indexes adjective derivational suffixes (`-ic`, `-al`, `-ive`, `-ous`, `-ent`, `-ant`, `-able`, `-ible`, `-ary`, `-ory`) alongside noun suffixes.
-   - `get_orthographic_paronym_distractors()` unwraps inflected verb inputs (`condensed` $\rightarrow$ `condense`) before lookup and projects selected paronyms back via `inflect_verb_like_target()` only when an inflected surface form was queried.
-   - For preposition-governing targets (`anchor_type == "prep"` without an active construction family), `preposition_valency` distractors are capped at 2 (`max_prep_valency = 2`) with overflow candidates buffered in `deferred_valency_cands` for graceful backfill if no qualifying paronym fills Slot 3.
-3. **Noun Ontology Exclusion Negative Filter (`distractor_guards_valency.py`)**:
-   - `is_noun_ontology_compatible()` maps nouns via `collective_noun_ontology` and WordNet `lexfile()` into 7 canonical categories (`role_agent`, `collective_agent`, `event_action`, `facility_place`, `concrete_object`, `metonymic_container`, `abstract_attribute`) and blocks cross-category / metonymic drift (`applicant` $\nrightarrow$ `application`, `staff` $\nrightarrow$ `suite`/`room`).
-   - Wired strictly as a negative filter in candidate assembly/fallback loops (never inside `evaluate_syntactic_slot_clash()`, which rewards positive syntactic clashes).
-4. **Degree Adverb $\leftrightarrow$ Gradability Mutual Exclusion Arena (`distractor_guards_valency.py`, `distractor_vocab_assembly.py`)**:
-   - `classify_adj_gradability()` combines static seed lists with dynamic PedLex `collocations['adv']` inspection to distinguish `scalar` adjectives (`tired`, `difficult`) from `extreme` adjectives (`exhausted`, `impossible`).
-   - Dual-compatible adverbs (`really`, `quite`, `pretty`, `so`) are excluded from polar arenas to prevent false clashes; `evaluate_syntactic_slot_clash()` enforces bidirectional scalar/totality degree-adverb clash detection (`# 5b`).
+1. **Declarative Rules Consolidation (`librarian/data/linguistic_rules.json`)**:
+   - `noun_taxonomy_exclusion`, `gradability_rules`, and `adverb_functional_classes` are centralized in `linguistic_rules.json` and loaded via `linguistic_rules_loader.py` (mtime-cached).
+2. **Adjectives**:
+   - Enforces `predicative_only_adjs` (including `worth`), WordNet `a`/`s` top-3 satellite rank gating, `adj + prep` priority, hyphenated compound near-synonym guards, and `is_morphological_negation_pair` (banning trivial prefix-negation giveaways such as `unfamiliar`/`unaware`/`impolite`/`unstable`/`carelessly`).
+3. **Adverbs**:
+   - Routes distractors by functional class (`epistemic_stance`, `evaluative_stance`, `focusing`, `frequency`, `degree`, `time_aspect`), supports `-ly` base-adjective semantic transfer, demotes `orthographic_confusable` look-alikes, and enforces the bidirectional degree-gradability arena (`classify_adj_gradability`).
+4. **Nouns & Verbs**:
+   - **Nouns**: `is_noun_ontology_compatible()` applies a 7-category negative filter with top-2 `concrete_object`/`facility_place` and top-3 sense alignment; `orthographic_confusable` demotion + soft `"2+1"` paronym Slot-3 swap; `S1`/`W1` frequency sorting in phrase/collocation harvesting.
+   - **Verbs**: `morph_rejected` padding tier ensures `inflect_verb_like_target()` preserves inflectional symmetry, and `_CAUSATIVE_PSYCH_DEF_RE` guards causative psychological verbs (e.g. `please`).
+5. **MWUs, Function Words & CEFR**:
+   - Uses attested `phrase_slot_peer` templates, invariant-verb tense sync, archaic/C1/tail-dedup guards, saturated idiom fallbacks, expanded preposition/conjunction paradigms (`provided`, `regarding`, spatial/contrast preps) with exact-synonym mutual exclusion (`regarding` $\leftrightarrow$ `concerning` $\leftrightarrow$ `about`, `despite` $\leftrightarrow$ `in spite of`), and a $\ge 2$-band niche-topic CEFR override in `cefr_calibration.py`.
 
 

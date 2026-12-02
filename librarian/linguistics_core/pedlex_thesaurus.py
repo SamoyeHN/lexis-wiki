@@ -22,6 +22,13 @@ logger = logging.getLogger("librarian.linguistics")
 class PedlexThesaurusMixin:
     _exact_headword_set: Optional[FrozenSet[str]] = None
     _exact_headword_conn_id: Optional[int] = None
+    _CAUSATIVE_PSYCH_VERB_CACHE: Optional[List[Tuple[str, int, str]]] = None
+    _HYPHENATED_ADJ_CACHE: Optional[List[Tuple[str, int, str, str, str]]] = None
+    _HYPHENATED_NOUN_CACHE: Optional[List[Tuple[str, int, str, str, str]]] = None
+    _CAUSATIVE_PSYCH_DEF_RE = re.compile(
+        r"^(?:to\s+)?(?:make|cause)\s+(?:someone|somebody)\s+(?:to\s+)?(?:feel|become|want|happy|sad|angry|satisfied|upset|bored|worried|excited|proud|ashamed)\b",
+        re.IGNORECASE,
+    )
 
     @classmethod
     def _adverb_frame_from_quote(cls, word: str, quote: Optional[str]) -> Optional[str]:
@@ -674,6 +681,327 @@ class PedlexThesaurusMixin:
             return [cand for cand, _ in sorted_candidates[:int(limit)]]
         except Exception:
             return []
+
+    @classmethod
+    def is_causative_psych_verb(
+        cls,
+        word: str,
+        definition: Optional[str] = None,
+        target_synsets: Optional[List[Any]] = None,
+    ) -> bool:
+        """
+        Detects Object-Experiencer (OE) causative psych verbs (`[Stimulus] V [Experiencer]`,
+        e.g. `annoy`, `surprise`, `frighten`, `confuse`, `impress`, `interest`) using LDOCE
+        causative definitions plus WordNet `verb.emotion` domain confirmation.
+        """
+        w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word or "")).strip().lower()
+        if not w_clean or not w_clean.isalpha():
+            return False
+
+        has_causative_def = bool(definition and cls._CAUSATIVE_PSYCH_DEF_RE.search(definition.strip()))
+        if not has_causative_def:
+            ent = cls.get_ldoce_entry(w_clean) if hasattr(cls, "get_ldoce_entry") else None
+            if ent:
+                v_checked = 0
+                for s in ent.get("senses") or []:
+                    s_pos = str(s.get("pos") or ent.get("pos") or "").lower()
+                    if "verb" not in s_pos:
+                        continue
+                    v_checked += 1
+                    s_def = str(s.get("definition") or "").strip()
+                    if cls._CAUSATIVE_PSYCH_DEF_RE.search(s_def):
+                        has_causative_def = True
+                        break
+                    if v_checked >= 2:
+                        break
+        if not has_causative_def:
+            return False
+
+        if target_synsets:
+            return any(getattr(s, "lexfile", lambda: "")() == "verb.emotion" for s in target_synsets)
+
+        wn = cls.get_wordnet() if hasattr(cls, "get_wordnet") else None
+        if wn:
+            try:
+                return any(s.lexfile() == "verb.emotion" for s in wn.synsets(w_clean, "v"))
+            except Exception:
+                return False
+        return True
+
+    @classmethod
+    def _get_causative_psych_verb_index(cls) -> List[Tuple[str, int, str]]:
+        """Builds and caches `(word, core_level, cefr)` for OE causative psych verbs in `pedlex.db`."""
+        if cls._CAUSATIVE_PSYCH_VERB_CACHE is not None:
+            return cls._CAUSATIVE_PSYCH_VERB_CACHE
+        if cls._is_ldoce_disabled():
+            return []
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        conn = cls._ldoce_conn
+        if not conn:
+            return []
+
+        cefr_order = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+        wn = cls.get_wordnet() if hasattr(cls, "get_wordnet") else None
+        entries: List[Tuple[str, int, str]] = []
+        seen_w: Set[str] = set()
+        try:
+            cur = conn.execute(
+                """
+                SELECT word, data_json
+                FROM ldoce
+                WHERE (pos LIKE '%verb%' OR pos_all LIKE '%verb%')
+                  AND (
+                    data_json LIKE '%make someone%'
+                    OR data_json LIKE '%make somebody%'
+                    OR data_json LIKE '%cause someone%'
+                    OR data_json LIKE '%cause somebody%'
+                  )
+                """
+            )
+            for w, dj in cur.fetchall():
+                if not w or not w.isalpha() or not w.islower() or w in seen_w:
+                    continue
+                try:
+                    data = json.loads(dj)
+                except Exception:
+                    continue
+                v_checked = 0
+                matched = False
+                for s in data.get("senses") or []:
+                    s_pos = str(s.get("pos") or data.get("pos") or "").lower()
+                    if "verb" not in s_pos:
+                        continue
+                    v_checked += 1
+                    if cls._CAUSATIVE_PSYCH_DEF_RE.search(str(s.get("definition") or "").strip()):
+                        matched = True
+                        break
+                    if v_checked >= 2:
+                        break
+                if not matched:
+                    continue
+                if wn:
+                    try:
+                        if not any(syn.lexfile() == "verb.emotion" for syn in wn.synsets(w, "v")):
+                            continue
+                    except Exception:
+                        continue
+                core_lvl = int(data.get("core_level") or 0)
+                cefr = (cls.get_word_cefr(w) or "C2").upper()
+                seen_w.add(w)
+                entries.append((w, core_lvl, cefr))
+        except Exception:
+            return []
+
+        entries.sort(key=lambda item: (-item[1], cefr_order.get(item[2], 6), item[0]))
+        cls._CAUSATIVE_PSYCH_VERB_CACHE = entries
+        return entries
+
+    @classmethod
+    def get_causative_psych_verb_peers(
+        cls,
+        target_word: str,
+        max_cefr: str = "C2",
+        exclude_words: Optional[Set[str]] = None,
+        limit: int = 20,
+    ) -> List[str]:
+        """Retrieves CEFR-bounded OE causative psych verb peers from the cached LDOCE index."""
+        w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(target_word or "")).strip().lower()
+        if not w_clean:
+            return []
+        cefr_order = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+        max_rank = cefr_order.get((max_cefr or "C2").strip().upper(), 6)
+        t_cefr = (cls.get_word_cefr(w_clean) or max_cefr or "B1").upper()
+        t_rank = cefr_order.get(t_cefr, max_rank)
+        excl = {str(x).strip().lower() for x in (exclude_words or set())} | {w_clean}
+
+        pool = [
+            (w, core_lvl, cefr)
+            for w, core_lvl, cefr in cls._get_causative_psych_verb_index()
+            if w not in excl and cefr_order.get(cefr, 6) <= max_rank
+        ]
+        pool.sort(
+            key=lambda item: (
+                -item[1],
+                abs(cefr_order.get(item[2], 6) - t_rank),
+                zlib.crc32(f"{w_clean}:{item[0]}".encode("utf-8")),
+            )
+        )
+        return [w for w, _, _ in pool[:int(limit)]]
+
+    @classmethod
+    def _hyphen_adj_suffix_tag(cls, second_part: str) -> str:
+        s = (second_part or "").lower()
+        if s.endswith("ed"):
+            return "ed"
+        if s.endswith("ing"):
+            return "ing"
+        if s.endswith(("en", "wn", "pt", "lt", "nt", "de", "ne")):
+            return "vpp"
+        return "other"
+
+    @classmethod
+    def _get_hyphenated_adj_index(cls) -> List[Tuple[str, int, str, str, str]]:
+        """Builds and caches `(word, core_level, cefr, prefix, suffix_tag)` for 2-part hyphenated adjectives."""
+        if cls._HYPHENATED_ADJ_CACHE is not None:
+            return cls._HYPHENATED_ADJ_CACHE
+        if cls._is_ldoce_disabled():
+            return []
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        conn = cls._ldoce_conn
+        if not conn:
+            return []
+
+        cefr_order = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+        entries: List[Tuple[str, int, str, str, str]] = []
+        seen_w: Set[str] = set()
+        try:
+            cur = conn.execute(
+                """
+                SELECT word, data_json
+                FROM ldoce
+                WHERE word LIKE '%-%'
+                  AND (pos LIKE '%adjective%' OR pos_all LIKE '%adjective%')
+                """
+            )
+            for w, dj in cur.fetchall():
+                if not w or w in seen_w or not re.fullmatch(r"[a-z]+-[a-z]+", w):
+                    continue
+                try:
+                    data = json.loads(dj)
+                except Exception:
+                    continue
+                core_lvl = int(data.get("core_level") or 0)
+                if hasattr(cls, "_pedlex_accessibility_profile"):
+                    core_lvl = max(core_lvl, cls._pedlex_accessibility_profile(w)[0])
+                cefr = (cls.get_word_cefr(w) or "C2").upper()
+                p1, p2 = w.split("-", 1)
+                seen_w.add(w)
+                entries.append((w, core_lvl, cefr, p1, cls._hyphen_adj_suffix_tag(p2)))
+        except Exception:
+            return []
+
+        entries.sort(key=lambda item: (-item[1], cefr_order.get(item[2], 6), item[0]))
+        cls._HYPHENATED_ADJ_CACHE = entries
+        return entries
+
+    @classmethod
+    def get_hyphenated_compound_adj_peers(
+        cls,
+        target_word: str,
+        max_cefr: str = "C2",
+        exclude_words: Optional[Set[str]] = None,
+        limit: int = 20,
+    ) -> List[str]:
+        """Retrieves morphologically symmetric hyphenated compound adjective peers from `pedlex.db`."""
+        w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(target_word or "")).strip().lower()
+        if not w_clean or "-" not in w_clean:
+            return []
+        parts = w_clean.split("-")
+        t_prefix = parts[0]
+        t_suffix_tag = cls._hyphen_adj_suffix_tag(parts[-1])
+        cefr_order = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+        max_rank = cefr_order.get((max_cefr or "C2").strip().upper(), 6)
+        t_cefr = (cls.get_word_cefr(w_clean) or max_cefr or "B1").upper()
+        t_rank = cefr_order.get(t_cefr, max_rank)
+        excl = {str(x).strip().lower() for x in (exclude_words or set())} | {w_clean}
+
+        pool = [
+            item for item in cls._get_hyphenated_adj_index()
+            if item[0] not in excl and cefr_order.get(item[2], 6) <= max_rank
+        ]
+        pool.sort(
+            key=lambda item: (
+                0 if item[3] == t_prefix else 1,
+                0 if item[4] == t_suffix_tag else 1,
+                -item[1],
+                abs(cefr_order.get(item[2], 6) - t_rank),
+                zlib.crc32(f"{w_clean}:{item[0]}".encode("utf-8")),
+            )
+        )
+        return [w for w, _, _, _, _ in pool[:int(limit)]]
+
+    @classmethod
+    def _get_hyphenated_noun_index(cls) -> List[Tuple[str, int, str, str, str]]:
+        """Builds and caches `(word, core_level, cefr, first_part, second_part)` for 2-part hyphenated nouns."""
+        if cls._HYPHENATED_NOUN_CACHE is not None:
+            return cls._HYPHENATED_NOUN_CACHE
+        if cls._is_ldoce_disabled():
+            return []
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        conn = cls._ldoce_conn
+        if not conn:
+            return []
+
+        cefr_order = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+        entries: List[Tuple[str, int, str, str, str]] = []
+        seen_w: Set[str] = set()
+        try:
+            cur = conn.execute(
+                """
+                SELECT word, data_json
+                FROM ldoce
+                WHERE word LIKE '%-%'
+                  AND (pos LIKE '%noun%' OR pos_all LIKE '%noun%')
+                """
+            )
+            for w, dj in cur.fetchall():
+                if not w or w in seen_w or not re.fullmatch(r"[a-z]+-[a-z]+", w):
+                    continue
+                try:
+                    data = json.loads(dj)
+                except Exception:
+                    continue
+                core_lvl = int(data.get("core_level") or 0)
+                if hasattr(cls, "_pedlex_accessibility_profile"):
+                    core_lvl = max(core_lvl, cls._pedlex_accessibility_profile(w)[0])
+                cefr = (cls.get_word_cefr(w) or "C2").upper()
+                p1, p2 = w.split("-", 1)
+                seen_w.add(w)
+                entries.append((w, core_lvl, cefr, p1, p2))
+        except Exception:
+            return []
+
+        entries.sort(key=lambda item: (-item[1], cefr_order.get(item[2], 6), item[0]))
+        cls._HYPHENATED_NOUN_CACHE = entries
+        return entries
+
+    @classmethod
+    def get_hyphenated_compound_noun_peers(
+        cls,
+        target_word: str,
+        max_cefr: str = "C2",
+        exclude_words: Optional[Set[str]] = None,
+        limit: int = 20,
+    ) -> List[str]:
+        """Retrieves morphologically symmetric hyphenated compound noun peers from `pedlex.db`."""
+        w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(target_word or "")).strip().lower()
+        if not w_clean or "-" not in w_clean:
+            return []
+        parts = w_clean.split("-")
+        t_first, t_second = parts[0], parts[-1]
+        cefr_order = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+        max_rank = cefr_order.get((max_cefr or "C2").strip().upper(), 6)
+        t_cefr = (cls.get_word_cefr(w_clean) or max_cefr or "B1").upper()
+        t_rank = cefr_order.get(t_cefr, max_rank)
+        excl = {str(x).strip().lower() for x in (exclude_words or set())} | {w_clean}
+
+        pool = [
+            item for item in cls._get_hyphenated_noun_index()
+            if item[0] not in excl and cefr_order.get(item[2], 6) <= max_rank
+        ]
+        pool.sort(
+            key=lambda item: (
+                0 if item[4] == t_second else 1,
+                0 if item[3] == t_first else 1,
+                -item[1],
+                abs(cefr_order.get(item[2], 6) - t_rank),
+                zlib.crc32(f"{w_clean}:{item[0]}".encode("utf-8")),
+            )
+        )
+        return [w for w, _, _, _, _ in pool[:int(limit)]]
 
     @classmethod
     def get_collocation_graph_peers(

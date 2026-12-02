@@ -5,7 +5,10 @@ from __future__ import annotations
 import logging
 import math
 import re
+import zlib
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
+
+from .linguistic_rules_loader import get_adverb_functional_classes
 
 logger = logging.getLogger("librarian.linguistics.vocab_distractors")
 
@@ -67,11 +70,137 @@ class DistractorVocabHarvestMixin:
 
         # PedLex 6th Edition Thesaurus, Grammar Box Comparison Peers & Activator Integration (Tier 0: Primary Pedagogical Lexical Source)
         tier0_phrase_slot_peers: List[str] = []
+        tier0_compound_adj_peers: List[str] = []
+        tier0_compound_noun_peers: List[str] = []
+        tier0_adv_functional_peers: List[str] = []
+        tier0_adv_derived_peers: List[str] = []
         tier0_ldoce_thesaurus: List[str] = []
         tier0_oxford_topics: List[str] = []
         tier0_orthographic_confusables: List[str] = []
         seen = {clean_target}
         seen.update(sense_antonyms)
+
+        _adv_classes_map: Dict[str, Set[str]] = (
+            {k: set(v) for k, v in get_adverb_functional_classes().items()}
+            if wn_pos == "r" else {}
+        )
+        _t_adv_classes: Set[str] = {k for k, members in _adv_classes_map.items() if clean_target in members}
+        _closed_non_manner_classes = {"frequency", "time_aspect", "epistemic_stance", "degree", "focusing"}
+
+        def _is_adv_class_compatible(cand_w: str) -> bool:
+            if wn_pos != "r":
+                return True
+            cw = (cand_w or "").strip().lower()
+            if not cw:
+                return False
+            if clean_target.endswith("ly") and not cw.endswith("ly") and cw in {"apart", "around", "away", "ahead", "aside", "abroad", "almost", "enough", "quite", "rather", "pretty"}:
+                return False
+            c_cls = {k for k, members in _adv_classes_map.items() if cw in members}
+            if _t_adv_classes:
+                if c_cls and not (_t_adv_classes & c_cls):
+                    return False
+                return True
+            if c_cls & _closed_non_manner_classes:
+                return False
+            return True
+
+        if wn_pos == "r":
+            _cefr_rank = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+            _t_cefr_r = _cefr_rank.get((cls.get_word_cefr(clean_target) or "B1").upper(), 3)
+            if _t_adv_classes:
+                _func_cands: List[str] = []
+                for _cls_name in sorted(_t_adv_classes):
+                    for _fc in sorted(_adv_classes_map.get(_cls_name, set())):
+                        if (
+                            _fc != clean_target
+                            and _fc not in seen
+                            and _fc not in global_synonyms
+                            and _fc not in exclude_words
+                            and cls.is_exact_pedlex_headword(_fc)
+                            and _pos_ok(_fc)
+                            and cls.is_cefr_compliant_distractor(_fc, clean_target)
+                            and not cls.are_same_word_family(_fc, clean_target)
+                            and not cls.is_morphological_negation_pair(clean_target, _fc)
+                            and not _is_informal_or_slang_distractor(_fc)
+                            and not cls.double_key_collision(
+                                clean_target, _fc, anchor=context_anchor, anchor_type=anchor_type, pos=pos, quote=quote
+                            )[0]
+                        ):
+                            _func_cands.append(_fc)
+                _func_cands = list(dict.fromkeys(_func_cands))
+                _func_cands.sort(key=lambda w: (
+                    abs(_cefr_rank.get((cls.get_word_cefr(w) or "B1").upper(), 3) - _t_cefr_r),
+                    zlib.crc32(f"{clean_target}:{w}".encode("utf-8")),
+                ))
+                for _fc in _func_cands:
+                    if _fc not in seen:
+                        seen.add(_fc)
+                        tier0_adv_functional_peers.append(_fc)
+            elif clean_target.endswith("ly") and len(clean_target) > 4:
+                _base_adj: Optional[str] = None
+                if wn:
+                    for _rs in wn.synsets(clean_target, pos="r")[:2]:
+                        for _ps in _rs.get_related("pertainym"):
+                            for _pw in _ps.words():
+                                _pl = _pw.lemma().lower()
+                                if _pl.isalpha() and cls.is_exact_pedlex_headword(_pl):
+                                    _base_adj = _pl
+                                    break
+                            if _base_adj:
+                                break
+                        if _base_adj:
+                            break
+                if not _base_adj:
+                    _stems = [clean_target[:-2], clean_target[:-2] + "e"]
+                    if clean_target.endswith("ily"):
+                        _stems.insert(0, clean_target[:-3] + "y")
+                    if clean_target.endswith("ally"):
+                        _stems.append(clean_target[:-4])
+                    for _st in _stems:
+                        if _st.isalpha() and cls.is_exact_pedlex_headword(_st):
+                            _base_adj = _st
+                            break
+                if _base_adj:
+                    _adj_pool: List[str] = []
+                    if hasattr(cls, "get_ldoce_thesaurus"):
+                        for _th in cls.get_ldoce_thesaurus(_base_adj):
+                            _tw = (_th.get("word") or "").strip().lower()
+                            if _tw:
+                                _adj_pool.append(_tw)
+                    if hasattr(cls, "get_oxford_topic_peers"):
+                        _adj_pool.extend(cls.get_oxford_topic_peers(_base_adj, pos="adj", limit=20))
+                    _, _b_ants = cls.get_pedlex_and_oxford_synonyms_antonyms(_base_adj, pos="adj")
+                    _adj_pool.extend(list(_b_ants)[:8])
+                    for _ap in _adj_pool:
+                        _ap_l = str(_ap or "").strip().lower()
+                        if not _ap_l.isalpha():
+                            continue
+                        if _ap_l.endswith("ic") and _ap_l != "public":
+                            _adv_cand = _ap_l + "ally"
+                        elif _ap_l.endswith("le") and len(_ap_l) > 3 and _ap_l[-3] not in "aeiou":
+                            _adv_cand = _ap_l[:-1] + "y"
+                        elif _ap_l.endswith("y") and len(_ap_l) > 3 and _ap_l[-2] not in "aeiou":
+                            _adv_cand = _ap_l[:-1] + "ily"
+                        else:
+                            _adv_cand = _ap_l + "ly"
+                        if (
+                            _adv_cand != clean_target
+                            and _adv_cand not in seen
+                            and _adv_cand not in global_synonyms
+                            and _adv_cand not in exclude_words
+                            and cls.is_exact_pedlex_headword(_adv_cand)
+                            and _pos_ok(_adv_cand)
+                            and _is_adv_class_compatible(_adv_cand)
+                            and cls.is_cefr_compliant_distractor(_adv_cand, clean_target)
+                            and not cls.are_same_word_family(_adv_cand, clean_target)
+                            and not cls.is_morphological_negation_pair(clean_target, _adv_cand)
+                            and not _is_informal_or_slang_distractor(_adv_cand)
+                            and not cls.double_key_collision(
+                                clean_target, _adv_cand, anchor=context_anchor, anchor_type=anchor_type, pos=pos, quote=quote
+                            )[0]
+                        ):
+                            seen.add(_adv_cand)
+                            tier0_adv_derived_peers.append(_adv_cand)
 
         thes_items = list(cls.get_ldoce_thesaurus(clean_target))
         t_gram_prof = cls.get_word_gram_profile(clean_target, pos=pos)
@@ -286,10 +415,14 @@ class DistractorVocabHarvestMixin:
                                 # Reject if primary PedLex POS is verb or adjective unless it has an attested noun sense
                                 if c_primary in ("verb", "adjective", "adverb") and not any(s.get("pos") == "noun" for s in c_senses):
                                     continue
+                                if not cls.is_noun_ontology_compatible(clean_target, picked, target_synsets=target_synsets):
+                                    continue
                             elif wn_pos == "v":
                                 if not any("verb" in p for p in c_poses):
                                     continue
                                 if c_primary in ("noun", "adjective", "adverb") and not any(s.get("pos") == "verb" for s in c_senses):
+                                    continue
+                                if not cls.is_verb_ontology_compatible(clean_target, picked, target_synsets=target_synsets):
                                     continue
                             elif wn_pos == "a":
                                 if not any("adj" in p for p in c_poses):
@@ -303,6 +436,8 @@ class DistractorVocabHarvestMixin:
                                     t_grams = [str(s.get("grammar") or "") for s in ((t_entry or {}).get("senses") or [])]
                                     if not (t_grams and all("[only before noun]" in g for g in t_grams)):
                                         continue
+                        if not _is_adv_class_compatible(picked):
+                            continue
                         seen.add(picked)
                         tier0_ldoce_thesaurus.append(picked)
                         # Cluster Throttling: pick at most 1 distinct distractor per Thesaurus/Activator entry
@@ -403,6 +538,14 @@ class DistractorVocabHarvestMixin:
 
         # Tier 3 (Universal Thematic Co-hyponym Track): OALD 10 Oxford Topics + Discriminative Cue Gate
         # Unlocked across all CEFR levels (A1 through C2). Gated by target ceiling rank and physical CEFR floor.
+        _is_target_causative_psych_verb = bool(
+            wn_pos == "v"
+            and cls.is_causative_psych_verb(
+                clean_target,
+                definition=definition,
+                target_synsets=target_synsets,
+            )
+        )
         if len(tier0_phrase_slot_peers) + len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) < target_count * 2:
             has_discriminative_cue = bool(context_anchor) or bool(quote and len(quote.split()) >= 5)
             if has_discriminative_cue:
@@ -431,24 +574,51 @@ class DistractorVocabHarvestMixin:
                         or cls.are_same_word_family(peer, clean_target)
                     ):
                         continue
-                    if wn_pos == "n" and not cls.is_noun_ontology_compatible(
-                        clean_target, peer, target_synsets=target_synsets
-                    ):
-                        continue
+                    if wn_pos == "n":
+                        if cls._is_collocational_partner(clean_target, peer):
+                            continue
+                        if not cls.is_noun_ontology_compatible(
+                            clean_target, peer, target_synsets=target_synsets
+                        ):
+                            continue
+                        if (
+                            wsd_ctx.get("has_auditory_context")
+                            or (context_anchor and context_anchor.lower() in getattr(cls, "_AUDITORY_PREDICATES", set()))
+                        ) and wn and any(
+                            getattr(ts, "lexfile", lambda: "")() in ("noun.communication", "noun.sound")
+                            for ts in (target_synsets or [])
+                        ):
+                            _p_syns_aud = wn.synsets(peer, "n")
+                            if _p_syns_aud and not any(
+                                ps.lexfile() in ("noun.communication", "noun.sound", "noun.event")
+                                for ps in _p_syns_aud
+                            ):
+                                continue
                     if wn_pos == "v" and not cls.is_verb_ontology_compatible(
                         clean_target, peer, target_synsets=target_synsets
                     ):
                         continue
+                    if _is_target_causative_psych_verb and not cls.is_causative_psych_verb(peer):
+                        continue
                     if wn_pos == "v" and anchor_type != "prep":
                         _t_ent_v = cls.get_ldoce_entry(clean_target) or {}
-                        _t_s0 = ((_t_ent_v.get("senses") or [{}])[0]).get("grammar") or ""
-                        _t_trans_only = "transitive" in _t_s0.lower() and "intransitive" not in _t_s0.lower()
-                        if anchor_type == "object" or _t_trans_only:
-                            _p_ent_v = cls.get_ldoce_entry(peer) or {}
-                            _p_s0 = ((_p_ent_v.get("senses") or [{}])[0]).get("grammar") or ""
-                            _p_s0_low = _p_s0.lower()
-                            if "intransitive" in _p_s0_low and "transitive" not in _p_s0_low.replace("intransitive", ""):
-                                continue
+                        _t_v_g = ""
+                        for _ts in (_t_ent_v.get("senses") or []):
+                            if "verb" in str(_ts.get("pos") or _t_ent_v.get("pos") or "").lower():
+                                _t_v_g = str(_ts.get("grammar") or "").lower()
+                                break
+                        _p_ent_v = cls.get_ldoce_entry(peer) or {}
+                        _p_v_g = ""
+                        for _ps in (_p_ent_v.get("senses") or []):
+                            if "verb" in str(_ps.get("pos") or _p_ent_v.get("pos") or "").lower():
+                                _p_v_g = str(_ps.get("grammar") or "").lower()
+                                break
+                        _t_trans = "transitive" in _t_v_g and "intransitive" not in _t_v_g
+                        _p_intrans = "intransitive" in _p_v_g and "transitive" not in _p_v_g.replace("intransitive", "")
+                        if (anchor_type == "object" or _t_trans) and _p_intrans:
+                            continue
+                    if not _is_adv_class_compatible(peer):
+                        continue
                     if cls.double_key_collision(
                         clean_target,
                         peer,
@@ -462,6 +632,153 @@ class DistractorVocabHarvestMixin:
                     tier0_oxford_topics.append(peer)
                     if len(tier0_phrase_slot_peers) + len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) >= target_count * 2:
                         break
+
+        # Tier 3b (Object-Experiencer Causative Psych Verb Track):
+        # For causative emotion verbs (`[Stimulus] V [Experiencer]`, e.g. `annoy`, `surprise`, `frighten`),
+        # dynamically harvest same-argument-structure causative psych verbs from LDOCE when `feelings`
+        # topic peers are exhausted after filtering out Experiencer-Subject verbs (`fancy`, `fear`, `love`).
+        if (
+            _is_target_causative_psych_verb
+            and len(tier0_phrase_slot_peers) + len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) < target_count * 2
+        ):
+            psych_peers = cls.get_causative_psych_verb_peers(
+                clean_target,
+                max_cefr=_slot_ceiling,
+                exclude_words=seen | global_synonyms,
+                limit=30,
+            )
+            for p_cand in psych_peers:
+                if (
+                    not p_cand
+                    or not p_cand.isalpha()
+                    or p_cand == clean_target
+                    or p_cand in seen
+                    or p_cand in global_synonyms
+                    or not cls.is_exact_pedlex_headword(p_cand)
+                    or not _pos_ok(p_cand)
+                    or not cls.is_cefr_compliant_distractor(p_cand, clean_target)
+                    or _is_informal_or_slang_distractor(p_cand)
+                    or cls.are_same_word_family(p_cand, clean_target)
+                    or not cls.is_verb_ontology_compatible(clean_target, p_cand, target_synsets=target_synsets)
+                ):
+                    continue
+                if cls.double_key_collision(
+                    clean_target,
+                    p_cand,
+                    anchor=context_anchor,
+                    anchor_type=anchor_type,
+                    pos=pos,
+                    quote=quote,
+                )[0]:
+                    continue
+                seen.add(p_cand)
+                tier0_oxford_topics.append(p_cand)
+                if len(tier0_phrase_slot_peers) + len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) >= target_count * 2:
+                    break
+
+        # Tier 3c (Morphological Symmetry Track for Hyphenated Compound Adjectives):
+        # Prevents hyphenated compound adjectives (`well-kept`, `old-fashioned`, `hard-working`)
+        # from degrading to single-word giveaways (`broken`, `gone`, `fallen`).
+        if wn_pos == "a" and "-" in clean_target:
+            _comp_def_stop = {
+                "kept", "good", "very", "used", "person", "someone", "something", "somebody",
+                "people", "thing", "things", "made", "done", "well", "about", "with", "from",
+                "that", "this", "have", "having", "been", "more", "most", "often", "usually",
+                "especially", "rather", "quite", "kind", "type", "time", "long", "similar",
+                "ideas", "relating", "known",
+            }
+            _t_ent_comp = cls.get_ldoce_entry(clean_target) or {}
+            _t_defs_all = " ".join(
+                [str(definition or "")]
+                + [str(s.get("definition") or "") for s in (_t_ent_comp.get("senses") or [])]
+            ).lower()
+            _t_def_toks = {
+                t for t in re.findall(r"[a-z]{4,}", _t_defs_all)
+                if t not in _comp_def_stop
+            }
+            _t_comp_prefix = clean_target.split("-", 1)[0]
+            comp_peers = cls.get_hyphenated_compound_adj_peers(
+                clean_target,
+                max_cefr=_slot_ceiling,
+                exclude_words=seen | global_synonyms,
+                limit=30,
+            )
+            for c_cand in comp_peers:
+                if (
+                    not c_cand
+                    or not re.fullmatch(r"[a-z]+-[a-z]+", c_cand)
+                    or c_cand == clean_target
+                    or c_cand in seen
+                    or c_cand in global_synonyms
+                    or not cls.is_exact_pedlex_headword(c_cand)
+                    or not cls.is_cefr_compliant_distractor(c_cand, clean_target)
+                    or _is_informal_or_slang_distractor(c_cand)
+                ):
+                    continue
+                c_ent = cls.get_ldoce_entry(c_cand) or {}
+                c_defs_all = " ".join(
+                    str(s.get("definition") or "") for s in (c_ent.get("senses") or [])
+                ).lower()
+                if clean_target in c_defs_all or c_cand in _t_defs_all:
+                    continue
+                if _t_def_toks:
+                    c_def_toks = {
+                        t for t in re.findall(r"[a-z]{4,}", c_defs_all)
+                        if t not in _comp_def_stop
+                    }
+                    overlap_cnt = len(_t_def_toks & c_def_toks)
+                    same_comp_prefix = c_cand.split("-", 1)[0] == _t_comp_prefix
+                    if (same_comp_prefix and overlap_cnt >= 1) or overlap_cnt >= 2:
+                        continue
+                if cls.double_key_collision(
+                    clean_target,
+                    c_cand,
+                    anchor=context_anchor,
+                    anchor_type=anchor_type,
+                    pos=pos,
+                    quote=quote,
+                )[0]:
+                    continue
+                seen.add(c_cand)
+                tier0_compound_adj_peers.append(c_cand)
+                if len(tier0_compound_adj_peers) >= target_count * 2:
+                    break
+
+        # Tier 3d (Morphological Symmetry Track for Standalone Hyphenated Compound Nouns):
+        # Prevents standalone hyphenated nouns (`check-in`, `break-in`, `follow-up`)
+        # from degrading to unrelated single-word concrete nouns when no bound phrase slot matched.
+        if wn_pos == "n" and "-" in clean_target and len(tier0_phrase_slot_peers) < target_count:
+            comp_n_peers = cls.get_hyphenated_compound_noun_peers(
+                clean_target,
+                max_cefr=_slot_ceiling,
+                exclude_words=seen | global_synonyms,
+                limit=30,
+            )
+            for cn_cand in comp_n_peers:
+                if (
+                    not cn_cand
+                    or not re.fullmatch(r"[a-z]+-[a-z]+", cn_cand)
+                    or cn_cand == clean_target
+                    or cn_cand in seen
+                    or cn_cand in global_synonyms
+                    or not cls.is_exact_pedlex_headword(cn_cand)
+                    or not cls.is_cefr_compliant_distractor(cn_cand, clean_target)
+                    or _is_informal_or_slang_distractor(cn_cand)
+                ):
+                    continue
+                if cls.double_key_collision(
+                    clean_target,
+                    cn_cand,
+                    anchor=context_anchor,
+                    anchor_type=anchor_type,
+                    pos=pos,
+                    quote=quote,
+                )[0]:
+                    continue
+                seen.add(cn_cand)
+                tier0_compound_noun_peers.append(cn_cand)
+                if len(tier0_compound_noun_peers) >= target_count * 2:
+                    break
 
         # Tier 3a (Open-Slot Orthographic/Morphological Confusables Track):
         # For non-prepositional open slots where semantic peers risk double-keys, harvest
@@ -498,6 +815,8 @@ class DistractorVocabHarvestMixin:
                 ):
                     continue
                 if wn_pos == "n" and _is_primarily_adj_or_verb(peer):
+                    continue
+                if not _is_adv_class_compatible(peer):
                     continue
                 if cls.double_key_collision(
                     clean_target,
@@ -581,6 +900,33 @@ class DistractorVocabHarvestMixin:
                         tier1_synonyms.append(lemma)
 
             if wn_pos == "a":
+                _t_entry_adj = cls.get_ldoce_entry(clean_target)
+                _t_grams_adj = [str(ts.get("grammar") or "") for ts in ((_t_entry_adj or {}).get("senses") or [])]
+                _t_is_attr_only = bool(_t_grams_adj and all("[only before noun]" in g for g in _t_grams_adj))
+
+                def _is_valid_adj_candidate(cand_lemma: str, sim_synset=None) -> bool:
+                    if sim_synset is not None and wn:
+                        all_adj_syns = [x for x in wn.synsets(cand_lemma) if x.pos in ("a", "s")]
+                        if all_adj_syns and sim_synset not in all_adj_syns[:3]:
+                            return False
+                    cand_entry = cls.get_ldoce_entry(cand_lemma)
+                    if cand_entry:
+                        c_primary = (cand_entry.get("pos") or "").lower()
+                        c_poses = [p.lower() for p in cand_entry.get("all_poses", [c_primary])]
+                        c_senses = cand_entry.get("senses") or []
+                        if "predeterminer" in c_poses or c_primary == "adverb":
+                            return False
+                        if anchor_type == "modified_noun" and (
+                            cand_lemma in cls._PREDICATIVE_ONLY_ADJS
+                            or cls.get_word_gram_profile(cand_lemma, pos="adj").get("not_before_noun")
+                        ):
+                            return False
+                        adj_senses = [cs for cs in c_senses if cs.get("pos") == "adjective"]
+                        if adj_senses and all("[only before noun]" in str(cs.get("grammar") or "") for cs in adj_senses):
+                            if not _t_is_attr_only:
+                                return False
+                    return True
+
                 # For Adjectives: WordNet organizes concepts into Bipolar Clusters (Satellite Synset Harvester)
                 # Tier 2: Satellite synsets (fine-grained descriptive neighbors in the bipolar cluster)
                 sat_synsets = []
@@ -606,6 +952,7 @@ class DistractorVocabHarvestMixin:
                             and "-" not in lemma
                             and cls.is_exact_pedlex_headword(lemma)
                             and _pos_ok(lemma)
+                            and _is_valid_adj_candidate(lemma, sim_synset=sim)
                             and cls.is_cefr_compliant_distractor(lemma, clean_target)
                             and not _is_informal_or_slang_distractor(lemma)
                         ):
@@ -629,6 +976,7 @@ class DistractorVocabHarvestMixin:
                                 and "-" not in lemma
                                 and cls.is_exact_pedlex_headword(lemma)
                                 and _pos_ok(lemma)
+                                and _is_valid_adj_candidate(lemma)
                                 and cls.is_cefr_compliant_distractor(lemma, clean_target)
                                 and not _is_informal_or_slang_distractor(lemma)
                             ):
@@ -811,6 +1159,7 @@ class DistractorVocabHarvestMixin:
                                         and not cls.are_same_word_family(adv_f, clean_target)
                                         and (cls.is_exact_pedlex_headword(adv_f) or bool(wn.synsets(adv_f, "r")))
                                         and _pos_ok(adv_f)
+                                        and _is_adv_class_compatible(adv_f)
                                         and cls.is_cefr_compliant_distractor(adv_f, clean_target)
                                         and not _is_informal_or_slang_distractor(adv_f)
                                     ):
@@ -825,6 +1174,7 @@ class DistractorVocabHarvestMixin:
                                             and not cls.are_same_word_family(adv_f, clean_target)
                                             and (cls.is_exact_pedlex_headword(adv_f) or bool(wn.synsets(adv_f, "r")))
                                             and _pos_ok(adv_f)
+                                            and _is_adv_class_compatible(adv_f)
                                             and cls.is_cefr_compliant_distractor(adv_f, clean_target)
                                             and not _is_informal_or_slang_distractor(adv_f)
                                         ):
@@ -847,6 +1197,7 @@ class DistractorVocabHarvestMixin:
                                             and not cls.are_same_word_family(adv_f, clean_target)
                                             and (cls.is_exact_pedlex_headword(adv_f) or bool(wn.synsets(adv_f, "r")))
                                             and _pos_ok(adv_f)
+                                            and _is_adv_class_compatible(adv_f)
                                             and cls.is_cefr_compliant_distractor(adv_f, clean_target)
                                             and not _is_informal_or_slang_distractor(adv_f)
                                         ):
@@ -1643,11 +1994,17 @@ class DistractorVocabHarvestMixin:
                 tier3_coordinates.sort(key=_coord_sort_key)
 
         # Candidate prioritization: PedLex Thesaurus & Activators are primary (Tier 0); WordNet is secondary/fallback
+        if _slot_tpl and len(tier0_phrase_slot_peers) >= target_count:
+            # Bound-phrase slot items (e.g. `in ____` for `in advance`) must not bleed free-word
+            # LDOCE thesaurus peers from unrelated senses (e.g. `discovery`/`research`).
+            tier0_ldoce_thesaurus = []
         tier0_combined = tier0_phrase_slot_peers + tier0_ldoce_thesaurus + tier0_oxford_topics + tier0_orthographic_confusables
         if wn_pos == "v":
             antonym_candidates = [
                 ant for ant in sense_antonyms
-                if ant != clean_target and cls.is_cefr_compliant_distractor(ant, clean_target)
+                if ant != clean_target
+                and not cls.is_morphological_negation_pair(clean_target, ant)
+                and cls.is_cefr_compliant_distractor(ant, clean_target)
             ]
             candidates = tier0_combined + tier2_hyponyms + tier3_coordinates + antonym_candidates
         elif wn_pos == "a":
@@ -1655,9 +2012,14 @@ class DistractorVocabHarvestMixin:
             # then inject PedLex thesaurus peers, compliant antonyms, followed by attribute coordinates.
             antonym_candidates = [
                 ant for ant in sense_antonyms
-                if ant != clean_target and cls.is_cefr_compliant_distractor(ant, clean_target)
+                if ant != clean_target
+                and not cls.is_morphological_negation_pair(clean_target, ant)
+                and cls.is_cefr_compliant_distractor(ant, clean_target)
             ]
-            candidates = tier2_satellites + tier0_combined + antonym_candidates + tier3_attributes + tier1_synonyms
+            if len(tier0_compound_adj_peers) >= target_count:
+                candidates = tier0_compound_adj_peers + tier2_satellites + tier0_combined + antonym_candidates + tier3_attributes + tier1_synonyms
+            else:
+                candidates = tier0_compound_adj_peers + tier2_satellites + tier0_combined + antonym_candidates + tier3_attributes + tier1_synonyms
             # Preposition valency cloze (): prioritize academic adjectives governing DIFFERENT prepositions
             if anchor_type == "prep" and context_anchor and not (
                 clean_target.endswith("ed") and context_anchor.strip().lower() in ("by", "with")
@@ -1669,23 +2031,41 @@ class DistractorVocabHarvestMixin:
                         for a in adjs:
                             if a != clean_target and a not in exclude_words and cls.is_cefr_compliant_distractor(a, clean_target):
                                 valency_candidates.append(a)
-                # Prioritize local semantic peers (satellites, PedLex thesaurus) for domain relevance,
-                # then complement with academic adjectives governing distinct prepositions
-                candidates = tier2_satellites + tier0_combined + antonym_candidates + valency_candidates + tier3_attributes + tier1_synonyms
+                # Prioritize curated LDOCE/Oxford peers and distinct-preposition valency peers before WordNet satellites
+                candidates = tier0_combined + antonym_candidates + valency_candidates + tier2_satellites + tier3_attributes + tier1_synonyms
         elif wn_pos == "n":
             extra_noun_ants = [
                 a for a in sense_antonyms[1:]
-                if cls.is_cefr_compliant_distractor(a, clean_target) and not _is_informal_or_slang_distractor(a)
+                if not cls.is_morphological_negation_pair(clean_target, a)
+                and cls.is_cefr_compliant_distractor(a, clean_target)
+                and not _is_informal_or_slang_distractor(a)
             ]
+            tier0_noun_semantic = tier0_phrase_slot_peers + tier0_ldoce_thesaurus + tier0_oxford_topics
             if _is_collective_noun_target:
-                candidates = tier3_coordinates + tier0_combined + tier2_hyponyms + tier1_synonyms + extra_noun_ants
+                candidates = tier0_compound_noun_peers + tier3_coordinates + tier0_noun_semantic + tier2_hyponyms + tier1_synonyms + extra_noun_ants + tier0_orthographic_confusables
             else:
-                candidates = tier0_combined + tier1_synonyms + tier2_hyponyms + tier3_coordinates + extra_noun_ants
+                candidates = tier0_compound_noun_peers + tier0_noun_semantic + tier1_synonyms + tier2_hyponyms + tier3_coordinates + extra_noun_ants + tier0_orthographic_confusables
+        elif wn_pos == "r":
+            candidates = (
+                tier0_phrase_slot_peers
+                + tier0_adv_functional_peers
+                + tier0_adv_derived_peers
+                + tier0_ldoce_thesaurus
+                + tier0_oxford_topics
+                + tier1_synonyms
+                + tier2_hyponyms
+                + tier3_coordinates
+                + tier0_orthographic_confusables[:1]
+            )
         else:
             candidates = tier0_combined + tier1_synonyms + tier2_hyponyms + tier3_coordinates
 
         return {
             "tier0_phrase_slot_peers": tier0_phrase_slot_peers,
+            "tier0_compound_adj_peers": tier0_compound_adj_peers,
+            "tier0_compound_noun_peers": tier0_compound_noun_peers,
+            "tier0_adv_functional_peers": tier0_adv_functional_peers,
+            "tier0_adv_derived_peers": tier0_adv_derived_peers,
             "tier0_ldoce_thesaurus": tier0_ldoce_thesaurus,
             "tier0_oxford_topics": tier0_oxford_topics,
             "tier0_orthographic_confusables": tier0_orthographic_confusables,

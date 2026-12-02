@@ -38,6 +38,9 @@ class WsdExpressionsMixin:
         def _is_usable(cand_text: str) -> bool:
             if not cand_text:
                 return False
+            # Universal corpus hygiene (glued proper-noun artifacts, spoken headers, run-ons)
+            if cls._is_dirty_example(cand_text):
+                return False
             # Filter obvious truncated fragments or corrupt OCR entries
             # e.g., singular noun subject followed directly by comma + bare infinitive VB without modal aux
             if ", make a " in cand_text:
@@ -835,7 +838,7 @@ class WsdExpressionsMixin:
         # Sense-isolation guard: if the sense's own examples/units/linked rows already attest `key`,
         # return immediately without mixing in unlinked entry-level phrases or collocations from other senses.
         if pool and cls._unit_example(key, pool, allow_modifier=True):
-            return pool
+            return [e for e in pool if not cls._is_dirty_example(e)] or pool
         for row in rows:
             r_s_idx = row.get("sense_idx")
             if sense_pos_idx is not None and r_s_idx is not None and int(r_s_idx) >= 0 and int(r_s_idx) != sense_pos_idx:
@@ -850,7 +853,7 @@ class WsdExpressionsMixin:
                     ex_str = str(it["example"]).strip()
                     if ex_str and cls._unit_example(key, [ex_str]) and ex_str not in pool:
                         pool.append(ex_str)
-        return pool
+        return [e for e in pool if not cls._is_dirty_example(e)]
 
     # The strictest passage the cascade can be run on.  Its text ceiling is the one every
     # passage shares - CEFR_TEXT_CEILING_BY_LEVEL stops A1/A2 at B2, B1 at C1 and B2+ at C2

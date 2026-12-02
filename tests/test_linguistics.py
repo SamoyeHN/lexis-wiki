@@ -680,7 +680,8 @@ class TestLinguisticEngine:
         assert len(d_stable) == 3
         assert "stable" not in d_stable
         assert any(meta_stable[d] == "antonym" for d in d_stable)
-        assert any(d in ("unstable", "volatile", "reactive", "changeable") for d in d_stable)
+        assert "unstable" not in d_stable
+        assert any(d in ("volatile", "reactive", "changeable", "rickety", "unsteady") for d in d_stable)
 
     def test_adjective_scheme3_modified_noun_collocation_clash(self):
         """Scheme 3: Adjectives modifying a noun must exclude legal adjectives of that noun to prevent double keys."""

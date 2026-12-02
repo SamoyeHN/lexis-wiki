@@ -176,6 +176,14 @@ def get_predicative_only_adjs() -> Set[str]:
     }
 
 
+def get_adverb_functional_classes() -> Dict[str, List[str]]:
+    rules = load_linguistic_rules()
+    raw = rules.get("adverb_functional_classes")
+    if isinstance(raw, dict):
+        return {str(k): list(v) for k, v in raw.items() if isinstance(v, list)}
+    return {}
+
+
 def get_negative_inversion_adverbs() -> Set[str]:
     rules = load_linguistic_rules()
     raw = rules.get("negative_inversion_adverbs")

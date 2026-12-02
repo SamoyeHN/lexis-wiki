@@ -18,6 +18,36 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 
 class QuizPatternsMixin:
+    # Glued double-surname corpus artifacts (e.g. 'DornanSanchez'): both glued parts are full capitalized
+    # words (>= 4 and >= 3 letters), so legitimate Mc-/Mac-/De- names (McKinsey, MacDonald, DeVito) never match.
+    _GLUED_NAME_RE = re.compile(r"\b[A-Z][a-z]{3,}[A-Z][a-z]{2,}\b")
+    _SPEAKER_HEADER_RE = re.compile(r"^(?:male|female|unidentified)\s+speaker\b", re.IGNORECASE)
+    _UNSAFE_CLASSROOM_RE = re.compile(
+        r"\b(?:making\s+bombs?|build(?:ing)?\s+a?\s*bombs?|sexual\s+harassment|sexual\s+assault|child\s+abuse|commit(?:ted|ting)?\s+suicide|burned?\s+alive|buried\s+alive)\b",
+        re.IGNORECASE,
+    )
+    _MAX_EXAMPLE_WORDS = 45
+
+    @classmethod
+    def _is_dirty_example(cls, text: Optional[str]) -> bool:
+        """
+        Universal corpus-hygiene gate for candidate examples drawn from any PedLex compartment
+        (phrases[].examples, collocations, cross-entry corpus, upstream fallbacks):
+        glued proper-noun artifacts, BNC spoken-transcript headers, and over-long run-on sentences.
+        """
+        if not text or not isinstance(text, str):
+            return False
+        ex_s = text.strip()
+        if cls._GLUED_NAME_RE.search(ex_s):
+            return True
+        if cls._SPEAKER_HEADER_RE.match(ex_s):
+            return True
+        if cls._UNSAFE_CLASSROOM_RE.search(ex_s):
+            return True
+        if len(re.findall(r"[A-Za-z]+", ex_s)) > cls._MAX_EXAMPLE_WORDS:
+            return True
+        return False
+
     @classmethod
     def _is_complete_finite_sentence(cls, text: Optional[str]) -> bool:
         """
@@ -30,6 +60,8 @@ class QuizPatternsMixin:
         ex_s = re.sub(r"\s*\(=[^)]*\)", "", text).strip().strip('"').strip()
         if not ex_s or ex_s[-1:] not in ".?!":
             return False
+        if cls._is_dirty_example(ex_s):
+            return False
         nlp = cls.get_spacy()
         if not nlp:
             return len(re.findall(r"[A-Za-z]+", ex_s)) >= 5
@@ -39,6 +71,17 @@ class QuizPatternsMixin:
             return len(re.findall(r"[A-Za-z]+", ex_s)) >= 5
         alpha_toks = [t for t in doc if t.is_alpha]
         if len(alpha_toks) < 5:
+            return False
+        root_tok = next((t for t in doc if t.dep_ == "ROOT"), None)
+        if (
+            root_tok is not None
+            and root_tok.pos_ in ("VERB", "AUX")
+            and root_tok.tag_ in ("VBD", "VBZ", "VBP", "MD")
+            and not any(
+                c.dep_ in ("nsubj", "nsubjpass", "expl", "csubj", "csubjpass")
+                for c in root_tok.children
+            )
+        ):
             return False
         return any(
             (
@@ -548,6 +591,8 @@ class QuizPatternsMixin:
         for b in bundles:
             pat = b["pattern"]
             ex = b["example"]
+            if ex and cls._is_dirty_example(ex):
+                ex = ""
             prep = b.get("prep")
             cand_preps = b.get("preps") or ([prep] if prep else [])
             b_src = str(b.get("source") or "")
@@ -700,7 +745,7 @@ class QuizPatternsMixin:
                 elif b.get("from_sense_example"):
                     score += 40
                 else:
-                    score += 25
+                    score += 5
                 if ex and re.search(rf"\b(?:a|an)\b[^.?!;]*\b{re.escape(tw_l)}\b", ex.lower()):
                     score += 10
             # Syntactic valency frames (gerunds, infinitives, complement clauses)
@@ -772,8 +817,17 @@ class QuizPatternsMixin:
         ft_low = (final_target or "").strip().lower()
         bw_low = (base_word or ft_low).strip().lower()
         q_norm = re.sub(r"\s+", " ", (quote or "").strip()).lower()
+        q_alnum = re.sub(r"[^a-z0-9 ]", "", q_norm).strip()
         senses_all = (target_entry or {}).get("senses") or []
         is_poly = len(senses_all) > 1 and locked_sense is not None
+        clean_current = current_example if (current_example and not cls._is_dirty_example(current_example)) else None
+
+        # Gate 2 Sense-Isolation Invariant (宁缺勿滥): a polysemous single-word target whose sense could not be
+        # locked must never harvest examples from any compartment, because no sense isolation is possible.
+        # Only the upstream-verified `current_example` may pass through; otherwise return none so the
+        # evidence-completeness gate can drop the item.
+        if len(senses_all) > 1 and locked_sense is None and " " not in ft_low:
+            return clean_current, best_pattern, "none"
 
         # Precompute sense-isolation keyword sets (`locked_def_kws` vs `other_sense_kws`)
         s_kws: Set[str] = set()
@@ -976,8 +1030,22 @@ class QuizPatternsMixin:
                         raw_candidates.append((str(cc_ex), cc_pat_hint, "cross_collocations"))
 
         # Only fall back to unedited BNC corpus collocation dumps if no curated dictionary compartment
-        # provides a complete finite sentence containing the target word/noun form.
-        if corpus_candidates and not any(
+        # provides a complete finite sentence (or author-curated sense sentence) containing the target word/noun form.
+        _has_curated_sense_sent = any(
+            (
+                t_tier in ("sense_example", "grammar_boxes")
+                or str(t_tier).startswith("pattern_bundle_")
+            )
+            and len(re.findall(r"[A-Za-z]+", str(r_ex or ""))) >= 5
+            and str(r_ex or "").strip()[-1:] in ".?!"
+            and (
+                re.search(rf"\b{re.escape(ft_low)}\b", str(r_ex or "").lower())
+                if canonical_pos == "adv"
+                else (cls.text_contains_form(r_ex, ft_low) or cls.text_contains_form(r_ex, bw_low))
+            )
+            for r_ex, _, t_tier in raw_candidates
+        )
+        if corpus_candidates and not _has_curated_sense_sent and not any(
             cls._is_complete_finite_sentence(r_ex)
             and (
                 re.search(rf"\b{re.escape(ft_low)}\b", str(r_ex or "").lower())
@@ -1012,7 +1080,7 @@ class QuizPatternsMixin:
                     for ox_s in (ox_ent.get("senses") or []):
                         ox_ex = str(ox_s.get("example") or "").strip()
                         if ox_ex and re.search(rf"\b{re.escape(ft_low)}\b", ox_ex.lower()):
-                            raw_candidates.append((ox_ex, None, "ldoce_thesaurus"))
+                            raw_candidates.append((ox_ex, None, "oxford_thesaurus_fallback"))
             except Exception:
                 pass
             try:
@@ -1022,19 +1090,19 @@ class QuizPatternsMixin:
                     for wn_ex in (_wn_exs or []):
                         wn_ex_s = str(wn_ex or "").strip()
                         if wn_ex_s and re.search(rf"\b{re.escape(ft_low)}\b", wn_ex_s.lower()):
-                            raw_candidates.append((wn_ex_s, None, "sense_example"))
+                            raw_candidates.append((wn_ex_s, None, "wordnet_fallback"))
             except Exception:
                 pass
             try:
                 for ch_ex in (cls.search_corpus_examples(ft_low, limit=8) or []):
                     ch_s = str(ch_ex or "").strip()
                     if ch_s and re.search(rf"\b{re.escape(ft_low)}\b", ch_s.lower()):
-                        raw_candidates.append((ch_s, None, "sense_example"))
+                        raw_candidates.append((ch_s, None, "corpus_fallback"))
             except Exception:
                 pass
 
         if not raw_candidates:
-            return current_example, best_pattern, "none"
+            return clean_current, best_pattern, "none"
 
         nlp = cls.get_spacy()
         if canonical_pos == "adv" and " " not in ft_low:
@@ -1052,19 +1120,24 @@ class QuizPatternsMixin:
             }
         scored_exs: List[Tuple[int, str, Optional[str], str]] = []
         seen_ex_norm: Set[str] = set()
+        _complete_map: Dict[str, bool] = {}
 
         tier_bonuses = {
-            "pattern_bundle_gramexa": 32,
-            "grammar_boxes": 28,
-            "sense_example": 28,
-            "collocations_entry": 26,
+            "pattern_bundle_gramexa": 40,
+            "grammar_boxes": 36,
+            "sense_example": 36,
+            "collocations_entry": 24,
             "pattern_bundle_sense_verb_colloc": 26,
             "ldoce_thesaurus": 24,
             "language_activator": 22,
             "cross_collocations": 22,
             "collocation_anchor": 12,
             "pattern_bundle_colloinexa": 10,
-            "collocations_corpus": -25,
+            # Out-of-compartment scavenging for monosemous sparse entries only (never curated-sense tiers)
+            "oxford_thesaurus_fallback": 6,
+            "wordnet_fallback": 4,
+            "corpus_fallback": 0,
+            "collocations_corpus": -35,
         }
 
         # Curated `Sense.pattern_bundles` and `Sense.examples` that are guaranteed native to `locked_sense`
@@ -1121,8 +1194,22 @@ class QuizPatternsMixin:
                 continue
             if ex_clean.count(",") >= 4:
                 continue
+            # Universal corpus hygiene for every non-native compartment (phrases[].examples, collocations,
+            # cross-collocations, thesaurus, activator, scavenged fallbacks, upstream current_example).
+            if cls._is_dirty_example(ex_clean):
+                continue
+            if tier == "collocations_corpus" and not cls._is_complete_finite_sentence(ex_clean):
+                continue
             ex_norm = re.sub(r"\s+", " ", ex_clean).lower()
             if ex_norm == q_norm or ex_norm in seen_ex_norm:
+                continue
+            # Passage-copy guard: reject near-duplicates of the passage quote (punctuation/case variants,
+            # or one sentence containing the other), which would turn the stem into a reading-memory test.
+            ex_alnum = re.sub(r"[^a-z0-9 ]", "", ex_norm).strip()
+            if q_alnum and ex_alnum and (
+                ex_alnum == q_alnum
+                or (len(q_alnum.split()) >= 6 and (q_alnum in ex_alnum or ex_alnum in q_alnum))
+            ):
                 continue
             # Must contain target word/expression
             _is_passive_3w_ex = False
@@ -1193,10 +1280,24 @@ class QuizPatternsMixin:
             seen_ex_norm.add(ex_norm)
             sc = tier_bonuses.get(tier, 15)
 
+            # Concrete Noun Metaphorical-Idiom Guard:
+            # For concrete physical nouns (e.g. 'torch'), penalize external collocation examples
+            # using 'target_word of <noun>' (e.g. 'carry the torch of freedom') so the locked sense's
+            # literal finite example ('We shone our torches around the cavern.') wins.
+            if (
+                canonical_pos == "noun"
+                and tier in ("collocations_entry", "cross_collocations")
+                and re.search(rf"\b(?:{'|'.join(re.escape(f) for f in t_forms)})\s+of\s+[a-z]+\b", ex_norm)
+                and (cls.get_wordnet_supersenses(bw_low, pos="n") & {"noun.artifact", "noun.person", "noun.animal", "noun.plant", "noun.food"})
+                and not re.search(r"\b(?:symbol|idea|series|amount|group|kind|type|piece)\b", (definition or "").lower())
+            ):
+                sc -= 140
+
             # Collocational Anchor Boost: Prioritize candidate examples containing the target's authentic collocational anchor
+            # (inflection-bounded match: 'care' must not match 'career', 'art' must not match 'article')
             if anchor and str(anchor).strip().lower() not in cls._ANCHOR_STOPWORDS:
                 anc_check = str(anchor).strip().lower()
-                if re.search(rf"\b{re.escape(anc_check)}\w*\b", ex_norm):
+                if re.search(rf"\b{re.escape(anc_check)}(?:s|es|ed|d|ing|er|ers|est)?\b", ex_norm):
                     sc += 60
 
             # Cross-Attested Everyday Collocation Bonus on sense-verified examples
@@ -1262,6 +1363,7 @@ class QuizPatternsMixin:
                 )
                 if has_end_punct and has_finite_verb and n_words >= 3:
                     sc += 75
+                    _complete_map[ex_clean] = True
                 elif not has_finite_verb or n_words < 3:
                     sc -= 140  # Strict penalty against verbless NP/PP fragments ('earthy language', 'a team of experts')
                 elif not has_end_punct:
@@ -1582,19 +1684,45 @@ class QuizPatternsMixin:
                     elif anchor_type == "prep":
                         anc_match = bool(re.search(rf"\b{re.escape(anc_l)}\b", ex_norm))
                     else:
-                        anc_match = bool(re.search(rf"\b{re.escape(anc_l)}\w*\b", ex_norm)) or cls.text_contains_form(ex_clean, anc_l)
+                        anc_match = bool(re.search(rf"\b{re.escape(anc_l)}(?:s|es|ed|d|ing|er|ers|est)?\b", ex_norm)) or cls.text_contains_form(ex_clean, anc_l)
                     if anc_match:
                         sc += 30
             if pat_hint and best_pattern and pat_hint == best_pattern:
                 sc += 15
+            if tier in ("collocations_corpus", "collocations_entry") and s_kws:
+                _ex_kws = {
+                    w for w in re.findall(r"[a-z]{4,}", ex_norm)
+                    if w not in (ft_low, bw_low) and w not in cls._ANCHOR_STOPWORDS
+                }
+                sc += min(24, len(_ex_kws & s_kws) * 8)
 
             scored_exs.append((sc, ex_clean, pat_hint, tier))
 
         if not scored_exs:
-            return current_example, best_pattern, "none"
+            return clean_current, best_pattern, "none"
 
         scored_exs.sort(key=lambda x: x[0], reverse=True)
         win_score, win_ex, win_pat, win_tier = scored_exs[0]
+        # Quality floor: a complete finite clause always outranks a verbless fragment
+        # ('despite the lateness of the hour'), regardless of tier bonuses or anchor boosts.
+        if not _complete_map.get(win_ex):
+            complete_fb = next((item for item in scored_exs if _complete_map.get(item[1])), None)
+            if complete_fb is not None:
+                win_score, win_ex, win_pat, win_tier = complete_fb
+        _CURATED_SENSE_TIERS = {
+            "pattern_bundle_gramexa",
+            "grammar_boxes",
+            "sense_example",
+            "pattern_bundle_native",
+            "pattern_bundle_sense_verb_colloc",
+        }
+        if win_tier == "collocations_corpus":
+            curated_fb = next(
+                (item for item in scored_exs if item[3] in _CURATED_SENSE_TIERS and item[0] >= 0 and _complete_map.get(item[1])),
+                None,
+            )
+            if curated_fb is not None:
+                win_score, win_ex, win_pat, win_tier = curated_fb
 
         # Synchronize `best_pattern` with `win_ex`: if `best_pattern` was a `colloinexa` binomial or a fragment-only
         # pattern whose lexical words/prepositions/infinitive complements do not appear in `win_ex`, update or clear `best_pattern`

@@ -78,7 +78,7 @@ class SlotFrame:
                     notes.append(
                         f"Body-part object: if the subject is a person, precede '{first_ex}' with a subject-matching "
                         f"possessive ('his/her/their/my'); if the subject is non-human or general, use a natural "
-                        f"modifier or bare plural (e.g. 'blood {first_ex}')."
+                        f"modifier or bare plural."
                     )
                     return first_ex
                 if cat.lower() in ("person/group", "person", "someone"):
@@ -88,7 +88,7 @@ class SlotFrame:
                         if ex.strip() and ex.strip().lower() not in ("someone", "somebody", "person", "people")
                     ]
                     if concrete_ex:
-                        ex_hint = f" (e.g. '{concrete_ex[0]}', 'employees', 'the audience' — avoid generic 'someone')"
+                        ex_hint = " (avoid generic 'someone')"
                         notes.append(f"Object slot requires a concrete person or group noun phrase{ex_hint}.")
                         return concrete_ex[0]
                     # If only generic 'someone' was in the hint, try extracting from example_txt or skeleton quotes
@@ -113,7 +113,7 @@ class SlotFrame:
                         notes.append(f"Object slot requires a concrete person or group noun phrase (e.g. '{person_from_ex}').")
                         return person_from_ex
 
-                    ex_hint = " (e.g. 'the audience', 'employees', 'a colleague' — avoid generic 'someone')"
+                    ex_hint = " (avoid generic 'someone')"
                     notes.append(f"Object slot requires a concrete person or group noun phrase{ex_hint}.")
                     return "..."
                 prefix = "" if cat.lower().startswith("concrete") else "concrete "
@@ -196,8 +196,8 @@ class SlotFrame:
             if gerund_v:
                 surface = re.sub(r"\[doing\s+sth\]|\bdoing\s+something\b", gerund_v, surface, flags=re.IGNORECASE)
             else:
-                surface = re.sub(r"\[doing\s+sth\]|\bdoing\s+something\b", "[action in -ing form, e.g. making changes]", surface, flags=re.IGNORECASE)
-                notes.append("Follow '____' directly with an action verb in -ing form (e.g. 'making changes' or 'taking risks' — never write literal 'doing something').")
+                surface = re.sub(r"\[doing\s+sth\]|\bdoing\s+something\b", "[action in -ing form]", surface, flags=re.IGNORECASE)
+                notes.append("Follow '____' directly with an action verb in -ing form (never write literal 'doing something').")
 
         # 3. Replace mandative subjunctive `that [sb] (should) [V-base]` with an authentic model
         if re.search(r"that\s+\[sb\]\s*\(should\)\s*\[V-base\]", surface, flags=re.IGNORECASE):
@@ -236,7 +236,7 @@ class SlotFrame:
             head_n = m.group(1).strip()
             notes.append(
                 f"Possessive slot: precede '{head_n}' with a context-matching possessive "
-                f"(e.g. 'the manager's {head_n}', 'his {head_n}', or bare '{head_n}' — never write literal 'someone's')."
+                f"(use a context-matching possessive or bare '{head_n}' — never write literal 'someone's')."
             )
             return head_n
 
@@ -269,14 +269,14 @@ class SlotFrame:
                 if not any("concrete person or group" in n for n in notes):
                     notes.append(
                         "Object slot requires a concrete person or group noun phrase "
-                        f"(e.g. '{person_model}', 'employees', 'the audience' — avoid generic 'someone')."
+                        "(avoid generic 'someone')."
                     )
             else:
                 surface = re.sub(r"\[(?:sb|someone|person/group)\]", "...", surface, flags=re.IGNORECASE)
                 if not any("concrete person or group" in n for n in notes):
                     notes.append(
                         "Object slot requires a concrete person or group noun phrase "
-                        "(e.g. 'the audience', 'employees', 'a colleague' — avoid generic 'someone')."
+                        "(avoid generic 'someone')."
                     )
         sth_model = ""
         if example_txt:
@@ -321,12 +321,11 @@ class SlotFrame:
         # 5b. Subject-verb agreement guard when an auxiliary (`have`, `has`, `are`, `were`) is locked directly before `____`
         if re.search(r"\bhave\s+_{2,}", surface, flags=re.IGNORECASE):
             notes.append(
-                "Subject-verb agreement: 'have ____' requires a plural subject (e.g. 'the pipes', 'years of neglect') "
-                "or 'I/you/we/they' — never a singular noun."
+                "Subject-verb agreement: 'have ____' requires a plural subject or 'I/you/we/they' — never a singular noun."
             )
         elif re.search(r"\bhas\s+_{2,}", surface, flags=re.IGNORECASE):
             notes.append(
-                "Subject-verb agreement: 'has ____' requires a 3rd-person singular subject (e.g. 'corrosion', 'the policy')."
+                "Subject-verb agreement: 'has ____' requires a 3rd-person singular subject."
             )
         elif re.search(r"\b(?:are|were)\s+_{2,}", surface, flags=re.IGNORECASE):
             notes.append(

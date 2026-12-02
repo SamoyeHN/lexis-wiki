@@ -8,6 +8,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from .linguistic_rules_loader import get_adverb_functional_classes
 from .quiz_skeleton_context import CXN_ANCHOR_TYPES, SkeletonContext
 
 
@@ -316,7 +317,17 @@ class QuizSkeletonAnchorsMixin:
                     and (initial_atomic_bundle.get("inf_valency") or initial_atomic_bundle.get("gerund_valency"))
                     and initial_atomic_bundle.get("example")
                 )
-                if not has_sense_inf_or_gerund:
+                _s_gram_b3 = str((locked_sense or {}).get("grammar") or "").lower()
+                _s_def_b3 = str((locked_sense or {}).get("definition") or it.get("definition") or "").lower()
+                _has_pure_intrans_prep_bundle = bool(
+                    not quote_is_transitive
+                    and "intransitive" in _s_gram_b3
+                    and not re.search(r"\b(?:something|somebody|someone|sth|sb)\b|\bmake\s+", _s_def_b3)
+                    and initial_atomic_bundle
+                    and initial_atomic_bundle.get("prep")
+                    and initial_atomic_bundle.get("example")
+                )
+                if not has_sense_inf_or_gerund and not _has_pure_intrans_prep_bundle:
                     sense_ex_dobj_nouns: List[str] = []
                     if locked_sense and locked_sense.get("examples"):
                         try:
@@ -352,6 +363,11 @@ class QuizSkeletonAnchorsMixin:
                 if not anchor and sense_native_prep and not cls._in_forbidden_word_set(sense_native_prep, batch_target_words):
                     anchor = sense_native_prep
                     anchor_type = "prep"
+                elif not anchor and _has_pure_intrans_prep_bundle:
+                    _b3_prep = str(initial_atomic_bundle.get("prep") or "").strip().lower()
+                    if _b3_prep and not cls._in_forbidden_word_set(_b3_prep, batch_target_words):
+                        anchor = _b3_prep
+                        anchor_type = "prep"
 
         elif canonical_pos == "noun":
             n_entry = cls.get_pedlex_collocations(w_lower, pos="noun")
@@ -483,7 +499,12 @@ class QuizSkeletonAnchorsMixin:
                 except Exception:
                     pass
 
-            # Priority D: dictionary candidates, strictly gated by quote/definition evidence
+            # Priority D: dictionary candidates, strictly gated by quote/definition evidence.
+            # Prefer sense-native bound preposition (Tier 1 grammar_boxes / Tier 2 gramexa, e.g. 'expert on')
+            # before generic Tier-5 collocations ('verb_before' / 'adj') when the quote itself had no collocation.
+            if not anchor and sense_native_prep and not cls._in_forbidden_word_set(sense_native_prep, batch_target_words):
+                anchor = sense_native_prep
+                anchor_type = "prep"
             if not anchor and n_entry:
                 filtered_adj = [
                     a for a in (n_entry.get("adj") or [])
@@ -496,17 +517,48 @@ class QuizSkeletonAnchorsMixin:
                         if len(pat_toks) == 2 and cls.form_matches(pat_toks[1], w_lower) and pat_toks[0] not in cls.GENERIC_COLLOCATION_MODIFIERS:
                             sense_mod_cands.append(pat_toks[0])
                 if filtered_adj or sense_mod_cands or n_entry.get("verb_before"):
-                    candidates = sense_mod_cands + filtered_adj + n_entry.get("verb_before", [])
+                    # For concrete physical nouns (e.g. 'torch'), prefer literal verbs attested in locked_sense.examples
+                    # over metaphorical idioms in n_entry['verb_before'] (e.g. 'carry the torch of freedom').
+                    _vb_cands = list(n_entry.get("verb_before") or [])
+                    if (
+                        isinstance(locked_sense, dict)
+                        and locked_sense.get("examples")
+                        and (cls.get_wordnet_supersenses(w_lower, pos="n") & {"noun.artifact", "noun.person", "noun.animal", "noun.plant", "noun.food"})
+                    ):
+                        _ls_ex_blob = " ".join(
+                            str(ex.get("text") if isinstance(ex, dict) else ex or "")
+                            for ex in (locked_sense.get("examples") or [])
+                        ).lower()
+                        _vb_in_sense = [
+                            v for v in _vb_cands
+                            if any(
+                                re.search(rf"\b{re.escape(vf)}\b", _ls_ex_blob)
+                                for vf in ({str(v).strip().lower().split()[0]} | set(cls.inflected_forms(str(v).strip().lower().split()[0])))
+                            )
+                        ]
+                        _vb_cands = _vb_in_sense
+                    candidates = sense_mod_cands + filtered_adj + _vb_cands
                     anchor = cls._select_sense_aligned_anchor(candidates, definition=it.get("definition"), quote=it.get("quote"), target_word=w_lower, forbidden=batch_target_words)
                     if anchor:
                         anchor_type = "adj" if cls._token_in_phrases(anchor, sense_mod_cands + filtered_adj) else "verb"
                         if cls._is_delexical_anchor(anchor, anchor_type, "noun"):
                             anchor, anchor_type = None, "collocation"
-                if not anchor and sense_native_prep and not cls._in_forbidden_word_set(sense_native_prep, batch_target_words):
-                    anchor = sense_native_prep
-                    anchor_type = "prep"
                 if not anchor and n_entry.get("prep"):
-                    p_cand = cls._pick_anchor_token(n_entry["prep"], target_word=w_lower, forbidden=batch_target_words)
+                    _allowed_preps = list(n_entry["prep"])
+                    if isinstance(locked_sense, dict):
+                        _ls_prep_blob = " ".join([
+                            " ".join(str(p) for p in (locked_sense.get("patterns") or [])),
+                            " ".join(str(ex.get("text") if isinstance(ex, dict) else ex or "") for ex in (locked_sense.get("examples") or [])),
+                        ]).lower()
+                        _allowed_preps = [
+                            p for p in _allowed_preps
+                            if re.search(rf"\b{re.escape(w_lower)}\w*\s+{re.escape(str(p).strip().lower())}\b", _ls_prep_blob)
+                            or (
+                                str(p).strip().lower() != "of"
+                                and re.search(rf"\b{re.escape(str(p).strip().lower())}\s+(?:a|an|the|your|his|her|their|its|my|our)?\s*{re.escape(w_lower)}\b", _ls_prep_blob)
+                            )
+                        ]
+                    p_cand = cls._pick_anchor_token(_allowed_preps, target_word=w_lower, forbidden=batch_target_words) if _allowed_preps else None
                     if p_cand:
                         anchor = p_cand
                         anchor_type = "prep"
@@ -760,7 +812,10 @@ class QuizSkeletonAnchorsMixin:
         elif canonical_pos in ("adv", "function_word", "phrase"):
             q_low_adv = (it.get("quote") or "").lower()
             # Family 7: Fronted Negative Inversion ('Seldom/Rarely/Never/Under no circumstances + Aux + Subj + V')
-            if not anchor and word_subcats & {"ADV_FRONTED_INV", "PHR_FRONTED_INV"}:
+            if not anchor and (
+                word_subcats & {"ADV_FRONTED_INV", "PHR_FRONTED_INV"}
+                or (canonical_pos == "adv" and w_lower in ("seldom", "rarely", "never", "hardly", "scarcely", "barely"))
+            ):
                 if canonical_pos == "phrase" or (
                     q_low_adv
                     and re.search(
@@ -786,7 +841,15 @@ class QuizSkeletonAnchorsMixin:
                     cxn_override_pat = f"not/never ... {w_lower}"
                     cxn_override_frame = "... not/never ... ____"
             # Adverb Syntactic Dependency Walker & Sense-Lock Gate
-            if not anchor and canonical_pos == "adv" and it.get("quote"):
+            _adv_classes = get_adverb_functional_classes() or {}
+            _adv_epistemic = set(_adv_classes.get("epistemic_stance") or [])
+            _adv_evaluative = set(_adv_classes.get("evaluative_stance") or [])
+            _adv_frequency = set(_adv_classes.get("frequency") or [])
+            _adv_sense_gram = str((locked_sense or {}).get("grammar") or "").lower()
+            _adv_entry_gram = str((target_entry or {}).get("grammar") or "").lower()
+            _is_sentence_adv = "sentence adverb" in _adv_sense_gram or "sentence adverb" in _adv_entry_gram
+
+            if not anchor and canonical_pos in ("adv", "function_word"):
                 _discourse_conjunct_advs = {
                     "similarly", "likewise", "conversely", "otherwise", "instead", "meanwhile",
                     "moreover", "furthermore", "however", "nevertheless", "nonetheless", "therefore",
@@ -797,9 +860,13 @@ class QuizSkeletonAnchorsMixin:
                     "originally", "initially", "eventually", "ultimately", "finally", "traditionally",
                     "thereafter",
                 }
-                if w_lower in _discourse_conjunct_advs:
+                if w_lower in _discourse_conjunct_advs or w_lower in _adv_evaluative:
                     anchor_type = "discourse"
-                elif w_lower not in _temporal_stance_advs:
+                elif canonical_pos == "adv" and (w_lower in _adv_epistemic or _is_sentence_adv):
+                    anchor_type = "sentence_adv"
+                elif canonical_pos == "adv" and w_lower in _adv_frequency:
+                    anchor_type = "frequency_adv"
+                elif canonical_pos == "adv" and w_lower not in _temporal_stance_advs and it.get("quote"):
                     try:
                         doc = nlp(it["quote"])
                         for tok in doc:
@@ -838,7 +905,7 @@ class QuizSkeletonAnchorsMixin:
                         pass
 
             # Priority B: Dictionary lookup from PedLex zero collision anchor
-            if not anchor and canonical_pos == "adv" and anchor_type != "discourse":
+            if not anchor and canonical_pos == "adv" and anchor_type not in ("discourse", "sentence_adv", "frequency_adv"):
                 ld_anc, ld_atype, ld_frame, _ = cls.find_ldoce_zero_collision_anchor(
                     target_word=w_lower,
                     pos="adv",
@@ -869,13 +936,18 @@ class QuizSkeletonAnchorsMixin:
         # atomic pattern bundle specifies a bound preposition, inherit it BEFORE Step 3
         # distractor generation so double-key clearance runs against the true anchor.
         if not is_idiom_slot and sense_native_prep and anchor_type not in _cxn_anchor_types and (not anchor or anchor_type == "collocation"):
-            if not cls._in_forbidden_word_set(sense_native_prep, batch_target_words):
+            _allow_snp = True
+            if canonical_pos == "noun" and str(sense_native_prep).lower() == "of" and isinstance(locked_sense, dict):
+                _snp_blob = " ".join(str(p) for p in (locked_sense.get("patterns") or [])).lower()
+                if not re.search(rf"\b{re.escape(w_lower)}\w*\s+of\b", _snp_blob):
+                    _allow_snp = False
+            if _allow_snp and not cls._in_forbidden_word_set(sense_native_prep, batch_target_words):
                 anchor = sense_native_prep
                 anchor_type = "prep"
                 pattern_anchor = sense_native_prep
 
         # 2. Syntactic Fallback: Extract anchor from quoted sentence if OCD / prep lookup was empty
-        if not anchor and anchor_type != "discourse" and it["quote"]:
+        if not anchor and anchor_type not in ("discourse", "sentence_adv", "frequency_adv") and it["quote"]:
             q_clean = it["quote"].strip().strip('"').strip("'").strip("“").strip("”")
             try:
                 doc = nlp(q_clean)

@@ -24,6 +24,15 @@ class DistractorVocabWsdMixin:
         if not wn_pos:
             return True
         try:
+            c_ent = cls.get_ldoce_entry(lemma)
+            if wn_pos == "a" and c_ent:
+                c_poses = [
+                    cls._pos_code(p)
+                    for p in (c_ent.get("pos_all") or c_ent.get("all_poses") or ([c_ent.get("pos")] if c_ent.get("pos") else []))
+                    if p
+                ]
+                if c_poses and "adj" not in c_poses:
+                    return False
             wn = cls.get_wordnet()
             if wn:
                 if wn_pos == "a":
@@ -31,10 +40,9 @@ class DistractorVocabWsdMixin:
                         return True
                 elif wn.words(lemma, pos=wn_pos):
                     return True
-            c_ent = cls.get_ldoce_entry(lemma)
             if c_ent:
                 p_code = {"n": "n", "v": "v", "a": "adj", "r": "adv"}.get(wn_pos, "")
-                return any(cls._pos_code(p) == p_code for p in (c_ent.get("all_poses") or [c_ent.get("pos") or ""]))
+                return any(cls._pos_code(p) == p_code for p in (c_ent.get("all_poses") or c_ent.get("pos_all") or [c_ent.get("pos") or ""]))
             return False
         except Exception:
             return True
@@ -665,6 +673,10 @@ class DistractorVocabWsdMixin:
                 or ("countable" in re.sub(r"\buncountable\b", "", _t_gram_low) and "uncountable" not in _t_gram_low)
                 or _bridged_concrete_plural_ics
             )
+            # LDOCE '[countable, uncountable]' is a fixed label order, not a frequency ranking:
+            # a dual-countability target licenses both forms, so a countability-contrast foil
+            # discriminates nothing and must not be forced.
+            and ("uncountable" not in _t_gram_low or _bridged_concrete_plural_ics)
         )
         _CONCRETE_PHYSICAL_LFS = {
             "noun.substance", "noun.artifact", "noun.plant", "noun.animal",

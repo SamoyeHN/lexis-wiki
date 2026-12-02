@@ -149,3 +149,132 @@ def test_preposition_gerund_cloze_frame_slicing():
     assert frame_simp == "... was ____ for saving lives"
 
 
+def test_causative_psych_verb_annoy_selects_same_argument_emotion_verbs():
+    """Verify OE causative psych verbs filter out SE verbs (fancy/fear) and harvest same-frame psych peers."""
+    assert LinguisticEngine.is_causative_psych_verb("annoy") is True
+    assert LinguisticEngine.is_causative_psych_verb("fancy") is False
+    assert LinguisticEngine.is_causative_psych_verb("fear") is False
+    assert LinguisticEngine.is_causative_psych_verb("shake") is False
+
+    dists = LinguisticEngine.generate_vocab_distractors(
+        "annoy",
+        pos="verb",
+        definition="to make someone feel slightly angry and unhappy about something",
+        quote="Arriving late may annoy your hosts.",
+        target_count=3,
+        passage_level="A2",
+    )
+    assert len(dists) == 3
+    for bad in ("fancy", "fear", "shake", "jump", "belong"):
+        assert bad not in dists
+    assert all(LinguisticEngine.is_causative_psych_verb(d) for d in dists)
+
+
+def test_hyphenated_compound_adj_cefr_and_distractors():
+    """Verify hyphenated compound adjectives derive compositional CEFR and select symmetric compound peers."""
+    for w in ("well-known", "well-paid", "well-dressed"):
+        cefr = LinguisticEngine.get_word_cefr(w)
+        assert cefr in ("A1", "A2", "B1"), f"Expected A1-B1 CEFR for {w}, got {cefr}"
+
+    dists, meta = LinguisticEngine.generate_vocab_distractors(
+        "well-kept",
+        pos="adj",
+        definition="kept in good condition and clean and tidy",
+        quote="A well-kept house shows pride.",
+        context_anchor="garden",
+        anchor_type="modified_noun",
+        target_count=3,
+        return_metadata=True,
+        passage_level="A2",
+    )
+    assert len(dists) == 3
+    assert all("-" in d for d in dists)
+    for bad in ("broken", "gone", "fallen"):
+        assert bad not in dists
+    assert all(meta.get(d) == "compound_adj_peer" for d in dists)
+
+
+def test_book1_unit5_double_key_root_causes():
+    """Verify noun post-head prep government, modified_noun collocation sync, and neutral SVA notes."""
+    from pathlib import Path
+    from librarian.linguistics_core.slot_frame import SlotFrame
+
+    # 1. Pre-nominal 'in crisis' must NOT exempt near-synonym 'problem' via post-head prep clash
+    is_dk, _ = LinguisticEngine.double_key_collision(
+        "crisis", "problem", anchor="in", anchor_type="prep", pos="noun"
+    )
+    assert is_dk is True
+
+    # 2. Verify Book_1_Unit_5_Passage_A skeletons
+    raw = Path("wiki/Book_1_Unit_5_Passage_A/extractions/Book_1_Unit_5_Passage_A_vocabulary.md").read_text()
+    skels = LinguisticEngine.build_precomputed_target_skeletons(
+        raw, target_count=10, multi_word_ratio=0.0, passage_level="A2"
+    )
+    by_tw = {s["target_word"].lower(): s for s in skels}
+
+    if "crisis" in by_tw:
+        assert "problem" not in {o.lower() for o in by_tw["crisis"]["prescribed_options"]}
+
+    if "corporate" in by_tw and "responsibility" in (by_tw["corporate"].get("cloze_slot_frame") or "").lower():
+        assert "social" not in {o.lower() for o in by_tw["corporate"]["prescribed_options"]}
+
+    if "swollen" in by_tw:
+        _, notes = SlotFrame.from_symbolic_str(
+            by_tw["swollen"].get("cloze_slot_frame") or ""
+        ).to_llm_surface(skeleton=by_tw["swollen"])
+        notes_txt = " ".join(notes).lower()
+        assert "years of neglect" not in notes_txt
+        assert "the pipes" not in notes_txt
+
+
+def test_book1_unit6_ontology_pos_and_inlist_bleed_fixes():
+    """Verify noun.artifact vs noun.person, non-adj POS gate, not_before_noun gate, and zero in-list bleed."""
+    from pathlib import Path
+
+    wn = LinguisticEngine.get_wordnet()
+    assert LinguisticEngine.is_noun_ontology_compatible(
+        "emblem", "adviser", target_synsets=wn.synsets("emblem", "n")[:1]
+    ) is False
+    assert LinguisticEngine._pos_ok("ago", wn_pos="a") is False
+
+    raw = Path("wiki/Book_1_Unit_6_Passage_A/extractions/Book_1_Unit_6_Passage_A_vocabulary.md").read_text()
+    skels = LinguisticEngine.build_precomputed_target_skeletons(
+        raw, target_count=10, multi_word_ratio=0.0, passage_level="A2"
+    )
+    all_targets = {s["target_word"].lower() for s in skels} | {
+        str(s.get("base_headword") or "").lower() for s in skels if s.get("base_headword")
+    }
+    by_tw = {s["target_word"].lower(): s for s in skels}
+
+    if "emblem" in by_tw:
+        e_opts = {o.lower() for o in by_tw["emblem"]["prescribed_options"]}
+        assert not (e_opts & {"adviser", "celebrity", "champion"})
+
+    if "ancient" in by_tw:
+        a_opts = {o.lower() for o in by_tw["ancient"]["prescribed_options"]}
+        assert "ago" not in a_opts
+        if by_tw["ancient"].get("anchor_type") == "modified_noun":
+            assert "gone" not in a_opts
+
+    for s in skels:
+        tw_l = s["target_word"].lower()
+        bw_l = str(s.get("base_headword") or tw_l).lower()
+        for opt in s.get("prescribed_options", []):
+            o_l = opt.lower()
+            if o_l not in (tw_l, bw_l):
+                assert o_l not in all_targets, f"In-list bleed '{o_l}' in '{tw_l}'"
+
+
+def test_unified_noun_ontology_gates_applied_to_oxford_topics():
+    """Verify collective noun.group, bio-domain, pluralia tantum, and role_agent gates apply universally."""
+    assert LinguisticEngine.is_noun_ontology_compatible("crisis", "staff") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("emotion", "blood") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("emotion", "elbow") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("shirt", "trousers") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("emblem", "adviser") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("doctor", "job") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("volunteer", "unemployment") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("equipment", "chemistry") is False
+
+
+

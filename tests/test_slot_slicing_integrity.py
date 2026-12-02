@@ -215,3 +215,74 @@ def test_uncountable_contrast_uses_neutral_article_not_each():
     )
     assert frame == "... agree a(n) ____ for the meeting"
     assert "each ____" not in frame
+
+
+def test_pre_nominal_prepositions_preserved_across_noun_constructions():
+    assert "on ____" in LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Don't leave the television on stand-by overnight, as it still uses electricity.",
+        "stand-by", "stand-by", "noun", anchor="on", anchor_type="prep",
+    )
+    assert LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Skilled workers are in high demand.",
+        "demand", "demand", "noun", anchor="in", anchor_type="prep",
+    ) == "... in high ____"
+    assert LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "They tried in vain to open the door.",
+        "vain", "vain", "noun", anchor="in", anchor_type="prep",
+    ) == "... in ____ to open"
+    assert LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "She works well under heavy pressure.",
+        "pressure", "pressure", "noun", anchor="under", anchor_type="prep",
+    ) == "... under heavy ____"
+
+
+def test_verb_quantitative_ner_slots_and_dobj_of_preservation():
+    assert LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The crowd swelled to around 10,000.",
+        "swelled", "swell", "verb", anchor="to", anchor_type="prep", verb_form_tag="VBD",
+    ) == "... ____ to [number/amount]"
+    assert LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "We had to pay £200 for the repairs.",
+        "pay", "pay", "verb", anchor="for", anchor_type="prep", verb_form_tag="VB",
+    ) == "... to ____ [amount of money] for"
+    assert LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Prices increased by 15% last year.",
+        "increased", "increase", "verb", anchor="by", anchor_type="prep", verb_form_tag="VBD",
+    ) == "... ____ by [percentage/amount]"
+    assert LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Large numbers of refugees have swollen the ranks of the unemployed.",
+        "swollen", "swell", "verb", anchor="ranks", anchor_type="object", verb_form_tag="VBN",
+    ) == "... have ____ the ranks of"
+
+
+def test_five_source_subject_gate_and_sense_example_priority():
+    assert LinguisticEngine._is_complete_finite_sentence(
+        "Told him he didn't want to accept hospitality from patrons."
+    ) is False
+    assert LinguisticEngine._is_complete_finite_sentence(
+        "The crowd swelled to around 10,000."
+    ) is True
+
+    raw = open("wiki/Book_1_Unit_6_Passage_A/extractions/Book_1_Unit_6_Passage_A_vocabulary.md").read()
+    skels = LinguisticEngine.build_precomputed_target_skeletons(
+        raw, target_count=10, multi_word_ratio=0.0, passage_level="A2"
+    )
+    hosp = next((s for s in skels if s["target_word"].lower() == "hospitality"), None)
+    assert hosp is not None
+    ex_low = (hosp.get("authentic_example") or "").lower()
+    assert "told him" not in ex_low
+    assert "cuckolding" not in ex_low
+    assert "patrons" not in ex_low
+    assert "accept ____ from patrons" not in (hosp.get("cloze_slot_frame") or "").lower()
+
+
+def test_authentic_indefinite_article_preserved_for_uncountable_sense():
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The show is a celebration of new young talent.",
+        "celebration",
+        "celebration",
+        "noun",
+        is_pure_uncountable_target=True,
+    )
+    assert frame == "... the show is a ____ of new young talent"
+

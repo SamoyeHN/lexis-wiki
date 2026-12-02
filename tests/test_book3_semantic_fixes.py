@@ -667,6 +667,300 @@ def test_lla_get_off_definition_repair():
         assert found, f"'get off' bus concept not found in LLA for {w}"
 
 
+def test_hoping_not_lemmatized_to_hop():
+    """Verify morphological round-trip check prevents spaCy from lemmatizing 'hoping' -> 'hop'."""
+    cands = LE.mine_vocabulary_skeletons("You see, I was hoping to give you a surprise.", target_count=5)
+    mined = {c.get("word", "").lower() for c in cands}
+    assert "hop" not in mined, f"'hoping' was falsely lemmatized to 'hop': {mined}"
+
+
+def test_delexical_verbs_filtered_from_wsd_meta_stopwords():
+    """Verify light verbs like 'give' do not inflate spurious sense overlap in Stage 1 WSD."""
+    entry = LE.get_pedlex_entry("certainly")
+    assert entry is not None
+    idx, score, margin, conf, trace = LE._lock_sense(
+        entry,
+        quote="'You certainly did give me a surprise!' said the vicar.",
+        target_pos="adv",
+        return_scores=True,
+    )
+    assert idx == 0, f"Expected sense 0 ('without any doubt'), got idx={idx} (trace={trace[:3]})"
+
+
+def test_polysemous_wsd_always_invokes_llm_arbitration(monkeypatch):
+    """Verify Stage 2 1-token LLM arbitration is invoked even when Stage 1 margin is >= 15."""
+    called = []
+
+    def fake_disambiguate(item_name, sentence, candidates, **kwargs):
+        called.append(item_name)
+        return 0
+
+    monkeypatch.setattr(LE, "disambiguate_via_llm", classmethod(lambda cls, *a, **kw: fake_disambiguate(*a, **kw)))
+    # 'recognize' in 'recognized as Bill Wilkins' previously had margin=61 and bypassed LLM
+    text = "In the torchlight, he caught sight of a figure whom he immediately recognized as Bill Wilkins, our local grocer."
+    LE.extract_deterministic_vocabulary(text, target_count=5, enable_llm_disambiguation=True)
+    assert "recognize" in called, f"Expected 'recognize' to invoke Stage 2 LLM arbitration, got called={called}"
+
+
+def test_nce_b3_l01_blueprint_and_double_key_guards():
+    """Verify 4 architectural fixes from NCE_Book_3_Lesson_01_quiz_vocabulary.log."""
+    # 1 & 2: double_key_collision catches LDOCE thesaurus + shared prep ('convinced' vs 'positive')
+    # and evaluative/degree booster overlap ('extraordinarily' vs 'surprisingly'), while keeping 'reasonably'
+    dk_conv, kind_conv = LE.double_key_collision("convinced", "positive", anchor="of", anchor_type="prep", pos="adj")
+    assert dk_conv is True and kind_conv == "double_key_prep"
+
+    dk_adv, _ = LE.double_key_collision("extraordinarily", "surprisingly", anchor="lucky", anchor_type="modifies_adj", pos="adv")
+    assert dk_adv is True
+    dk_adv_ok, _ = LE.double_key_collision("extraordinarily", "reasonably", anchor="lucky", anchor_type="modifies_adj", pos="adv")
+    assert dk_adv_ok is False
+
+    items = [
+        {
+            "word": "expert", "pos": "noun",
+            "definition": "someone who has a special skill or special knowledge of a subject, gained as a result of training or experience",
+            "quote": "Experts confirmed that a puma will not attack a human being.",
+        },
+        {
+            "word": "accumulate", "pos": "verb",
+            "definition": "to gradually increase in numbers or amount until there is a large quantity in one place",
+            "quote": "However, as the evidence began to accumulate, experts felt obliged to investigate.",
+        },
+        {
+            "word": "hunt", "pos": "noun",
+            "definition": "a search for someone or something that is difficult to find",
+            "quote": "The hunt went on for several weeks, but the puma was not caught.",
+        },
+        {
+            "word": "convinced", "pos": "adj",
+            "definition": "feeling certain that something is true",
+            "quote": "The experts were now fully convinced that the animal was a puma.",
+        },
+        {
+            "word": "extraordinarily", "pos": "adv",
+            "definition": "[especially British English] extremely",
+            "quote": "The descriptions were extraordinarily similar.",
+        },
+    ]
+    skels = LE.build_precomputed_target_skeletons(items, passage_level="B1")
+    by_w = {s["target_word"].lower(): s for s in skels}
+
+    assert "doctor" not in {o.lower() for o in by_w["expert"]["prescribed_options"]}
+    assert "____ on" in str(by_w["expert"]["cloze_slot_frame"]).lower()
+    assert "funds/resources" not in str(by_w["accumulate"]["cloze_slot_frame"]).lower()
+    assert "amount" not in str(by_w["accumulate"]["cloze_slot_frame"]).lower()
+    assert by_w["hunt"]["cloze_slot_frame"] == "... a(n) ____ for"
+    assert "positive" not in {o.lower() for o in by_w["convinced"]["prescribed_options"]}
+    assert "surprisingly" not in {o.lower() for o in by_w["extraordinarily"]["prescribed_options"]}
+
+
+def test_noun_blueprint_pipeline_refinements():
+    """Verify noun pipeline fixes: leading clitic expansion, concrete-noun idiom guard, and sense-isolated prep."""
+    items = [
+        {
+            "word": "expert", "pos": "noun",
+            "definition": "someone who has a special skill or special knowledge of a subject, gained as a result of training or experience",
+            "quote": "Experts confirmed that a puma will not attack a human being.",
+        },
+        {
+            "word": "equipment", "pos": "noun",
+            "definition": "the tools, machines, clothes etc that you need to do a particular job or activity",
+            "quote": "The equipment arrived yesterday morning.",
+        },
+        {
+            "word": "torch", "pos": "noun",
+            "definition": "[British English] a small electric lamp that you carry in your hand",
+            "quote": "Armed with a torch, the vicar went up into the clock tower.",
+        },
+    ]
+    skels = LE.build_precomputed_target_skeletons(items, passage_level="B1")
+    by_w = {s["target_word"].lower(): s for s in skels}
+
+    assert str(by_w["expert"]["cloze_slot_frame"]).startswith("... is ")
+    assert by_w["equipment"]["context_anchor"] != "of"
+    assert "freedom" not in str(by_w["torch"]["authentic_example"]).lower()
+    assert "freedom" not in str(by_w["torch"].get("cloze_slot_frame") or "").lower()
+
+
+def test_verb_blueprint_invariants():
+    """Verify verb morphological-auxiliary alignment, copular VBN hint suppression, and classroom safety."""
+    items = [
+        {
+            "word": "accuse", "pos": "verb",
+            "definition": "to say that you believe someone is guilty of a crime or of doing something bad",
+            "quote": "The police accused him of stealing the painting.",
+        },
+        {
+            "word": "recognize", "pos": "verb",
+            "definition": "to know who someone is or what something is, because you have seen, heard, experienced, or learned about them in the past",
+            "quote": "He immediately recognized the figure as Bill Wilkins, our local grocer.",
+        },
+        {
+            "word": "damage", "pos": "verb",
+            "definition": "to cause physical harm to something or to part of someone's body",
+            "quote": "The big clock was damaged many years ago.",
+        },
+        {
+            "word": "oblige", "pos": "verb",
+            "definition": "[formal] if you are obliged to do something, you have to do it because the situation, the law, a duty etc makes it necessary",
+            "quote": "Experts from the Zoo felt obliged to investigate.",
+        },
+        {
+            "word": "insist", "pos": "verb",
+            "definition": "to say firmly and often that something is true, especially when other people think it may not be true",
+            "quote": "She insisted on paying for the dinner.",
+        },
+        {
+            "word": "complain", "pos": "verb",
+            "definition": "to say that you are annoyed, not satisfied, or unhappy about something or someone",
+            "quote": "Several people complained of cat-like noises at night.",
+        },
+    ]
+    skels = LE.build_precomputed_target_skeletons(items, passage_level="B1")
+    by_w = {s["target_word"].lower(): s for s in skels}
+
+    # VB 'accuse' must NEVER get passive 'was/were ____'
+    assert "was/were" not in str(by_w["accuse"]["cloze_slot_frame"]).lower()
+
+    # VBN 'recognized' must NOT get bare proper noun 'Lee ____' without auxiliary
+    rec_frame = str(by_w["recognized"]["cloze_slot_frame"])
+    assert "Lee" not in rec_frame
+    assert "had" in rec_frame.lower() or "have" in rec_frame.lower()
+
+    # VB 'damage' must keep modal 'can' (never bare '... smoking ____ your health')
+    dmg_frame = str(by_w["damage"]["cloze_slot_frame"]).lower()
+    assert dmg_frame != "... smoking ____ your health"
+    assert "can" in dmg_frame or "smoking" not in dmg_frame
+
+    # VBN 'obliged' with 'feel ____ to' must NOT emit conflicting 'has/have/had' hint
+    assert "place 'has/have/had'" not in str(by_w["obliged"]["micro_task"])
+
+    # VBG 'insisting' preserves 'kept'
+    assert "kept" in str(by_w["insisting"]["cloze_slot_frame"]).lower()
+
+    # Classroom safety filter blocks 'sexual harassment'
+    comp_sk = by_w.get("complained") or by_w.get("complain")
+    assert comp_sk is not None
+    assert "sexual harassment" not in str(comp_sk["authentic_example"]).lower()
+    assert "sexual harassment" not in str(comp_sk.get("cloze_slot_frame") or "").lower()
+
+
+def test_adjective_blueprint_invariants():
+    """Verify adjective right-complement preservation (worth), pronominal 'one' guard (similar), quantifier 'of' strip (valuable), and classroom safety (alive)."""
+    items = [
+        {
+            "word": "worth", "pos": "adj",
+            "definition": "used to say that something is interesting, useful, or helpful",
+            "quote": "The museum is definitely worth a visit.",
+        },
+        {
+            "word": "similar", "pos": "adj",
+            "definition": "almost the same",
+            "quote": "The descriptions given by witnesses were extraordinarily similar.",
+        },
+        {
+            "word": "alive", "pos": "adj",
+            "definition": "still living and not dead",
+            "quote": "The rescuers hoped to find the hikers still alive.",
+        },
+        {
+            "word": "valuable", "pos": "adj",
+            "definition": "very useful and important",
+            "quote": "The report offered valuable advice to young entrepreneurs.",
+        },
+    ]
+    skels = LE.build_precomputed_target_skeletons(items, passage_level="B1")
+    by_w = {s["target_word"].lower(): s for s in skels}
+
+    assert str(by_w["worth"]["cloze_slot_frame"]).strip() != "... the film is ____"
+    assert "seeing" in str(by_w["worth"]["cloze_slot_frame"]).lower()
+
+    assert "[number/amount]" not in str(by_w["similar"]["cloze_slot_frame"]).lower()
+    assert not str(by_w["similar"]["cloze_slot_frame"]).lower().rstrip().endswith(" to one")
+
+    assert "burned alive" not in str(by_w["alive"]["authentic_example"]).lower()
+    assert "burned" not in str(by_w["alive"].get("cloze_slot_frame") or "").lower()
+
+    assert not str(by_w["valuable"]["cloze_slot_frame"]).startswith("... of ____")
+    assert "advice" in str(by_w["valuable"]["cloze_slot_frame"]).lower()
+
+
+def test_adverb_blueprint_invariants():
+    """Verify epistemic/frequency/conjunctive/inversion adverb framing invariants."""
+    items = [
+        {
+            "word": "apparently", "pos": "adv",
+            "definition": "used to say that you have heard that something is true, although you are not completely sure about it",
+            "quote": "Apparently, the train was delayed by a signal failure.",
+        },
+        {
+            "word": "seldom", "pos": "adv",
+            "definition": "very rarely or almost never",
+            "quote": "Seldom had the village seen such a severe storm.",
+        },
+    ]
+    skels = LE.build_precomputed_target_skeletons(items, passage_level="B1")
+    by_w = {s["target_word"].lower(): s for s in skels}
+
+    assert by_w["apparently"]["anchor_type"] == "sentence_adv"
+    assert "... delay ____" not in str(by_w["apparently"]["cloze_slot_frame"])
+
+    assert by_w["seldom"]["anchor_type"] == "fronted_inv"
+    assert by_w["seldom"]["cloze_slot_frame"] == "____ + Aux + Subj + V"
+
+    for conj_w, conj_q, conj_d in [
+        ("however", "One night, however, our vicar woke up with a start.", "used when you are adding a fact or piece of information that seems surprising, or seems very different from what you have just said"),
+        ("therefore", "The bridge was damaged; therefore, the road was closed.", "as a result of something that has just been mentioned"),
+    ]:
+        c_sk = LE.build_precomputed_target_skeletons(
+            [{"word": conj_w, "pos": "adv", "definition": conj_d, "quote": conj_q}],
+            passage_level="B1",
+        )[0]
+        assert c_sk["cloze_slot_frame"] == "____, ..."
+
+
+def test_preposition_and_function_word_invariants():
+    """Verify prepositions never degrade to noun, clausal subordinators get [clause], and exact synonyms are excluded."""
+    for prep_w, prep_q, prep_d in [
+        ("unlike", "Unlike his brother, Tom is very quiet.", "different from a particular person or thing"),
+        ("beneath", "They found ancient coins beneath the floor.", "in or to a lower position than something, or directly under something"),
+        ("amid", "The speech was delivered amid loud cheers.", "while exciting, busy, or noisy events are happening"),
+        ("via", "We flew to London via Paris.", "travelling through a place on the way to another place"),
+        ("against", "The committee voted against the proposal.", "used to say that someone opposes or disagrees with something"),
+    ]:
+        sk = LE.build_precomputed_target_skeletons(
+            [{"word": prep_w, "pos": "preposition", "definition": prep_d, "quote": prep_q}],
+            passage_level="B1",
+        )[0]
+        assert sk["part_of_speech"] == "function_word", f"{prep_w} misclassified as {sk['part_of_speech']}"
+        assert not ({"benefit", "bench", "agent", "wire", "aid"} & {o.lower() for o in sk["prescribed_options"]})
+
+    wh_sk = LE.build_precomputed_target_skeletons(
+        [{"word": "whereas", "pos": "conjunction", "definition": "used to say that although something is true of one thing, it is not true of another", "quote": "He prefers classical music, whereas his sister loves jazz."}],
+        passage_level="B1",
+    )[0]
+    assert wh_sk["cloze_slot_frame"] == "... ____ [clause]"
+
+    reg_sk = LE.build_precomputed_target_skeletons(
+        [{"word": "regarding", "pos": "preposition", "definition": "concerning or about a particular subject", "quote": "She wrote a letter regarding the new policy."}],
+        passage_level="B1",
+    )[0]
+    reg_opts = {o.lower() for o in reg_sk["prescribed_options"]}
+    assert "concerning" not in reg_opts and "about" not in reg_opts
+
+    des_sk = LE.build_precomputed_target_skeletons(
+        [{"word": "despite", "pos": "preposition", "definition": "without being affected or prevented by something", "quote": "Despite the heavy rain, the match continued."}],
+        passage_level="B1",
+    )[0]
+    assert des_sk["cloze_slot_frame"] == "... ____ [noun phrase]"
+
+
+
+
+
+
+
+
+
 
 
 

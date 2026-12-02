@@ -66,11 +66,11 @@ class QuizFramesClauseIsolationMixin:
         }
         _PREP_NOUN_DISTRACTORS = {
             "ease": ["rest", "peace", "comfort"],
-            "advance": ["progress", "forward", "ahead"],
+            "advance": ["addition", "alarm", "brief"],
             "purpose": ["reason", "intent", "aim"],
             "risk": ["danger", "threat", "hazard"],
             "hand": ["reach", "touch", "arm"],
-            "vain": ["waste", "loss", "void"],
+            "vain": ["brief", "case", "charge"],
             "fact": ["truth", "reality", "deed"],
             "peace": ["ease", "rest", "calm"],
             "turn": ["time", "round", "shift"],
@@ -159,7 +159,40 @@ class QuizFramesClauseIsolationMixin:
                 noun_end = noun_start + len(p1)
                 stem = sentence[:noun_start] + "____" + sentence[noun_end:]
                 target_tok = sentence[noun_start:noun_end]
-                dists = list(_PREP_NOUN_DISTRACTORS.get(p1, []))
+                dists: List[str] = []
+                if hasattr(cls, "get_pedlex_phrase_slot_peers"):
+                    slot_peers = cls.get_pedlex_phrase_slot_peers(f"{p0} {{slot}}", exclude_words={p1})
+                    relaxed_peers: List[str] = []
+                    for sp in slot_peers:
+                        sp_l = str(sp or "").strip().lower()
+                        if (
+                            not sp_l
+                            or sp_l == p1
+                            or not sp_l.isalpha()
+                            or not cls.is_exact_pedlex_headword(sp_l)
+                            or cls.are_same_word_family(sp_l, p1)
+                            or cls.is_morphological_negation_pair(p1, sp_l)
+                            or cls.double_key_collision(clean_p.lower(), f"{p0} {sp_l}", pos="phrase")[0]
+                        ):
+                            continue
+                        if cls.is_cefr_compliant_distractor(sp_l, p1):
+                            if sp_l not in dists:
+                                dists.append(sp_l)
+                                if len(dists) >= 3:
+                                    break
+                        elif sp_l not in relaxed_peers:
+                            relaxed_peers.append(sp_l)
+                    for rp in relaxed_peers:
+                        if len(dists) >= 3:
+                            break
+                        if rp not in dists:
+                            dists.append(rp)
+                if len(dists) < 3:
+                    for fb_d in _PREP_NOUN_DISTRACTORS.get(p1, []):
+                        if fb_d not in dists:
+                            dists.append(fb_d)
+                            if len(dists) >= 3:
+                                break
                 if len(dists) < 3:
                     # Dynamically harvest Oxford near-synonyms with PedLex zero-collocation check
                     ox_entries = cls.get_oxford_thesaurus_entries(p1)

@@ -94,7 +94,7 @@
     ]
   },
   "predicative_only_adjs": [
-    "asleep", "afraid", "alive", "alone", "ashamed", "aware", "awake", "content", "unable", "prone", "glad"
+    "asleep", "afraid", "alive", "alone", "ashamed", "aware", "awake", "content", "unable", "prone", "glad", "worth"
   ],
   "negative_inversion_adverbs": [
     "hardly", "scarcely", "barely", "seldom", "rarely", "little", "no sooner"
@@ -145,7 +145,7 @@
       "noun.motive": "abstract_attribute"
     },
     "forbidden_categories": {
-      "role_agent": ["event_action", "facility_place", "concrete_object", "communication_text", "possession_resource", "temporal_unit"],
+      "role_agent": ["event_action", "facility_place", "concrete_object", "communication_text", "possession_resource", "temporal_unit", "abstract_attribute"],
       "collective_agent": ["facility_place", "metonymic_container", "concrete_object", "temporal_unit"],
       "event_action": ["role_agent", "facility_place", "concrete_object", "abstract_attribute", "macro_process", "communication_text", "possession_resource"],
       "discrete_event": ["role_agent", "facility_place", "concrete_object", "abstract_attribute", "macro_process", "communication_text", "possession_resource", "temporal_unit"],
@@ -154,7 +154,7 @@
       "possession_resource": ["role_agent", "facility_place", "concrete_object", "discrete_event", "event_action"],
       "temporal_unit": ["concrete_object", "role_agent", "facility_place", "discrete_event", "communication_text"],
       "facility_place": ["role_agent", "collective_agent", "communication_text", "possession_resource", "temporal_unit"],
-      "concrete_object": ["abstract_attribute", "event_action", "discrete_event", "macro_process", "communication_text", "possession_resource", "temporal_unit"],
+      "concrete_object": ["role_agent", "collective_agent", "abstract_attribute", "event_action", "discrete_event", "macro_process", "communication_text", "possession_resource", "temporal_unit"],
       "metonymic_container": ["collective_agent", "abstract_attribute"],
       "abstract_attribute": ["concrete_object", "role_agent", "event_action", "discrete_event"]
     },
@@ -182,6 +182,41 @@
     ],
     "totality_degree_adverbs": [
       "completely", "utterly", "absolutely", "totally", "entirely"
+    ]
+  },
+  "adverb_functional_classes": {
+    "epistemic_stance": [
+      "apparently", "obviously", "clearly", "presumably", "probably", "certainly",
+      "definitely", "surely", "possibly", "perhaps", "supposedly", "evidently",
+      "allegedly", "actually", "indeed", "undoubtedly", "seemingly", "reportedly"
+    ],
+    "evaluative_stance": [
+      "fortunately", "luckily", "happily", "sadly", "regrettably", "surprisingly",
+      "strangely", "oddly", "naturally", "understandably", "interestingly",
+      "mercifully", "tragically", "wisely", "foolishly", "honestly", "frankly"
+    ],
+    "focusing": [
+      "particularly", "especially", "specifically", "mainly", "mostly", "chiefly",
+      "primarily", "largely", "solely", "merely", "simply", "purely",
+      "exclusively", "partly", "partially", "roughly", "principally", "notably"
+    ],
+    "frequency": [
+      "always", "usually", "normally", "generally", "often", "frequently",
+      "regularly", "constantly", "repeatedly", "occasionally", "sometimes",
+      "rarely", "seldom", "hardly", "barely", "never", "continually", "periodically"
+    ],
+    "degree": [
+      "extremely", "highly", "deeply", "greatly", "heavily", "strongly",
+      "vastly", "considerably", "substantially", "significantly", "completely", "fully",
+      "entirely", "totally", "absolutely", "utterly", "fairly", "rather",
+      "quite", "pretty", "moderately", "slightly", "mildly", "faintly",
+      "marginally", "partially", "partly", "enormously", "tremendously", "barely"
+    ],
+    "time_aspect": [
+      "immediately", "instantly", "suddenly", "abruptly", "gradually", "eventually",
+      "finally", "ultimately", "recently", "lately", "previously", "formerly",
+      "initially", "originally", "meanwhile", "subsequently", "afterwards",
+      "temporarily", "permanently", "briefly", "shortly", "presently", "forever", "already"
     ]
   }
 }

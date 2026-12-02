@@ -278,6 +278,27 @@ class MorphologyEngineMixin:
         return False
 
     @classmethod
+    def is_morphological_negation_pair(cls, w1: str, w2: str) -> bool:
+        """Returns True when two words form a transparent negation pair (e.g. familiar/unfamiliar, careful/careless)."""
+        a = (w1 or "").strip().lower()
+        b = (w2 or "").strip().lower()
+        if not a or not b or a == b or " " in a or " " in b:
+            return False
+        short_w, long_w = (a, b) if len(a) < len(b) else (b, a)
+        if len(short_w) >= 3:
+            for pfx in ("un", "in", "im", "il", "ir", "dis", "non"):
+                if long_w == pfx + short_w or long_w == f"{pfx}-{short_w}":
+                    return True
+        if (
+            (a.endswith("ful") and b.endswith("less") and len(a) >= 6 and a[:-3] == b[:-4])
+            or (b.endswith("ful") and a.endswith("less") and len(b) >= 6 and b[:-3] == a[:-4])
+            or (a.endswith("fully") and b.endswith("lessly") and len(a) >= 8 and a[:-5] == b[:-6])
+            or (b.endswith("fully") and a.endswith("lessly") and len(b) >= 8 and b[:-5] == a[:-6])
+        ):
+            return True
+        return False
+
+    @classmethod
     def shares_derivational_root(cls, w1: str, w2: str) -> bool:
         """
         Checks whether w1 and w2 share a morphological or prefix-stripped derivational root

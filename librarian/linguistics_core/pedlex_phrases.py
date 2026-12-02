@@ -775,9 +775,17 @@ class PedlexPhrasesMixin:
         """Return True iff substituting `candidate` into `____` yields an attested `ldoce_phrase_index` key."""
         if not slot_template or "____" not in slot_template or not candidate:
             return False
-        hyp = re.sub(r"_{2,}", candidate.strip().lower(), slot_template.strip().lower(), count=1)
-        hyp = re.sub(r"\s+", " ", hyp).strip()
-        if not hyp:
+        c_low = candidate.strip().lower()
+        c_variants = [c_low]
+        if "-" in c_low:
+            c_variants.append(c_low.replace("-", ""))
+        tpl_low = slot_template.strip().lower()
+        hyps = [
+            re.sub(r"\s+", " ", re.sub(r"_{2,}", cv, tpl_low, count=1)).strip()
+            for cv in c_variants
+        ]
+        hyps = [h for h in hyps if h]
+        if not hyps:
             return False
         if cls._ldoce_conn is None:
             cls.get_ldoce_entry("the")
@@ -785,11 +793,14 @@ class PedlexPhrasesMixin:
         if not conn or not cls._ldoce_table_exists("ldoce_phrase_index"):
             return False
         try:
-            row = conn.execute(
-                "SELECT 1 FROM ldoce_phrase_index WHERE phrase_key = ? OR phrase_key LIKE ? LIMIT 1",
-                (hyp, f"{hyp} %"),
-            ).fetchone()
-            return row is not None
+            for hyp in hyps:
+                row = conn.execute(
+                    "SELECT 1 FROM ldoce_phrase_index WHERE phrase_key = ? OR phrase_key LIKE ? LIMIT 1",
+                    (hyp, f"{hyp} %"),
+                ).fetchone()
+                if row is not None:
+                    return True
+            return False
         except Exception:
             return False
 
@@ -891,6 +902,7 @@ class PedlexPhrasesMixin:
 
             core_lvl = 0
             cand_rank = t_rank
+            ent = None
             if max_slot_words == 1:
                 ent = cls.get_ldoce_entry(cand)
                 if is_content_pos:
@@ -910,10 +922,12 @@ class PedlexPhrasesMixin:
                     continue
 
             seen_cands.add(cand)
-            scored.append((core_lvl, abs(cand_rank - t_rank), cand))
+            ftags = set(ent.get("freq_tags") or []) if ent else set()
+            freq_rank = 0 if ("S1" in ftags and "W1" in ftags) else (1 if ("S1" in ftags or "W1" in ftags) else 2)
+            scored.append((core_lvl, freq_rank, cand_rank, cand))
 
-        scored.sort(key=lambda x: (-x[0], x[1], x[2]))
-        return [c for _, _, c in scored[:limit]]
+        scored.sort(key=lambda x: (-x[0], x[1], x[2], x[3]))
+        return [c for _, _, _, c in scored[:limit]]
 
     @classmethod
     def extract_bound_phrase_slot_template(
@@ -932,9 +946,15 @@ class PedlexPhrasesMixin:
         anc = (anchor or "").strip().lower()
         text_low = re.sub(r"\s+", " ", str(pattern_or_quote or "").strip().lower())
 
+        tw_pat = (
+            rf"(?:{re.escape(tw)}|{re.escape(tw.replace('-', ''))})"
+            if "-" in tw
+            else re.escape(tw)
+        )
+
         # Family 7 (`Prep + ____ + Prep`) / Family 8 (`Verb + ____ + Prep`)
         m_tri = re.search(
-            rf"\b(in|on|at|by|for|with|under|give|cast|shed|set|lose|pay|make|take|keep)\s+{re.escape(tw)}\s+(of|to|on|with|for|at|in)\b",
+            rf"\b(in|on|at|by|for|with|under|give|cast|shed|set|lose|pay|make|take|keep)\s+{tw_pat}\s+(of|to|on|with|for|at|in)\b",
             text_low,
         )
         if m_tri and pos == "noun":
@@ -942,7 +962,7 @@ class PedlexPhrasesMixin:
 
         # Idiom (`Prep + a/an/the + ____`)
         m_art = re.search(
-            rf"\b(at|in|on|by|for|with|under)\s+(a|an|the)\s+{re.escape(tw)}\b",
+            rf"\b(at|in|on|by|for|with|under)\s+(a|an|the)\s+{tw_pat}\b",
             text_low,
         )
         if m_art and pos == "noun":
@@ -952,7 +972,7 @@ class PedlexPhrasesMixin:
 
         # Family 9 (`Prep + bare ____`, e.g. `in advance`, `by accident`, `on purpose`)
         if pos == "noun" and anchor_type == "prep" and anc in ("in", "on", "at", "by", "under", "for", "with"):
-            if not text_low or re.search(rf"\b{re.escape(anc)}\s+{re.escape(tw)}\b", text_low):
+            if not text_low or re.search(rf"\b{re.escape(anc)}\s+{tw_pat}\b", text_low):
                 cand_tpl = f"{anc} ____"
                 if cls.is_attested_phrase_slot(cand_tpl, tw):
                     return cand_tpl

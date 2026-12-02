@@ -373,7 +373,7 @@ class QuizSkeletonPrepMixin:
                 resolved = cls.resolve_item_pos(w_lower, it.get("quote"), manual_pos=raw_pos)
                 if resolved in ("phrase", "collocation", "phrasal verb", "set phrase", "idiom"):
                     canonical_pos = "phrase"
-                elif resolved == "function_word" or cls.is_function_word(w_lower):
+                elif resolved == "function_word" or cls.is_function_word(w_lower) or "prep" in raw_pos or "conj" in raw_pos:
                     canonical_pos = "function_word"
                 elif resolved == "verb":
                     canonical_pos = "verb"
@@ -654,9 +654,18 @@ class QuizSkeletonPrepMixin:
             locked_sense, w_lower, quote=it.get("quote"), preferred_anchor=discontinuous_prep
         )
         if initial_atomic_bundle and initial_atomic_bundle.get("prep"):
-            sense_native_prep = initial_atomic_bundle["prep"]
-            if discontinuous_prep and discontinuous_prep != sense_native_prep:
-                discontinuous_prep = sense_native_prep
+            _ib_prep = initial_atomic_bundle["prep"]
+            _ib_pat = str(initial_atomic_bundle.get("pattern") or "").lower()
+            if (
+                canonical_pos == "noun"
+                and str(_ib_prep).lower() == "of"
+                and not re.search(rf"\b{re.escape(w_lower)}\w*\s+of\b", _ib_pat)
+            ):
+                sense_native_prep = discontinuous_prep
+            else:
+                sense_native_prep = _ib_prep
+                if discontinuous_prep and discontinuous_prep != sense_native_prep:
+                    discontinuous_prep = sense_native_prep
         else:
             sense_native_prep = discontinuous_prep
 
