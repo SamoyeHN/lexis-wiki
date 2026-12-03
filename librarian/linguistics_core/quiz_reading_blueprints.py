@@ -109,7 +109,10 @@ class QuizReadingBlueprintsMixin:
                     # 1. Prioritize salient named entities (ORG, PERSON, PRODUCT, GPE, etc.)
                     for ent in doc.ents:
                         if ent.label_ in ("ORG", "GPE", "PRODUCT", "EVENT", "WORK_OF_ART", "LAW", "NORP", "PERSON"):
-                            ent_text = clean_topic_text(ent.text)
+                            if ent.label_ == "NORP" and ent.root.dep_ == "amod" and ent.root.head.pos_ == "NOUN":
+                                ent_text = clean_topic_text(f"{ent.text} {ent.root.head.text}")
+                            else:
+                                ent_text = clean_topic_text(ent.text)
                             if (
                                 len(ent_text) > 2
                                 and ent_text.lower() not in stopwords
@@ -122,8 +125,12 @@ class QuizReadingBlueprintsMixin:
                     for chunk in doc.noun_chunks:
                         if chunk.root.pos_ not in ("NOUN", "PROPN"):
                             continue
+                        if chunk.root.pos_ == "NUM" or chunk.root.like_num:
+                            continue
                         root_lemma = chunk.root.lemma_.lower()
                         root_text = chunk.root.text.lower()
+                        if root_lemma in ("hundred", "thousand", "million", "billion", "dozen", "score"):
+                            continue
                         if (
                             root_lemma in light_nouns
                             or root_text in light_nouns
@@ -152,7 +159,13 @@ class QuizReadingBlueprintsMixin:
             if not raw_topic:
                 return ""
             t = raw_topic.strip()
-            if t.lower().startswith(("the ", "a ", "an ", "this ", "these ")):
+            _NO_THE_PREFIXES = (
+                "the ", "a ", "an ", "this ", "these ", "that ", "those ",
+                "any ", "some ", "no ", "every ", "each ", "another ", "several ",
+                "many ", "most ", "all ", "such ", "both ", "few ",
+                "his ", "her ", "their ", "our ", "my ", "your ", "its ",
+            )
+            if t.lower().startswith(_NO_THE_PREFIXES):
                 return t
             if t[0].isupper():
                 needs_the = t.startswith(("United ", "People's ")) or t.endswith((
@@ -445,8 +458,9 @@ class QuizReadingBlueprintsMixin:
         )
 
         # -------------------------------------------------------------
-        # ITEM 2: CAUSAL_CHAIN (Cause & Effect)
+        # ITEM 2: CAUSAL_CHAIN (Cause & Effect) or FACTUAL_MECHANISM Fallback
         # -------------------------------------------------------------
+        has_causal = bool(graph.causal_chains)
         causal_anchor = pick_anchor(graph.causal_chains, fallback_pool=[s for s in graph.sentence_pool if s[0] > 1])
         used_sections.add(causal_anchor[0])
         used_anchors.add(causal_anchor[1])
@@ -455,8 +469,47 @@ class QuizReadingBlueprintsMixin:
         has_custom_c = not bool(re.match(r"^Paragraph\s+\d+$", c_title, re.IGNORECASE))
 
         c_topic = format_topic_subject(get_topic_noun(causal_anchor[2]))
+        skill_type_2 = DiscourseRelationType.CAUSAL_CHAIN if has_causal else DiscourseRelationType.FACTUAL_MECHANISM
 
-        if is_foundational:
+        if not has_causal:
+            skill_type_2 = DiscourseRelationType.FACTUAL_MECHANISM
+            if c_topic:
+                causal_stem = (
+                    f'In the "{c_title}" section, what specific detail is mentioned regarding {c_topic}?'
+                    if has_custom_c
+                    else f"According to Paragraph {causal_anchor[0]}, which of the following is true regarding {c_topic}?"
+                )
+            else:
+                causal_stem = (
+                    f'In the "{c_title}" section, which of the following details is stated?'
+                    if has_custom_c
+                    else f"According to Paragraph {causal_anchor[0]}, which of the following is true?"
+                )
+            causal_para_target = (
+                f"Paraphrase the key factual detail in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
+                "(8 to 14 words, zero 3-gram verbatim copying)."
+            )
+            causal_distractors = [
+                ReadingDistractorSpec(
+                    operator=DistractorFallacyOperator.OPPOSITE_FACT,
+                    blueprint_instruction="State the opposite of the factual detail described in the anchor.",
+                    target_misconception="Confusing a stated detail with its opposite.",
+                ),
+                ReadingDistractorSpec(
+                    operator=DistractorFallacyOperator.EXTREME_WORD,
+                    blueprint_instruction="Introduce an extreme qualifier ('always', 'never', 'completely') that exaggerates the detail.",
+                    target_misconception="Overgeneralizing a specific narrative detail.",
+                ),
+                ReadingDistractorSpec(
+                    operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                    blueprint_instruction=f"Include a true detail from sentence [{ref_id_2}] that answers a different point.",
+                    source_reference=ref_id_2,
+                    source_text=ref_text_2,
+                    target_misconception="Selecting a true statement that does not address the question asked in the stem.",
+                ),
+            ]
+        elif is_foundational:
+            skill_type_2 = DiscourseRelationType.CAUSAL_CHAIN
             if c_topic:
                 causal_stem = (
                     f'In the "{c_title}" section, what was the main reason or result mentioned regarding {c_topic}?'
@@ -529,6 +582,7 @@ class QuizReadingBlueprintsMixin:
                 ),
             ]
         else:
+            skill_type_2 = DiscourseRelationType.CAUSAL_CHAIN
             if c_topic:
                 causal_stem = (
                     f'In the "{c_title}" section, what key cause-and-effect relationship is described regarding {c_topic}?'
@@ -568,7 +622,7 @@ class QuizReadingBlueprintsMixin:
         blueprints.append(
             ReadingItemBlueprint(
                 item_index=2,
-                skill_type=DiscourseRelationType.CAUSAL_CHAIN,
+                skill_type=skill_type_2,
                 target_paragraph_index=causal_anchor[0],
                 anchor_sentence_id=causal_anchor[1],
                 anchor_sentence_text=causal_anchor[2],
@@ -968,8 +1022,9 @@ class QuizReadingBlueprintsMixin:
         )
 
         # -------------------------------------------------------------
-        # ITEM 5: MODALITY_HEDGING (Stance / Recommendation)
+        # ITEM 5: MODALITY_HEDGING (Stance / Recommendation) or FACTUAL_MECHANISM Fallback
         # -------------------------------------------------------------
+        has_modality = bool(graph.modality_spans)
         modality_anchor = pick_anchor(graph.modality_spans, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
         used_sections.add(modality_anchor[0])
         used_anchors.add(modality_anchor[1])
@@ -977,8 +1032,47 @@ class QuizReadingBlueprintsMixin:
         m_title = get_sec_title(modality_anchor[0])
         has_custom_m = not bool(re.match(r"^Paragraph\s+\d+$", m_title, re.IGNORECASE))
         m_topic = format_topic_subject(get_topic_noun(modality_anchor[2]))
+        skill_type_5 = DiscourseRelationType.MODALITY_HEDGING if has_modality else DiscourseRelationType.FACTUAL_MECHANISM
 
-        if is_foundational:
+        if not has_modality:
+            skill_type_5 = DiscourseRelationType.FACTUAL_MECHANISM
+            if m_topic:
+                modality_stem = (
+                    f'In the "{m_title}" section, what specific detail is described regarding {m_topic}?'
+                    if has_custom_m
+                    else f"According to Paragraph {modality_anchor[0]}, which of the following is true regarding {m_topic}?"
+                )
+            else:
+                modality_stem = (
+                    f'In the "{m_title}" section, which of the following details is described?'
+                    if has_custom_m
+                    else f"According to Paragraph {modality_anchor[0]}, which of the following is true?"
+                )
+            modality_para_target = (
+                f"Paraphrase the factual detail in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
+                "(8 to 14 words, zero 3-gram verbatim copying)."
+            )
+            modality_distractors = [
+                ReadingDistractorSpec(
+                    operator=DistractorFallacyOperator.OPPOSITE_FACT,
+                    blueprint_instruction="Contradict or invert the action or detail stated in the anchor sentence.",
+                    target_misconception="Misreading a factual statement as its opposite.",
+                ),
+                ReadingDistractorSpec(
+                    operator=DistractorFallacyOperator.EXTREME_WORD,
+                    blueprint_instruction="Add an absolute quantifier or extreme adverb ('always', 'never', 'only') not supported by the text.",
+                    target_misconception="Overgeneralizing a specific detail into an absolute claim.",
+                ),
+                ReadingDistractorSpec(
+                    operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                    blueprint_instruction=f"Incorporate a verified factual statement from sentence [{ref_id_5}] that answers a different point.",
+                    source_reference=ref_id_5,
+                    source_text=ref_text_5,
+                    target_misconception="Selecting a true statement that does not address the question asked in the stem.",
+                ),
+            ]
+        elif is_foundational:
+            skill_type_5 = DiscourseRelationType.MODALITY_HEDGING
             if m_topic:
                 modality_stem = (
                     f'In the "{m_title}" section, what is the author\'s view or perspective regarding {m_topic}?'
@@ -1051,6 +1145,7 @@ class QuizReadingBlueprintsMixin:
                 ),
             ]
         else:
+            skill_type_5 = DiscourseRelationType.MODALITY_HEDGING
             if m_topic:
                 modality_stem = (
                     f'Which statement accurately characterizes the author\'s evaluative stance regarding {m_topic} in the "{m_title}" section?'
@@ -1090,7 +1185,7 @@ class QuizReadingBlueprintsMixin:
         blueprints.append(
             ReadingItemBlueprint(
                 item_index=5,
-                skill_type=DiscourseRelationType.MODALITY_HEDGING,
+                skill_type=skill_type_5,
                 target_paragraph_index=modality_anchor[0],
                 anchor_sentence_id=modality_anchor[1],
                 anchor_sentence_text=modality_anchor[2],
