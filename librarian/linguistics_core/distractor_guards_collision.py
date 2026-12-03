@@ -246,6 +246,12 @@ class DistractorGuardsCollisionMixin:
                 }
                 if (d in _t_th_w or d_lem in _t_th_w or t in _d_th_w or t_lem in _d_th_w):
                     has_slot_clash = False
+                if has_slot_clash:
+                    _sf_near, _sf_ants = cls.semantic_fields(t, pos=pos)
+                    _ox_syns, _ox_ants = cls.get_pedlex_and_oxford_synonyms_antonyms(t, pos=pos)
+                    _all_near = (_sf_near | set(_ox_syns)) - (_sf_ants | set(_ox_ants))
+                    if d in _all_near or d_lem in _all_near:
+                        has_slot_clash = False
             if has_slot_clash:
                 if clash_reason.startswith("forbidden_frame_"):
                     return False, "none"
@@ -530,7 +536,10 @@ class DistractorGuardsCollisionMixin:
                     }
                     if d in _t_th_a or d_lem in _t_th_a:
                         return True, "double_key_prep"
-                    if anchor.lower() in ("of", "for", "in", "at", "with", "by") and not d_preps:
+                    if (
+                        anchor.lower() in ("about", "over")
+                        or (anchor.lower() in ("of", "for", "in", "at", "with", "by") and not d_preps)
+                    ):
                         d_strict_a_syns = (
                             cls.get_synonyms(t)
                             | cls.get_synonyms(t_lem)

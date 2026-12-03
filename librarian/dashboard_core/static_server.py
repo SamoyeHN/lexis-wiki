@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
 import mimetypes
 import re
 import shutil
+import tempfile
 import urllib.parse
 from pathlib import Path
 
@@ -69,42 +72,47 @@ class DashboardStaticMixin:
         try:
             from ..exporter import export_unit_to_zip
 
-            res = export_unit_to_zip(unit_name, custom_target_dir=target_dir)
-            if not res.get("success"):
-                self.send_response(500)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                import json
+            with contextlib.ExitStack() as stack:
+                if target_dir:
+                    effective_target_dir = target_dir
+                else:
+                    effective_target_dir = stack.enter_context(
+                        tempfile.TemporaryDirectory(prefix="lexis_export_")
+                    )
 
-                self.wfile.write(
-                    json.dumps(
-                        {"success": False, "error": res.get("error", "ZIP export failed")}
-                    ).encode("utf-8")
-                )
-                return
-            zip_path = Path(res["zip_path"])
-            if not zip_path.exists():
-                self.send_response(404)
-                self.send_header("Content-Type", "application/json")
+                res = export_unit_to_zip(unit_name, custom_target_dir=effective_target_dir)
+                if not res.get("success"):
+                    self.send_response(500)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(
+                        json.dumps(
+                            {"success": False, "error": res.get("error", "ZIP export failed")}
+                        ).encode("utf-8")
+                    )
+                    return
+                zip_path = Path(res["zip_path"])
+                stack.callback(zip_path.unlink, missing_ok=True)
+                if not zip_path.exists():
+                    self.send_response(404)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(
+                        b'{"success": false, "error": "Exported ZIP file not found"}'
+                    )
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", f'attachment; filename="{zip_path.name}"')
+                self.send_header("Content-Length", str(zip_path.stat().st_size))
+                self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
                 self.end_headers()
-                self.wfile.write(
-                    b'{"success": false, "error": "Exported ZIP file not found"}'
-                )
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "application/zip")
-            self.send_header("Content-Disposition", f'attachment; filename="{zip_path.name}"')
-            self.send_header("Content-Length", str(zip_path.stat().st_size))
-            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-            self.end_headers()
-            with open(zip_path, "rb") as f:
-                shutil.copyfileobj(f, self.wfile)
+                with open(zip_path, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile)
         except Exception as e:
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            import json
-
             self.wfile.write(
                 json.dumps({"success": False, "error": f"Error generating ZIP: {e}"}).encode(
                     "utf-8"

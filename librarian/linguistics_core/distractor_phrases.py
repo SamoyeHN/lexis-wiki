@@ -195,7 +195,7 @@ class DistractorPhrasesMixin:
             "over", "under", "into", "onto", "upon", "about", "above", "below", "between",
             "among", "through", "during", "before", "after", "since", "until", "without",
             "within", "against", "along", "around", "behind", "beside", "beyond", "near",
-            "off", "oward", "towards", "as", "if", "so", "than", "though", "while", "when"
+            "off", "toward", "towards", "as", "if", "so", "than", "though", "while", "when"
         }
         head_w = words[0] if words else ""
         _PARTICLES_AND_PREPS = {
@@ -205,23 +205,13 @@ class DistractorPhrasesMixin:
             "without", "within", "along", "across", "behind", "beyond", "upon",
             "onto", "towards", "toward", "aside", "apart", "ahead", "aback", "forth"
         }
-        _VERB_NP_HEADS = {
-            "take", "make", "have", "do", "give", "get", "keep", "lose", "catch",
-            "pay", "save", "bear", "hold", "set", "play", "run", "put", "bring",
-            "turn", "go", "come", "fall", "break", "cut", "draw", "drop", "find",
-            "form", "gain", "lay", "lead", "leave", "meet", "pass", "pull", "push",
-            "raise", "reach", "see", "send", "shake", "show", "spend", "spread",
-            "stand", "start", "stay", "strike", "tell", "throw", "touch", "use",
-            "waste", "win", "work", "be", "become", "feel", "seem", "look", "sound",
-            "remain", "grow", "prove", "smell", "taste", "change", "join", "cross"
-        }
         t_entry_top = cls.get_ldoce_entry(phrase_clean) if n_words == 2 else None
         t_pos_top = str((t_entry_top or {}).get("pos", "")).strip().lower()
         pos_norm = str(pos or "").strip().lower()
         if not pos_norm or pos_norm in ("phrase", "collocation", "set phrase", "expression"):
             if phrase_index.get(phrase_clean) == "phrasal_verb":
                 pos_norm = "phrasal_verb"
-            elif n_words == 2 and words[0] in _VERB_NP_HEADS and words[1] in _PARTICLES_AND_PREPS:
+            elif n_words == 2 and cls.is_primary_verb_head(words[0]) and words[1] in _PARTICLES_AND_PREPS:
                 pos_norm = "phrasal_verb"
             elif words and words[0] in _PARTICLES_AND_PREPS:
                 pos_norm = "preposition"
@@ -249,7 +239,7 @@ class DistractorPhrasesMixin:
                 t_pos_top == "noun"
                 or pos_norm in ("noun", "n")
                 or (
-                    words[0] not in _VERB_NP_HEADS
+                    not cls.is_primary_verb_head(words[0])
                     and bool(cls._wordnet_pos(words[1]) & {"n"})
                     and (
                         not bool(cls._wordnet_pos(words[0]) & {"v"})
@@ -371,7 +361,7 @@ class DistractorPhrasesMixin:
                 return False
             c_head = c_words[0]
             if is_compound_noun:
-                if len(c_words) == 2 and (c_words[1] in _PARTICLES_AND_PREPS or c_head in _VERB_NP_HEADS):
+                if len(c_words) == 2 and (c_words[1] in _PARTICLES_AND_PREPS or cls.is_primary_verb_head(c_head)):
                     return False
                 if not (cls._wordnet_pos(c_words[-1]) & {"n"}):
                     return False
@@ -454,7 +444,7 @@ class DistractorPhrasesMixin:
                 # Non-verbal, non-prep, non-det phrase (e.g. 'as long as', 'all over the world', 'no longer', 'hats off to'):
                 # never pair with phrasal verbs, verb-headed phrases, or preposition-headed fragments.
                 _is_binomial_target = n_words == 3 and words[1] in ("and", "or")
-                if phrase_index.get(cand) == "phrasal_verb" or c_head in _VERB_NP_HEADS or (c_head in _PARTICLES_AND_PREPS and not _is_binomial_target):
+                if phrase_index.get(cand) == "phrasal_verb" or cls.is_primary_verb_head(c_head) or (c_head in _PARTICLES_AND_PREPS and not _is_binomial_target):
                     return False
                 if not head_w.endswith("ed") and (
                     any(w.endswith("ed") or w.endswith("ing") for w in c_words[:2])
@@ -760,7 +750,7 @@ class DistractorPhrasesMixin:
                         continue
                     if "/" in k:
                         continue
-                    if kw[1] in _PARTICLES_AND_PREPS or kw[0] in _PARTICLES_AND_PREPS or kw[0] in _NON_VERB_PHRASE_HEADS or kw[0] in _VERB_NP_HEADS:
+                    if kw[1] in _PARTICLES_AND_PREPS or kw[0] in _PARTICLES_AND_PREPS or kw[0] in _NON_VERB_PHRASE_HEADS or cls.is_primary_verb_head(kw[0]):
                         continue
                     if kw[0] == words[0] and kw[1] != words[1]:
                         if kw[1] in _PARTICIPLE_SUFFIX_STOP or kw[1].endswith("ed"):

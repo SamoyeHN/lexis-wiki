@@ -654,6 +654,17 @@ class QuizTranslationMixin:
                 "zh_cue": "让/使某人做……",
             }
         if (
+            ("so + [" in form_low or "such + [" in form_low)
+            and "that" in form_low
+            and not ("aux" in form_low or form_low.startswith("such + [be]"))
+        ):
+            return {
+                "flaw_label": "Syntactic Structure Trap (So vs. Such before Noun Phrases / Adjectives)",
+                "corruption_step": "confusing `so + [Adj/Adv] + that` with `such + [NP] + that` (or dropping `a/an` before a singular countable noun)",
+                "constraint_note": "use `so + Adj/Adv + that` and `such + (a/an) + Adj + Noun + that`",
+                "zh_cue": "如此……以至于……",
+            }
+        if (
             (
                 any(k in header_low for k in ("inversion", "negative adv", "seldom", "rarely", "little", "only when", "only by", "only after"))
                 or bool(re.search(r"\bnever\b", header_low))
@@ -667,7 +678,21 @@ class QuizTranslationMixin:
                 "constraint_note": "invert Auxiliary + Subject in the main/fronted clause",
                 "zh_cue": "不仅/很少/只有...",
             }
-        if "correlative" in header_low or ("not only" in header_low and "but also" in header_low):
+        if (
+            "as + [adj/adv] + as" in form_low
+            or "equative" in name_form_low
+            or "more ... than" in name_form_low
+        ):
+            return {
+                "flaw_label": "Equative & Comparative Correlative Trap (corrupting `as + [Adj/Adv] + as` into comparative or mismatched `than`)",
+                "corruption_step": "using a comparative adjective/adverb inside `as ... as` (e.g. `*as more/larger as*`) or pairing `as` with `*than*`",
+                "constraint_note": "use base-form `as + [Adj/Adv] + as` for equative comparison",
+                "zh_cue": "和……一样……",
+            }
+        if (
+            ("correlative" in header_low and "equative" not in name_form_low and "comparative" not in name_form_low)
+            or ("not only" in header_low and "but also" in header_low)
+        ):
             return {
                 "flaw_label": "Correlative Parallelism Misplacement (`not only ... but also` unbalanced constituent slots)",
                 "corruption_step": "breaking parallel constituent structure after `not only` and `but also`",
@@ -914,29 +939,32 @@ class QuizTranslationMixin:
         g_low = str(target_grammar or "").lower()
         if "past particip" in g_low or bool(re.search(r"\bv(?:-ed|3)\s+phrase\b", g_low)):
             post_seg = id_str.rsplit(",", 1)[1].strip() if "," in id_str else id_str
-            post_low = post_seg.lower()
-            _irreg_vbn = {
-                "been", "born", "borne", "beaten", "become", "begun", "bent", "bitten", "blown",
-                "broken", "brought", "built", "burnt", "bought", "caught", "chosen", "come", "cost",
-                "cut", "dealt", "done", "drawn", "drunk", "driven", "eaten", "fallen", "fed", "felt",
-                "fought", "found", "flown", "forgotten", "forgiven", "frozen", "given", "gone", "grown",
-                "hung", "had", "heard", "hidden", "hit", "held", "hurt", "kept", "known", "laid",
-                "led", "left", "lent", "let", "lain", "lit", "lost", "made", "meant", "met", "paid",
-                "put", "read", "ridden", "rung", "risen", "run", "said", "seen", "sought", "sold",
-                "sent", "set", "shaken", "shone", "shot", "shown", "shut", "sung", "sunk", "sat",
-                "slept", "slid", "spoken", "spent", "spilt", "split", "spread", "stood", "stolen",
-                "stuck", "stung", "struck", "sworn", "swept", "swum", "taken", "taught", "torn",
-                "told", "thought", "thrown", "understood", "woken", "worn", "won", "written",
-            }
-            post_toks = re.findall(r"[a-z]+", post_low)
-            has_past_part = any(
-                (w.endswith("ed") and len(w) >= 4) or w in _irreg_vbn
-                for w in post_toks
-            )
-            has_ing_part = any(
-                w.endswith("ing") and len(w) >= 5 and w not in ("during", "nothing", "something", "anything", "everything", "morning", "evening", "building", "painting", "meeting")
-                for w in post_toks
-            )
+            nlp = cls.get_spacy()
+            has_past_part = False
+            has_ing_part = False
+            if nlp is not None:
+                doc = nlp(id_str)
+                comma_idx = id_str.rfind(",")
+                post_doc_toks = [t for t in doc if t.idx > comma_idx] if comma_idx != -1 else list(doc)
+                has_past_part = any(
+                    t.tag_ == "VBN"
+                    or (t.pos_ == "VERB" and t.tag_ == "VBD" and t.dep_ in ("advcl", "acl"))
+                    for t in post_doc_toks
+                )
+                has_ing_part = any(
+                    t.tag_ == "VBG" and t.pos_ == "VERB"
+                    for t in post_doc_toks
+                )
+            else:
+                post_toks = re.findall(r"[a-z]+", post_seg.lower())
+                has_past_part = any(
+                    w.endswith("ed") and cls._is_base_verb_lemma(cls.lemma_of(w))
+                    for w in post_toks
+                )
+                has_ing_part = any(
+                    w.endswith("ing") and cls._is_base_verb_lemma(cls.lemma_of(w))
+                    for w in post_toks
+                )
             if not has_past_part and has_ing_part:
                 return (
                     f"post-comma adjunct must use a passive past participle '[V-ed Phrase]' (e.g. ', followed by...', ', organized by...'), "

@@ -165,7 +165,14 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
                 {"LEFT_ID": "head_np", "REL_OP": ">>", "RIGHT_ID": "such_mod", "RIGHT_ATTRS": {"LOWER": "such", "DEP": {"IN": ["det", "predet", "amod"]}}},
                 {"LEFT_ID": "head_np", "REL_OP": ">>", "RIGHT_ID": "res_clause", "RIGHT_ATTRS": {"DEP": {"IN": ["ccomp", "advcl", "acl", "relcl"]}}},
                 {"LEFT_ID": "res_clause", "REL_OP": ">", "RIGHT_ID": "that_mark", "RIGHT_ATTRS": {"LOWER": "that", "DEP": {"IN": ["mark", "dobj", "nsubj"]}}},
-            ]
+            ],
+            [
+                {"RIGHT_ID": "copula", "RIGHT_ATTRS": {"LEMMA": "be"}},
+                {"LEFT_ID": "copula", "REL_OP": ">", "RIGHT_ID": "such_mod", "RIGHT_ATTRS": {"LOWER": "such", "DEP": {"IN": ["nsubj", "acomp", "attr"]}}},
+                {"LEFT_ID": "copula", "REL_OP": ">", "RIGHT_ID": "head_np", "RIGHT_ATTRS": {"POS": {"IN": ["NOUN", "PROPN"]}, "DEP": {"IN": ["attr", "nsubj"]}}},
+                {"LEFT_ID": "copula", "REL_OP": ">>", "RIGHT_ID": "res_clause", "RIGHT_ATTRS": {"DEP": {"IN": ["ccomp", "advcl"]}}},
+                {"LEFT_ID": "res_clause", "REL_OP": ">", "RIGHT_ID": "that_mark", "RIGHT_ATTRS": {"LOWER": "that", "DEP": "mark"}},
+            ],
         ]
     },
 
@@ -269,12 +276,9 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
         "formula": "[Shell Noun] + that [Proposition Clause]",
         "tree_patterns": [
             [
-                {"RIGHT_ID": "shell_noun", "RIGHT_ATTRS": {
-                    "LEMMA": {"IN": ["fact", "idea", "conclusion", "claim", "belief", "hypothesis", "notion", "argument", "evidence", "assumption"]},
-                    "POS": "NOUN"
-                }},
+                {"RIGHT_ID": "shell_noun", "RIGHT_ATTRS": {"POS": "NOUN"}},
                 {"LEFT_ID": "shell_noun", "REL_OP": ">", "RIGHT_ID": "comp_clause", "RIGHT_ATTRS": {
-                    "DEP": {"IN": ["acl", "appos", "ccomp"]}
+                    "DEP": {"IN": ["acl", "appos", "ccomp", "relcl"]}
                 }},
             ]
         ]
@@ -428,6 +432,33 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
                     "LEMMA": {"IN": ["which", "whom", "whose"]},
                     "DEP": {"IN": ["pobj", "poss"]}
                 }},
+            ]
+        ]
+    },
+    {
+        "id": "correlative_comparative_as_as",
+        "category": "Rhetoric & Emphasis",
+        "priority": 76,
+        "name": "Equative & Comparative Correlatives (As ... as / More ... than)",
+        "formula": "[Subject] + [VP] + as + [Adj/Adv] + as + [Clause/NP]",
+        "tree_patterns": [
+            [
+                {"RIGHT_ID": "head_mod", "RIGHT_ATTRS": {"POS": {"IN": ["ADJ", "ADV"]}}},
+                {"LEFT_ID": "head_mod", "REL_OP": ">", "RIGHT_ID": "as_left", "RIGHT_ATTRS": {"LOWER": "as", "DEP": "advmod"}},
+                {"LEFT_ID": "head_mod", "REL_OP": ">>", "RIGHT_ID": "as_right", "RIGHT_ATTRS": {"LOWER": "as", "DEP": {"IN": ["prep", "mark"]}}},
+            ]
+        ]
+    },
+    {
+        "id": "passive_voice_agentless",
+        "category": "Information Packaging",
+        "priority": 72,
+        "name": "Agentless Passive & Objective Information Packaging",
+        "formula": "[Subject] + [be/modal be] + [V-ed]",
+        "tree_patterns": [
+            [
+                {"RIGHT_ID": "pass_verb", "RIGHT_ATTRS": {"POS": "VERB", "TAG": "VBN"}},
+                {"LEFT_ID": "pass_verb", "REL_OP": ">", "RIGHT_ID": "aux_be", "RIGHT_ATTRS": {"DEP": "auxpass", "LEMMA": "be"}},
             ]
         ]
     },
@@ -663,7 +694,9 @@ class GrammarPatternEngine:
                     continue
                 if deg_tok.lower_ == "so" and that_tok.i == deg_tok.i + 1:
                     continue
-                if any(t.text == "," for t in doc[deg_tok.i : that_tok.i]):
+                if any(t.text == "," for t in doc[deg_tok.i : that_tok.i]) and not (
+                    deg_tok.lower_ == "such" and deg_tok.i == 0
+                ):
                     continue
 
             # Semantic/topological validation for it-cleft sentences:
@@ -711,6 +744,14 @@ class GrammarPatternEngine:
                 main_v = next((t for t in tokens if t != mark_tok and t != sub_v), None)
                 if sub_v and not any(c.dep_ in ("nsubj", "nsubjpass", "expl", "csubj", "csubjpass") for c in sub_v.children):
                     continue
+                if (
+                    string_id == "conditional_clausal"
+                    and mark_tok
+                    and mark_tok.lower_ == "if"
+                    and mark_tok.i > 0
+                    and doc[mark_tok.i - 1].lower_ == "as"
+                ):
+                    continue
                 if string_id == "concession_clausal" and mark_tok and mark_tok.lemma_.lower() == "while" and sub_v and sub_v.tag_ in ("VBG", "VBN"):
                     has_be_aux = any(c.dep_ == "aux" and c.lemma_ == "be" for c in sub_v.children)
                     preceded_by_comma = (mark_tok.i > 0 and doc[mark_tok.i - 1].text in (",", ";", "—", "-"))
@@ -723,12 +764,18 @@ class GrammarPatternEngine:
             # note that non-finite 'having' or 'being' as in 'Having seen...' or 'Being delayed...' are valid non-finite auxiliaries!)
             if string_id in ("nonfinite_participial_adjunct", "parataxis_verb_stacking"):
                 tokens = [doc[i] for i in token_indices]
-                part_v = next((t for t in tokens if t.tag_ in ("VBG", "VBN")), None)
+                part_v = next((t for t in tokens if t.dep_ == "advcl" and t.tag_ in ("VBG", "VBN")), None)
                 main_v = next((t for t in tokens if t != part_v and t.pos_ in ("VERB", "AUX")), None)
+                if not part_v:
+                    continue
                 if part_v:
                     if part_v.tag_ == "VBG" and part_v.head and part_v.head.lemma_.lower() == "be":
                         continue
-                    has_subordinator = any(child.dep_ in ("mark", "advmod") and child.lemma_.lower() in ("why", "how", "when", "where", "if", "because", "although", "while") for child in part_v.children)
+                    has_subordinator = any(
+                        child.dep_ == "mark"
+                        or (child.dep_ == "advmod" and child.lemma_.lower() in ("why", "how", "when", "where"))
+                        for child in part_v.children
+                    )
                     has_finite_aux = any(
                         child.dep_ in ("aux", "auxpass") and child.lower_ not in ("having", "being")
                         for child in part_v.children
@@ -739,10 +786,10 @@ class GrammarPatternEngine:
                     # Also check if it's introduced by a 'why/how' attached to its head
                     if part_v.head and any(c.lemma_.lower() in ("why", "how", "that") and c.i < part_v.i for c in part_v.head.children):
                         continue
-                    # Post-positioned participial adjuncts ('[S] + [VP], [V-ing/V-ed Phrase]') require a comma boundary
+                    # Post-positioned participial adjuncts ('[S] + [VP], [V-ing Phrase]') require a comma boundary
                     # separating them from the matrix clause (preventing uncommaed V-ing complements like 'have trouble sleeping',
                     # 'go shopping', or 'spend time reading' from being misparsed as clausal adjuncts).
-                    if part_v.head and part_v.i > part_v.head.i:
+                    if part_v.tag_ == "VBG" and part_v.head and part_v.i > part_v.head.i:
                         if not any(t.text == "," for t in doc[part_v.head.i : part_v.i]):
                             continue
                     # Reject attributive adjectives misparsed as advcl (e.g. 'their sweet, loving Zoey back')
@@ -776,22 +823,70 @@ class GrammarPatternEngine:
                             base_formula = "[V-ing / Gerund Phrase] + [Predicate Verb] + [Complement/Object]"
 
             # Topological validation for shell_noun_complement:
-            # Verify that the complement clause is genuinely introduced by appositive 'that'/'whether' or 'of',
-            # rather than a restrictive relative clause ('which'/'that' acting as nsubj/dobj)
+            # Verify syntactically (and via PedLex [that] attestation when spaCy mislabels 'that' as dobj)
+            # that the clause is an appositive complement rather than a relative, temporal/manner, or resultative clause.
             if string_id == "shell_noun_complement":
                 tokens = [doc[i] for i in token_indices]
                 shell_tok = next((t for t in tokens if t.pos_ == "NOUN"), None)
                 comp_tok = next((t for t in tokens if t != shell_tok), None)
                 if not shell_tok or not comp_tok:
                     continue
-                has_appos_marker = any(
+                if any(c.lower_ in ("such", "so") for c in shell_tok.children):
+                    continue
+                _NON_SHELL_RELADV_NOUNS = {
+                    "time", "day", "year", "month", "week", "hour", "moment", "minute", "second",
+                    "night", "morning", "evening", "afternoon", "way", "manner", "place", "point",
+                    "extent", "degree", "case", "instance", "spot", "area", "region", "period",
+                }
+                if shell_tok.lemma_.lower() in _NON_SHELL_RELADV_NOUNS:
+                    continue
+                has_comp_subj = any(
+                    c.dep_ in ("nsubj", "nsubjpass", "expl", "csubj")
+                    for c in comp_tok.children
+                )
+                has_of_gerund = (
+                    any(c.dep_ == "prep" and c.lower_ == "of" for c in shell_tok.children)
+                    and (comp_tok.tag_ == "VBG" or comp_tok.dep_ == "pcomp")
+                )
+                if not has_comp_subj and not has_of_gerund:
+                    continue
+
+                has_mark = any(
                     c.dep_ == "mark" and c.lower_ in ("that", "whether")
                     for c in comp_tok.children
-                ) or any(
-                    c.dep_ == "prep" and c.lower_ == "of"
-                    for c in shell_tok.children
                 )
-                if not has_appos_marker:
+                has_saturated_obj = (
+                    any(c.dep_ == "dobj" and c.lower_ == "that" for c in comp_tok.children)
+                    and any(
+                        c.dep_ in ("dobj", "attr", "acomp", "ccomp") and c.lower_ != "that"
+                        for c in comp_tok.children
+                    )
+                )
+                has_pedlex_that_attestation = False
+                if not has_mark and not has_saturated_obj and any(
+                    c.lower_ == "that" for c in comp_tok.children
+                ):
+                    try:
+                        from .linguistics import LinguisticEngine
+                        ent = LinguisticEngine.get_ldoce_entry(shell_tok.lemma_.lower()) or {}
+                        for s_item in (ent.get("senses") or []):
+                            gram_s = str(s_item.get("grammar") or "").lower()
+                            if "that" in gram_s:
+                                has_pedlex_that_attestation = True
+                                break
+                            for p_item in (s_item.get("patterns") or []) + (s_item.get("gramexa") or []):
+                                p_str = (
+                                    str(p_item.get("pattern") if isinstance(p_item, dict) else p_item).lower()
+                                )
+                                if "that" in p_str:
+                                    has_pedlex_that_attestation = True
+                                    break
+                            if has_pedlex_that_attestation:
+                                break
+                    except Exception:
+                        pass
+
+                if not (has_mark or has_saturated_obj or has_pedlex_that_attestation or has_of_gerund):
                     continue
 
             # Topological validation for absolute construction:
@@ -799,12 +894,13 @@ class GrammarPatternEngine:
             # and should not have auxiliary verbs (like "was exhausted") which indicate a finite subordinate clause.
             if string_id == "absolute_construction":
                 tokens = [doc[i] for i in token_indices]
-                abs_v = next((t for t in tokens if t.tag_ in ("VBG", "VBN")), None)
-                if abs_v:
-                    has_subordinator = any(child.dep_ == "mark" for child in abs_v.children)
-                    has_aux = any(child.dep_ in ("aux", "auxpass") and child.lower_ not in ("having", "being") for child in abs_v.children)
-                    if has_subordinator or has_aux:
-                        continue
+                abs_v = next((t for t in tokens if t.dep_ in ("advcl", "acl", "pcomp") and t.tag_ in ("VBG", "VBN")), None)
+                if not abs_v:
+                    continue
+                has_subordinator = any(child.dep_ == "mark" for child in abs_v.children)
+                has_aux = any(child.dep_ in ("aux", "auxpass") and child.lower_ not in ("having", "being") for child in abs_v.children)
+                if has_subordinator or has_aux:
+                    continue
 
             if string_id == "correlative_not_only_but_also":
                 tokens = [doc[i] for i in token_indices]
@@ -889,26 +985,39 @@ class GrammarPatternEngine:
                 tokens = [doc[i] for i in token_indices]
                 subj_tok = next((t for t in tokens if t.dep_ in ("nsubj", "nsubjpass") and t.pos_ in ("NOUN", "PROPN")), None)
                 if subj_tok:
-                    _ANIMATE_HUMAN_NOUNS = {
-                        "expert", "scientist", "researcher", "author", "writer", "doctor", "teacher",
-                        "student", "professor", "people", "person", "man", "woman", "child", "worker",
-                        "leader", "official", "officer", "judge", "lawyer", "police", "vicar", "captain",
-                        "archaeologist", "anthropologist", "historian", "observer", "witness", "spokesman",
-                        "critic", "analyst", "specialist", "politician", "parent", "friend", "member",
-                        "citizen", "resident", "customer", "client", "patient", "driver", "pilot",
-                        "sailor", "soldier", "team", "staff", "group", "committee", "government",
-                        "authority", "human", "explorer", "reporter", "journalist", "editor",
-                        "collector", "businessman", "speaker", "listener", "reader", "viewer",
-                    }
-                    s_lem = subj_tok.lemma_.lower()
-                    if subj_tok.ent_type_ == "PERSON" or s_lem in _ANIMATE_HUMAN_NOUNS:
-                        continue
                     from .linguistics import LinguisticEngine
-                    wn = LinguisticEngine.get_wordnet()
-                    if wn:
-                        syns = wn.synsets(s_lem, pos="n")
-                        if syns and getattr(syns[0], "lexfile", lambda: "")() == "noun.person":
-                            continue
+                    s_lem = subj_tok.lemma_.lower()
+                    if subj_tok.ent_type_ == "PERSON" or LinguisticEngine.is_human_noun(s_lem, include_groups=True):
+                        continue
+
+            if string_id == "correlative_comparative_as_as":
+                tokens = [doc[i] for i in token_indices]
+                head_mod = next((t for t in tokens if t.pos_ in ("ADJ", "ADV") and t.lower_ != "as"), None)
+                as_toks = sorted([t for t in tokens if t.lower_ == "as"], key=lambda t: t.i)
+                if not head_mod or len(as_toks) < 2:
+                    continue
+                as_left, as_right = as_toks[0], as_toks[-1]
+                if not (as_left.i < head_mod.i < as_right.i) or (as_right.i - as_left.i) > 4:
+                    continue
+                if head_mod.lower_ in ("long", "well", "far"):
+                    continue
+
+            if string_id == "passive_voice_agentless":
+                tokens = [doc[i] for i in token_indices]
+                pass_v = next((t for t in tokens if t.pos_ == "VERB" and t.tag_ == "VBN"), None)
+                if not pass_v:
+                    continue
+                if (
+                    pass_v.text.lower() == "used"
+                    and pass_v.i + 1 < len(doc)
+                    and doc[pass_v.i + 1].text.lower() == "to"
+                ):
+                    continue
+                has_by_agent = any(c.dep_ == "agent" for c in pass_v.children)
+                if not has_by_agent:
+                    from .linguistics import LinguisticEngine
+                    if LinguisticEngine.is_stative_participle(pass_v.text.lower(), pass_v.lemma_.lower()):
+                        continue
 
             # Resolve dynamic slots based on actual tokens in the sentence
             resolved_formula = self._resolve_formula(string_id, base_formula, doc, token_indices)
@@ -928,7 +1037,7 @@ class GrammarPatternEngine:
         # an enclosing cleft_it_be_relcl or resultative_so_such_that construction
         higher_order_tokens: Set[int] = set()
         for r in matched_results:
-            if r["pattern_id"] in ("cleft_it_be_relcl", "resultative_so_such_that", "piedpipe_prep_rel"):
+            if r["pattern_id"] in ("cleft_it_be_relcl", "resultative_so_such_that", "piedpipe_prep_rel", "shell_noun_complement"):
                 higher_order_tokens.update(r["token_indices"])
         if higher_order_tokens:
             matched_results = [
@@ -955,6 +1064,8 @@ class GrammarPatternEngine:
             elif pattern_id == "resultative_so_such_that":
                 has_such = any(t.lower_ == "such" for t in tokens)
                 if has_such:
+                    if doc and doc[0].lower_ == "such":
+                        return "Such + [be] + [NP] + that + [Result Clause]"
                     return "such + [NP] + that + [Result Clause]"
                 return "so + [Adj/Adv] + that + [Result Clause]"
             elif pattern_id == "concession_clausal":

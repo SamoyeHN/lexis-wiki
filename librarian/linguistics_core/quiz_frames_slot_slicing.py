@@ -200,15 +200,6 @@ class QuizFramesSlotSlicingMixin:
         "'ll": "will", "’ll": "will",
         "'d": "would", "’d": "would",
     }
-    _NON_GRADABLE_ADJS = frozenset({
-        "regulatory", "compensatory", "rival", "primary", "secondary", "chief", "major", "minor",
-        "senior", "junior", "initial", "final", "previous", "current", "future", "former", "main",
-        "only", "same", "single", "double", "triple", "unique", "impossible", "alive", "dead",
-        "perfect", "total", "whole", "entire", "exact", "equal", "annual", "daily", "weekly",
-        "monthly", "electric", "electronic", "digital", "online", "offline", "wooden", "plastic",
-        "metal", "golden", "nuclear", "solar", "medical", "legal", "financial", "economic",
-        "local", "national", "international", "public", "private", "ancient", "historical",
-    })
     _INCIDENTAL_VERB_ADVS = frozenset({
         "next", "last", "this", "that", "every", "each", "all", "both",
         "today", "yesterday", "tomorrow", "rather", "instead", "however",
@@ -250,6 +241,12 @@ class QuizFramesSlotSlicingMixin:
             reasons.append("verb target directly after determiner")
         if pos == "noun" and re.match(r"^(?:\.\.\.\s*)?to\s+_{2,}\b", f_low):
             reasons.append("noun target directly after bare 'to'")
+        if pos != "phrase" and " " not in tw:
+            ctx_words = re.findall(r"[a-z]+", re.sub(r"_{2,}", " ", f_low))
+            if not ctx_words:
+                reasons.append("bare blank with no context words")
+            elif pos in ("verb", "adj") and all(w in cls._INCIDENTAL_VERB_ADVS for w in ctx_words):
+                reasons.append("incidental adverb only frame (no syntactic constraint)")
 
         nlp = cls.get_spacy()
         if nlp is not None and not reasons:
@@ -272,6 +269,19 @@ class QuizFramesSlotSlicingMixin:
                 and toks[2].text.lower() == target_last
             ):
                 reasons.append("aux-less progressive participle before target")
+            if pos == "adj":
+                for idx_t, tok_t in enumerate(toks[:-1]):
+                    if tok_t.text.lower() == target_last:
+                        nxt_t = toks[idx_t + 1]
+                        nxt_low = nxt_t.text.lower()
+                        nxt_wn = cls._wordnet_pos(nxt_low)
+                        if nxt_t.tag_ == "VB" or (
+                            nxt_t.tag_ in ("VBP", "NN")
+                            and "v" in nxt_wn
+                            and "n" not in nxt_wn
+                        ):
+                            reasons.append("bare infinitive after adjective (missing 'to')")
+                            break
 
         return len(reasons) == 0, reasons
 
@@ -870,6 +880,10 @@ class QuizFramesSlotSlicingMixin:
 
     @classmethod
     def _slice_adj_slot(cls, ctx: _SlotSlicingContext) -> Optional[str]:
+        if ctx.t_tok.dep_ in ("advmod", "npadvmod") or (
+            ctx.t_tok.dep_ in ("dobj", "obj") and ctx.t_tok.pos_ != "ADJ"
+        ):
+            return None
         eff_head = ctx.t_tok
         while eff_head.dep_ == "conj" and eff_head.head and eff_head.head.pos_ == "ADJ" and eff_head.head.i < eff_head.i:
             eff_head = eff_head.head
@@ -935,10 +949,7 @@ class QuizFramesSlotSlicingMixin:
                     is_human_obj = (
                         interv_obj.text.lower() in ("someone", "somebody", "sb", "her", "him", "them", "us", "me")
                         or interv_obj.ent_type_ == "PERSON"
-                        or interv_obj.lemma_.lower() in {
-                            "person", "people", "man", "men", "woman", "women", "child", "children", "kid", "boy", "girl",
-                            "student", "teacher", "professor", "worker", "employee", "staff", "colleague", "customer", "client"
-                        }
+                        or cls.is_human_noun(interv_obj.lemma_.lower(), include_groups=True)
                     )
                     obj_slot = "[someone] " if is_human_obj else "[something] "
 
@@ -984,7 +995,25 @@ class QuizFramesSlotSlicingMixin:
                 _pred_comp = ctx.doc[ctx.t_end_i]
             if _pred_comp is not None:
                 if _pred_comp.tag_ == "VBG" or _pred_comp.pos_ == "VERB":
-                    return f"... {subj_prefix}{cop_word} {obj_slot}____ {_pred_comp.text.lower()}".strip()
+                    inf_prefix = ""
+                    if _pred_comp.tag_ != "VBG":
+                        inter_toks = [
+                            ctx.doc[k].text.lower()
+                            for k in range(ctx.t_end_i, _pred_comp.i)
+                            if (
+                                ctx.doc[k].text.lower() in ("to", "not", "be", "have")
+                                or ctx.doc[k].dep_ in ("aux", "auxpass", "neg")
+                                or ctx.doc[k].tag_ == "TO"
+                            )
+                        ]
+                        if inter_toks:
+                            inf_prefix = " ".join(inter_toks) + " "
+                        elif any(
+                            gc.tag_ == "TO" or gc.text.lower() == "to"
+                            for gc in _pred_comp.children
+                        ):
+                            inf_prefix = "to "
+                    return f"... {subj_prefix}{cop_word} {obj_slot}____ {inf_prefix}{_pred_comp.text.lower()}".strip()
                 if _pred_comp.pos_ in ("NOUN", "PROPN"):
                     _comp_det = next(
                         (dc.text.lower() + " " for dc in _pred_comp.children if dc.dep_ == "det" and dc.i < _pred_comp.i and dc.text.lower() in ("a", "an", "the")),

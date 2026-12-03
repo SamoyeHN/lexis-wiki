@@ -33,19 +33,6 @@ class QuizFramesPatientMixin:
             "him", "her", "me", "us", "you", "whom", "who",
             "someone", "somebody", "anyone", "anybody", "everyone", "everybody", "nobody",
         }
-        human_nouns = {
-            "person", "people", "man", "men", "woman", "women", "child", "children", "kid", "boy", "girl",
-            "student", "teacher", "professor", "worker", "employee", "employer", "staff", "colleague",
-            "customer", "client", "patient", "voter", "reader", "viewer", "listener", "audience", "guest",
-            "friend", "family", "parent", "mother", "father", "son", "daughter", "brother", "sister",
-            "citizen", "resident", "victim", "suspect", "witness", "prisoner", "leader", "manager",
-            "director", "president", "governor", "minister", "official", "politician", "candidate",
-            "soldier", "troop", "army", "enemy", "opponent", "rival", "partner", "ally", "neighbor",
-            "neighbour", "stranger", "visitor", "tourist", "passenger", "driver", "pilot", "doctor",
-            "nurse", "lawyer", "judge", "police", "officer", "author", "writer", "poet", "artist",
-            "actor", "actress", "singer", "musician", "player", "athlete", "fan", "crowd", "public",
-            "community", "population", "generation", "youth", "adult", "teenager", "baby", "infant",
-        }
 
         nlp = cls.get_spacy()
         tw_l = (target_word or "").strip().lower()
@@ -70,10 +57,10 @@ class QuizFramesPatientMixin:
                             w_lem = w_tok.lemma_.lower()
                             if w_low in reflexive_pronouns:
                                 return "oneself"
-                            if w_low in human_pronouns or w_lem in human_nouns or w_tok.ent_type_ == "PERSON":
+                            if w_low in human_pronouns or w_tok.ent_type_ == "PERSON" or cls.is_human_noun(w_lem, include_groups=True):
                                 return "someone"
                             if w_low in ("it", "this", "that", "which", "what") or (
-                                w_tok.pos_ == "NOUN" and w_lem not in human_nouns
+                                w_tok.pos_ == "NOUN" and not cls.is_human_noun(w_lem, include_groups=True)
                             ):
                                 return "something"
             except Exception:

@@ -1,0 +1,287 @@
+"""Regression tests for NCE Book 3 Lesson 04 vocabulary audit & blueprint defects."""
+
+from librarian.linguistics import LinguisticEngine
+from librarian.processor_core.quiz_shuffler import QuizShufflerMixin
+
+
+def test_willing_xcomp_preserves_infinitive_to_and_rejects_bare_infinitive():
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "He was willing to admit that he was wrong.",
+        "willing",
+        "willing",
+        "adj",
+    )
+    assert frame is not None
+    assert "to admit" in frame
+
+    ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+        "... was ____ admit", "willing", "adj"
+    )
+    assert ok is False
+    assert any("missing 'to'" in r for r in reasons)
+
+
+def test_participial_adjective_does_not_inflect_adj_distractors():
+    quiz = {
+        "questions": [
+            {
+                "target_word": "embarrassed",
+                "question": "She felt ____ about being the only person who didn't know how to use the new software.",
+                "options": ["embarrassed", "ashamed", "proud", "keen"],
+                "correct_answer_index": 0,
+                "definition": "(adj) feeling uncomfortable or nervous and worrying about what people think of you",
+                "explanation": "Embarrassed fits the social awkwardness context.",
+            }
+        ]
+    }
+    res = QuizShufflerMixin.shuffle_quiz_options(quiz, preserve_blueprint_order=True)
+    opts = res["questions"][0]["options"]
+    assert "keen" in opts
+    assert "keened" not in opts
+
+
+def test_singular_s_noun_not_misclassified_as_plural_countable():
+    is_clash, reason = LinguisticEngine.evaluate_syntactic_slot_clash(
+        "status", "standing", pos="noun"
+    )
+    assert reason != "uncountable_noun_in_countable_slot"
+
+    is_dk, dk_kind = LinguisticEngine.double_key_collision(
+        "status", "standing", pos="noun", anchor="social", anchor_type="adj_mod"
+    )
+    assert is_dk is True
+
+
+def test_embarrassed_vs_ashamed_not_masked_by_prep_clash():
+    is_dk, _ = LinguisticEngine.double_key_collision(
+        "embarrassed",
+        "ashamed",
+        pos="adj",
+        anchor="about",
+        anchor_type="prep",
+        quote="She felt embarrassed about being late.",
+    )
+    assert is_dk is True
+
+
+def test_nce_book3_lesson04_grammar_extraction_yields_five_genuine_patterns():
+    passage = (
+        "These days, people who do manual work often receive far more money than people who work in offices. "
+        "People who work in offices are frequently referred to as 'white-collar workers' for the simple reason "
+        "that they usually wear a collar and tie to go to work. "
+        "Such is human nature, that a great many people are often willing to sacrifice higher pay for the privilege "
+        "of becoming white-collar workers. "
+        "When he got married, Alf was too embarrassed to say anything to his wife about his job. "
+        "Every morning, he left home dressed in a smart black suit. "
+        "He will be earning only half as much as he used to, but he feels that his rise in status is well worth "
+        "the loss of money."
+    )
+    res = LinguisticEngine.extract_deterministic_grammar(passage, target_count=5)
+    assert len(res) == 5
+
+    topics_by_quote = {item["quote"]: item["syntax_topic"] for item in res}
+    assert any(
+        "Such is human nature" in q and "Resultative Degree" in t
+        for q, t in topics_by_quote.items()
+    )
+    assert any(
+        "for the simple reason" in q and ("Shell-Noun" in t or "Agentless Passive" in t)
+        for q, t in topics_by_quote.items()
+    )
+    assert not any(
+        "got married" in q and "Passive" in t
+        for q, t in topics_by_quote.items()
+    )
+    assert any(
+        ("dressed in a smart black suit" in q and "Participial" in t)
+        or ("half as much as he used to" in q and "Comparative" in t)
+        for q, t in topics_by_quote.items()
+    )
+
+
+def test_is_morphological_plural_noun_without_suffix_lists():
+    for singular_s in ("status", "lens", "chaos", "gas", "alias", "series", "species", "crisis"):
+        assert LinguisticEngine.is_morphological_plural_noun(singular_s) is False, singular_s
+    for plural_n in ("overalls", "students", "children", "criteria", "phenomena"):
+        assert LinguisticEngine.is_morphological_plural_noun(plural_n) is True, plural_n
+
+
+def test_blueprint_preserve_order_never_mutates_options():
+    quiz = {
+        "questions": [
+            {
+                "target_word": "embarrassed",
+                "question": "She felt ____ about being late.",
+                "options": ["embarrassed", "ashamed", "proud", "keen"],
+                "correct_answer_index": 0,
+                "explanation": "Embarrassed fits.",
+            }
+        ]
+    }
+    res = QuizShufflerMixin.shuffle_quiz_options(quiz, preserve_blueprint_order=True)
+    assert res["questions"][0]["options"] == ["embarrassed", "ashamed", "proud", "keen"]
+
+    res_non_bp = QuizShufflerMixin.shuffle_quiz_options(quiz, preserve_blueprint_order=False)
+    assert "keen" in res_non_bp["questions"][0]["options"]
+    assert "keened" not in res_non_bp["questions"][0]["options"]
+
+
+def test_shell_noun_complement_detects_unlisted_shell_nouns_and_rejects_relcl():
+    from librarian.grammar_patterns import GrammarPatternEngine
+
+    nlp = LinguisticEngine.get_spacy()
+    gp = GrammarPatternEngine.get_engine(nlp)
+
+    positives = [
+        "People are referred to as white-collar workers for the simple reason that they wear a collar.",
+        "The rumor that the company will merge spread quickly.",
+        "Many people hold the illusion that money buys happiness.",
+        "Workers demanded a guarantee that no jobs would be cut.",
+        "Science has debunked the myth that humans use only ten percent of their brains.",
+    ]
+    for s in positives:
+        ids = {m["pattern_id"] for m in gp.match_sentence(nlp(s))}
+        assert "shell_noun_complement" in ids, s
+
+    negatives = [
+        "The book that I read yesterday was fascinating.",
+        "The man that came to dinner left early.",
+        "I still remember the day that he left the village.",
+        "She liked the way that he explained the problem.",
+        "It was such a shock that he almost fainted.",
+    ]
+    for s in negatives:
+        ids = {m["pattern_id"] for m in gp.match_sentence(nlp(s))}
+        assert "shell_noun_complement" not in ids, s
+
+
+def test_dictionary_and_nlp_grounded_helpers_replace_static_lists():
+    assert LinguisticEngine.is_ditransitive_prep_verb("rob", "of") is True
+    assert LinguisticEngine.is_ditransitive_prep_verb("remind", "of") is True
+    assert LinguisticEngine.is_ditransitive_prep_verb("deprive", "of") is True
+    assert LinguisticEngine.is_ditransitive_prep_verb("accuse", "of") is True
+    assert LinguisticEngine.is_ditransitive_prep_verb("sleep", "on") is False
+
+    for w in ("dustman", "architect", "plumber", "team", "government"):
+        assert LinguisticEngine.is_human_noun(w, include_groups=True) is True, w
+    for w in ("table", "bridge", "software"):
+        assert LinguisticEngine.is_human_noun(w, include_groups=True) is False, w
+
+    for w in ("married", "embarrassed", "exhausted", "relieved", "addicted"):
+        assert LinguisticEngine.is_stative_participle(w) is True, w
+    for w in ("referred", "chosen", "built", "written", "discovered"):
+        assert LinguisticEngine.is_stative_participle(w) is False, w
+
+
+def test_primary_verb_head_and_spacy_past_participle_adjunct_gate():
+    for w in ("take", "make", "pay", "solve", "achieve", "create"):
+        assert LinguisticEngine.is_primary_verb_head(w) is True, w
+    for w in ("study", "control", "credit", "traffic", "business", "social"):
+        assert LinguisticEngine.is_primary_verb_head(w) is False, w
+
+    gram = "Post-Positioned Past Participial Adjuncts ([V-ed Phrase])"
+    err_ing = LinguisticEngine.detect_comparative_translation_defect(
+        idiomatic="The bridge collapsed, causing severe delays.",
+        flawed="The bridge collapsed, caused severe delays.",
+        target_grammar=gram,
+    )
+    assert err_ing is not None and "past participle" in err_ing
+
+    ok_built = LinguisticEngine.detect_comparative_translation_defect(
+        idiomatic="The ancient jar survived, built in 1920.",
+        flawed="The ancient jar survived, building in 1920.",
+        target_grammar=gram,
+    )
+    assert ok_built is None
+
+    ok_written = LinguisticEngine.detect_comparative_translation_defect(
+        idiomatic="The report arrived, written by experts.",
+        flawed="The report arrived, writing by experts.",
+        target_grammar=gram,
+    )
+    assert ok_written is None
+
+    err_speed = LinguisticEngine.detect_comparative_translation_defect(
+        idiomatic="The crowd waited, needing speed.",
+        flawed="The crowd waited, needed speed.",
+        target_grammar=gram,
+    )
+    assert err_speed is not None and "past participle" in err_speed
+
+
+def test_lesson20_grammar_false_positives_and_translation_traps():
+    from librarian.grammar_patterns import GrammarPatternEngine
+
+    nlp = LinguisticEngine.get_spacy()
+    gp = GrammarPatternEngine.get_engine(nlp)
+
+    for s in (
+        "Over a year passed before the first attempt was made.",
+        "The 'Antoinette' floated on the water until Latham was picked up by a ship.",
+    ):
+        ids = {m["pattern_id"] for m in gp.match_sentence(nlp(s))}
+        assert "absolute_construction" not in ids, s
+        assert "nonfinite_participial_adjunct" not in ids, s
+        assert "passive_voice_agentless" in ids, s
+
+    as_if_sent = "It looked as if there would be an exciting race across the Channel."
+    as_if_ids = {m["pattern_id"] for m in gp.match_sentence(nlp(as_if_sent))}
+    assert "conditional_clausal" not in as_if_ids
+
+    eq_trap = LinguisticEngine._resolve_translation_syntactic_trap(
+        {
+            "name": "Equative & Comparative Correlatives (As ... as / More ... than)",
+            "formula": "[Subject] + [VP] + as + [Adj/Adv] + as + [Clause/NP]",
+            "common_mistakes": "",
+        }
+    )
+    assert "not only" not in eq_trap["flaw_label"].lower()
+    assert "equative" in eq_trap["flaw_label"].lower()
+
+    so_trap = LinguisticEngine._resolve_translation_syntactic_trap(
+        {
+            "name": "Resultative Degree Constructions (So + Adj / Such + NP + that ...)",
+            "formula": "so + [Adj/Adv] + that + [Result Clause]",
+            "common_mistakes": "(Resultative Inversion) Never forget to invert...",
+        }
+    )
+    assert "inversion" not in so_trap["flaw_label"].lower()
+    assert "so vs. such" in so_trap["flaw_label"].lower()
+
+
+def test_bare_incidental_frames_rejected_and_prepositional_round_not_verb():
+    ok_bare, r_bare = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... ____", "pence", "noun")
+    assert ok_bare is False
+    assert any("bare blank" in r for r in r_bare)
+
+    ok_adv, r_adv = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... then ____", "round", "verb")
+    assert ok_adv is False
+    assert any("incidental adverb" in r for r in r_adv)
+
+    ok_phr, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... ____", "at large", "phrase")
+    assert ok_phr is True
+
+    pos_round = LinguisticEngine.determine_contextual_pos(
+        "round",
+        "A crowd of people gathered round him and a lady rubbed his arm.",
+    )
+    assert pos_round != "verb"
+
+
+def test_noun_only_pedlex_entries_blocked_from_verbs_and_adj_rejects_advmod_slot():
+    assert LinguisticEngine.is_attested_pedlex_verb("pencil") is False
+    assert LinguisticEngine.is_attested_pedlex_verb("gift") is False
+    assert LinguisticEngine.is_attested_pedlex_verb("set") is True
+    assert LinguisticEngine.is_attested_pedlex_verb("float") is True
+    assert LinguisticEngine.is_attested_pedlex_verb("follow") is True
+
+    set_dists = LinguisticEngine.generate_vocab_distractors("set", pos="verb", passage_level="A2")
+    assert "pencil" not in set_dists
+
+    overland_frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "They decided to go overland.",
+        "overland",
+        "overland",
+        "adj",
+    )
+    assert overland_frame is None

@@ -76,23 +76,6 @@ class QuizSkeletonPrepMixin:
         cxn_override_pat = None
         cxn_override_frame = None
 
-        _ditrans_prep_verbs = {
-            "remind", "convince", "inform", "warn", "assure", "rob", "deprive", "rid", "cure",
-            "prevent", "stop", "prohibit", "discourage", "deter", "accuse", "suspect",
-            "congratulate", "blame", "thank", "forgive", "talk", "trick", "deceive", "fool",
-            "equate", "compare", "liken", "confuse", "conflate", "associate", "connect",
-            "link", "relate", "attribute", "ascribe", "credit", "expose", "subject",
-            "confine", "restrict", "limit", "reduce", "convert", "transform", "translate",
-            "integrate", "incorporate", "merge", "blend", "combine", "adapt", "adjust",
-            "tailor", "accustom", "reconcile", "resign", "dedicate", "devote", "commit",
-            "apply", "attach", "fasten", "tie", "bind", "fix", "add", "append",
-            "define", "describe", "regard", "view", "see", "treat", "use", "hail",
-            "dismiss", "denounce", "condemn", "portray", "depict", "characterize",
-            "classify", "categorize", "label", "brand", "cast", "cite", "quote",
-            "base", "model", "ground", "center", "centre", "focus", "concentrate",
-            "hinge", "depend", "rely", "count", "bank", "pride", "avail", "endow",
-            "inflict", "impose", "lavish", "bestow", "confer",
-        }
         orig_disc_prep = None
         v_obj_pp_tail = None
         m_v_obj_pp = re.match(
@@ -127,7 +110,7 @@ class QuizSkeletonPrepMixin:
                     re.IGNORECASE
                 )
                 if m_disc_cand and (
-                    m_disc_cand.group(1).lower() in _ditrans_prep_verbs
+                    cls.is_ditransitive_prep_verb(m_disc_cand.group(1).lower(), m_disc_cand.group(2).lower())
                     or m_disc_cand.group(2).lower() in ("of", "to", "with", "from", "into", "for", "about", "against", "at", "upon", "as")
                 ):
                     m_disc = m_disc_cand
@@ -143,7 +126,7 @@ class QuizSkeletonPrepMixin:
                 )
                 if (
                     w_p1 in ("of", "from", "into", "for", "on", "to", "with")
-                    and w_p0 in _ditrans_prep_verbs
+                    and cls.is_ditransitive_prep_verb(w_p0, w_p1)
                     and not (_is_contiguous_raw and w_p0 in _contiguous_intrans_prep_verbs)
                 ):
                     m_disc = re.match(r'^([a-z]+)\s+([a-z]+)$', w_lower)

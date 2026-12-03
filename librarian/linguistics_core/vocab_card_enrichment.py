@@ -725,21 +725,21 @@ class VocabCardEnrichmentMixin:
                     )
                 break
 
-            # Also check if distractor carries a strict positional <gram> tag that contrasts with target
-            d_prof = cls.get_word_gram_profile(d_low, pos=pos)
-            t_prof = cls.get_word_gram_profile(tw, pos=pos)
-            if (d_prof.get("only_before_noun") or "only before noun" in th_gram.lower()) and not t_prof.get("only_before_noun"):
-                nuance_tail = f"; nuance: {th_dist}" if th_dist else ""
-                notes.append(
-                    f"Contrast: vs '{dist}' (`[only before noun]` constraint{nuance_tail})."
-                )
-                break
-            if (d_prof.get("not_before_noun") or "not before noun" in th_gram.lower()) and not t_prof.get("not_before_noun"):
-                nuance_tail = f"; nuance: {th_dist}" if th_dist else ""
-                notes.append(
-                    f"Contrast: vs '{dist}' (`[not before noun]` predicative-only constraint{nuance_tail})."
-                )
-                break
+            # Also check if distractor carries a strict positional <gram> tag that actually clashes with this slot
+            if quote:
+                _, _pos_clash_reason = cls.evaluate_syntactic_slot_clash(tw, d_low, pos=pos, quote=quote)
+                if _pos_clash_reason == "adj_only_before_noun_in_predicative_slot":
+                    nuance_tail = f"; nuance: {th_dist}" if th_dist else ""
+                    notes.append(
+                        f"Contrast: vs '{dist}' (`[only before noun]` constraint{nuance_tail})."
+                    )
+                    break
+                if _pos_clash_reason == "adj_not_before_noun_in_attributive_slot":
+                    nuance_tail = f"; nuance: {th_dist}" if th_dist else ""
+                    notes.append(
+                        f"Contrast: vs '{dist}' (`[not before noun]` predicative-only constraint{nuance_tail})."
+                    )
+                    break
 
         # 2. Standard THESAURUS / antonym discriminator if no grammatical clash note fired yet
         if not notes:

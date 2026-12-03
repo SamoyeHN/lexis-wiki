@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
@@ -34,6 +35,92 @@ class DistractorGuardsValencyMixin:
         "non_inverting_candidate_in_fronted_inversion_slot",
         "non_gradable_adj_in_scalar_adverb_slot",
     })
+
+    @classmethod
+    def is_ditransitive_prep_verb(cls, verb: str, prep: str) -> bool:
+        """
+        Determines whether `verb` governs `V + [sb/sth] + prep` via PedLex `gramexa`/`patterns`
+        (falling back to WordNet/verb-prep patterns when PedLex is disabled).
+        """
+        v_low = (verb or "").strip().lower()
+        p_low = (prep or "").strip().lower()
+        if not v_low or not p_low or " " in v_low:
+            return False
+        return _cached_is_ditransitive_prep_verb(cls, v_low, p_low, bool(cls.get_ldoce_entry("the")))
+
+    @classmethod
+    def is_human_noun(cls, word: str, include_groups: bool = True) -> bool:
+        """
+        Determines whether `word` denotes a human person (or human group when `include_groups=True`)
+        via OEWN `noun.person` / `noun.group` supersenses.
+        """
+        w_low = (word or "").strip().lower()
+        if not w_low or " " in w_low:
+            return False
+        return _cached_is_human_noun(cls, w_low, include_groups)
+
+    @classmethod
+    def is_stative_participle(cls, word_form: str, lemma: Optional[str] = None) -> bool:
+        """
+        Determines whether an `-ed`/`-en` participle functions as a lexicalized stative/adjectival
+        predicate (`married`, `embarrassed`, `exhausted`, `located`, `accustomed`) via PedLex `adj`
+        entries and OEWN fallback.
+        """
+        wf_low = (word_form or "").strip().lower()
+        lem_low = (lemma or wf_low).strip().lower()
+        if not wf_low:
+            return False
+        return _cached_is_stative_participle(cls, wf_low, lem_low, bool(cls.get_ldoce_entry("the")))
+
+    @classmethod
+    def is_attested_pedlex_verb(cls, word: str) -> bool:
+        """
+        Verifies that `word` has an attested verb headword entry in PedLex (`w` or `w_1..w_4`),
+        preventing noun-only entries (`pencil`, `gift`) from leaking into verb distractor pools
+        and getting inflected (`pencilled`, `gifting`). Returns True when PedLex is disabled.
+        """
+        w_low = (word or "").strip().lower()
+        if not w_low or " " in w_low:
+            return False
+        return _cached_is_attested_pedlex_verb(cls, w_low, bool(cls.get_ldoce_entry("the")))
+
+    @classmethod
+    def is_primary_verb_head(cls, word: str) -> bool:
+        """
+        Determines whether `word` is primarily a verb (used to distinguish `Verb + NP`
+        collocations from `Noun/Adj + Noun` compounds in isolated phrases) via PedLex
+        primary POS with WordNet fallback.
+        """
+        w_low = (word or "").strip().lower()
+        if not w_low or " " in w_low:
+            return False
+        return _cached_is_primary_verb_head(cls, w_low, bool(cls.get_ldoce_entry("the")))
+
+    @classmethod
+    def is_morphological_plural_noun(
+        cls, word: str, prof: Optional[Dict[str, Any]] = None
+    ) -> bool:
+        """
+        Determines whether `word` is a morphologically plural noun via PedLex `<gram>`
+        and OEWN noun-synset lemma lookup (distinguishing singulars like `status`, `lens`,
+        `chaos`, `series` from inflected/irregular/pluralia-tantum nouns like `overalls`,
+        `children`, `criteria`, `students`).
+        """
+        w_low = (word or "").strip().lower()
+        if not w_low or " " in w_low:
+            return False
+        p = prof if prof is not None else cls.get_word_gram_profile(w_low, pos="noun")
+        if p.get("pure_uncountable"):
+            return False
+        if p.get("pure_plural"):
+            return True
+        wn = cls.get_wordnet()
+        if wn:
+            syns = wn.synsets(w_low, pos="n")
+            if syns:
+                all_lemmas = {lem.lower() for s in syns for lem in s.lemmas()}
+                return w_low not in all_lemmas
+        return (cls.lemma_of(w_low) or w_low).lower() != w_low
 
     @classmethod
     def _has_post_head_governed_prep(cls, word: str, prep: str, pos: Optional[str] = None) -> bool:
@@ -726,8 +813,7 @@ class DistractorGuardsValencyMixin:
 
         # 2. Noun countability clash (pure [uncountable] in countable determiner/plural slot, or pure [countable] singular in uncountable slot)
         if (wn_pos == "n" or not wn_pos) and (
-            has_count_det_or_plural
-            or (t.endswith("s") and not t.endswith("ics") and not t_prof.get("pure_uncountable"))
+            has_count_det_or_plural or cls.is_morphological_plural_noun(t, prof=t_prof)
         ):
             if c_prof["pure_uncountable"] and not t_prof["pure_uncountable"]:
                 return True, "uncountable_noun_in_countable_slot"
@@ -989,6 +1075,121 @@ class DistractorGuardsValencyMixin:
         if has_clash:
             return True, f"admitted_valency_clash:{clash_reason}"
         return False, "reject_valency_double_key_risk"
+
+
+@functools.lru_cache(maxsize=4096)
+def _cached_is_ditransitive_prep_verb(cls: Any, v_low: str, p_low: str, pedlex_on: bool) -> bool:
+    if pedlex_on:
+        obj_pat = re.compile(
+            rf"\b{re.escape(v_low)}\s+(?:sb|sth|somebody|something|sb/sth|oneself|yourself)\s+{re.escape(p_low)}\b"
+        )
+        for key in (v_low, f"{v_low}_1", f"{v_low}_2", f"{v_low}_3"):
+            ent = cls.get_ldoce_entry(key)
+            if not ent:
+                if key == v_low:
+                    continue
+                break
+            if "verb" not in str(ent.get("pos") or "").lower():
+                continue
+            for s in (ent.get("senses") or []):
+                for item in (s.get("patterns") or []) + (s.get("gramexa") or []):
+                    p_str = (
+                        str(item.get("pattern") if isinstance(item, dict) else item).lower().strip()
+                    )
+                    if obj_pat.search(p_str):
+                        return True
+        return False
+    return (
+        p_low in cls.get_verb_prep_patterns(v_low)
+        and cls._verb_takes_object(v_low)
+    )
+
+
+@functools.lru_cache(maxsize=4096)
+def _cached_is_human_noun(cls: Any, w_low: str, include_groups: bool) -> bool:
+    wn = cls.get_wordnet()
+    if not wn:
+        return False
+    syns = wn.synsets(w_low, pos="n")
+    if not syns:
+        return False
+    for idx, s in enumerate(syns[:2]):
+        lf = getattr(s, "lexfile", lambda: "")()
+        if lf == "noun.person":
+            return True
+        if include_groups and idx == 0 and lf == "noun.group":
+            for h in s.closure("hypernym"):
+                if set(h.lemmas()) & {"social group", "organization", "people", "gathering"}:
+                    return True
+    return False
+
+
+@functools.lru_cache(maxsize=4096)
+def _cached_is_stative_participle(cls: Any, wf_low: str, lem_low: str, pedlex_on: bool) -> bool:
+    if wf_low in ("used",):
+        return False
+    if wf_low in ("done", "located", "equipped"):
+        return True
+    if pedlex_on:
+        ent = cls.get_ldoce_entry(wf_low) or {}
+        if "adj" in str(ent.get("pos") or "").lower():
+            senses = ent.get("senses") or []
+            s0 = senses[0] if senses and isinstance(senses[0], dict) else {}
+            s0_gram = str(s0.get("grammar") or "").lower()
+            if "only before noun" not in s0_gram:
+                has_bound_prep_pat = any(
+                    re.search(rf"\b{re.escape(wf_low)}\s+(?:to|with|in|at|on|for|about|by|of)\b", str(
+                        p.get("pattern") if isinstance(p, dict) else p
+                    ).lower())
+                    for p in (s0.get("patterns") or []) + (s0.get("gramexa") or [])
+                )
+                if (
+                    ent.get("freq_tags")
+                    or (ent.get("core_level") or 0) >= 1
+                    or "not before noun" in s0_gram
+                    or has_bound_prep_pat
+                ):
+                    return True
+        return False
+    # Fallback when PedLex is disabled: check WordNet adjective synset excluding core dynamic passives
+    if wf_low in ("chosen", "built", "protected", "written", "called", "given", "taken", "made", "referred"):
+        return False
+    wn = cls.get_wordnet()
+    if wn:
+        for s in wn.synsets(wf_low):
+            if s.pos in ("a", "s"):
+                for l_obj in s.lemmas():
+                    if l_obj.antonyms() or s.similar_tos():
+                        return True
+    return False
+
+
+@functools.lru_cache(maxsize=4096)
+def _cached_is_primary_verb_head(cls: Any, w_low: str, pedlex_on: bool) -> bool:
+    if pedlex_on:
+        ent = cls.get_ldoce_entry(w_low) or cls.get_ldoce_entry(f"{w_low}_1") or {}
+        return "verb" in str(ent.get("pos") or "").lower()
+    wn = cls.get_wordnet()
+    if wn:
+        syns = wn.synsets(w_low)
+        if syns:
+            return syns[0].pos == "v"
+    return cls._is_base_verb_lemma(w_low)
+
+
+@functools.lru_cache(maxsize=4096)
+def _cached_is_attested_pedlex_verb(cls: Any, w_low: str, pedlex_on: bool) -> bool:
+    if not pedlex_on:
+        return True
+    for key in (w_low, f"{w_low}_1", f"{w_low}_2", f"{w_low}_3", f"{w_low}_4"):
+        ent = cls.get_ldoce_entry(key)
+        if not ent:
+            if key == w_low:
+                continue
+            break
+        if "verb" in str(ent.get("pos") or "").lower():
+            return True
+    return False
 
 
 __all__ = ["DistractorGuardsValencyMixin"]

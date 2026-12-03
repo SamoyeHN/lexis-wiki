@@ -940,6 +940,19 @@ class ContextualPosMixin:
                         if "noun" in dict_poses:
                             return "noun"
 
+                # Prepositional adverbs/adjectives/participles (e.g. 'gathered round him', 'walked past us', 'Given that...')
+                if (
+                    ("preposition" in dict_poses or clean_w in ("round", "around", "past", "opposite", "near", "worth", "like", "unlike"))
+                    and tok.dep_ in ("prep", "mark", "advcl", "advmod", "acomp")
+                    and not any(c.dep_ in ("aux", "auxpass", "nsubj", "nsubjpass") for c in tok.children)
+                    and (
+                        any(c.dep_ in ("pobj", "dobj", "obj", "ccomp", "mark") or c.text.lower() == "that" for c in tok.children)
+                        or (tok.i + 1 < len(doc) and doc[tok.i + 1].text.lower() == "that")
+                    )
+                ):
+                    if tok.pos_ != "ADJ" or (tok.i > 0 and doc[tok.i - 1].pos_ in ("VERB", "AUX")):
+                        return "preposition"
+
                 # Finite Clause Predicate Invariant for ADJ/VERB Homographs
                 # (e.g. 'When winds calm and skies clear...', 'Forest fires and droughts thin the canopy.'):
                 # An adjective never takes a direct object ('dobj'/'obj'), nor can it act as a copula-less finite clause predicate.

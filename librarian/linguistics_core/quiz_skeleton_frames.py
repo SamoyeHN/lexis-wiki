@@ -1227,6 +1227,13 @@ class QuizSkeletonFramesMixin:
             if _bound_tpl:
                 _bound_phrase_surface = _bound_tpl.replace("____", final_target)
 
+        if cloze_slot_frame and anchor_downgrade != "sense_recognition":
+            _rt_ok, _ = cls.validate_cloze_slot_frame_roundtrip(
+                cloze_slot_frame, final_target, canonical_pos
+            )
+            if not _rt_ok:
+                anchor_downgrade = "sense_recognition"
+
         if anchor_downgrade == "sense_recognition":
             cloze_slot_frame = None
             stem_core = "Write a natural sentence matching the Definition above."

@@ -276,3 +276,57 @@ def test_static_asset_serving_es_modules():
         handler.serve_static_asset(asset)
         content = handler.wfile.getvalue()
         assert len(content) > 0, f"Failed to serve static asset {asset}"
+
+
+def test_serve_export_zip_deletes_zip_after_streaming(tmp_path, monkeypatch):
+    import io
+    import urllib.parse
+    import zipfile
+    from unittest.mock import MagicMock
+    from librarian.config import config
+    from librarian.dashboard import DashboardHTTPRequestHandler
+
+    unit_name = "Demo_Export_Unit"
+    unit_dir = tmp_path / "wiki" / unit_name
+    (unit_dir / "sources").mkdir(parents=True)
+    (unit_dir / "handouts").mkdir(parents=True)
+    (unit_dir / "sources" / f"{unit_name}.md").write_text(
+        "---\ntitle: Demo Export\n---\n\nSample passage.\n",
+        encoding="utf-8",
+    )
+    (unit_dir / "handouts" / f"{unit_name}_cloze_quiz.html").write_text(
+        "<!DOCTYPE html><html><body><p>Cloze Quiz</p></body></html>",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(config, "project_root", tmp_path)
+
+    handler = DashboardHTTPRequestHandler.__new__(DashboardHTTPRequestHandler)
+    handler.send_response = MagicMock()
+    handler.send_header = MagicMock()
+    handler.end_headers = MagicMock()
+    handler.wfile = io.BytesIO()
+
+    # Case 1: default Dashboard flow (no target_dir) — uses temp dir and leaves no files under wiki/
+    handler.serve_export_zip(f"unit_name={unit_name}")
+    handler.send_response.assert_called_with(200)
+    with zipfile.ZipFile(io.BytesIO(handler.wfile.getvalue()), "r") as zf:
+        names = set(zf.namelist())
+    assert "index.html" in names
+    assert f"handouts/{unit_name}_cloze_quiz.html" in names
+    assert not (unit_dir / f"{unit_name}_handouts.zip").exists()
+    assert not (unit_dir / "exports").exists()
+
+    # Case 2: explicit target_dir — ZIP is streamed and deleted afterwards
+    custom_dir = tmp_path / "custom_exports"
+    handler.send_response.reset_mock()
+    handler.wfile = io.BytesIO()
+    handler.serve_export_zip(
+        f"unit_name={unit_name}&target_dir={urllib.parse.quote(str(custom_dir))}"
+    )
+    handler.send_response.assert_called_with(200)
+    with zipfile.ZipFile(io.BytesIO(handler.wfile.getvalue()), "r") as zf:
+        names = set(zf.namelist())
+    assert "index.html" in names
+    assert f"handouts/{unit_name}_cloze_quiz.html" in names
+    assert list(custom_dir.rglob("*.zip")) == []

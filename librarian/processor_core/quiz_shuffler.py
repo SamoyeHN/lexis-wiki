@@ -349,21 +349,61 @@ class QuizShufflerMixin:
                     q_stem = healed_cop_stem
 
             # 3c. Verb Inflection Agreement Auto-Healing (动词同型自愈门禁):
-            # If target word is an inflected verb (-ed / -ing / -s form), ensure options do not clash
-            # with base forms (e.g. 'protested' with ['arise', 'protect', 'profess']).
+            # Blueprint-driven quizzes (preserve_blueprint_order=True) already have authoritative POS
+            # and pre-inflected options from LinguisticEngine; never override them downstream.
             tw_cand = str(q_dict.get("target_word") or q_dict.get("word") or expected_answer or "").strip()
-            if tw_cand and options and len(options) >= 2:
+            if not preserve_blueprint_order and tw_cand and options and len(options) >= 2:
                 from librarian.linguistics import LinguisticEngine
                 tw_parts = tw_cand.split()
                 tw_head = tw_parts[0].lower()
                 tw_head_base = LinguisticEngine.lemma_of(tw_head) or tw_head
                 pos_str = str(q_dict.get("part_of_speech") or "").lower()
-                is_adj = any(a in pos_str for a in ("adj", "adjective"))
-                is_pv = len(tw_parts) >= 2 and LinguisticEngine._is_base_verb_lemma(tw_head_base)
-                is_v = not is_adj and len(tw_parts) == 1 and (
-                    "verb" in pos_str
-                    or (not pos_str and LinguisticEngine._is_base_verb_lemma(tw_head_base))
+                def_str = str(q_dict.get("definition") or "").strip().lower()
+                is_non_verb_def = bool(
+                    re.match(r"^\(\s*(?:adj|adjective|noun|adv|adverb|prep|conj)\b", def_str)
                 )
+                is_adj = any(a in pos_str for a in ("adj", "adjective"))
+                is_pv = (
+                    not is_non_verb_def
+                    and len(tw_parts) >= 2
+                    and LinguisticEngine._is_base_verb_lemma(tw_head_base)
+                )
+                is_v = (
+                    not is_adj
+                    and not is_non_verb_def
+                    and len(tw_parts) == 1
+                    and (
+                        "verb" in pos_str
+                        or (not pos_str and LinguisticEngine._is_base_verb_lemma(tw_head_base))
+                    )
+                )
+                # When part_of_speech is omitted (e.g. vocabulary quiz JSON), verify that the
+                # plugged stem slot and option set are actually verbal rather than participial adjectives.
+                if is_v and "verb" not in pos_str:
+                    if q_stem and re.search(r"_{2,}", q_stem):
+                        nlp = LinguisticEngine.get_spacy()
+                        if nlp is not None:
+                            plugged_stem = re.sub(r"_{2,}", tw_cand, q_stem, count=1)
+                            s_doc = nlp(plugged_stem)
+                            for s_tok in s_doc:
+                                if s_tok.text.lower() == tw_head:
+                                    if s_tok.pos_ in ("ADJ", "NOUN", "ADV"):
+                                        is_v = False
+                                    break
+                    if is_v:
+                        for opt in options:
+                            o_low = str(opt or "").strip().lower()
+                            if not o_low or " " in o_low or o_low == tw_head:
+                                continue
+                            o_lem = LinguisticEngine.lemma_of(o_low) or o_low
+                            if not (
+                                LinguisticEngine._is_base_verb_lemma(o_low)
+                                or LinguisticEngine._is_base_verb_lemma(o_lem)
+                                or bool(LinguisticEngine._wordnet_pos(o_low) & {"v"})
+                                or bool(LinguisticEngine._wordnet_pos(o_lem) & {"v"})
+                            ):
+                                is_v = False
+                                break
                 if is_v or is_pv:
                     tw_verb_tag = None
                     if tw_head != tw_head_base:

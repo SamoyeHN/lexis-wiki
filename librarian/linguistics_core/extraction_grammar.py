@@ -153,7 +153,10 @@ class ExtractionGrammarMixin:
         subordinating_conjs = {"although", "though", "while", "whereas", "even though", "if", "unless", "provided", "providing"}
         for token in doc:
             if token.dep_ == "mark" and token.lemma_.lower() in subordinating_conjs:
-                if token.lemma_.lower() == "if" and token.head.dep_ != "advcl":
+                if token.lemma_.lower() == "if" and (
+                    token.head.dep_ != "advcl"
+                    or (token.i > 0 and doc[token.i - 1].lower_ == "as")
+                ):
                     continue
                 # Subjectless 'If/While/Though/Although + V-ing/V-ed/Adj' is a reduced non-finite adjunct, not a finite clause
                 if not any(c.dep_ in ("nsubj", "nsubjpass", "expl", "csubj", "csubjpass") for c in token.head.children):
@@ -446,7 +449,10 @@ class ExtractionGrammarMixin:
                 return f"{conn_name} + [Clause], [Subject] + [VP]"
             for token in doc:
                 if token.dep_ == "mark" and token.lemma_.lower() in {"although", "though", "while", "whereas", "even though", "if", "unless", "provided"}:
-                    if token.lemma_.lower() == "if" and token.head.dep_ != "advcl":
+                    if token.lemma_.lower() == "if" and (
+                        token.head.dep_ != "advcl"
+                        or (token.i > 0 and doc[token.i - 1].lower_ == "as")
+                    ):
                         continue
                     if not any(c.dep_ in ("nsubj", "nsubjpass", "expl", "csubj", "csubjpass") for c in token.head.children):
                         continue
@@ -626,16 +632,21 @@ class ExtractionGrammarMixin:
                         return f"[Subject] + {token.lemma_.lower()} + [Object] + [V-ed]"
         # Passive voice
             for token in doc:
-                if token.dep_ in ("nsubjpass", "auxpass") and token.head.text.lower() != "got" and not (
-                    token.head.text.lower() == "used" and token.head.i + 1 < len(doc) and doc[token.head.i + 1].text.lower() == "to"
-                ) and token.head.lemma_.lower() not in {
-            "go", "come", "fall", "rise", "arrive", "depart", "vanish", "disappear", "die", "remain", "stay",
-            "finish", "done", "tired", "worried", "interested", "bored", "excited", "married", "engaged",
-            "lost", "prepared", "convinced", "pleased", "satisfied", "embarrassed", "confused", "scared",
-            "shocked", "surprised", "dressed", "located", "situated", "based", "involved", "related",
-            "connected", "accustomed", "opposed", "dedicated", "devoted", "committed", "crowded", "filled",
-            "covered", "equipped", "used"
-        }:
+                if (
+                    token.dep_ == "auxpass"
+                    and token.lemma_.lower() == "be"
+                    and not (
+                        token.head.text.lower() == "used"
+                        and token.head.i + 1 < len(doc)
+                        and doc[token.head.i + 1].text.lower() == "to"
+                    )
+                    and (
+                        any(c.dep_ == "agent" for c in token.head.children)
+                        or not cls.is_stative_participle(
+                            token.head.text.lower(), token.head.lemma_.lower()
+                        )
+                    )
+                ):
                     return "[Subject] + [be/modal be] + [V-ed]"
 
         # Default fallback standard formula
