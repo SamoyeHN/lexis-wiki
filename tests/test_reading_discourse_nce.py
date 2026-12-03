@@ -43,3 +43,160 @@ def test_neutral_narrative_downgrades_missing_causal_and_modality_to_factual():
     for bp in bps:
         if bp.item_index in (2, 5):
             assert bp.skill_type == DiscourseRelationType.FACTUAL_MECHANISM
+
+
+def test_topic_noun_skips_discourse_pobj_and_lowercases_initial_determiner():
+    text = (
+        "On the other hand, noise in modern hospitals can delay recovery because patients lose sleep.\n\n"
+        "In front of the clinic, tall trees block traffic sounds. "
+        "However, sirens still disturb the ward at night, so doctors must adjust schedules.\n\n"
+        "Another patient reported headaches after the construction began. "
+        "As a result, the hospital installed acoustic panels to protect patients."
+    )
+    bps = LinguisticEngine.build_discourse_blueprints(text, count=5, cefr_level="B2")
+    stems = "\n".join(bp.question_stem_prompt for bp in bps)
+    assert "other hand" not in stems
+    assert "the front" not in stems
+    assert "Another patient" not in stems
+
+
+def test_causal_clause_spacy_gate_rejects_pp_for_and_as():
+    text = (
+        "The search proved difficult, for the puma was often observed miles away.\n\n"
+        "As no pumas had been reported missing from any zoo, this one must have escaped.\n\n"
+        "Mrs. Eleanor Ramsay has shared a flat with her cat, Rastus, for a great many years.\n\n"
+        "As a shipbuilder, Cockerell was trying to find a solution to wave resistance.\n\n"
+        "As it happens, a razor that is safe in Europe is unlikely to electrocute Americans.\n\n"
+        "As we were walking past a shop, he held a diamond firmly against the window.\n\n"
+        "He waited, for a long time, and then left the station quietly.\n\n"
+        "Many firms, for instance, have great difficulty finding technical books."
+    )
+    graph = LinguisticEngine.extract_discourse_graph(text)
+    causal_texts = "\n".join(s for _, _, s in graph.causal_chains)
+    assert "for the puma was often observed" in causal_texts
+    assert "As no pumas had been reported" in causal_texts
+    assert "for a great many years" not in causal_texts
+    assert "As a shipbuilder" not in causal_texts
+    assert "As it happens" not in causal_texts
+    assert "As we were walking" not in causal_texts
+    assert "for a long time" not in causal_texts
+    assert "for instance" not in causal_texts
+
+
+def test_causal_since_and_leads_distinction_and_inference_triggers():
+    text = (
+        "Rastus leads an orderly life in the quiet suburb.\n\n"
+        "Ever since, people have disagreed about the ship.\n\n"
+        "Since that time, various types of hovercraft have appeared.\n\n"
+        "Since the road was flooded, we turned back to the village.\n\n"
+        "So, for the time being, biomass has too many costly drawbacks.\n\n"
+        "So far, researchers have found no simple answer.\n\n"
+        "Only recently has it become profitable to pump water from this depth."
+    )
+    graph = LinguisticEngine.extract_discourse_graph(text)
+    causal_texts = "\n".join(s for _, _, s in graph.causal_chains)
+    assert "Rastus leads an orderly life" not in causal_texts
+    assert "Ever since" not in causal_texts
+    assert "Since that time" not in causal_texts
+    assert "Since the road was flooded" in causal_texts
+    assert "So, for the time being" in causal_texts
+    assert "So far, researchers" not in causal_texts
+
+    inf_texts = "\n".join(s for _, _, s in graph.inference_spans)
+    assert "Only recently has it become profitable" in inf_texts
+
+
+def test_cet4_exposed_topic_noun_question_and_attribution_fixes():
+    p_aquifers = (
+        "California has been facing a drought for many years now, with certain areas pumping freshwater. "
+        "The problem is growing as the population of the state continues to expand. "
+        "New research has found deep water reserves under the state which could help solve their drought crisis. "
+        "Previous drilling of wells could only reach depths of 1,000 feet, but due to new pumping practices, water deeper than this can now be extracted.\n\n"
+        "As the water is pumped out, the vacant space left is compacted by the weight of the earth above.\n\n"
+        "Even though pumping from these depths is expensive, it is still cheaper than desalinating ocean water.\n\n"
+        "One problem with these sources is that the deep water also has a higher level of salt than shallower aquifers."
+    )
+    bps1 = LinguisticEngine.build_discourse_blueprints(p_aquifers, count=5, cefr_level="B2")
+    stems1 = "\n".join(bp.question_stem_prompt for bp in bps1)
+    assert "New research" not in stems1
+    assert "One problem" not in stems1
+    assert "author's perspective" not in stems1
+
+    p_women = (
+        "According to a new Pew Research Center survey, most Americans find women indistinguishable from men.\n\n"
+        "According to the public, at least, it is not that they lack toughness or proper skill sets.\n\n"
+        "Although economic research has shown that career interruptions may make it harder, few cite this.\n\n"
+        "Similar shares say the electorate and corporate America are just not ready to put more women in top positions."
+    )
+    bps2 = LinguisticEngine.build_discourse_blueprints(p_women, count=5, cefr_level="B2")
+    stems2 = "\n".join(bp.question_stem_prompt for bp in bps2)
+    assert "regarding the public" not in stems2
+    assert "regarding America?" not in stems2
+
+    p_ai = (
+        "The AlphaGo program's victory is an example of how smart computers have become.\n\n"
+        "But can artificial intelligence (AI) machines act ethically, meaning can they be honest and fair?\n\n"
+        "As driverless cars improve, they will save lives and make fewer mistakes than human drivers.\n\n"
+        "Microsoft's chatbot Taylor was designed to learn from the messages she received from young users. "
+        "When she started repeating offensive messages, Microsoft turned her off immediately.\n\n"
+        "The unpredictability of the real world may bring to the surface a troubling software problem.\n\n"
+        "Eric Schmidt thinks advances in AI will make human beings smarter and more able."
+    )
+    bps3 = LinguisticEngine.build_discourse_blueprints(p_ai, count=5, cefr_level="B2")
+    assert all("?" not in bp.anchor_sentence_text for bp in bps3)
+
+
+def test_while_vbg_not_contrast_and_fallback_anchor_downgrades_skill():
+    text = (
+        "It is due to your honorable bodies to explain why we love our country.\n\n"
+        "The land on which we stand was received as an inheritance from our ancestors.\n\n"
+        "Dr. Sasaki re-ran the experiment while presenting the sleeping participants with beeps.\n\n"
+        "We know it is said of late by the State of Georgia that we have forfeited this right.\n\n"
+        "Our children have kept this land peacefully for many generations."
+    )
+    graph = LinguisticEngine.extract_discourse_graph(text)
+    assert all("while presenting" not in s for _, _, s in graph.contrast_spans)
+
+    bps = LinguisticEngine.build_discourse_blueprints(text, count=5, cefr_level="B2")
+    item2 = next(bp for bp in bps if bp.item_index == 2)
+    assert item2.skill_type == DiscourseRelationType.FACTUAL_MECHANISM
+    assert "consequence or cause" not in item2.question_stem_prompt
+
+    stems = "\n".join(bp.question_stem_prompt for bp in bps)
+    if "State of Georgia" in stems:
+        assert "the State of Georgia" in stems
+
+
+def test_topic_noun_whales_corporate_america_and_approximators():
+    text = (
+        "Whales might also use sound to detect the seabed or polar ice packs.\n\n"
+        "Similar shares say the electorate and corporate America are just not ready to put more women in top positions.\n\n"
+        "Nearly twice as many women than men ages 18-44 reported feeling exhausted, according to a recent study.\n\n"
+        "However, these patterns may change as workplace policies evolve over the next decade.\n\n"
+        "Because economic conditions vary widely, researchers continue to track long-term trends."
+    )
+    bps = LinguisticEngine.build_discourse_blueprints(text, count=5, cefr_level="B2")
+    stems = "\n".join(bp.question_stem_prompt for bp in bps)
+    assert "Whales" not in stems
+    assert "regarding America?" not in stems
+    assert "the nearly twice" not in stems
+
+
+def test_but_contrast_and_epistemic_vs_ability_could():
+    text = (
+        "But the school system had not done all it could to keep the schools open.\n\n"
+        "America's injured workers could sue for damages in a court of law, but they still faced tough legal barriers.\n\n"
+        "This difference in handling conflict could be the deciding factor in promotions.\n\n"
+        "She was not only talented, but also hardworking."
+    )
+    graph = LinguisticEngine.extract_discourse_graph(text)
+    contrast_texts = "\n".join(s for _, _, s in graph.contrast_spans)
+    modality_texts = "\n".join(s for _, _, s in graph.modality_spans)
+
+    assert "But the school system" in contrast_texts
+    assert "injured workers could sue" in contrast_texts
+    assert "not only talented, but also" not in contrast_texts
+
+    assert "But the school system" not in modality_texts
+    assert "injured workers could sue" not in modality_texts
+    assert "could be the deciding factor" in modality_texts

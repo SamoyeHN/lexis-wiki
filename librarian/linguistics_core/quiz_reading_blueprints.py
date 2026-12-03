@@ -101,16 +101,31 @@ class QuizReadingBlueprintsMixin:
                 "passage", "paragraph", "author", "article", "text", "section", "detail",
                 "details", "question", "questions", "answer", "answers", "word", "words",
                 "life", "lives", "rest", "course", "bit", "bits", "side", "sides",
+                "problem", "problems", "issue", "issues",
             }
             nlp = cls.get_spacy() if hasattr(cls, "get_spacy") else None
             if nlp:
                 try:
                     doc = nlp(s_text)
+                    def _is_after_according_to(start_char: int) -> bool:
+                        return s_text[:start_char].lower().rstrip().endswith("according to")
+
                     # 1. Prioritize salient named entities (ORG, PERSON, PRODUCT, GPE, etc.)
                     for ent in doc.ents:
+                        if _is_after_according_to(ent.start_char):
+                            continue
+                        if ent.start == 0 and len(ent) == 1 and ent[0].pos_ == "NOUN":
+                            continue
                         if ent.label_ in ("ORG", "GPE", "PRODUCT", "EVENT", "WORK_OF_ART", "LAW", "NORP", "PERSON"):
                             if ent.label_ == "NORP" and ent.root.dep_ == "amod" and ent.root.head.pos_ == "NOUN":
                                 ent_text = clean_topic_text(f"{ent.text} {ent.root.head.text}")
+                            elif (
+                                ent.label_ in ("GPE", "ORG")
+                                and ent.start > 0
+                                and doc[ent.start - 1].pos_ == "ADJ"
+                                and doc[ent.start - 1].text.lower() not in stopwords
+                            ):
+                                ent_text = clean_topic_text(f"{doc[ent.start - 1].text} {ent.text}")
                             else:
                                 ent_text = clean_topic_text(ent.text)
                             if (
@@ -123,10 +138,26 @@ class QuizReadingBlueprintsMixin:
 
                     # 2. Prioritize key noun chunks (multi-word concepts or specific nouns)
                     for chunk in doc.noun_chunks:
+                        if _is_after_according_to(chunk.start_char):
+                            continue
                         if chunk.root.pos_ not in ("NOUN", "PROPN"):
                             continue
                         if chunk.root.pos_ == "NUM" or chunk.root.like_num:
                             continue
+                        if chunk.root.dep_ == "pobj" and chunk.root.head.pos_ == "ADP":
+                            pp_lower = f"{chunk.root.head.text} {chunk.text}".lower()
+                            if pp_lower in (
+                                "on the other hand", "on the one hand", "on the contrary",
+                                "on the whole", "in the first place", "in the long run",
+                            ):
+                                continue
+                            has_det = any(c.dep_ == "det" for c in chunk.root.children)
+                            has_trailing_prep = any(
+                                c.dep_ == "prep" and c.text.lower() in ("of", "to")
+                                for c in chunk.root.children
+                            )
+                            if not has_det and has_trailing_prep:
+                                continue
                         root_lemma = chunk.root.lemma_.lower()
                         root_text = chunk.root.text.lower()
                         if root_lemma in ("hundred", "thousand", "million", "billion", "dozen", "score"):
@@ -150,6 +181,14 @@ class QuizReadingBlueprintsMixin:
                         if c_text.lower() in light_nouns or c_text.lower() in stopwords:
                             continue
 
+                        if (
+                            chunk.start == 0
+                            and chunk[0].pos_ != "PROPN"
+                            and c_text[0].isupper()
+                            and not c_text.split()[0].isupper()
+                        ):
+                            c_text = c_text[0].lower() + c_text[1:]
+
                         return c_text
                 except Exception:
                     pass
@@ -164,11 +203,18 @@ class QuizReadingBlueprintsMixin:
                 "any ", "some ", "no ", "every ", "each ", "another ", "several ",
                 "many ", "most ", "all ", "such ", "both ", "few ",
                 "his ", "her ", "their ", "our ", "my ", "your ", "its ",
+                "nearly ", "almost ", "about ", "over ", "more than ",
+                "fewer than ", "less than ", "at least ", "up to ",
             )
             if t.lower().startswith(_NO_THE_PREFIXES):
+                if t[0].isupper():
+                    return t[0].lower() + t[1:]
                 return t
             if t[0].isupper():
-                needs_the = t.startswith(("United ", "People's ")) or t.endswith((
+                needs_the = t.startswith((
+                    "United ", "People's ", "State of ", "Republic of ",
+                    "University of ", "Department of ", "Ministry of ", "Institute of ",
+                )) or t.endswith((
                     "States", "Kingdom", "Union", "Republic", "Group", "Force",
                     "Station", "Program", "Administration", "Organization",
                     "Association", "Department", "Ministry",
@@ -189,7 +235,7 @@ class QuizReadingBlueprintsMixin:
 
             # Penalize questions / rhetorical dialogic queries (assessments must test assertions, not questions)
             if s_text.endswith("?") or "?" in s_text:
-                score -= 12
+                score -= 20
 
             # Penalize meta-announcements and framing
             if re.match(r"^(here\s+(?:is|are|'s)|let(?:\'s|\s+us|\s+me)|of course|in this section|for example|as (?:we|you) know)\b", s_text, re.I):
@@ -460,8 +506,8 @@ class QuizReadingBlueprintsMixin:
         # -------------------------------------------------------------
         # ITEM 2: CAUSAL_CHAIN (Cause & Effect) or FACTUAL_MECHANISM Fallback
         # -------------------------------------------------------------
-        has_causal = bool(graph.causal_chains)
         causal_anchor = pick_anchor(graph.causal_chains, fallback_pool=[s for s in graph.sentence_pool if s[0] > 1])
+        has_causal = any(causal_anchor[1] == s[1] for s in graph.causal_chains)
         used_sections.add(causal_anchor[0])
         used_anchors.add(causal_anchor[1])
         ref_id_2, ref_text_2 = get_distant_ref(causal_anchor[0])
@@ -1024,8 +1070,8 @@ class QuizReadingBlueprintsMixin:
         # -------------------------------------------------------------
         # ITEM 5: MODALITY_HEDGING (Stance / Recommendation) or FACTUAL_MECHANISM Fallback
         # -------------------------------------------------------------
-        has_modality = bool(graph.modality_spans)
         modality_anchor = pick_anchor(graph.modality_spans, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
+        has_modality = any(modality_anchor[1] == s[1] for s in graph.modality_spans)
         used_sections.add(modality_anchor[0])
         used_anchors.add(modality_anchor[1])
         ref_id_5, ref_text_5 = get_distant_ref(modality_anchor[0])
@@ -1033,6 +1079,15 @@ class QuizReadingBlueprintsMixin:
         has_custom_m = not bool(re.match(r"^Paragraph\s+\d+$", m_title, re.IGNORECASE))
         m_topic = format_topic_subject(get_topic_noun(modality_anchor[2]))
         skill_type_5 = DiscourseRelationType.MODALITY_HEDGING if has_modality else DiscourseRelationType.FACTUAL_MECHANISM
+        is_attributed_modality = bool(
+            re.search(
+                r"\b(?:according to|research(?:ers?)?\s+(?:has|have|had)\s+found|"
+                r"study\s+(?:found|shows?|suggests?)|survey\s+(?:found|shows?)|"
+                r"experts?\s+(?:say|said|found|believe))\b",
+                modality_anchor[2],
+                re.I,
+            )
+        )
 
         if not has_modality:
             skill_type_5 = DiscourseRelationType.FACTUAL_MECHANISM
@@ -1073,7 +1128,20 @@ class QuizReadingBlueprintsMixin:
             ]
         elif is_foundational:
             skill_type_5 = DiscourseRelationType.MODALITY_HEDGING
-            if m_topic:
+            if is_attributed_modality:
+                if m_topic:
+                    modality_stem = (
+                        f'In the "{m_title}" section, what view or finding is presented regarding {m_topic}?'
+                        if has_custom_m
+                        else f"In Paragraph {modality_anchor[0]}, what view or finding is presented regarding {m_topic}?"
+                    )
+                else:
+                    modality_stem = (
+                        f'In the "{m_title}" section, what view or finding is presented?'
+                        if has_custom_m
+                        else f"In Paragraph {modality_anchor[0]}, what view or finding is presented?"
+                    )
+            elif m_topic:
                 modality_stem = (
                     f'In the "{m_title}" section, what is the author\'s view or perspective regarding {m_topic}?'
                     if has_custom_m
@@ -1109,7 +1177,20 @@ class QuizReadingBlueprintsMixin:
                 ),
             ]
         elif is_intermediate:
-            if m_topic:
+            if is_attributed_modality:
+                if m_topic:
+                    modality_stem = (
+                        f'What view or finding is presented regarding {m_topic} in the "{m_title}" section?'
+                        if has_custom_m
+                        else f"What view or finding is presented regarding {m_topic} in Paragraph {modality_anchor[0]}?"
+                    )
+                else:
+                    modality_stem = (
+                        f'What view or finding is presented in the "{m_title}" section?'
+                        if has_custom_m
+                        else f"What view or finding is presented in Paragraph {modality_anchor[0]}?"
+                    )
+            elif m_topic:
                 modality_stem = (
                     f'What is the author\'s perspective or assessment regarding {m_topic} in the "{m_title}" section?'
                     if has_custom_m
@@ -1146,7 +1227,20 @@ class QuizReadingBlueprintsMixin:
             ]
         else:
             skill_type_5 = DiscourseRelationType.MODALITY_HEDGING
-            if m_topic:
+            if is_attributed_modality:
+                if m_topic:
+                    modality_stem = (
+                        f'Which statement accurately characterizes the view or finding presented regarding {m_topic} in the "{m_title}" section?'
+                        if has_custom_m
+                        else f"Which statement accurately characterizes the view or finding presented regarding {m_topic} in Paragraph {modality_anchor[0]}?"
+                    )
+                else:
+                    modality_stem = (
+                        f'Which statement accurately characterizes the view or finding presented in the "{m_title}" section?'
+                        if has_custom_m
+                        else f"Which statement accurately characterizes the view or finding presented in Paragraph {modality_anchor[0]}?"
+                    )
+            elif m_topic:
                 modality_stem = (
                     f'Which statement accurately characterizes the author\'s evaluative stance regarding {m_topic} in the "{m_title}" section?'
                     if has_custom_m

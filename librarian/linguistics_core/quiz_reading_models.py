@@ -154,20 +154,21 @@ class ReadingEvaluationResult:
 
 
 CAUSAL_CONNECTIVES_REGEX = re.compile(
-    r"(?:\b(?:because|therefore|thus|consequently|as a result|so that|leads to|due to|hence|causes|leads|since|owing to|led to|caused|resulted in)\b"
-    r"|,\s+for\s+(?:the|a|an|this|that|these|those|he|she|it|they|we|there|no|many|most|several)\b"
-    r"|^As\s+(?:the|a|an|no|there|it|he|she|they|we|most|many|few)\b"
-    r"|\bso\s+[a-z-]{2,}(?:\s+[a-z-]{2,}){0,2}\s+that\b)",
+    r"(?:\b(?:because|therefore|thus|consequently|as a result|so that|leads to|due to|hence|causes|owing to|led to|caused|resulted in)\b"
+    r"|\bso\s+[a-z-]{2,}(?:\s+[a-z-]{2,}){0,2}\s+that\b"
+    r"|^So,)",
     re.IGNORECASE,
 )
 
 CONTRAST_CONNECTIVES_REGEX = re.compile(
-    r"\b(however|although|though|nevertheless|in contrast|whereas|on the other hand|yet|despite|instead|while)\b",
+    r"(?:\b(?:however|although|though|nevertheless|in contrast|whereas|on the other hand|yet|despite|instead|while(?!\s+[a-z]+ing\b))\b"
+    r"|^But\b|,\s+but\b(?!\s+also\b))",
     re.IGNORECASE,
 )
 
 MODALITY_HEDGES_REGEX = re.compile(
-    r"\b(might|may|could|suggests|likely|potentially|indicates|appears to|seems|arguably|largely|typically"
+    r"\b(might|may|could\s+(?:be|have|prove|mean|lead|result|cause|become|affect|change|threaten|explain|indicate|suggest)"
+    r"|suggests|likely|potentially|indicates|appears to|seems|arguably|largely|typically"
     r"|must have|can't have|cannot have|should have|convinced|obliged to|disturbing|surprising|remarkable"
     r"|tragic|fortunate|fortunately|unfortunately|regarded as|claimed to|considered)\b",
     re.IGNORECASE,
@@ -175,7 +176,7 @@ MODALITY_HEDGES_REGEX = re.compile(
 
 INFERENCE_TRIGGER_REGEX = re.compile(
     r"\b(this year|instead of|no longer|used to|no more|inexpensive|budget|prevent.*from|without|despite|unable to"
-    r"|must have|unless|neither\b.*?\bnor|even if)\b",
+    r"|must have|unless|neither\b.*?\bnor|even if|only recently|not until)\b",
     re.IGNORECASE,
 )
 

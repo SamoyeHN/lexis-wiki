@@ -39,6 +39,92 @@ class QuizReadingGraphMixin:
                 cls._spacy_nlp = False
         return cls._spacy_nlp if cls._spacy_nlp is not False else None
 
+    @staticmethod
+    def _has_spacy_causal_clause(s_text: str, nlp: Any) -> bool:
+        """
+        Verifies literary causal clauses (', for <clause>' and sentence-initial 'As <clause>')
+        using spaCy dependency structure to avoid prepositional phrase, idiom, and
+        progressive temporal false positives.
+        """
+        if nlp is None or not nlp.has_pipe("parser"):
+            return False
+        lower_s = s_text.lower()
+        has_comma_for = ", for " in lower_s
+        has_initial_as = bool(re.match(r'^["“\'‘]?\s*As\s+', s_text))
+        has_since = bool(re.search(r"\bsince\b", lower_s))
+        if not has_comma_for and not has_initial_as and not has_since:
+            return False
+
+        s_doc = nlp(s_text)
+        if has_comma_for:
+            _FINITE_TAGS = ("VBD", "VBP", "VBZ", "MD")
+            for tok in s_doc:
+                if tok.text.lower() != "for" or tok.i == 0 or s_doc[tok.i - 1].text != ",":
+                    continue
+                # Skip discourse exemplifiers: ', for example' / ', for instance'
+                if tok.i + 1 < len(s_doc) and s_doc[tok.i + 1].text.lower() in ("example", "instance"):
+                    continue
+                # Case A: spaCy explicitly parsed ', for' as a clause-introducing conjunction
+                if (
+                    tok.dep_ in ("mark", "cc")
+                    and tok.head.pos_ in ("VERB", "AUX")
+                    and tok.head.dep_ in ("advcl", "conj", "ccomp")
+                ):
+                    return True
+                # Case B: spaCy parsed literary ', for <clause>' as ADP/prep
+                # Require: (1) finite verb on the left, (2) not a comma-enclosed parenthetical PP,
+                # (3) finite predicate on the right not solely inside a relative clause of for's pobj.
+                if tok.dep_ == "prep":
+                    has_left_fin = any(t.tag_ in _FINITE_TAGS for t in s_doc[: tok.i])
+                    if not has_left_fin:
+                        continue
+                    subtree_tokens = list(tok.subtree)
+                    for_end = max(t.i for t in subtree_tokens)
+                    subtree_has_fin = any(t.tag_ in _FINITE_TAGS for t in subtree_tokens)
+                    # Reject parenthetical ', for <short PP>,' (e.g. ', for a long time,')
+                    if not subtree_has_fin and for_end + 1 < len(s_doc) and s_doc[for_end + 1].text == ",":
+                        continue
+                    # Collect tokens inside relative clauses directly modifying for's pobj
+                    pobj_relcl_ids = set()
+                    for child in tok.children:
+                        if child.dep_ == "pobj":
+                            for sub in child.children:
+                                if sub.dep_ == "relcl":
+                                    pobj_relcl_ids.update(t.i for t in sub.subtree)
+                    has_right_fin = any(
+                        t.tag_ in _FINITE_TAGS and t.i not in pobj_relcl_ids
+                        for t in s_doc[tok.i + 1 :]
+                    )
+                    if has_right_fin:
+                        return True
+
+        if has_initial_as:
+            if not re.match(r'^["“\'‘]?\s*As\s+(?:it\s+happens|we\s+know|you\s+know|far\s+as)\b', s_text, re.I):
+                first_tok = next((t for t in s_doc if not t.is_punct and not t.is_space), None)
+                if (
+                    first_tok is not None
+                    and first_tok.text.lower() == "as"
+                    and first_tok.dep_ == "mark"
+                    and first_tok.head.dep_ == "advcl"
+                ):
+                    is_prog = (
+                        first_tok.head.tag_ == "VBG"
+                        and any(c.dep_ == "aux" and c.lemma_.lower() == "be" for c in first_tok.head.children)
+                    )
+                    if not is_prog:
+                        return True
+
+        if has_since:
+            for tok in s_doc:
+                if tok.text.lower() != "since":
+                    continue
+                if tok.i > 0 and s_doc[tok.i - 1].text.lower() == "ever":
+                    continue
+                if tok.dep_ == "mark" and tok.head.dep_ == "advcl":
+                    return True
+
+        return False
+
     @classmethod
     def extract_discourse_graph(cls, text: str) -> DiscourseGraph:
         """
@@ -145,7 +231,7 @@ class QuizReadingGraphMixin:
                 entry = (sec.section_index, s_id, s_text)
                 sentence_pool.append(entry)
 
-                if CAUSAL_CONNECTIVES_REGEX.search(s_text):
+                if CAUSAL_CONNECTIVES_REGEX.search(s_text) or cls._has_spacy_causal_clause(s_text, nlp):
                     causal_chains.append(entry)
                 if CONTRAST_CONNECTIVES_REGEX.search(s_text):
                     contrast_spans.append(entry)
