@@ -12,6 +12,7 @@ from .quiz_reading_models import (
     DiscourseGraph,
     DiscourseRelationType,
     DiscourseSection,
+    EXAMPLE_FUNCTION_REGEX,
     INFERENCE_TRIGGER_REGEX,
     MODALITY_HEDGES_REGEX,
 )
@@ -191,6 +192,7 @@ class QuizReadingGraphMixin:
         contrast_spans: List[Tuple[int, str, str]] = []
         modality_spans: List[Tuple[int, str, str]] = []
         inference_spans: List[Tuple[int, str, str]] = []
+        example_spans: List[Tuple[int, str, str]] = []
 
         nlp = cls.get_spacy() if hasattr(cls, "get_spacy") else None
         if nlp is None:
@@ -239,6 +241,8 @@ class QuizReadingGraphMixin:
                     modality_spans.append(entry)
                 if INFERENCE_TRIGGER_REGEX.search(s_text):
                     inference_spans.append(entry)
+                if len(s_text) >= 25 and "?" not in s_text and EXAMPLE_FUNCTION_REGEX.search(s_text):
+                    example_spans.append(entry)
 
         intro_unit = sentence_pool[0] if sentence_pool else None
         conclusion_unit = sentence_pool[-1] if sentence_pool else None
@@ -250,6 +254,7 @@ class QuizReadingGraphMixin:
             contrast_spans=contrast_spans,
             modality_spans=modality_spans,
             inference_spans=inference_spans,
+            example_spans=example_spans,
             introduction_unit=intro_unit,
             conclusion_unit=conclusion_unit,
             sections=sections,

@@ -4358,7 +4358,7 @@ class TestComparativeCausativeAdjectiveResolution:
             if item.get("word") == "warmer":
                 pytest.fail("Accidental noun homograph 'warmer' was extracted instead of being de-inflected or filtered")
             if item.get("word") == "warm":
-                assert item.get("pos") == "adjective"
+                assert (item.get("part_of_speech") or item.get("pos")) == "adjective"
 
 
 class TestMarkdownHeaderSlotBrackets:

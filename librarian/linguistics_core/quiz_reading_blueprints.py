@@ -258,6 +258,138 @@ class QuizReadingBlueprintsMixin:
         used_sections: Set[int] = set()
         used_anchors: Set[str] = set()
         used_distant_refs: Set[str] = set()
+        used_rhetorical_function = False
+
+        def extract_attribution_source(s_text: str) -> str:
+            m = re.search(r"\baccording to\s+([^,.;:]{3,60}?)(?:,|\s+at least\b)", s_text, re.I)
+            if m:
+                src = re.sub(r"^(?:a\s+new|a\s+recent|the\s+latest)\s+", "the ", m.group(1).strip(), flags=re.I)
+                src = re.sub(r"^(?:a|an)\s+", "the ", src, flags=re.I)
+                words = src.split()
+                if 1 <= len(words) <= 6 and src.lower() not in ("the text", "the passage", "the author"):
+                    return src
+            nlp = cls.get_spacy() if hasattr(cls, "get_spacy") else None
+            if nlp:
+                try:
+                    doc = nlp(s_text)
+                    _REP_VERBS = {
+                        "think", "believe", "say", "argue", "claim", "find",
+                        "suggest", "conclude", "note", "report", "point", "show",
+                    }
+                    _PRON = {"it", "they", "he", "she", "we", "you", "i", "this", "that", "these", "those", "one"}
+                    for tok in doc:
+                        if tok.lemma_.lower() in _REP_VERBS and tok.pos_ == "VERB":
+                            subj = next((c for c in tok.children if c.dep_ in ("nsubj", "nsubjpass")), None)
+                            if subj is None or subj.text.lower() in _PRON:
+                                continue
+                            chunk_match = next((c for c in doc.noun_chunks if c.root == subj), None)
+                            raw_src = chunk_match.text.strip() if chunk_match else subj.text.strip()
+                            raw_src = re.sub(r"^(?:a\s+new|a\s+recent)\s+", "the ", raw_src, flags=re.I)
+                            words = raw_src.split()
+                            if 1 <= len(words) <= 5 and raw_src.lower() not in _PRON:
+                                if raw_src[0].islower() and not raw_src.lower().startswith(("the ", "his ", "her ", "their ")):
+                                    raw_src = f"the {raw_src}"
+                                return raw_src
+                except Exception:
+                    pass
+            return ""
+
+        def build_rhetorical_function_blueprint(
+            item_idx: int,
+            anchor: Tuple[int, str, str],
+            ref_id: str,
+            ref_text: str,
+        ) -> ReadingItemBlueprint:
+            ex_title = get_sec_title(anchor[0])
+            has_custom_ex = not bool(re.match(r"^Paragraph\s+\d+$", ex_title, re.IGNORECASE))
+            ex_topic = format_topic_subject(get_topic_noun(anchor[2]))
+            if is_foundational:
+                if ex_topic:
+                    ex_stem = (
+                        f'In the "{ex_title}" section, why does the author mention {ex_topic}?'
+                        if has_custom_ex
+                        else f"In Paragraph {anchor[0]}, why does the author mention {ex_topic}?"
+                    )
+                else:
+                    ex_stem = (
+                        f'In the "{ex_title}" section, why does the author give this example?'
+                        if has_custom_ex
+                        else f"In Paragraph {anchor[0]}, why does the author give this example?"
+                    )
+                ex_para = (
+                    f"State the point the author wants to show with the example in [{anchor[1]}]: '{anchor[2]}' "
+                    "in simple words (5 to 10 words, zero 3-gram verbatim copying)."
+                )
+                opp_op = DistractorFallacyOperator.OPPOSITE_FACT
+            elif is_intermediate:
+                if ex_topic:
+                    ex_stem = (
+                        f'In the "{ex_title}" section, what does the author intend to illustrate by mentioning {ex_topic}?'
+                        if has_custom_ex
+                        else f"In Paragraph {anchor[0]}, what does the author intend to illustrate by mentioning {ex_topic}?"
+                    )
+                else:
+                    ex_stem = (
+                        f'In the "{ex_title}" section, what does the author intend to illustrate by giving this example?'
+                        if has_custom_ex
+                        else f"In Paragraph {anchor[0]}, what does the author intend to illustrate by giving this example?"
+                    )
+                ex_para = (
+                    f"Explain the communicative purpose of the example in [{anchor[1]}]: '{anchor[2]}' "
+                    "using functional verbs such as 'illustrate', 'demonstrate', or 'show' (8 to 14 words, zero 3-gram verbatim copying)."
+                )
+                opp_op = DistractorFallacyOperator.POLARITY_INVERSION
+            else:
+                if ex_topic:
+                    ex_stem = (
+                        f'In the "{ex_title}" section, what is the rhetorical purpose of citing {ex_topic}?'
+                        if has_custom_ex
+                        else f"In Paragraph {anchor[0]}, what is the rhetorical purpose of citing {ex_topic}?"
+                    )
+                else:
+                    ex_stem = (
+                        f'In the "{ex_title}" section, what is the rhetorical purpose of introducing this example?'
+                        if has_custom_ex
+                        else f"In Paragraph {anchor[0]}, what is the rhetorical purpose of introducing this example?"
+                    )
+                ex_para = (
+                    f"Synthesize the rhetorical function of the example in [{anchor[1]}]: '{anchor[2]}' "
+                    "using functional verbs such as 'demonstrate', 'substantiate', or 'qualify' (10 to 16 words, zero 3-gram verbatim copying)."
+                )
+                opp_op = DistractorFallacyOperator.POLARITY_INVERSION
+
+            ex_distractors = [
+                ReadingDistractorSpec(
+                    operator=DistractorFallacyOperator.LITERAL_BUT_OFF_PURPOSE,
+                    blueprint_instruction="State a surface detail about the example that is literally plausible or true in isolation, but misses the broader point the author uses the example to illustrate.",
+                    target_misconception="Mistaking a literal detail inside an example for the author's rhetorical purpose.",
+                ),
+                ReadingDistractorSpec(
+                    operator=opp_op,
+                    blueprint_instruction="Claim the author cites this example to contradict or undermine the argument rather than support it.",
+                    target_misconception="Inverting the illustrative direction of the cited example.",
+                ),
+                ReadingDistractorSpec(
+                    operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                    blueprint_instruction=f"Borrow an accurate detail from sentence [{ref_id}] in another paragraph that does not explain this example's purpose.",
+                    source_reference=ref_id,
+                    source_text=ref_text,
+                    target_misconception="Selecting a true statement from another paragraph unrelated to the example's function.",
+                ),
+            ]
+            return ReadingItemBlueprint(
+                item_index=item_idx,
+                skill_type=DiscourseRelationType.RHETORICAL_FUNCTION,
+                target_paragraph_index=anchor[0],
+                anchor_sentence_id=anchor[1],
+                anchor_sentence_text=anchor[2],
+                question_stem_prompt=ex_stem,
+                paraphrase_target_instruction=ex_para,
+                distractors=ex_distractors,
+                tier=tier,
+                passage_words=passage_words,
+                section_title=ex_title,
+            )
 
         def get_sec_title(sec_idx: int) -> str:
             for s in graph.sections:
@@ -504,431 +636,449 @@ class QuizReadingBlueprintsMixin:
         )
 
         # -------------------------------------------------------------
-        # ITEM 2: CAUSAL_CHAIN (Cause & Effect) or FACTUAL_MECHANISM Fallback
+        # ITEM 2: CAUSAL_CHAIN (Cause & Effect), RHETORICAL_FUNCTION, or FACTUAL_MECHANISM Fallback
         # -------------------------------------------------------------
         causal_anchor = pick_anchor(graph.causal_chains, fallback_pool=[s for s in graph.sentence_pool if s[0] > 1])
         has_causal = any(causal_anchor[1] == s[1] for s in graph.causal_chains)
-        used_sections.add(causal_anchor[0])
-        used_anchors.add(causal_anchor[1])
-        ref_id_2, ref_text_2 = get_distant_ref(causal_anchor[0])
-        c_title = get_sec_title(causal_anchor[0])
-        has_custom_c = not bool(re.match(r"^Paragraph\s+\d+$", c_title, re.IGNORECASE))
-
-        c_topic = format_topic_subject(get_topic_noun(causal_anchor[2]))
-        skill_type_2 = DiscourseRelationType.CAUSAL_CHAIN if has_causal else DiscourseRelationType.FACTUAL_MECHANISM
-
-        if not has_causal:
-            skill_type_2 = DiscourseRelationType.FACTUAL_MECHANISM
-            if c_topic:
-                causal_stem = (
-                    f'In the "{c_title}" section, what specific detail is mentioned regarding {c_topic}?'
-                    if has_custom_c
-                    else f"According to Paragraph {causal_anchor[0]}, which of the following is true regarding {c_topic}?"
-                )
-            else:
-                causal_stem = (
-                    f'In the "{c_title}" section, which of the following details is stated?'
-                    if has_custom_c
-                    else f"According to Paragraph {causal_anchor[0]}, which of the following is true?"
-                )
-            causal_para_target = (
-                f"Paraphrase the key factual detail in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
-                "(8 to 14 words, zero 3-gram verbatim copying)."
-            )
-            causal_distractors = [
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.OPPOSITE_FACT,
-                    blueprint_instruction="State the opposite of the factual detail described in the anchor.",
-                    target_misconception="Confusing a stated detail with its opposite.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.EXTREME_WORD,
-                    blueprint_instruction="Introduce an extreme qualifier ('always', 'never', 'completely') that exaggerates the detail.",
-                    target_misconception="Overgeneralizing a specific narrative detail.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                    blueprint_instruction=f"Include a true detail from sentence [{ref_id_2}] that answers a different point.",
-                    source_reference=ref_id_2,
-                    source_text=ref_text_2,
-                    target_misconception="Selecting a true statement that does not address the question asked in the stem.",
-                ),
-            ]
-        elif is_foundational:
-            skill_type_2 = DiscourseRelationType.CAUSAL_CHAIN
-            if c_topic:
-                causal_stem = (
-                    f'In the "{c_title}" section, what was the main reason or result mentioned regarding {c_topic}?'
-                    if has_custom_c
-                    else f"According to Paragraph {causal_anchor[0]}, what was the main reason or result mentioned regarding {c_topic}?"
-                )
-            else:
-                causal_stem = (
-                    f'In the "{c_title}" section, what was the main reason or result mentioned?'
-                    if has_custom_c
-                    else f"According to Paragraph {causal_anchor[0]}, what was the main reason or result mentioned?"
-                )
-            causal_para_target = (
-                f"Simply explain the reason or result stated in anchor [{causal_anchor[1]}]: '{causal_anchor[2]}' "
-                "(5 to 10 words, zero 3-gram verbatim copying)."
-            )
-            causal_distractors = [
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.OPPOSITE_FACT,
-                    blueprint_instruction="Reverse the cause and effect using simple words (say it caused the opposite).",
-                    target_misconception="Confusing a positive cause or outcome with its direct opposite.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.EXTREME_WORD,
-                    blueprint_instruction="Use 'never' or 'completely' to exaggerate the outcome.",
-                    target_misconception="Overgeneralizing a specific reason into an absolute rule.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                    blueprint_instruction=f"Include a true fact from sentence [{ref_id_2}] that does not explain this cause.",
-                    source_reference=ref_id_2,
-                    source_text=ref_text_2,
-                    target_misconception="Selecting a true statement that does not address the question asked in the stem.",
-                ),
-            ]
-        elif is_intermediate:
-            if c_topic:
-                causal_stem = (
-                    f'Based on the "{c_title}" section, what is the primary consequence or cause discussed regarding {c_topic}?'
-                    if has_custom_c
-                    else f"Based on Paragraph {causal_anchor[0]}, what is the primary consequence or cause discussed regarding {c_topic}?"
-                )
-            else:
-                causal_stem = (
-                    f'Based on the "{c_title}" section, what is the primary consequence or cause discussed?'
-                    if has_custom_c
-                    else f"Based on Paragraph {causal_anchor[0]}, what is the primary consequence or cause discussed?"
-                )
-            causal_para_target = (
-                f"Accurately paraphrase the cause-and-effect relationship in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
-                "(8 to 14 words, zero 3-gram verbatim copying)."
-            )
-            causal_distractors = [
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.CAUSAL_REVERSAL,
-                    blueprint_instruction="Invert the causal direction: make the result appear as the cause or precondition.",
-                    target_misconception="Reversing the causal relationship (treating the outcome as the root cause).",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.EXTREME_WORD,
-                    blueprint_instruction="Claim that this cause is the 'only' factor responsible for the outcome.",
-                    target_misconception="Attributing an effect exclusively to a single factor when others exist.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                    blueprint_instruction=f"Introduce a true statement from sentence [{ref_id_2}] that is irrelevant to the causal chain.",
-                    source_reference=ref_id_2,
-                    source_text=ref_text_2,
-                    target_misconception="Selecting a true statement that does not address the question asked in the stem.",
-                ),
-            ]
+        unused_examples_2 = [s for s in getattr(graph, "example_spans", []) if s[1] not in used_anchors]
+        if not has_causal and not used_rhetorical_function and unused_examples_2:
+            ex_anchor_2 = pick_anchor(unused_examples_2, fallback_pool=unused_examples_2)
+            used_sections.add(ex_anchor_2[0])
+            used_anchors.add(ex_anchor_2[1])
+            ref_id_2, ref_text_2 = get_distant_ref(ex_anchor_2[0])
+            used_rhetorical_function = True
+            blueprints.append(build_rhetorical_function_blueprint(2, ex_anchor_2, ref_id_2, ref_text_2))
         else:
-            skill_type_2 = DiscourseRelationType.CAUSAL_CHAIN
-            if c_topic:
-                causal_stem = (
-                    f'In the "{c_title}" section, what key cause-and-effect relationship is described regarding {c_topic}?'
-                    if has_custom_c
-                    else f"According to Paragraph {causal_anchor[0]}, what key cause-and-effect relationship is described regarding {c_topic}?"
-                )
-            else:
-                causal_stem = (
-                    f'In the "{c_title}" section, what causal mechanism is directly responsible for the observed development?'
-                    if has_custom_c
-                    else f"According to Paragraph {causal_anchor[0]}, what causal mechanism is directly responsible for the observed development?"
-                )
-            causal_para_target = (
-                f"Reformulate the precise cause-and-effect chain in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
-                "(10 to 16 words, zero 3-gram verbatim copying)."
-            )
-            causal_distractors = [
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.CAUSAL_REVERSAL,
-                    blueprint_instruction="Reverse the directionality of the causal link: assert that the outcome/effect serves as the generative antecedent.",
-                    target_misconception="Reversing the causal relationship (treating the outcome as the root cause).",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                    blueprint_instruction="Over-generalize this causal link into an absolute, universal rule or claim it is the sole factor governing all outcomes (e.g., 'solely determines', 'exclusively guarantees').",
-                    target_misconception="Sensationalizing an empirical correlation into an unavoidable certainty.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                    blueprint_instruction=f"Incorporate a verified factual statement from sentence [{ref_id_2}] that answers a different question.",
-                    source_reference=ref_id_2,
-                    source_text=ref_text_2,
-                    target_misconception="Selecting a true statement that does not address the question asked in the stem.",
-                ),
-            ]
+            used_sections.add(causal_anchor[0])
+            used_anchors.add(causal_anchor[1])
+            ref_id_2, ref_text_2 = get_distant_ref(causal_anchor[0])
+            c_title = get_sec_title(causal_anchor[0])
+            has_custom_c = not bool(re.match(r"^Paragraph\s+\d+$", c_title, re.IGNORECASE))
 
-        blueprints.append(
-            ReadingItemBlueprint(
-                item_index=2,
-                skill_type=skill_type_2,
-                target_paragraph_index=causal_anchor[0],
-                anchor_sentence_id=causal_anchor[1],
-                anchor_sentence_text=causal_anchor[2],
-                question_stem_prompt=causal_stem,
-                paraphrase_target_instruction=causal_para_target,
-                distractors=causal_distractors,
-                tier=tier,
-                passage_words=passage_words,
-                section_title=c_title,
-            )
-        )
+            c_topic = format_topic_subject(get_topic_noun(causal_anchor[2]))
+            skill_type_2 = DiscourseRelationType.CAUSAL_CHAIN if has_causal else DiscourseRelationType.FACTUAL_MECHANISM
 
-        # -------------------------------------------------------------
-        # ITEM 3: RHETORICAL_CONTRAST (Contrast / Concession) or FACTUAL_MECHANISM Fallback
-        # -------------------------------------------------------------
-        contrast_anchor = pick_anchor(graph.contrast_spans, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
-        used_sections.add(contrast_anchor[0])
-        used_anchors.add(contrast_anchor[1])
-        ref_id_3, ref_text_3 = get_distant_ref(contrast_anchor[0])
-        cnt_title = get_sec_title(contrast_anchor[0])
-        has_custom_cnt = not bool(re.match(r"^Paragraph\s+\d+$", cnt_title, re.IGNORECASE))
-        is_genuine_contrast = any(contrast_anchor[1] == s[1] for s in graph.contrast_spans)
-        cnt_topic = format_topic_subject(get_topic_noun(contrast_anchor[2]))
-
-        if not is_genuine_contrast:
-            item3_skill = DiscourseRelationType.FACTUAL_MECHANISM
-            if is_foundational:
-                if cnt_topic:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, what action or detail is described regarding {cnt_topic}?'
-                        if has_custom_cnt
-                        else f"In Paragraph {contrast_anchor[0]}, what action or detail is described regarding {cnt_topic}?"
+            if not has_causal:
+                skill_type_2 = DiscourseRelationType.FACTUAL_MECHANISM
+                if c_topic:
+                    causal_stem = (
+                        f'In the "{c_title}" section, what specific detail is mentioned regarding {c_topic}?'
+                        if has_custom_c
+                        else f"According to Paragraph {causal_anchor[0]}, which of the following is true regarding {c_topic}?"
                     )
                 else:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, what action or detail is described?'
-                        if has_custom_cnt
-                        else f"In Paragraph {contrast_anchor[0]}, what action or detail is described?"
+                    causal_stem = (
+                        f'In the "{c_title}" section, which of the following details is stated?'
+                        if has_custom_c
+                        else f"According to Paragraph {causal_anchor[0]}, which of the following is true?"
                     )
-                contrast_para_target = (
-                    f"Express the action or detail in anchor [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
-                    "in simple words (5 to 10 words, zero 3-gram verbatim copying)."
+                causal_para_target = (
+                    f"Paraphrase the key factual detail in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
+                    "(8 to 14 words, zero 3-gram verbatim copying)."
                 )
-                contrast_distractors = [
+                causal_distractors = [
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.OPPOSITE_FACT,
-                        blueprint_instruction="State the opposite of what the author describes using simple words.",
-                        target_misconception="Reversing the factual detail or action described in the text.",
+                        blueprint_instruction="State the opposite of the factual detail described in the anchor.",
+                        target_misconception="Confusing a stated detail with its opposite.",
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.EXTREME_WORD,
-                        blueprint_instruction="Overgeneralize the detail into an absolute requirement or universal condition (e.g. 'all people always...', 'requires everyone to...'), keeping the tone plausible rather than cartoonish.",
-                        target_misconception="Overgeneralizing a specific factual detail into an absolute requirement.",
+                        blueprint_instruction="Introduce an extreme qualifier ('always', 'never', 'completely') that exaggerates the detail.",
+                        target_misconception="Overgeneralizing a specific narrative detail.",
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                        blueprint_instruction=f"Borrow familiar wording from sentence [{ref_id_3}] from another paragraph.",
-                        source_reference=ref_id_3,
-                        source_text=ref_text_3,
-                        target_misconception="Recognizing familiar vocabulary from another part of the text.",
+                        blueprint_instruction=f"Include a true detail from sentence [{ref_id_2}] that answers a different point.",
+                        source_reference=ref_id_2,
+                        source_text=ref_text_2,
+                        target_misconception="Selecting a true statement that does not address the question asked in the stem.",
+                    ),
+                ]
+            elif is_foundational:
+                skill_type_2 = DiscourseRelationType.CAUSAL_CHAIN
+                if c_topic:
+                    causal_stem = (
+                        f'In the "{c_title}" section, what was the main reason or result mentioned regarding {c_topic}?'
+                        if has_custom_c
+                        else f"According to Paragraph {causal_anchor[0]}, what was the main reason or result mentioned regarding {c_topic}?"
+                    )
+                else:
+                    causal_stem = (
+                        f'In the "{c_title}" section, what was the main reason or result mentioned?'
+                        if has_custom_c
+                        else f"According to Paragraph {causal_anchor[0]}, what was the main reason or result mentioned?"
+                    )
+                causal_para_target = (
+                    f"Simply explain the reason or result stated in anchor [{causal_anchor[1]}]: '{causal_anchor[2]}' "
+                    "(5 to 10 words, zero 3-gram verbatim copying)."
+                )
+                causal_distractors = [
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.OPPOSITE_FACT,
+                        blueprint_instruction="Reverse the cause and effect using simple words (say it caused the opposite).",
+                        target_misconception="Confusing a positive cause or outcome with its direct opposite.",
+                    ),
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.EXTREME_WORD,
+                        blueprint_instruction="Use 'never' or 'completely' to exaggerate the outcome.",
+                        target_misconception="Overgeneralizing a specific reason into an absolute rule.",
+                    ),
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                        blueprint_instruction=f"Include a true fact from sentence [{ref_id_2}] that does not explain this cause.",
+                        source_reference=ref_id_2,
+                        source_text=ref_text_2,
+                        target_misconception="Selecting a true statement that does not address the question asked in the stem.",
                     ),
                 ]
             elif is_intermediate:
-                if cnt_topic:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, what specific practice or detail is highlighted regarding {cnt_topic}?'
-                        if has_custom_cnt
-                        else f"In Paragraph {contrast_anchor[0]}, what specific practice or detail is highlighted regarding {cnt_topic}?"
+                if c_topic:
+                    causal_stem = (
+                        f'Based on the "{c_title}" section, what is the primary consequence or cause discussed regarding {c_topic}?'
+                        if has_custom_c
+                        else f"Based on Paragraph {causal_anchor[0]}, what is the primary consequence or cause discussed regarding {c_topic}?"
                     )
                 else:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, what specific practice or detail is highlighted?'
-                        if has_custom_cnt
-                        else f"In Paragraph {contrast_anchor[0]}, what specific practice or detail is highlighted?"
+                    causal_stem = (
+                        f'Based on the "{c_title}" section, what is the primary consequence or cause discussed?'
+                        if has_custom_c
+                        else f"Based on Paragraph {causal_anchor[0]}, what is the primary consequence or cause discussed?"
                     )
-                contrast_para_target = (
-                    f"Paraphrase the practice or detail described in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                causal_para_target = (
+                    f"Accurately paraphrase the cause-and-effect relationship in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
                     "(8 to 14 words, zero 3-gram verbatim copying)."
                 )
-                contrast_distractors = [
+                causal_distractors = [
                     ReadingDistractorSpec(
-                        operator=DistractorFallacyOperator.POLARITY_INVERSION,
-                        blueprint_instruction="Invert the specific detail or claim stated in the text.",
-                        target_misconception="Inverting a key factual attribute stated in the text.",
+                        operator=DistractorFallacyOperator.CAUSAL_REVERSAL,
+                        blueprint_instruction="Invert the causal direction: make the result appear as the cause or precondition.",
+                        target_misconception="Reversing the causal relationship (treating the outcome as the root cause).",
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.EXTREME_WORD,
-                        blueprint_instruction="Exaggerate the detail into a universal obligation or absolute condition.",
-                        target_misconception="Unwarranted generalization from a specific case.",
+                        blueprint_instruction="Claim that this cause is the 'only' factor responsible for the outcome.",
+                        target_misconception="Attributing an effect exclusively to a single factor when others exist.",
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                        blueprint_instruction=f"Introduce an authentic fact from sentence [{ref_id_3}] that plays no part in this section.",
-                        source_reference=ref_id_3,
-                        source_text=ref_text_3,
-                        target_misconception="Recognizing familiar vocabulary from another part of the text.",
+                        blueprint_instruction=f"Introduce a true statement from sentence [{ref_id_2}] that is irrelevant to the causal chain.",
+                        source_reference=ref_id_2,
+                        source_text=ref_text_2,
+                        target_misconception="Selecting a true statement that does not address the question asked in the stem.",
                     ),
                 ]
             else:
-                if cnt_topic:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, what procedure or mechanism is detailed regarding {cnt_topic}?'
-                        if has_custom_cnt
-                        else f"According to Paragraph {contrast_anchor[0]}, what procedure or mechanism is detailed regarding {cnt_topic}?"
+                skill_type_2 = DiscourseRelationType.CAUSAL_CHAIN
+                if c_topic:
+                    causal_stem = (
+                        f'In the "{c_title}" section, what key cause-and-effect relationship is described regarding {c_topic}?'
+                        if has_custom_c
+                        else f"According to Paragraph {causal_anchor[0]}, what key cause-and-effect relationship is described regarding {c_topic}?"
                     )
                 else:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, what procedure or mechanism is detailed?'
-                        if has_custom_cnt
-                        else f"According to Paragraph {contrast_anchor[0]}, what procedure or mechanism is detailed?"
+                    causal_stem = (
+                        f'In the "{c_title}" section, what causal mechanism is directly responsible for the observed development?'
+                        if has_custom_c
+                        else f"According to Paragraph {causal_anchor[0]}, what causal mechanism is directly responsible for the observed development?"
                     )
-                contrast_para_target = (
-                    f"Reformulate the procedure or mechanism in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                causal_para_target = (
+                    f"Reformulate the precise cause-and-effect chain in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
                     "(10 to 16 words, zero 3-gram verbatim copying)."
                 )
-                contrast_distractors = [
+                causal_distractors = [
                     ReadingDistractorSpec(
-                        operator=DistractorFallacyOperator.POLARITY_INVERSION,
-                        blueprint_instruction="Invert the specific technical condition or constraint described in the text.",
-                        target_misconception="Inverting the operational polarity of the factual constraint.",
-                    ),
-                    ReadingDistractorSpec(
-                        operator=DistractorFallacyOperator.EXTREME_WORD,
-                        blueprint_instruction="Assert that this operational detail is an unavoidable absolute.",
-                        target_misconception="Sensationalizing a routine operational detail.",
-                    ),
-                    ReadingDistractorSpec(
-                        operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                        blueprint_instruction=f"Extract an accurate detail from sentence [{ref_id_3}] located in an entirely different paragraph.",
-                        source_reference=ref_id_3,
-                        source_text=ref_text_3,
-                        target_misconception="Selecting a true factoid that pertains to a different paragraph.",
-                    ),
-                ]
-        else:
-            item3_skill = DiscourseRelationType.RHETORICAL_CONTRAST
-            if is_foundational:
-                if cnt_topic:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, what difference or contrast is pointed out concerning {cnt_topic}?'
-                        if has_custom_cnt
-                        else f"In Paragraph {contrast_anchor[0]}, what difference or contrast is pointed out concerning {cnt_topic}?"
-                    )
-                else:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, what difference or contrast is pointed out?'
-                        if has_custom_cnt
-                        else f"In Paragraph {contrast_anchor[0]}, what difference or contrast is pointed out?"
-                    )
-                contrast_para_target = (
-                    f"Express the difference or comparison in anchor [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
-                    "in simple words (5 to 10 words, zero 3-gram verbatim copying)."
-                )
-                contrast_distractors = [
-                    ReadingDistractorSpec(
-                        operator=DistractorFallacyOperator.OPPOSITE_FACT,
-                        blueprint_instruction="Reverse the contrast: say the two things are identical or emphasize the wrong side.",
-                        target_misconception="Ignoring the contrastive qualification and reversing authorial emphasis.",
-                    ),
-                    ReadingDistractorSpec(
-                        operator=DistractorFallacyOperator.EXTREME_WORD,
-                        blueprint_instruction="Use 'every single' or 'all' to turn the comparison into an absolute claim.",
-                        target_misconception="Confusing a mild contrast with an absolute extreme.",
-                    ),
-                    ReadingDistractorSpec(
-                        operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                        blueprint_instruction=f"Borrow familiar wording from sentence [{ref_id_3}] from Paragraph 1.",
-                        source_reference=ref_id_3,
-                        source_text=ref_text_3,
-                        target_misconception="Recognizing familiar vocabulary from another part of the text.",
-                    ),
-                ]
-            elif is_intermediate:
-                if cnt_topic:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, what contrast does the author draw concerning {cnt_topic}?'
-                        if has_custom_cnt
-                        else f"In Paragraph {contrast_anchor[0]}, what contrast does the author draw concerning {cnt_topic}?"
-                    )
-                else:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, what contrast does the author draw?'
-                        if has_custom_cnt
-                        else f"In Paragraph {contrast_anchor[0]}, what contrast does the author draw?"
-                    )
-                contrast_para_target = (
-                    f"Paraphrase the contrastive or concessive relationship established in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
-                    "(8 to 14 words, zero 3-gram verbatim copying)."
-                )
-                contrast_distractors = [
-                    ReadingDistractorSpec(
-                        operator=DistractorFallacyOperator.POLARITY_INVERSION,
-                        blueprint_instruction="Misidentify which element the author favors or emphasizes across the contrastive marker.",
-                        target_misconception="Reversing the communicative weight across a concessive or contrastive junction.",
-                    ),
-                    ReadingDistractorSpec(
-                        operator=DistractorFallacyOperator.EXTREME_WORD,
-                        blueprint_instruction="Exaggerate the distinction into an irreconcilable or complete opposition.",
-                        target_misconception="Amplifying a nuanced comparative difference into total incompatibility.",
-                    ),
-                    ReadingDistractorSpec(
-                        operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                        blueprint_instruction=f"Introduce an authentic fact from sentence [{ref_id_3}] that plays no part in this comparison.",
-                        source_reference=ref_id_3,
-                        source_text=ref_text_3,
-                        target_misconception="Recognizing familiar vocabulary from another part of the text.",
-                    ),
-                ]
-            else:
-                if cnt_topic:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, how does the author qualify or contrast the situation regarding {cnt_topic}?'
-                        if has_custom_cnt
-                        else f"In Paragraph {contrast_anchor[0]}, how does the author qualify or contrast the situation regarding {cnt_topic}?"
-                    )
-                else:
-                    contrast_stem = (
-                        f'In the "{cnt_title}" section, how does the author qualify or contrast the preceding assertion?'
-                        if has_custom_cnt
-                        else f"In Paragraph {contrast_anchor[0]}, how does the author qualify or contrast the preceding assertion?"
-                    )
-                contrast_para_target = (
-                    f"Synthesize the concession/contrast in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
-                    "(10 to 16 words, zero 3-gram verbatim copying)."
-                )
-                contrast_distractors = [
-                    ReadingDistractorSpec(
-                        operator=DistractorFallacyOperator.POLARITY_INVERSION,
-                        blueprint_instruction="Assert that the author dismisses or invalidates the contrasted premise rather than qualifying it.",
-                        target_misconception="Misinterpreting a concessive hedge as an outright refutation.",
+                        operator=DistractorFallacyOperator.CAUSAL_REVERSAL,
+                        blueprint_instruction="Reverse the directionality of the causal link: assert that the outcome/effect serves as the generative antecedent.",
+                        target_misconception="Reversing the causal relationship (treating the outcome as the root cause).",
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                        blueprint_instruction="Escalate the contrast into an absolute incompatibility (e.g. 'fundamentally precludes', 'strictly incompatible').",
-                        target_misconception="Amplifying a nuanced comparative difference into total incompatibility.",
+                        blueprint_instruction="Over-generalize this causal link into an absolute, universal rule or claim it is the sole factor governing all outcomes (e.g., 'solely determines', 'exclusively guarantees').",
+                        target_misconception="Sensationalizing an empirical correlation into an unavoidable certainty.",
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                        blueprint_instruction=f"Incorporate a verified factual claim from sentence [{ref_id_3}] outside this rhetorical boundary.",
-                        source_reference=ref_id_3,
-                        source_text=ref_text_3,
-                        target_misconception="Recognizing familiar vocabulary from another part of the text.",
+                        blueprint_instruction=f"Incorporate a verified factual statement from sentence [{ref_id_2}] that answers a different question.",
+                        source_reference=ref_id_2,
+                        source_text=ref_text_2,
+                        target_misconception="Selecting a true statement that does not address the question asked in the stem.",
                     ),
                 ]
 
-        blueprints.append(
-            ReadingItemBlueprint(
-                item_index=3,
-                skill_type=item3_skill,
-                target_paragraph_index=contrast_anchor[0],
-                anchor_sentence_id=contrast_anchor[1],
-                anchor_sentence_text=contrast_anchor[2],
-                question_stem_prompt=contrast_stem,
-                paraphrase_target_instruction=contrast_para_target,
-                distractors=contrast_distractors,
-                tier=tier,
-                passage_words=passage_words,
-                section_title=cnt_title,
+            blueprints.append(
+                ReadingItemBlueprint(
+                    item_index=2,
+                    skill_type=skill_type_2,
+                    target_paragraph_index=causal_anchor[0],
+                    anchor_sentence_id=causal_anchor[1],
+                    anchor_sentence_text=causal_anchor[2],
+                    question_stem_prompt=causal_stem,
+                    paraphrase_target_instruction=causal_para_target,
+                    distractors=causal_distractors,
+                    tier=tier,
+                    passage_words=passage_words,
+                    section_title=c_title,
+                )
             )
-        )
+
+        # -------------------------------------------------------------
+        # ITEM 3: RHETORICAL_CONTRAST (Contrast / Concession), RHETORICAL_FUNCTION, or FACTUAL_MECHANISM Fallback
+        # -------------------------------------------------------------
+        contrast_anchor = pick_anchor(graph.contrast_spans, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
+        is_genuine_contrast = any(contrast_anchor[1] == s[1] for s in graph.contrast_spans)
+        unused_examples_3 = [s for s in getattr(graph, "example_spans", []) if s[1] not in used_anchors]
+        if not is_genuine_contrast and not used_rhetorical_function and unused_examples_3:
+            ex_anchor_3 = pick_anchor(unused_examples_3, fallback_pool=unused_examples_3)
+            used_sections.add(ex_anchor_3[0])
+            used_anchors.add(ex_anchor_3[1])
+            ref_id_3, ref_text_3 = get_distant_ref(ex_anchor_3[0])
+            used_rhetorical_function = True
+            blueprints.append(build_rhetorical_function_blueprint(3, ex_anchor_3, ref_id_3, ref_text_3))
+        else:
+            used_sections.add(contrast_anchor[0])
+            used_anchors.add(contrast_anchor[1])
+            ref_id_3, ref_text_3 = get_distant_ref(contrast_anchor[0])
+            cnt_title = get_sec_title(contrast_anchor[0])
+            has_custom_cnt = not bool(re.match(r"^Paragraph\s+\d+$", cnt_title, re.IGNORECASE))
+            cnt_topic = format_topic_subject(get_topic_noun(contrast_anchor[2]))
+
+            if not is_genuine_contrast:
+                item3_skill = DiscourseRelationType.FACTUAL_MECHANISM
+                if is_foundational:
+                    if cnt_topic:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, what action or detail is described regarding {cnt_topic}?'
+                            if has_custom_cnt
+                            else f"In Paragraph {contrast_anchor[0]}, what action or detail is described regarding {cnt_topic}?"
+                        )
+                    else:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, what action or detail is described?'
+                            if has_custom_cnt
+                            else f"In Paragraph {contrast_anchor[0]}, what action or detail is described?"
+                        )
+                    contrast_para_target = (
+                        f"Express the action or detail in anchor [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                        "in simple words (5 to 10 words, zero 3-gram verbatim copying)."
+                    )
+                    contrast_distractors = [
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.OPPOSITE_FACT,
+                            blueprint_instruction="State the opposite of what the author describes using simple words.",
+                            target_misconception="Reversing the factual detail or action described in the text.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.EXTREME_WORD,
+                            blueprint_instruction="Overgeneralize the detail into an absolute requirement or universal condition (e.g. 'all people always...', 'requires everyone to...'), keeping the tone plausible rather than cartoonish.",
+                            target_misconception="Overgeneralizing a specific factual detail into an absolute requirement.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                            blueprint_instruction=f"Borrow familiar wording from sentence [{ref_id_3}] from another paragraph.",
+                            source_reference=ref_id_3,
+                            source_text=ref_text_3,
+                            target_misconception="Recognizing familiar vocabulary from another part of the text.",
+                        ),
+                    ]
+                elif is_intermediate:
+                    if cnt_topic:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, what specific practice or detail is highlighted regarding {cnt_topic}?'
+                            if has_custom_cnt
+                            else f"In Paragraph {contrast_anchor[0]}, what specific practice or detail is highlighted regarding {cnt_topic}?"
+                        )
+                    else:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, what specific practice or detail is highlighted?'
+                            if has_custom_cnt
+                            else f"In Paragraph {contrast_anchor[0]}, what specific practice or detail is highlighted?"
+                        )
+                    contrast_para_target = (
+                        f"Paraphrase the practice or detail described in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                        "(8 to 14 words, zero 3-gram verbatim copying)."
+                    )
+                    contrast_distractors = [
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.POLARITY_INVERSION,
+                            blueprint_instruction="Invert the specific detail or claim stated in the text.",
+                            target_misconception="Inverting a key factual attribute stated in the text.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.EXTREME_WORD,
+                            blueprint_instruction="Exaggerate the detail into a universal obligation or absolute condition.",
+                            target_misconception="Unwarranted generalization from a specific case.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                            blueprint_instruction=f"Introduce an authentic fact from sentence [{ref_id_3}] that plays no part in this section.",
+                            source_reference=ref_id_3,
+                            source_text=ref_text_3,
+                            target_misconception="Recognizing familiar vocabulary from another part of the text.",
+                        ),
+                    ]
+                else:
+                    if cnt_topic:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, what procedure or mechanism is detailed regarding {cnt_topic}?'
+                            if has_custom_cnt
+                            else f"According to Paragraph {contrast_anchor[0]}, what procedure or mechanism is detailed regarding {cnt_topic}?"
+                        )
+                    else:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, what procedure or mechanism is detailed?'
+                            if has_custom_cnt
+                            else f"According to Paragraph {contrast_anchor[0]}, what procedure or mechanism is detailed?"
+                        )
+                    contrast_para_target = (
+                        f"Reformulate the procedure or mechanism in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                        "(10 to 16 words, zero 3-gram verbatim copying)."
+                    )
+                    contrast_distractors = [
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.POLARITY_INVERSION,
+                            blueprint_instruction="Invert the specific technical condition or constraint described in the text.",
+                            target_misconception="Inverting the operational polarity of the factual constraint.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.EXTREME_WORD,
+                            blueprint_instruction="Assert that this operational detail is an unavoidable absolute.",
+                            target_misconception="Sensationalizing a routine operational detail.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                            blueprint_instruction=f"Extract an accurate detail from sentence [{ref_id_3}] located in an entirely different paragraph.",
+                            source_reference=ref_id_3,
+                            source_text=ref_text_3,
+                            target_misconception="Selecting a true factoid that pertains to a different paragraph.",
+                        ),
+                    ]
+            else:
+                item3_skill = DiscourseRelationType.RHETORICAL_CONTRAST
+                if is_foundational:
+                    if cnt_topic:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, what difference or contrast is pointed out concerning {cnt_topic}?'
+                            if has_custom_cnt
+                            else f"In Paragraph {contrast_anchor[0]}, what difference or contrast is pointed out concerning {cnt_topic}?"
+                        )
+                    else:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, what difference or contrast is pointed out?'
+                            if has_custom_cnt
+                            else f"In Paragraph {contrast_anchor[0]}, what difference or contrast is pointed out?"
+                        )
+                    contrast_para_target = (
+                        f"Express the difference or comparison in anchor [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                        "in simple words (5 to 10 words, zero 3-gram verbatim copying)."
+                    )
+                    contrast_distractors = [
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.OPPOSITE_FACT,
+                            blueprint_instruction="Reverse the contrast: say the two things are identical or emphasize the wrong side.",
+                            target_misconception="Ignoring the contrastive qualification and reversing authorial emphasis.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.EXTREME_WORD,
+                            blueprint_instruction="Use 'every single' or 'all' to turn the comparison into an absolute claim.",
+                            target_misconception="Confusing a mild contrast with an absolute extreme.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                            blueprint_instruction=f"Borrow familiar wording from sentence [{ref_id_3}] from Paragraph 1.",
+                            source_reference=ref_id_3,
+                            source_text=ref_text_3,
+                            target_misconception="Recognizing familiar vocabulary from another part of the text.",
+                        ),
+                    ]
+                elif is_intermediate:
+                    if cnt_topic:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, what contrast does the author draw concerning {cnt_topic}?'
+                            if has_custom_cnt
+                            else f"In Paragraph {contrast_anchor[0]}, what contrast does the author draw concerning {cnt_topic}?"
+                        )
+                    else:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, what contrast does the author draw?'
+                            if has_custom_cnt
+                            else f"In Paragraph {contrast_anchor[0]}, what contrast does the author draw?"
+                        )
+                    contrast_para_target = (
+                        f"Paraphrase the contrastive or concessive relationship established in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                        "(8 to 14 words, zero 3-gram verbatim copying)."
+                    )
+                    contrast_distractors = [
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.POLARITY_INVERSION,
+                            blueprint_instruction="Misidentify which element the author favors or emphasizes across the contrastive marker.",
+                            target_misconception="Reversing the communicative weight across a concessive or contrastive junction.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.EXTREME_WORD,
+                            blueprint_instruction="Exaggerate the distinction into an irreconcilable or complete opposition.",
+                            target_misconception="Amplifying a nuanced comparative difference into total incompatibility.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                            blueprint_instruction=f"Introduce an authentic fact from sentence [{ref_id_3}] that plays no part in this comparison.",
+                            source_reference=ref_id_3,
+                            source_text=ref_text_3,
+                            target_misconception="Recognizing familiar vocabulary from another part of the text.",
+                        ),
+                    ]
+                else:
+                    if cnt_topic:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, how does the author qualify or contrast the situation regarding {cnt_topic}?'
+                            if has_custom_cnt
+                            else f"In Paragraph {contrast_anchor[0]}, how does the author qualify or contrast the situation regarding {cnt_topic}?"
+                        )
+                    else:
+                        contrast_stem = (
+                            f'In the "{cnt_title}" section, how does the author qualify or contrast the preceding assertion?'
+                            if has_custom_cnt
+                            else f"In Paragraph {contrast_anchor[0]}, how does the author qualify or contrast the preceding assertion?"
+                        )
+                    contrast_para_target = (
+                        f"Synthesize the concession/contrast in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                        "(10 to 16 words, zero 3-gram verbatim copying)."
+                    )
+                    contrast_distractors = [
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.POLARITY_INVERSION,
+                            blueprint_instruction="Assert that the author dismisses or invalidates the contrasted premise rather than qualifying it.",
+                            target_misconception="Misinterpreting a concessive hedge as an outright refutation.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.MODALITY_ESCALATION,
+                            blueprint_instruction="Escalate the contrast into an absolute incompatibility (e.g. 'fundamentally precludes', 'strictly incompatible').",
+                            target_misconception="Amplifying a nuanced comparative difference into total incompatibility.",
+                        ),
+                        ReadingDistractorSpec(
+                            operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                            blueprint_instruction=f"Incorporate a verified factual claim from sentence [{ref_id_3}] outside this rhetorical boundary.",
+                            source_reference=ref_id_3,
+                            source_text=ref_text_3,
+                            target_misconception="Recognizing familiar vocabulary from another part of the text.",
+                        ),
+                    ]
+
+            blueprints.append(
+                ReadingItemBlueprint(
+                    item_index=3,
+                    skill_type=item3_skill,
+                    target_paragraph_index=contrast_anchor[0],
+                    anchor_sentence_id=contrast_anchor[1],
+                    anchor_sentence_text=contrast_anchor[2],
+                    question_stem_prompt=contrast_stem,
+                    paraphrase_target_instruction=contrast_para_target,
+                    distractors=contrast_distractors,
+                    tier=tier,
+                    passage_words=passage_words,
+                    section_title=cnt_title,
+                )
+            )
 
         # -------------------------------------------------------------
         # ITEM 4: FACTUAL_MECHANISM (Paraphrased Detail)
@@ -1079,7 +1229,8 @@ class QuizReadingBlueprintsMixin:
         has_custom_m = not bool(re.match(r"^Paragraph\s+\d+$", m_title, re.IGNORECASE))
         m_topic = format_topic_subject(get_topic_noun(modality_anchor[2]))
         skill_type_5 = DiscourseRelationType.MODALITY_HEDGING if has_modality else DiscourseRelationType.FACTUAL_MECHANISM
-        is_attributed_modality = bool(
+        attr_source = extract_attribution_source(modality_anchor[2]) if has_modality else ""
+        is_attributed_modality = bool(attr_source) or bool(
             re.search(
                 r"\b(?:according to|research(?:ers?)?\s+(?:has|have|had)\s+found|"
                 r"study\s+(?:found|shows?|suggests?)|survey\s+(?:found|shows?)|"
@@ -1128,7 +1279,20 @@ class QuizReadingBlueprintsMixin:
             ]
         elif is_foundational:
             skill_type_5 = DiscourseRelationType.MODALITY_HEDGING
-            if is_attributed_modality:
+            if attr_source:
+                if m_topic:
+                    modality_stem = (
+                        f'In the "{m_title}" section, what does {attr_source} suggest regarding {m_topic}?'
+                        if has_custom_m
+                        else f"In Paragraph {modality_anchor[0]}, what does {attr_source} suggest regarding {m_topic}?"
+                    )
+                else:
+                    modality_stem = (
+                        f'In the "{m_title}" section, what does {attr_source} suggest?'
+                        if has_custom_m
+                        else f"In Paragraph {modality_anchor[0]}, what does {attr_source} suggest?"
+                    )
+            elif is_attributed_modality:
                 if m_topic:
                     modality_stem = (
                         f'In the "{m_title}" section, what view or finding is presented regarding {m_topic}?'
@@ -1154,7 +1318,10 @@ class QuizReadingBlueprintsMixin:
                     else f"In Paragraph {modality_anchor[0]}, what is the author\'s view or main point?"
                 )
             modality_para_target = (
-                f"State the author's suggestion or feeling in anchor [{modality_anchor[1]}]: '{modality_anchor[2]}' "
+                f"State the view or finding attributed to {attr_source} in anchor [{modality_anchor[1]}]: '{modality_anchor[2]}' "
+                "using simple words (5 to 10 words, zero 3-gram verbatim copying)."
+                if attr_source
+                else f"State the author's suggestion or feeling in anchor [{modality_anchor[1]}]: '{modality_anchor[2]}' "
                 "using simple words (5 to 10 words, zero 3-gram verbatim copying)."
             )
             modality_distractors = [
@@ -1177,7 +1344,20 @@ class QuizReadingBlueprintsMixin:
                 ),
             ]
         elif is_intermediate:
-            if is_attributed_modality:
+            if attr_source:
+                if m_topic:
+                    modality_stem = (
+                        f'According to {attr_source} in the "{m_title}" section, what is suggested regarding {m_topic}?'
+                        if has_custom_m
+                        else f"According to {attr_source} in Paragraph {modality_anchor[0]}, what is suggested regarding {m_topic}?"
+                    )
+                else:
+                    modality_stem = (
+                        f'According to {attr_source} in the "{m_title}" section, what view or finding is presented?'
+                        if has_custom_m
+                        else f"According to {attr_source} in Paragraph {modality_anchor[0]}, what view or finding is presented?"
+                    )
+            elif is_attributed_modality:
                 if m_topic:
                     modality_stem = (
                         f'What view or finding is presented regarding {m_topic} in the "{m_title}" section?'
@@ -1203,7 +1383,10 @@ class QuizReadingBlueprintsMixin:
                     else f"What is the author's perspective or outlook in Paragraph {modality_anchor[0]}?"
                 )
             modality_para_target = (
-                f"Paraphrase the hedged or prospective stance expressed in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
+                f"Paraphrase the view or finding attributed to {attr_source} in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
+                "(8 to 14 words, zero 3-gram verbatim copying)."
+                if attr_source
+                else f"Paraphrase the hedged or prospective stance expressed in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
                 "(8 to 14 words, zero 3-gram verbatim copying)."
             )
             modality_distractors = [
@@ -1227,7 +1410,20 @@ class QuizReadingBlueprintsMixin:
             ]
         else:
             skill_type_5 = DiscourseRelationType.MODALITY_HEDGING
-            if is_attributed_modality:
+            if attr_source:
+                if m_topic:
+                    modality_stem = (
+                        f'Which statement accurately reflects the view or finding attributed to {attr_source} regarding {m_topic} in the "{m_title}" section?'
+                        if has_custom_m
+                        else f"Which statement accurately reflects the view or finding attributed to {attr_source} regarding {m_topic} in Paragraph {modality_anchor[0]}?"
+                    )
+                else:
+                    modality_stem = (
+                        f'Which statement accurately reflects the view or finding attributed to {attr_source} in the "{m_title}" section?'
+                        if has_custom_m
+                        else f"Which statement accurately reflects the view or finding attributed to {attr_source} in Paragraph {modality_anchor[0]}?"
+                    )
+            elif is_attributed_modality:
                 if m_topic:
                     modality_stem = (
                         f'Which statement accurately characterizes the view or finding presented regarding {m_topic} in the "{m_title}" section?'
@@ -1253,7 +1449,10 @@ class QuizReadingBlueprintsMixin:
                     else f"Which statement accurately characterizes the author's epistemic stance in Paragraph {modality_anchor[0]}?"
                 )
             modality_para_target = (
-                f"Synthesize the author's hedged assessment in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
+                f"Synthesize the view or finding attributed to {attr_source} in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
+                "(10 to 16 words, zero 3-gram verbatim copying)."
+                if attr_source
+                else f"Synthesize the author's hedged assessment in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
                 "(10 to 16 words, zero 3-gram verbatim copying)."
             )
             modality_distractors = [

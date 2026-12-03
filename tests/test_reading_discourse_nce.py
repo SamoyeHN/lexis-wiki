@@ -4,7 +4,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from librarian.linguistics import LinguisticEngine
-from librarian.linguistics_core.quiz_reading_models import DiscourseRelationType
+from librarian.linguistics_core.quiz_reading_models import (
+    DiscourseRelationType,
+    DistractorFallacyOperator,
+)
 
 
 def test_nce_b3l01_extracts_causal_and_modality_spans():
@@ -200,3 +203,38 @@ def test_but_contrast_and_epistemic_vs_ability_could():
     assert "But the school system" not in modality_texts
     assert "injured workers could sue" not in modality_texts
     assert "could be the deciding factor" in modality_texts
+
+
+def test_rhetorical_function_example_purpose_and_literal_off_purpose():
+    text = (
+        "Modern artificial intelligence systems have achieved remarkable success in structured games.\n\n"
+        "The AlphaGo program's victory is an example of how smart computers have become.\n\n"
+        "Driverless cars are already tested on public highways to reduce human driving errors.\n\n"
+        "Software engineers continue to refine safety protocols for real-world deployment.\n\n"
+        "The unpredictability of real environments may bring troubling problems to the surface."
+    )
+    bps = LinguisticEngine.build_discourse_blueprints(text, count=5, cefr_level="B2")
+    rf_bps = [bp for bp in bps if bp.skill_type == DiscourseRelationType.RHETORICAL_FUNCTION]
+    assert len(rf_bps) == 1
+    rf = rf_bps[0]
+    ops = [d.operator for d in rf.distractors]
+    assert DistractorFallacyOperator.LITERAL_BUT_OFF_PURPOSE in ops
+    assert DistractorFallacyOperator.TRUE_BUT_IRRELEVANT in ops
+    assert "illustrate" in rf.question_stem_prompt.lower() or "mention" in rf.question_stem_prompt.lower()
+
+
+def test_attributed_modality_names_explicit_source():
+    text = (
+        "Artificial intelligence is transforming modern workplaces across many industries.\n\n"
+        "According to a new Pew Research Center survey, women may outperform men in organized leadership.\n\n"
+        "However, structural barriers continue to limit executive promotions in many firms.\n\n"
+        "Because workplace norms evolve slowly, companies must review their evaluation practices.\n\n"
+        "Eric Schmidt thinks advances in AI will likely make human beings more capable.\n\n"
+        "Overall, organizations need to adapt thoughtfully to emerging workplace technologies."
+    )
+    bps = LinguisticEngine.build_discourse_blueprints(text, count=5, cefr_level="B2")
+    mod_bps = [bp for bp in bps if bp.skill_type == DiscourseRelationType.MODALITY_HEDGING]
+    assert len(mod_bps) == 1
+    stem = mod_bps[0].question_stem_prompt
+    assert ("Pew Research Center survey" in stem) or ("Eric Schmidt" in stem)
+    assert "author's perspective" not in stem

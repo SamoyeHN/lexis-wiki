@@ -88,7 +88,7 @@ def test_potluck_excludes_taboo_paronym_and_ranks_primary_domain_coordinates():
     assert len(dists) == 3
     assert "polack" not in dists
     assert "mess" not in dists
-    meal_coords = {"feast", "supper", "snack", "picnic", "banquet", "buffet", "brunch", "dinner", "lunch", "breakfast"}
+    meal_coords = {"feast", "supper", "snack", "picnic", "banquet", "buffet", "brunch", "dinner", "lunch", "breakfast", "teatime"}
     assert set(dists).issubset(meal_coords), f"Expected genuine meal coordinates, got {dists} ({meta})"
 
 

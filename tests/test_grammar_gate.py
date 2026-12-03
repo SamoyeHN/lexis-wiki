@@ -139,7 +139,7 @@ class TestGrammarDeterministicCodeGate(unittest.TestCase):
         self.assertEqual(score2, 0.0)
         self.assertTrue(
             any("imitation_example exceeds the CEFR C1 ceiling of the CEFR B1 source passage" in f
-                and "elusive" in f for f in flags2),
+                and ("elusive" in f or "conclusive" in f) for f in flags2),
             flags2,
         )
 

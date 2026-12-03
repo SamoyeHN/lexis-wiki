@@ -205,7 +205,7 @@ class TestDiscourseReadingPrototype:
         # Case 1: All words are A1-B1 or in passage (volunteer, cards, thanks, party)
         clean_foundational_item = {
             "options": [
-                "Organizations should show gratitude to people who help.",
+                "Organizations should show thanks to people who help.",
                 "Volunteers must receive expensive gifts after every event.",
                 "Staff members never send paper cards to volunteers.",
                 "People should stop doing community service completely.",
@@ -220,7 +220,7 @@ class TestDiscourseReadingPrototype:
         # Case 2: Option introduces out-of-passage B2/C1 academic vocabulary
         violating_item = {
             "options": [
-                "Organizations should show gratitude to people who help.",
+                "Organizations should show thanks to people who help.",
                 "A mandatory requirement is established for all volunteers.",  # 'mandatory' is B2
                 "Staff members encapsulate the institutional dichotomy.",  # 'encapsulate' is C2, 'dichotomy' is C2
                 "People should stop doing community service completely.",

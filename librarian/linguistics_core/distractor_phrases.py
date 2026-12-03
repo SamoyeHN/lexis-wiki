@@ -1318,15 +1318,16 @@ class DistractorPhrasesMixin:
                         if len(cands_found) >= count + 3:
                             break
 
+            _target_tail_2 = tuple(words[-2:]) if n_words >= 3 else ()
             _seen_tails_3p: Set[Tuple[str, ...]] = set()
             for item in cands_found:
                 _it_w = item.split()
                 _it_tail = tuple(_it_w[-2:]) if len(_it_w) >= 3 else ()
-                if _it_tail and _it_tail in _seen_tails_3p:
+                if _it_tail and _it_tail != _target_tail_2 and _it_tail in _seen_tails_3p:
                     continue
                 if item not in distractors:
                     distractors.append(item)
-                    if _it_tail:
+                    if _it_tail and _it_tail != _target_tail_2:
                         _seen_tails_3p.add(_it_tail)
                 if len(distractors) >= count:
                     break

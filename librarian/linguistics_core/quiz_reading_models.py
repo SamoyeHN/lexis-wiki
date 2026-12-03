@@ -19,6 +19,7 @@ class DiscourseRelationType(str, Enum):
     FACTUAL_MECHANISM = "factual_mechanism"
     MODALITY_HEDGING = "modality_hedging"
     PRAGMATIC_INFERENCE = "pragmatic_inference"
+    RHETORICAL_FUNCTION = "rhetorical_function"
 
 
 class CEFRDifficultyTier(str, Enum):
@@ -48,6 +49,7 @@ class DistractorFallacyOperator(str, Enum):
     OVER_EXTENSION = "over_extension"
     EXPLICIT_RESTATEMENT = "explicit_restatement"
     REVERSE_ENTAILMENT = "reverse_entailment"
+    LITERAL_BUT_OFF_PURPOSE = "literal_but_off_purpose"
 
 
 @dataclass
@@ -138,6 +140,7 @@ class DiscourseGraph:
     contrast_spans: List[Tuple[int, str, str]]
     modality_spans: List[Tuple[int, str, str]]
     inference_spans: List[Tuple[int, str, str]] = field(default_factory=list)
+    example_spans: List[Tuple[int, str, str]] = field(default_factory=list)
     introduction_unit: Optional[Tuple[int, str, str]] = None
     conclusion_unit: Optional[Tuple[int, str, str]] = None
     sections: List[DiscourseSection] = field(default_factory=list)
@@ -180,6 +183,11 @@ INFERENCE_TRIGGER_REGEX = re.compile(
     re.IGNORECASE,
 )
 
+EXAMPLE_FUNCTION_REGEX = re.compile(
+    r"\b(?:for example|for instance|an example of|one example of|such as|to illustrate|a case in point|is an example)\b",
+    re.IGNORECASE,
+)
+
 
 __all__ = [
     "CAUSAL_CONNECTIVES_REGEX",
@@ -190,6 +198,7 @@ __all__ = [
     "DiscourseRelationType",
     "DiscourseSection",
     "DistractorFallacyOperator",
+    "EXAMPLE_FUNCTION_REGEX",
     "INFERENCE_TRIGGER_REGEX",
     "MODALITY_HEDGES_REGEX",
     "PrescribedDistractor",
