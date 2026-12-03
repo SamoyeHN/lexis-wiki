@@ -206,7 +206,6 @@
     window.addEventListener('load', () => {
         fetchConfig();
         fetchCompiledUnits();
-        setupGraphHandlers();
         
         // Stop playing video/audio when handout preview drawer is hidden
         const offcanvasEl = document.getElementById('offcanvasHandoutPreview');
@@ -759,6 +758,15 @@
             if (mdContainer) {
                 mdContainer.classList.remove('d-none');
                 mdContainer.innerHTML = `<div class="p-3 d-flex justify-content-center align-items-center" style="min-height: 60vh;"><video src="${cleanPath}" controls preload="metadata" style="width: 100%; max-height: 78vh; border-radius: 0.5rem; background: #000;"></video></div>`;
+            }
+        } else if (/\.(mp3|wav|m4a|ogg|flac)$/i.test(cleanPath)) {
+            if (previewFrame) {
+                previewFrame.classList.add('d-none');
+                previewFrame.src = '';
+            }
+            if (mdContainer) {
+                mdContainer.classList.remove('d-none');
+                mdContainer.innerHTML = `<div class="p-4 d-flex flex-column justify-content-center align-items-center gap-3" style="min-height: 40vh;"><i class="bi bi-music-note-beamed fs-1 text-info"></i><audio src="${cleanPath}" controls preload="metadata" class="w-100"></audio></div>`;
             }
         } else {
             if (mdContainer) {
@@ -2627,20 +2635,18 @@
                                                 <i class="bi bi-camera-reels-fill me-1 text-info"></i>Media
                                             </div>
                                              ${unit.media.map(mediaPath => {
-                                                 const mName = mediaPath.split('/').pop();
+                                                 const cleanMedia = mediaPath.replace(/\\/g, '/').replace(/^\/+/, '');
+                                                 const mName = cleanMedia.split('/').pop();
                                                  const isActive = activeMediaMap[unit.id] === mName;
                                                  const isMd = mName.toLowerCase().endsWith('.md');
-                                                 const mediaUrl = `/wiki/${mediaPath}`;
-                                                 const targetUnitName = unit.rawFile ? esc(unit.rawFile.name) : esc(unit.id);
+                                                 const mediaUrl = cleanMedia.startsWith('wiki/') ? `/${cleanMedia}` : `/wiki/${cleanMedia}`;
                                                  const isMediaActive = isMd ? (activeSourceDocPath === mediaUrl && activeSubTab === 'raw') : isActive;
-                                                 const coreAction = isMd
-                                                     ? `(currentUnit === '${targetUnitName}' ? null : openUnitWorkspace('${targetUnitName}')); selectActiveMedia('${esc(unit.id)}', '${esc(mName)}'); loadWorkspaceSourceDoc('${esc(mediaUrl)}', '${esc(mName)}'); switchWorkspaceSubTab('raw')`
-                                                     : `(currentUnit === '${targetUnitName}' ? null : openUnitWorkspace('${targetUnitName}')); selectActiveMedia('${esc(unit.id)}', '${esc(mName)}'); loadHandoutPreview('${esc(mediaUrl)}', true)`;
+                                                 const escAttr = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
                                                  return `
-                                                 <div class="d-flex align-items-center gap-1 my-0.5" style="border-radius: var(--radius-sm); overflow: hidden;">
-                                                     <input type="radio" name="active-media-${unit.id}" class="form-check-input my-0 ms-1" style="width: 0.72rem; height: 0.72rem; cursor: pointer; flex-shrink: 0;" ${isActive ? 'checked' : ''} onclick="event.stopPropagation(); this.checked = true; ${coreAction}" />
-                                                     <a class="sidebar-unit-link flex-grow-1 py-1 px-2 border-0 m-0 d-flex align-items-center justify-content-between text-truncate ${isMediaActive ? 'active' : ''}" ${isMd ? `data-source-url="${esc(mediaUrl)}"` : ''} onclick="if (this.previousElementSibling) this.previousElementSibling.checked = true; ${coreAction}" style="min-width: 0;">
-                                                         <span class="text-truncate" title="${esc(mName)}"><i class="bi ${isMd ? 'bi-file-earmark-text-fill text-warning' : 'bi-file-earmark-play-fill text-info'} me-2"></i>${esc(mName)}</span>
+                                                 <div class="d-flex align-items-center gap-1 my-0.5" style="border-radius: var(--radius-sm); overflow: hidden;" data-media-row="1" data-unit-id="${escAttr(unit.id)}" data-media-name="${escAttr(mName)}" data-media-url="${escAttr(mediaUrl)}" data-is-md="${isMd ? '1' : '0'}">
+                                                     <input type="radio" name="active-media-${escAttr(unit.id)}" class="form-check-input my-0 ms-1" style="width: 0.72rem; height: 0.72rem; cursor: pointer; flex-shrink: 0;" ${isActive ? 'checked' : ''} onclick="event.stopPropagation(); selectSidebarMediaItem(this)" />
+                                                     <a class="sidebar-unit-link flex-grow-1 py-1 px-2 border-0 m-0 d-flex align-items-center justify-content-between text-truncate ${isMediaActive ? 'active' : ''}" ${isMd ? `data-source-url="${escAttr(mediaUrl)}"` : ''} onclick="event.stopPropagation(); selectSidebarMediaItem(this)" style="min-width: 0;">
+                                                         <span class="text-truncate" title="${escAttr(mName)}"><i class="bi ${isMd ? 'bi-file-earmark-text-fill text-warning' : 'bi-file-earmark-play-fill text-info'} me-2"></i>${escAttr(mName)}</span>
                                                      </a>
                                                  </div>
                                                  `;
@@ -2691,6 +2697,26 @@
                 fetchRawFiles();
             })
             .catch(err => { console.error('fetchCompiledUnits:', err); fetchRawFiles(); });
+    }
+
+    function selectSidebarMediaItem(triggerEl) {
+        const row = triggerEl && triggerEl.closest ? triggerEl.closest('[data-media-row]') : null;
+        if (!row) return;
+        const unitId = row.dataset.unitId || '';
+        const mediaName = row.dataset.mediaName || '';
+        const mediaUrl = row.dataset.mediaUrl || '';
+        const isMd = row.dataset.isMd === '1';
+
+        const radio = row.querySelector('input[type="radio"]');
+        if (radio) radio.checked = true;
+
+        selectActiveMedia(unitId, mediaName);
+        if (isMd) {
+            loadWorkspaceSourceDoc(mediaUrl, mediaName);
+            switchWorkspaceSubTab('raw');
+        } else {
+            loadHandoutPreview(mediaUrl, true);
+        }
     }
 
     function selectActiveMedia(unitId, mediaName) {
@@ -4133,6 +4159,7 @@
     window.saveGlobalConfigurationAndClose = saveGlobalConfigurationAndClose;
     window.saveSourceAndSyllabus = saveSourceAndSyllabus;
     window.selectActiveMedia = selectActiveMedia;
+    window.selectSidebarMediaItem = selectSidebarMediaItem;
     window.selectCompileCategory = selectCompileCategory;
     window.selectQuizArch = selectQuizArch;
     window.serializeMindmap = serializeMindmap;
