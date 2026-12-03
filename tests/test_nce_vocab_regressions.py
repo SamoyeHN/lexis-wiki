@@ -285,3 +285,63 @@ def test_noun_only_pedlex_entries_blocked_from_verbs_and_adj_rejects_advmod_slot
         "adj",
     )
     assert overland_frame is None
+
+
+def test_book4_grammar_inflection_pos_and_gerund_subject_regressions():
+    from librarian.grammar_patterns import GrammarPatternEngine
+
+    nlp = LinguisticEngine.get_spacy()
+    gp = GrammarPatternEngine.get_engine(nlp)
+
+    wall_sent = (
+        "Although an ocean wave gives the impression of a wall of water moving in your direction, "
+        "in actuality it is not."
+    )
+    assert "shell_noun_complement" not in {m["pattern_id"] for m in gp.match_sentence(nlp(wall_sent))}
+
+    cleft_fp = (
+        "In fact, it would be an assistance to all carnivores though it would be a two-edged weapon "
+        "when they fought each other."
+    )
+    assert "cleft_it_be_relcl" not in {m["pattern_id"] for m in gp.match_sentence(nlp(cleft_fp))}
+
+    assert LinguisticEngine._inflect_verb("fulfil", "VBD") == "fulfilled"
+
+    assert LinguisticEngine.is_attested_pedlex_pos("defensive", "noun") is False
+    mentality_dists = LinguisticEngine.generate_vocab_distractors(
+        "mentality", pos="noun", passage_level="B2"
+    )
+    assert "defensive" not in mentality_dists
+
+    undulating_frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "They walked across the undulating hills.",
+        "undulating",
+        "undulate",
+        "verb",
+    )
+    assert undulating_frame is None
+
+    gerund_trap = LinguisticEngine._resolve_translation_syntactic_trap(
+        {
+            "name": "Gerundial Subject Nominalization",
+            "formula": "[V-ing / Gerund Phrase] + [Predicate Verb] + [Complement/Object]",
+            "common_mistakes": "",
+        }
+    )
+    assert "dangling participle" not in gerund_trap["flaw_label"].lower()
+    assert "gerund subject" in gerund_trap["flaw_label"].lower()
+
+
+def test_reading_topic_extends_adj_chunks_and_strips_leading_any():
+    passage_continental = (
+        "## Section 1\n\n"
+        "From the shore line, out to a distance which may be anywhere from a few miles to a few hundred miles, "
+        "runs the continental shelf, a gently sloping plateau that actually belongs to the continent.\n\n"
+        "## Section 2\n\n"
+        "For instance, if you are older you have less time to recover from any major losses, "
+        "and you may want to avoid risky investments.\n"
+    )
+    bps = LinguisticEngine.build_discourse_blueprints(passage_continental, count=4, cefr_level="B2")
+    stems = [bp.question_stem_prompt for bp in bps]
+    assert not any("the continental in" in s.lower() for s in stems), stems
+    assert not any("regarding any " in s.lower() or "mentioning any " in s.lower() for s in stems), stems

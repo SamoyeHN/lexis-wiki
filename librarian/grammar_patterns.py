@@ -722,8 +722,14 @@ class GrammarPatternEngine:
                 ):
                     continue
                 if cleft_clause:
+                    if any(
+                        c.lower_ in ("though", "although", "because", "since", "if", "unless", "while", "whereas")
+                        for c in cleft_clause.children
+                    ):
+                        continue
                     has_cleft_marker = any(
-                        c.lower_ in ("that", "who", "whom", "which", "where", "when")
+                        c.lower_ in ("that", "who", "whom", "which")
+                        or (c.lower_ in ("where", "when") and cleft_clause.dep_ != "advcl")
                         for c in cleft_clause.children
                     )
                     if not has_cleft_marker:
@@ -840,13 +846,29 @@ class GrammarPatternEngine:
                 }
                 if shell_tok.lemma_.lower() in _NON_SHELL_RELADV_NOUNS:
                     continue
+                _CONCRETE_PHYSICAL_LEXFILES = {
+                    "noun.artifact", "noun.object", "noun.substance", "noun.body",
+                    "noun.animal", "noun.plant", "noun.food", "noun.person",
+                }
+                try:
+                    from .linguistics import LinguisticEngine
+                    wn = LinguisticEngine.get_wordnet()
+                    if wn:
+                        _sh_syns = wn.synsets(shell_tok.lemma_.lower(), pos="n")
+                        if _sh_syns and getattr(_sh_syns[0], "lexfile", lambda: "")() in _CONCRETE_PHYSICAL_LEXFILES:
+                            continue
+                except Exception:
+                    pass
                 has_comp_subj = any(
                     c.dep_ in ("nsubj", "nsubjpass", "expl", "csubj")
                     for c in comp_tok.children
                 )
-                has_of_gerund = (
-                    any(c.dep_ == "prep" and c.lower_ == "of" for c in shell_tok.children)
-                    and (comp_tok.tag_ == "VBG" or comp_tok.dep_ == "pcomp")
+                of_prep = next((c for c in shell_tok.children if c.dep_ == "prep" and c.lower_ == "of"), None)
+                has_of_gerund = bool(
+                    of_prep is not None
+                    and comp_tok.dep_ == "pcomp"
+                    and comp_tok.head == of_prep
+                    and comp_tok.tag_ == "VBG"
                 )
                 if not has_comp_subj and not has_of_gerund:
                     continue

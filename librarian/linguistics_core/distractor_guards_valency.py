@@ -73,16 +73,25 @@ class DistractorGuardsValencyMixin:
         return _cached_is_stative_participle(cls, wf_low, lem_low, bool(cls.get_ldoce_entry("the")))
 
     @classmethod
-    def is_attested_pedlex_verb(cls, word: str) -> bool:
+    def is_attested_pedlex_pos(cls, word: str, pos: str) -> bool:
         """
-        Verifies that `word` has an attested verb headword entry in PedLex (`w` or `w_1..w_4`),
-        preventing noun-only entries (`pencil`, `gift`) from leaking into verb distractor pools
-        and getting inflected (`pencilled`, `gifting`). Returns True when PedLex is disabled.
+        Verifies that `word` has an attested `pos` ('verb'|'noun'|'adj'|'adv') entry in PedLex
+        when `word` exists in PedLex, preventing noun-only entries (`pencil`, `gift`) from leaking
+        into verb distractors or adjective-only entries (`defensive`) from leaking into nouns.
         """
         w_low = (word or "").strip().lower()
-        if not w_low or " " in w_low:
+        p_low = (pos or "").strip().lower()
+        if not w_low or " " in w_low or not p_low:
             return False
-        return _cached_is_attested_pedlex_verb(cls, w_low, bool(cls.get_ldoce_entry("the")))
+        return _cached_is_attested_pedlex_pos(cls, w_low, p_low, bool(cls.get_ldoce_entry("the")))
+
+    @classmethod
+    def is_attested_pedlex_verb(cls, word: str) -> bool:
+        """
+        Verifies that `word` has an attested verb headword entry in PedLex (`w` or `w_1..w_4`).
+        Returns True when PedLex is disabled.
+        """
+        return cls.is_attested_pedlex_pos(word, "verb")
 
     @classmethod
     def is_primary_verb_head(cls, word: str) -> bool:
@@ -1178,18 +1187,35 @@ def _cached_is_primary_verb_head(cls: Any, w_low: str, pedlex_on: bool) -> bool:
 
 
 @functools.lru_cache(maxsize=4096)
-def _cached_is_attested_pedlex_verb(cls: Any, w_low: str, pedlex_on: bool) -> bool:
+def _cached_is_attested_pedlex_pos(cls: Any, w_low: str, p_low: str, pedlex_on: bool) -> bool:
     if not pedlex_on:
         return True
+    pos_aliases = {
+        "v": ("verb",),
+        "verb": ("verb",),
+        "n": ("noun",),
+        "noun": ("noun",),
+        "a": ("adj", "adjective"),
+        "adj": ("adj", "adjective"),
+        "adjective": ("adj", "adjective"),
+        "r": ("adv", "adverb"),
+        "adv": ("adv", "adverb"),
+        "adverb": ("adv", "adverb"),
+    }.get(p_low, (p_low,))
+    has_any_entry = False
     for key in (w_low, f"{w_low}_1", f"{w_low}_2", f"{w_low}_3", f"{w_low}_4"):
         ent = cls.get_ldoce_entry(key)
         if not ent:
             if key == w_low:
                 continue
             break
-        if "verb" in str(ent.get("pos") or "").lower():
+        has_any_entry = True
+        ent_pos = str(ent.get("pos") or "").lower()
+        if any(alias in ent_pos for alias in pos_aliases):
             return True
-    return False
+    if p_low in ("v", "verb"):
+        return False
+    return not has_any_entry
 
 
 __all__ = ["DistractorGuardsValencyMixin"]

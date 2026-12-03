@@ -961,7 +961,14 @@ class MorphologyEngineMixin:
                 _raw_row = cls._ldoce_raw_row(w)
                 _vt_entry = _raw_row[0] if _raw_row else None
             _vt = (_vt_entry or {}).get("verb_table") if isinstance(_vt_entry, dict) else None
-            if isinstance(_vt, dict) and (_vt.get("lemma") or "").strip().lower() == w:
+            _vt_lem = (
+                re.sub(r"\s*\([^)]*\)\s*", "", str(_vt.get("lemma") or "")).strip().lower()
+                if isinstance(_vt, dict)
+                else ""
+            )
+            if isinstance(_vt, dict) and (
+                _vt_lem == w or _vt_lem == f"{w}l" or _vt_lem.replace("ize", "ise") == w
+            ):
                 for _row in _vt.get("forms") or []:
                     _grp = str(_row.get("group") or "")
                     _tns = str(_row.get("tense") or "")

@@ -273,7 +273,14 @@ class DistractorVocabAssemblyMixin:
                 continue
             if not cls.is_cefr_compliant_distractor(cand, clean_target):
                 continue
-            if wn_pos == "v" and " " not in cand and not cls.is_attested_pedlex_verb(cand):
+            _req_pedlex_pos = {"v": "verb", "n": "noun", "a": "adj"}.get(wn_pos)
+            if (
+                _req_pedlex_pos
+                and " " not in cand
+                and cand not in tier0_phrase_slot_peers
+                and cand not in tier0_compound_noun_peers
+                and not cls.is_attested_pedlex_pos(cand, _req_pedlex_pos)
+            ):
                 continue
             if _is_informal_or_slang_distractor(cand):
                 continue

@@ -715,6 +715,17 @@ class QuizTranslationMixin:
                 ),
                 "zh_cue": "……，由……组织 / 随后是……",
             }
+        if (
+            "gerundial subject" in name_form_low
+            or "gerund subject" in name_form_low
+            or "[v-ing / gerund phrase] + [predicate verb]" in form_low
+        ):
+            return {
+                "flaw_label": "Gerund Subject Nominalization Trap (using a bare base verb as subject instead of a V-ing gerund or mismatching verb agreement)",
+                "corruption_step": "replacing the V-ing gerund subject with a bare base verb (e.g., `*Preserve your capital... is*` instead of `Preserving your capital... is`) or mismatching predicate agreement",
+                "constraint_note": "use V-ing gerund phrase(s) as the grammatical subject with matching singular/compound verb agreement",
+                "zh_cue": "做某事是……（动名词作主语）",
+            }
         if any(k in header_low for k in ("particip", "v-ing", "v-ed", "adjunct", "having +")):
             return {
                 "flaw_label": "Dangling Participle / Participle Voice Confusion",

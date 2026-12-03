@@ -170,7 +170,17 @@ class QuizReadingBlueprintsMixin:
                         ):
                             continue
 
-                        c_text = clean_topic_text(chunk.text)
+                        raw_chunk_text = chunk.text
+                        if (
+                            cls.is_attested_pedlex_pos(root_lemma, "adj")
+                            and not cls.is_attested_pedlex_pos(root_lemma, "noun")
+                        ):
+                            if chunk.end < len(doc) and doc[chunk.end].pos_ in ("NOUN", "PROPN"):
+                                raw_chunk_text = f"{chunk.text} {doc[chunk.end].text}"
+                            else:
+                                continue
+
+                        c_text = clean_topic_text(raw_chunk_text)
                         if not c_text or len(c_text) < 3:
                             continue
 
@@ -198,9 +208,13 @@ class QuizReadingBlueprintsMixin:
             if not raw_topic:
                 return ""
             t = raw_topic.strip()
+            if t.lower().startswith("any "):
+                t = t[4:].strip()
+                if not t:
+                    return ""
             _NO_THE_PREFIXES = (
                 "the ", "a ", "an ", "this ", "these ", "that ", "those ",
-                "any ", "some ", "no ", "every ", "each ", "another ", "several ",
+                "some ", "no ", "every ", "each ", "another ", "several ",
                 "many ", "most ", "all ", "such ", "both ", "few ",
                 "his ", "her ", "their ", "our ", "my ", "your ", "its ",
                 "nearly ", "almost ", "about ", "over ", "more than ",

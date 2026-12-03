@@ -1092,6 +1092,13 @@ class QuizFramesSlotSlicingMixin:
 
     @classmethod
     def _slice_verb_slot(cls, ctx: _SlotSlicingContext) -> Optional[str]:
+        if ctx.t_tok.dep_ == "amod" or (
+            ctx.t_tok.dep_ == "compound"
+            and ctx.t_tok.head
+            and ctx.t_tok.head.pos_ in ("NOUN", "PROPN")
+            and ctx.t_tok.i < ctx.t_tok.head.i
+        ):
+            return None
         _has_verb_dobj_child = any(c.dep_ in ("dobj", "obj") and c.i > ctx.t_tok.i for c in ctx.t_tok.children)
         if ctx.t_tok.pos_ in ("NOUN", "PROPN") and ctx.t_tok.dep_ in ("compound", "pobj", "dobj", "attr") and not _has_verb_dobj_child:
             if ctx.t_tok.dep_ == "pobj" and ctx.t_tok.head and ctx.t_tok.head.pos_ == "ADP" and (ctx.verb_form_tag == "VBG" or ctx.ft_low.endswith("ing")):
