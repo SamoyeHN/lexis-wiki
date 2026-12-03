@@ -355,26 +355,28 @@ def validate_quiz_item(
                     )
 
             # Uniform Option Inflection Gate
-            vbn_count = 0
-            vb_count = 0
-            vb_opts = []
-            vbn_opts = []
-            for o in options:
-                o_head = str(o).strip().split()[0].lower()
-                o_base = LinguisticEngine.lemma_of(o_head) or o_head
-                if LinguisticEngine._is_base_verb_lemma(o_base):
-                    vbn_form = (LinguisticEngine._inflect_verb(o_base, "VBN") or "").lower()
-                    if o_head == o_base and vbn_form != o_base:
-                        vb_count += 1
-                        vb_opts.append(o)
-                    elif o_head == vbn_form and vbn_form != o_base:
-                        vbn_count += 1
-                        vbn_opts.append(o)
-            if vb_count > 0 and vbn_count > 0 and (vb_count + vbn_count == 4):
-                no_verb_inflection_clash = False
-                flags.append(
-                    f"❌ Quiz item '{target}': Mixed verb inflections among options (选项曲折形式混杂) — base verbs: {vb_opts}, past participles: {vbn_opts}"
-                )
+            bp_pos_norm = str(bp_info.get("part_of_speech") or bp_info.get("pos") or "").strip().lower()
+            if bp_pos_norm not in ("noun", "adjective", "adverb", "preposition", "conjunction"):
+                vbn_count = 0
+                vb_count = 0
+                vb_opts = []
+                vbn_opts = []
+                for o in options:
+                    o_head = str(o).strip().split()[0].lower()
+                    o_base = LinguisticEngine.lemma_of(o_head) or o_head
+                    if LinguisticEngine._is_base_verb_lemma(o_base):
+                        vbn_form = (LinguisticEngine._inflect_verb(o_base, "VBN") or "").lower()
+                        if o_head == o_base and vbn_form != o_base:
+                            vb_count += 1
+                            vb_opts.append(o)
+                        elif o_head == vbn_form and vbn_form != o_base:
+                            vbn_count += 1
+                            vbn_opts.append(o)
+                if vb_count > 0 and vbn_count > 0 and (vb_count + vbn_count == 4):
+                    no_verb_inflection_clash = False
+                    flags.append(
+                        f"❌ Quiz item '{target}': Mixed verb inflections among options (选项曲折形式混杂) — base verbs: {vb_opts}, past participles: {vbn_opts}"
+                    )
 
         # Prescribed Options Contract Gate
         prescribed_opts = bp_info.get("prescribed_options") or []
