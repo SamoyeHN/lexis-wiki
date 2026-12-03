@@ -726,6 +726,8 @@ class GrammarPatternEngine:
                 part_v = next((t for t in tokens if t.tag_ in ("VBG", "VBN")), None)
                 main_v = next((t for t in tokens if t != part_v and t.pos_ in ("VERB", "AUX")), None)
                 if part_v:
+                    if part_v.tag_ == "VBG" and part_v.head and part_v.head.lemma_.lower() == "be":
+                        continue
                     has_subordinator = any(child.dep_ in ("mark", "advmod") and child.lemma_.lower() in ("why", "how", "when", "where", "if", "because", "although", "while") for child in part_v.children)
                     has_finite_aux = any(
                         child.dep_ in ("aux", "auxpass") and child.lower_ not in ("having", "being")
@@ -754,7 +756,11 @@ class GrammarPatternEngine:
                         continue
                     # If the matrix verb has no genuine pre-verbal subject (or its only subject is inside the V-ing subtree),
                     # a fronted VBG clause (e.g. "Having a child... or volunteering... is...") is a Gerundial Subject Nominalization!
-                    if main_v and part_v.tag_ == "VBG" and part_v.i < main_v.i:
+                    prev_ok_for_gerund = (
+                        part_v.i == 0
+                        or doc[part_v.i - 1].text.lower() in (",", ";", ":", '"', "'", "why", "how", "that", "and", "but", "or")
+                    ) and not (part_v.i > 0 and doc[part_v.i - 1].pos_ in ("NOUN", "PROPN", "PRON"))
+                    if main_v and part_v.tag_ == "VBG" and part_v.i < main_v.i and prev_ok_for_gerund:
                         part_subtree = set(part_v.subtree)
                         has_independent_subj = any(
                             c.dep_ in ("nsubj", "nsubjpass", "expl") and c not in part_subtree
@@ -856,17 +862,53 @@ class GrammarPatternEngine:
                 if not has_to_or_comp:
                     continue
 
-            if string_id == "causative_bare_infinitive" and re.search(r"\bwhat\s+makes?\s+(?:you|me|us|them|him|her)\s+think\b", doc.text, re.I):
-                continue
+            if string_id == "causative_bare_infinitive":
+                if re.search(r"\bwhat\s+makes?\s+(?:you|me|us|them|him|her)\s+think\b", doc.text, re.I):
+                    continue
+                tokens_c = [doc[i] for i in token_indices]
+                caus_v = next((t for t in tokens_c if t.lemma_.lower() == "let"), None)
+                if caus_v and any(t.lower_ in ("us", "'s") for t in tokens_c if t != caus_v):
+                    continue
 
             if string_id == "complex_transitive_adj_complement":
                 tokens = [doc[i] for i in token_indices]
-                if len(tokens) >= 3:
-                    v_tok, dobj_tok, comp_tok = tokens[0], tokens[1], tokens[2]
+                v_tok = next((t for t in tokens if t.lemma_.lower() in ("make", "find", "render", "keep", "leave", "consider")), None)
+                comp_tok = next((t for t in tokens if t != v_tok and t.dep_ in ("oprd", "ccomp", "acomp")), None)
+                if v_tok and comp_tok:
+                    if comp_tok.i <= v_tok.i or comp_tok.i - v_tok.i > 6:
+                        continue
                     if comp_tok.dep_ == "conj" or (comp_tok.i > 0 and doc[comp_tok.i - 1].lower_ in ("and", "or", "but")):
                         continue
-                    if any(t.dep_ == "prep" for t in doc[dobj_tok.i : comp_tok.i]):
+                    span_between = doc[v_tok.i + 1 : comp_tok.i]
+                    if any(t.lower_ in ("because", "since", "although", "though", "while", "when", "if", "especially", "including", ";") for t in span_between):
                         continue
+                    if comp_tok.pos_ == "NOUN" and any(t.lower_ in ("of", "especially") for t in span_between):
+                        continue
+
+            if string_id in ("inanimate_subject_packaging", "inanimate_causation_enablement"):
+                tokens = [doc[i] for i in token_indices]
+                subj_tok = next((t for t in tokens if t.dep_ in ("nsubj", "nsubjpass") and t.pos_ in ("NOUN", "PROPN")), None)
+                if subj_tok:
+                    _ANIMATE_HUMAN_NOUNS = {
+                        "expert", "scientist", "researcher", "author", "writer", "doctor", "teacher",
+                        "student", "professor", "people", "person", "man", "woman", "child", "worker",
+                        "leader", "official", "officer", "judge", "lawyer", "police", "vicar", "captain",
+                        "archaeologist", "anthropologist", "historian", "observer", "witness", "spokesman",
+                        "critic", "analyst", "specialist", "politician", "parent", "friend", "member",
+                        "citizen", "resident", "customer", "client", "patient", "driver", "pilot",
+                        "sailor", "soldier", "team", "staff", "group", "committee", "government",
+                        "authority", "human", "explorer", "reporter", "journalist", "editor",
+                        "collector", "businessman", "speaker", "listener", "reader", "viewer",
+                    }
+                    s_lem = subj_tok.lemma_.lower()
+                    if subj_tok.ent_type_ == "PERSON" or s_lem in _ANIMATE_HUMAN_NOUNS:
+                        continue
+                    from .linguistics import LinguisticEngine
+                    wn = LinguisticEngine.get_wordnet()
+                    if wn:
+                        syns = wn.synsets(s_lem, pos="n")
+                        if syns and getattr(syns[0], "lexfile", lambda: "")() == "noun.person":
+                            continue
 
             # Resolve dynamic slots based on actual tokens in the sentence
             resolved_formula = self._resolve_formula(string_id, base_formula, doc, token_indices)
@@ -892,6 +934,11 @@ class GrammarPatternEngine:
             matched_results = [
                 r for r in matched_results
                 if not (r["pattern_id"] == "non_restrictive_relative_clause" and (set(r["token_indices"]) & higher_order_tokens))
+            ]
+        if any(r["pattern_id"] == "parataxis_verb_stacking" for r in matched_results):
+            matched_results = [
+                r for r in matched_results
+                if r["pattern_id"] != "nonfinite_participial_adjunct"
             ]
 
         # Sort by priority descending

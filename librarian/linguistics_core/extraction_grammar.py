@@ -68,6 +68,24 @@ class ExtractionGrammarMixin:
                             first_token = doc[0].lemma_.lower()
                             if first_token in ("hardly", "scarcely", "seldom", "never", "rarely", "barely", "only", "not", "no"):
                                 return "Rhetoric & Emphasis"
+            # Conditional if-omission inversion: Had / Were / Should + [Subject] + [VP], [Main Clause]
+            if (
+                len(doc) >= 5
+                and doc[0].text in ("Had", "Were", "Should")
+                and doc[1].dep_ in ("nsubj", "nsubjpass", "expl")
+                and not sentence.strip().endswith("?")
+                and "," in sentence_norm
+            ):
+                return "Rhetoric & Emphasis"
+            # Concessive as-inversion: [Adj/Adv/Noun] + as + [Subject] + [V], [Main Clause]
+            if (
+                len(doc) >= 5
+                and doc[0].pos_ in ("ADJ", "ADV", "NOUN")
+                and doc[1].lower_ == "as"
+                and doc[2].pos_ in ("PRON", "NOUN", "PROPN", "DET")
+                and "," in sentence_norm
+            ):
+                return "Rhetoric & Emphasis"
 
         # Cleft vs Dummy-it check
         for token in doc:
@@ -113,13 +131,13 @@ class ExtractionGrammarMixin:
                                 if not has_eval_adj:
                                     return "Rhetoric & Emphasis"
 
-        # Antithesis / Correlative Parallelism check (not... but..., not only... but also)
+        # Antithesis / Correlative Parallelism check (not... but..., not only... but also, neither... nor)
         text_lower = sentence_norm.lower()
-        if re.search(r"\bnot\s+only\b.*?\bbut\s+also\b", text_lower):
+        if re.search(r"\bnot\s+only\b.*?\bbut\s+also\b", text_lower) or re.search(r"\bneither\b.*?\bnor\b", text_lower):
             return "Rhetoric & Emphasis"
 
         # Resultative Degree Constructions (so + Adj/Adv + that / such + NP + that)
-        if re.search(r"\bso\s+[a-z-]{3,}(?:\s+[a-z-]{3,})?\s+that\b", text_lower) or re.search(r"\bsuch\s+(?:a\s+|an\s+)?[a-z-]{3,}(?:\s+[a-z-]{3,}){0,2}\s+that\b", text_lower):
+        if re.search(r"\bso\s+[a-z-]{2,}(?:\s+[a-z-]{2,}){0,2}\s+that\b", text_lower) or re.search(r"\bsuch\s+(?:a\s+|an\s+)?[a-z-]{3,}(?:\s+[a-z-]{3,}){0,2}\s+that\b", text_lower):
             return "Rhetoric & Emphasis"
 
         # ---------------------------------------------------------------------
@@ -141,6 +159,14 @@ class ExtractionGrammarMixin:
                 if not any(c.dep_ in ("nsubj", "nsubjpass", "expl", "csubj", "csubjpass") for c in token.head.children):
                     continue
                 return "Logic & Stance"
+
+        # Modal perfect deduction (must/might/may/could/can't + have + V-ed)
+        for token in doc:
+            if token.tag_ == "VBN" and token.pos_ in ("VERB", "AUX"):
+                mods = [c for c in token.children if c.dep_ == "aux" and c.lower_ in ("must", "might", "may", "could", "should", "can't", "cannot")]
+                haves = [c for c in token.children if c.dep_ == "aux" and c.lemma_.lower() == "have"]
+                if mods and haves and mods[0].i < haves[0].i < token.i:
+                    return "Logic & Stance"
 
         # Stance / Adversative transition (However, / Nevertheless, ...)
         if re.match(r"^(however|nevertheless|nonetheless|conversely|in contrast)\b", text_lower):
@@ -166,13 +192,23 @@ class ExtractionGrammarMixin:
                     if has_that_comp:
                         return "Cohesion & Framing"
 
-        # Shell noun patterns: fact, idea, conclusion, claim, belief, hypothesis + that
-        shell_nouns = {"fact", "idea", "conclusion", "claim", "belief", "hypothesis", "notion", "argument", "evidence", "assumption"}
+        # Shell noun patterns (direct or separated appositive that-clause): fact, idea, report, news, belief, etc. + that
+        shell_nouns = {
+            "fact", "idea", "conclusion", "claim", "belief", "hypothesis", "notion", "argument",
+            "evidence", "assumption", "report", "news", "proof", "rumour", "rumor", "possibility",
+            "hope", "fear", "thought", "view", "feeling", "suggestion", "warning", "doubt", "chance", "story",
+        }
         for token in doc:
-            if token.lemma_.lower() in shell_nouns:
+            if token.lemma_.lower() in shell_nouns and token.pos_ == "NOUN":
                 for child in token.children:
                     if child.dep_ in ("acl", "appos", "ccomp") and any(gc.dep_ == "mark" and gc.lower_ in ("that", "whether") for gc in child.children):
                         return "Cohesion & Framing"
+                if token.head.pos_ in ("VERB", "AUX"):
+                    for sib in token.head.children:
+                        if sib.i > token.i and sib.dep_ in ("ccomp", "acl", "advcl") and any(
+                            gc.dep_ == "mark" and gc.lower_ == "that" for gc in sib.children
+                        ) and any(gc.dep_ in ("nsubj", "nsubjpass", "expl") for gc in sib.children):
+                            return "Cohesion & Framing"
 
         # ---------------------------------------------------------------------
         # 4. Information Packaging:
@@ -198,11 +234,17 @@ class ExtractionGrammarMixin:
         # Handles direct sentence subject or embedded clause subject (e.g. That is why [being on wheels] means...)
         for token in doc:
             if token.tag_ == "VBG" and token.dep_ in ("nsubj", "nsubjpass", "csubj"):
+                if token.i > 0 and doc[token.i - 1].pos_ in ("NOUN", "PROPN", "PRON"):
+                    continue
                 return "Information Packaging"
             if token.tag_ == "VB" and token.dep_ == "csubj":
                 return "Information Packaging"
             # Embedded gerund subject in why/that/wh-clauses where spaCy might label it advcl or pobj
             if token.tag_ == "VBG" and token.dep_ in ("advcl", "csubj") and token.head.pos_ in ("VERB", "AUX"):
+                if token.i > 0 and doc[token.i - 1].pos_ in ("NOUN", "PROPN", "PRON"):
+                    continue
+                if token.i > 0 and doc[token.i - 1].text.lower() not in (",", ";", ":", '"', "'", "why", "how", "that", "and", "but", "or"):
+                    continue
                 # Check if this VBG introduces a gerund clause following 'why' or copula
                 has_wh = any(c.dep_ == "advmod" and c.lemma_.lower() in ("why", "how", "what", "where") for c in token.children)
                 if has_wh:
@@ -267,11 +309,32 @@ class ExtractionGrammarMixin:
                 if any(c.text.lower() in ("which", "that", "who", "whom", "whose") for c in token.children):
                     return "Information Packaging"
 
+        # Causative passive: have/get + [Object] + [V-ed]
+        for token in doc:
+            if token.lemma_.lower() in ("have", "get") and token.pos_ in ("VERB", "AUX"):
+                comp_vbn = next(
+                    (
+                        c for c in token.children
+                        if c.dep_ in ("ccomp", "xcomp", "oprd")
+                        and c.tag_ in ("VBN", "VBD")
+                        and c.text.lower() != "used"
+                        and c.i > token.i + 1
+                        and any(gc.dep_ in ("nsubj", "nsubjpass", "dobj") for gc in list(c.children) + list(token.children))
+                    ),
+                    None,
+                )
+                if comp_vbn:
+                    return "Information Packaging"
+
         # Passive voice (agentless or agentive passive foregrounding patient)
         _UNACCUSATIVE_STATE_VERBS = {"go", "come", "fall", "rise", "arrive", "depart", "vanish", "disappear", "die", "remain", "stay"}
         for token in doc:
             if token.dep_ in ("nsubjpass", "auxpass"):
                 head = token.head
+                if head.text.lower() == "used" and head.i + 1 < len(doc) and doc[head.i + 1].text.lower() == "to":
+                    continue
+                if head.text.lower() == "got":
+                    continue
                 if head.pos_ in ("VERB", "AUX") and head.lemma_.lower() not in _UNACCUSATIVE_STATE_VERBS:
                     return "Information Packaging"
 
@@ -317,6 +380,22 @@ class ExtractionGrammarMixin:
                             first_tok = doc[0].lemma_.lower()
                             if first_tok in ("hardly", "scarcely", "seldom", "never", "rarely", "barely", "only", "not", "no"):
                                 return f"{doc[0].text} + [aux/be] + [Subject] + [VP]"
+            if (
+                len(doc) >= 5
+                and doc[0].text in ("Had", "Were", "Should")
+                and doc[1].dep_ in ("nsubj", "nsubjpass", "expl")
+                and not sentence.strip().endswith("?")
+                and "," in sentence_norm
+            ):
+                return f"{doc[0].text} + [Subject] + [VP], [Main Clause]"
+            if (
+                len(doc) >= 5
+                and doc[0].pos_ in ("ADJ", "ADV", "NOUN")
+                and doc[1].lower_ == "as"
+                and doc[2].pos_ in ("PRON", "NOUN", "PROPN", "DET")
+                and "," in sentence_norm
+            ):
+                return "[Adj/Adv/Noun] + as + [Subject] + [V], [Main Clause]"
             # Cleft
             _EXTRAPOSITION_NOUNS = {
                 "surprise", "wonder", "secret", "doubt", "coincidence", "accident",
@@ -345,7 +424,9 @@ class ExtractionGrammarMixin:
                     )
                     if has_relcl or has_cleft_marker:
                         return "It + [be] + [Focal Element] + that/who + [Clause]"
-            # Correlative Parallelism (with or without Fronted Negative Inversion)
+            # Correlative Parallelism (not only... but also, neither... nor)
+            if re.search(r"\bneither\b.*?\bnor\b", text_lower):
+                return "neither + [NP/VP] + nor + [NP/VP]"
             if re.search(r"\bnot\s+only\b.*?\bbut\s+(?:also\b|[a-z]+\s+also\b)", text_lower):
                 if re.search(r"(?:^|[,;—–-]\s*)not\s+only\s+(?:can|could|will|would|shall|should|may|might|must|do|does|did|have|has|had|am|is|are|was|were)\b", text_lower):
                     return "Not only + [Aux] + [Subject] + [VP], but + [Subject] + [also] + [VP]"
@@ -353,7 +434,7 @@ class ExtractionGrammarMixin:
             # Resultative so/such ... that
             if re.search(r"\bsuch\s+(?:a\s+|an\s+)?[a-z-]{3,}(?:\s+[a-z-]{3,}){0,2}\s+that\b", text_lower):
                 return "such + [NP] + that + [Result Clause]"
-            if re.search(r"\bso\s+[a-z-]{3,}(?:\s+[a-z-]{3,})?\s+that\b", text_lower):
+            if re.search(r"\bso\s+[a-z-]{2,}(?:\s+[a-z-]{2,}){0,2}\s+that\b", text_lower):
                 return "so + [Adj/Adv] + that + [Result Clause]"
 
         # 2. Logic & Stance
@@ -375,6 +456,12 @@ class ExtractionGrammarMixin:
                     else:
                         mark_word = token.text.capitalize()
                     return f"{mark_word} + [Clause], [Subject] + [VP]"
+            for token in doc:
+                if token.tag_ == "VBN" and token.pos_ in ("VERB", "AUX"):
+                    mods = [c for c in token.children if c.dep_ == "aux" and c.lower_ in ("must", "might", "may", "could", "should", "can't", "cannot")]
+                    haves = [c for c in token.children if c.dep_ == "aux" and c.lemma_.lower() == "have"]
+                    if mods and haves and mods[0].i < haves[0].i < token.i:
+                        return f"[Subject] + {mods[0].text.lower()} + have + [V-ed]"
             m_trans = re.match(r"^(however|nevertheless|nonetheless|conversely|in contrast)\b", text_lower)
             if m_trans:
                 return f"{m_trans.group(1).capitalize()}, [Subject] + [Modal/VP]"
@@ -389,16 +476,28 @@ class ExtractionGrammarMixin:
                 if token.dep_ in ("relcl", "advcl") and token.lemma_.lower() in interpretive_verbs:
                     if any(c.dep_ in ("nsubj", "nsubjpass") and c.text.lower() == "which" for c in token.children):
                         return f", which + {token.lemma_.lower()}s + that + [Proposition Clause]"
-            # Shell noun frame
-            shell_nouns = {"fact", "idea", "conclusion", "claim", "belief", "hypothesis", "notion", "argument", "evidence", "assumption"}
+            # Shell noun frame (direct or separated appositive that-clause)
+            shell_nouns = {
+                "fact", "idea", "conclusion", "claim", "belief", "hypothesis", "notion", "argument",
+                "evidence", "assumption", "report", "news", "proof", "rumour", "rumor", "possibility",
+                "hope", "fear", "thought", "view", "feeling", "suggestion", "warning", "doubt", "chance", "story",
+            }
             for token in doc:
-                if token.lemma_.lower() in shell_nouns:
+                if token.lemma_.lower() in shell_nouns and token.pos_ == "NOUN":
                     if any(
                         c.dep_ in ("acl", "appos", "ccomp")
                         and any(gc.dep_ == "mark" and gc.lower_ in ("that", "whether") for gc in c.children)
                         for c in token.children
                     ):
                         return f"The + {token.lemma_.lower()} + that/of + [Proposition Clause]"
+                    if token.head.pos_ in ("VERB", "AUX") and any(
+                        sib.i > token.i
+                        and sib.dep_ in ("ccomp", "acl", "advcl")
+                        and any(gc.dep_ == "mark" and gc.lower_ == "that" for gc in sib.children)
+                        and any(gc.dep_ in ("nsubj", "nsubjpass", "expl") for gc in sib.children)
+                        for sib in token.head.children
+                    ):
+                        return f"[Shell Noun: {token.lemma_.lower()}] + ... + that + [Clause]"
 
         # 4. Information Packaging
         if cat == "Information Packaging" or not cat:
@@ -416,10 +515,15 @@ class ExtractionGrammarMixin:
             # Non-finite Subject Nominalization (Gerund / Infinitive phrase as Subject)
             # Detects direct sentence subject or embedded predicate clause subject (e.g. That is why [being on wheels] means...)
             for token in doc:
-                is_gerund_subj = (token.tag_ == "VBG" and token.dep_ in ("nsubj", "nsubjpass", "csubj"))
+                is_gerund_subj = (
+                    token.tag_ == "VBG"
+                    and token.dep_ in ("nsubj", "nsubjpass", "csubj")
+                    and not (token.i > 0 and doc[token.i - 1].pos_ in ("NOUN", "PROPN", "PRON"))
+                )
                 is_infinitive_subj = (token.tag_ == "VB" and token.dep_ == "csubj")
                 is_embedded_gerund = (
                     token.tag_ == "VBG" and token.dep_ in ("advcl", "csubj")
+                    and (token.i == 0 or (doc[token.i - 1].pos_ not in ("NOUN", "PROPN", "PRON") and doc[token.i - 1].text.lower() in (",", ";", ":", '"', "'", "why", "how", "that", "and", "but", "or")))
                     and (
                         any(c.dep_ == "advmod" and c.lemma_.lower() in ("why", "how", "what", "where") for c in token.children)
                         or (
@@ -471,6 +575,8 @@ class ExtractionGrammarMixin:
             # Participial adjunct (strictly requiring non-subject participle, comma boundary when post-positioned, verbal dependents, and actual main subject)
             for token in doc:
                 if token.dep_ == "advcl" and token.tag_ in ("VBG", "VBN"):
+                    if token.tag_ == "VBG" and token.head and token.head.lemma_.lower() == "be":
+                        continue
                     if token.i > token.head.i and not any(t.text == "," for t in doc[token.head.i : token.i]):
                         continue
                     if token.i + 1 < len(doc) and doc[token.i + 1].pos_ in ("NOUN", "PROPN") and doc[token.i + 1].dep_ in ("dobj", "pobj", "nsubj", "attr"):
@@ -506,15 +612,29 @@ class ExtractionGrammarMixin:
             if re.search(r",\s*which\s+[a-z]+", text_lower):
                 return "[Subject] + [VP], which + [VP]"
 
-            # Passive voice
+            # Causative passive: have/get + [Object] + [V-ed]
             for token in doc:
-                if token.dep_ in ("nsubjpass", "auxpass") and token.head.lemma_.lower() not in {
+                if token.lemma_.lower() in ("have", "get") and token.pos_ in ("VERB", "AUX"):
+                    if any(
+                        c.dep_ in ("ccomp", "xcomp", "oprd")
+                        and c.tag_ in ("VBN", "VBD")
+                        and c.text.lower() != "used"
+                        and c.i > token.i + 1
+                        and any(gc.dep_ in ("nsubj", "nsubjpass", "dobj") for gc in list(c.children) + list(token.children))
+                        for c in token.children
+                    ):
+                        return f"[Subject] + {token.lemma_.lower()} + [Object] + [V-ed]"
+        # Passive voice
+            for token in doc:
+                if token.dep_ in ("nsubjpass", "auxpass") and token.head.text.lower() != "got" and not (
+                    token.head.text.lower() == "used" and token.head.i + 1 < len(doc) and doc[token.head.i + 1].text.lower() == "to"
+                ) and token.head.lemma_.lower() not in {
             "go", "come", "fall", "rise", "arrive", "depart", "vanish", "disappear", "die", "remain", "stay",
             "finish", "done", "tired", "worried", "interested", "bored", "excited", "married", "engaged",
             "lost", "prepared", "convinced", "pleased", "satisfied", "embarrassed", "confused", "scared",
             "shocked", "surprised", "dressed", "located", "situated", "based", "involved", "related",
             "connected", "accustomed", "opposed", "dedicated", "devoted", "committed", "crowded", "filled",
-            "covered", "equipped"
+            "covered", "equipped", "used"
         }:
                     return "[Subject] + [be/modal be] + [V-ed]"
 
@@ -571,6 +691,19 @@ class ExtractionGrammarMixin:
                             "quote": sent_clean,
                             "category": cat,
                             "pattern_formula": formula,
+                        })
+                if (
+                    re.search(r"\b(?:so\s+[a-z-]{2,}(?:\s+[a-z-]{2,}){0,2}\s+that|neither\b.*?\bnor)\b", sent_norm, re.I)
+                    or (len(doc) >= 5 and doc[0].text in ("Had", "Were", "Should") and doc[1].dep_ in ("nsubj", "nsubjpass", "expl") and not sent_clean.endswith("?") and "," in sent_norm)
+                    or (len(doc) >= 5 and doc[0].pos_ in ("ADJ", "ADV", "NOUN") and doc[1].lower_ == "as" and doc[2].pos_ in ("PRON", "NOUN", "PROPN", "DET") and "," in sent_norm)
+                ):
+                    r_form = cls.generate_cobuild_formula(sent_clean, category="Rhetoric & Emphasis")
+                    if r_form and not r_form.startswith("[Subject] + [VP] + [Clause]") and "[" in r_form:
+                        raw_skeletons.append({
+                            "sid": sid,
+                            "quote": sent_clean,
+                            "category": "Rhetoric & Emphasis",
+                            "pattern_formula": r_form,
                         })
             else:
                 cat = cls.classify_grammar_dependency(sent_clean)
@@ -955,7 +1088,22 @@ class ExtractionGrammarMixin:
         if "not + [prepp/np], but" in f_lower or re.search(r",\s*not\b.*?\bbut\b", q_lower) or ("not + [" in f_lower and "but +" in f_lower):
             return _resolve_profile("antithesis_parallelism")
 
-        # 3a. Causative bare infinitive: make/have/let + Object + [Bare Infinitive]
+        # 3a. Causative passive (have/get + Object + V-ed) & Causative bare infinitive
+        if re.search(r"\b(?:have|get)\s*\+\s*\[object\]\s*\+\s*\[v-ed\]", f_lower):
+            prof_cp = dict(_resolve_profile("causative_bare_infinitive"))
+            prof_cp["name"] = "Causative Passive Construction (have/get + Object + V-ed)"
+            return prof_cp
+        if re.search(r"\b(?:must|might|may|could|can't|cannot|should)\s*\+\s*have\s*\+\s*\[v-ed\]", f_lower):
+            prof_mp = dict(_resolve_profile("epistemic_stance_hedging"))
+            prof_mp["name"] = "Modal Perfect Deduction (must/may/might + have + V-ed)"
+            return prof_mp
+        if (
+            re.search(r"^(?:had|were|should)\s*\+\s*\[subject\]", f_lower)
+            or "[adj/adv/noun] + as + [subject]" in f_lower
+        ):
+            prof_inv = dict(_resolve_profile("negative_inversion"))
+            prof_inv["name"] = "Inverted Conditional / Concessive Clause"
+            return prof_inv
         if "bare infinitive" in f_lower:
             return _resolve_profile("causative_bare_infinitive")
 
@@ -999,7 +1147,10 @@ class ExtractionGrammarMixin:
             return _resolve_profile("relative_clause_elaborative")
 
         # 7. Restrictive & Human Relative Clauses: [NP] + which/that/who + [VP] or Prep + which/whom
-        if any(p in f_lower for p in ("[np] + which", "[np] + that", "[np] + who", "[np] + whom", "[np] + whose", "[np] + [prep] + which", "[np] + [prep] + whom")):
+        if (
+            any(p in f_lower for p in ("[np] + which", "[np] + that", "[np] + who", "[np] + whom", "[np] + whose", "[np] + [prep] + which", "[np] + [prep] + whom"))
+            or re.search(r"\[np\]\s*\+\s*(?:\[prep\]|[a-z]{2,8})\s*\+\s*(?:which|whom|whose)\b", f_lower)
+        ):
             return _resolve_profile("relative_clause_restrictive")
 
         # 8. Proportional Comparative & Equative Comparative (as ... as)
