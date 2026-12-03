@@ -345,3 +345,48 @@ def test_reading_topic_extends_adj_chunks_and_strips_leading_any():
     stems = [bp.question_stem_prompt for bp in bps]
     assert not any("the continental in" in s.lower() for s in stems), stems
     assert not any("regarding any " in s.lower() or "mentioning any " in s.lower() for s in stems), stems
+
+
+def test_irregular_plural_pence_no_singular_determiner_or_double_plural():
+    ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+        "... close a ____", "pence", "noun"
+    )
+    assert ok is False
+    assert any("singular determiner before plural noun" in r for r in reasons)
+
+    sks = LinguisticEngine.build_precomputed_target_skeletons(
+        [{"word": "pence", "part_of_speech": "noun", "definition": "[British English] a plural of penny"}],
+        target_count=1,
+        passage_level="A2",
+    )
+    assert len(sks) == 1
+    sk = sks[0]
+    assert sk["target_word"] == "pence"
+    assert sk.get("cloze_slot_frame") == "... close at [number] ____"
+    if sk.get("cloze_slot_frame"):
+        ok_sk, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+            sk["cloze_slot_frame"], sk["target_word"], "noun"
+        )
+        assert ok_sk is True
+    assert "dollar" not in (sk.get("prescribed_options") or [])
+
+
+def test_currency_unit_detection_and_quiz_exclusion():
+    for w in ("pence", "dollar", "euro", "cent", "shilling", "franc"):
+        assert LinguisticEngine.is_currency_unit_word(w) is True, w
+    assert LinguisticEngine.is_currency_unit_word(
+        "pound", definition="the standard unit of money in the UK"
+    ) is True
+    assert LinguisticEngine.is_currency_unit_word("pound") is False
+    for w in ("coin", "pay", "price", "sum", "salary", "profit", "money"):
+        assert LinguisticEngine.is_currency_unit_word(w) is False, w
+
+    batch = [
+        {"word": "pence", "part_of_speech": "noun", "definition": "[British English] a plural of penny"},
+        {"word": "thrifty", "part_of_speech": "adj", "definition": "careful to spend money wisely"},
+        {"word": "sum", "part_of_speech": "noun", "definition": "an amount of money"},
+    ]
+    sks = LinguisticEngine.build_precomputed_target_skeletons(batch, target_count=3, passage_level="A2")
+    targets = [sk["target_word"] for sk in sks]
+    assert "pence" not in targets
+    assert "thrifty" in targets and "sum" in targets

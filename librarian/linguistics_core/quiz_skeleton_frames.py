@@ -1003,8 +1003,45 @@ class QuizSkeletonFramesMixin:
                     cloze_slot_frame = f"... ____ {resolved_obj_anim}"
             elif canonical_pos == "noun":
                 if anchor and anchor_type == "verb":
-                    det_fb = "" if (is_pure_uncountable_target or is_plural_noun) else ("a(n) " if has_mixed_vc_initials else "a ")
-                    cloze_slot_frame = f"... {anchor} {det_fb}____"
+                    _coll_prep = ""
+                    _coll_has_num = False
+                    _anc_low = anchor.strip().lower()
+                    _v_forms = {_anc_low} | set(cls.inflected_forms(_anc_low))
+                    _v_alt = "|".join(re.escape(f) for f in sorted(_v_forms, key=len, reverse=True))
+                    for _vc in ((target_entry or {}).get("collocations") or {}).get("verbs") or []:
+                        if isinstance(_vc, dict) and str(_vc.get("collocation") or "").strip().lower() == _anc_low:
+                            _vc_ex = str(_vc.get("example") or "").strip()
+                            _m_vp_num = re.search(
+                                rf"\b(?:{_v_alt})\s+(at|to|in|on|by|for|from|with|into|of)\s+(?:\d+(?:[.,]\d+)?%?|a\s+rate\s+of)\b",
+                                _vc_ex,
+                                re.IGNORECASE,
+                            )
+                            if _m_vp_num:
+                                _coll_prep = _m_vp_num.group(1).lower()
+                                _coll_has_num = True
+                                break
+                            _m_vp = re.search(
+                                rf"\b(?:{_v_alt})\s+(at|to|in|on|by|for|from|with|into|of)\b",
+                                _vc_ex,
+                                re.IGNORECASE,
+                            )
+                            if _m_vp:
+                                _coll_prep = _m_vp.group(1).lower()
+                                break
+                    _SCALAR_CHANGE_VERBS = {
+                        "close", "open", "trade", "increase", "decrease", "rise", "fall",
+                        "drop", "grow", "decline", "reduce", "jump", "soar", "plunge", "climb", "dip",
+                    }
+                    if _coll_prep and _coll_has_num:
+                        cloze_slot_frame = f"... {anchor} {_coll_prep} [number] ____"
+                    elif _coll_prep and _anc_low in _SCALAR_CHANGE_VERBS and _coll_prep in ("at", "by", "to", "from"):
+                        cloze_slot_frame = None
+                        anchor_downgrade = "sense_recognition"
+                    elif _coll_prep:
+                        cloze_slot_frame = f"... {anchor} {_coll_prep} ____"
+                    else:
+                        det_fb = "" if (is_pure_uncountable_target or is_plural_noun) else ("a(n) " if has_mixed_vc_initials else "a ")
+                        cloze_slot_frame = f"... {anchor} {det_fb}____"
                 elif anchor and anchor_type == "adj":
                     det_fb = "" if (is_pure_uncountable_target or is_plural_noun) else ("a(n) " if has_mixed_vc_initials else "a ")
                     cloze_slot_frame = f"... {det_fb}{anchor} ____"

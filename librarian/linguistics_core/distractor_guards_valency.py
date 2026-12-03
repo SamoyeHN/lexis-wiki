@@ -73,6 +73,27 @@ class DistractorGuardsValencyMixin:
         return _cached_is_stative_participle(cls, wf_low, lem_low, bool(cls.get_ldoce_entry("the")))
 
     @classmethod
+    def is_currency_unit_word(cls, word: str, definition: Optional[str] = None) -> bool:
+        """
+        Determines whether `word` (in its primary WordNet noun sense or locked definition)
+        is a currency/monetary unit (`pence`, `dollar`, `euro`, `pound [monetary unit]`)
+        so vocabulary quizzes can exclude pure currency units while keeping them in extraction.
+        """
+        w_low = (word or "").strip().lower()
+        if not w_low or " " in w_low:
+            return False
+        if _cached_is_currency_unit_wn(cls, w_low):
+            return True
+        if definition:
+            d_low = str(definition).lower()
+            if re.search(
+                r"\b(?:unit of money|monetary unit|plural of penny|standard unit of money|unit of currency)\b",
+                d_low,
+            ):
+                return True
+        return False
+
+    @classmethod
     def is_attested_pedlex_pos(cls, word: str, pos: str) -> bool:
         """
         Verifies that `word` has an attested `pos` ('verb'|'noun'|'adj'|'adv') entry in PedLex
@@ -1216,6 +1237,20 @@ def _cached_is_attested_pedlex_pos(cls: Any, w_low: str, p_low: str, pedlex_on: 
     if p_low in ("v", "verb"):
         return False
     return not has_any_entry
+
+
+@functools.lru_cache(maxsize=2048)
+def _cached_is_currency_unit_wn(cls: Any, w_low: str) -> bool:
+    wn = cls.get_wordnet()
+    if not wn:
+        return False
+    syns = wn.synsets(w_low, pos="n")
+    if not syns:
+        return False
+    for h in syns[0].closure("hypernym"):
+        if set(h.lemmas()) & {"monetary unit", "fractional monetary unit"}:
+            return True
+    return False
 
 
 __all__ = ["DistractorGuardsValencyMixin"]

@@ -415,7 +415,7 @@ class QuizSkeletonDistractorsMixin:
         plural_target = w_lower
         is_pedlex_plural = False
         if canonical_pos == "noun":
-            is_spacy_plural = cls._is_genuine_plural_noun(w_lower)
+            is_spacy_plural = cls._is_genuine_plural_noun(w_lower) or cls.is_morphological_plural_noun(w_lower)
             plural_tantum = {"goods", "customs", "clothes", "belongings", "surroundings", "fireworks", "premises", "congratulations"}
             locked_noun_gram = str((locked_sense or {}).get("grammar") or "").lower()
             is_pedlex_plural = bool(
@@ -461,7 +461,9 @@ class QuizSkeletonDistractorsMixin:
 
             if is_spacy_plural or is_pedlex_plural or w_lower in plural_tantum or quote_plural:
                 is_plural_noun = True
-                if (is_spacy_plural or is_pedlex_plural or w_lower in plural_tantum) and w_lower.endswith("s"):
+                if (is_spacy_plural or is_pedlex_plural or w_lower in plural_tantum) and (
+                    w_lower.endswith("s") or cls.is_morphological_plural_noun(w_lower)
+                ):
                     plural_target = w_lower
                 else:
                     plural_target = cls.pluralize_noun(w_lower)

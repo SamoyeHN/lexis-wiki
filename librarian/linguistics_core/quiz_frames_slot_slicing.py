@@ -241,6 +241,9 @@ class QuizFramesSlotSlicingMixin:
             reasons.append("verb target directly after determiner")
         if pos == "noun" and re.match(r"^(?:\.\.\.\s*)?to\s+_{2,}\b", f_low):
             reasons.append("noun target directly after bare 'to'")
+        if pos == "noun" and " " not in tw and cls.is_morphological_plural_noun(tw):
+            if re.search(r"\b(?:a|an|a\(n\)|each|every|another|one)\s+_{2,}\b", f_low):
+                reasons.append("singular determiner before plural noun")
         if pos != "phrase" and " " not in tw:
             ctx_words = re.findall(r"[a-z]+", re.sub(r"_{2,}", " ", f_low))
             if not ctx_words:
