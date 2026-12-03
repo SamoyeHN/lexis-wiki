@@ -23,7 +23,7 @@ from ..schemas import (
     VocabularyExtraction, GrammarExtraction, SummaryExtraction,
     VocabularyItem, GrammarItem,
     VocabularyQuiz, ReadingQuiz, TranslationQuiz, ListeningQuiz,
-    RoutingResult, MindMapExtraction,
+    MindMapExtraction,
     validate_and_map
 )
 
@@ -1337,32 +1337,3 @@ class SyllabusAndMarkdownMixin:
         if "const mindmapData =" in html:
             return re.sub(r'const mindmapData = .*?;', lambda _: f'const mindmapData = {json_data};', html, flags=re.DOTALL)
         return html.replace("</body>", f"<script>const mindmapData = {json_data};</script></body>")
-
-    def _get_wiki_inventory(self):
-        """Scans the wiki and raw directories recursively."""
-        inventory = []
-        wiki_dir = self.config.wiki_content_path
-        if wiki_dir.exists():
-            for f in wiki_dir.rglob("*.md"):
-                if f.is_file():
-                    if "_vocabulary" in f.name:
-                        inventory.append({"name": f.stem, "type": "wiki_vocabulary", "path": f})
-                    elif "_grammar" in f.name:
-                        inventory.append({"name": f.stem, "type": "wiki_grammar", "path": f})
-                    elif "_summary" in f.name:
-                        inventory.append({"name": f.stem, "type": "wiki_summaries", "path": f})
-                    else:
-                        inventory.append({"name": f.stem, "type": "wiki_concepts", "path": f})
-        
-        # Add unit-specific sources to inventory as raw_source
-        if wiki_dir.exists():
-            for f in wiki_dir.rglob("sources/*.*"):
-                if f.is_file() and f.suffix in [".md", ".txt"]:
-                    try:
-                        rel_name = str(f.relative_to(wiki_dir)).replace("\\", "/")
-                        stem = f.stem
-                        inventory.append({"name": rel_name, "type": "raw_source", "path": f})
-                        inventory.append({"name": stem, "type": "raw_source", "path": f})
-                    except ValueError:
-                        pass
-        return inventory

@@ -586,10 +586,6 @@ class ListeningQuiz:
     questions: List[ListeningQuizQuestion] = dataclasses.field(default_factory=list, metadata={"maxItems": "{count}"})
 
 @dataclasses.dataclass
-class RoutingResult:
-    selected_files: List[str] = dataclasses.field(default_factory=list)
-
-@dataclasses.dataclass
 class VideoQuizQuestion:
     design_audit: str = dataclasses.field(default="", metadata={"exclude_from_schema": True})
     question: str = dataclasses.field(default="", metadata={"minLength": 1})

@@ -8,9 +8,8 @@ import * as state from './state.js';
 import * as utils from './utils.js';
 import * as glossary from './glossary.js';
 import * as hero_board from './hero_board.js';
-import * as graph from './graph.js';
 
-export { api, state, utils, glossary, hero_board, graph };
+export { api, state, utils, glossary, hero_board };
 
 // Expose modules namespace on window for developer console and debugging
 if (typeof window !== 'undefined') {
@@ -19,7 +18,6 @@ if (typeof window !== 'undefined') {
         state,
         utils,
         glossary,
-        hero_board,
-        graph
+        hero_board
     };
 }

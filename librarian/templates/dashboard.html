@@ -87,128 +87,55 @@
         
         <!-- SECTION 1: LIBRARY VIEW (Default homepage) -->
         <section id="view-library" class="fade-in">
-            <!-- Header Filter & Sort Ribbon -->
-            <div class="d-flex align-items-center justify-content-between gap-3 mb-4 p-3 rounded-3" style="background: var(--card-bg); border: 1px solid var(--card-border);">
-                <!-- Left: Filter Toggles -->
-                <div class="d-flex align-items-center gap-1.5 p-1 rounded-pill" style="height: 38px; background: var(--input-bg); border: 1px solid var(--card-border);">
-                    <button class="filter-ribbon-btn active" id="filter-all" onclick="setLibraryFilter('all')">All</button>
-                    <button class="filter-ribbon-btn" id="filter-compiled" onclick="setLibraryFilter('compiled')">Compiled</button>
-                    <button class="filter-ribbon-btn" id="filter-raw" onclick="setLibraryFilter('raw')">Raw only</button>
-                </div>
-                
-                <!-- Middle: Search Input -->
-                <div class="position-relative d-flex align-items-center flex-grow-1 mx-2" style="max-width: 380px;">
-                    <i class="bi bi-search position-absolute text-muted" style="left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; font-size: 0.82rem; z-index: 2;"></i>
-                    <input type="text" id="library-search-input" class="form-control form-control-sm rounded-pill" placeholder="Search units, titles, CEFR (e.g. B2)... [/]" style="background: var(--input-bg); border-color: var(--card-border); font-size: 0.78rem; height: 32px; color: var(--on-surface); padding-left: 36px !important; padding-right: 32px !important;" oninput="onLibrarySearchInput(this.value)" onkeydown="onLibrarySearchKeydown(event)">
-                    <button type="button" id="library-search-clear" class="btn btn-link btn-sm position-absolute text-muted p-0 d-none" style="right: 10px; top: 50%; transform: translateY(-50%); text-decoration: none; z-index: 2;" onclick="clearLibrarySearch()" title="Clear search"><i class="bi bi-x-circle-fill" style="font-size: 0.82rem;"></i></button>
-                </div>
-
-                <!-- Right: Sort and View Toggles -->
-                <div class="d-flex align-items-center gap-3">
-                    <!-- Sorting Dropdown -->
-                    <div class="d-flex align-items-center gap-2">
-                        <span class="text-muted small" style="font-size: 0.78rem;">Sort:</span>
-                        <select class="form-select form-select-sm border border-secondary rounded-pill py-1 px-3" id="library-sort" onchange="onLibrarySort()" style="background: var(--input-bg); font-size: 0.78rem; height: 32px; width: 130px; line-height: 1;">
-                            <option value="recent">Most recent</option>
-                            <option value="name">Alphabetical</option>
-                            <option value="size">Size</option>
-                        </select>
-                    </div>
-                    <div class="d-flex border border-secondary rounded-pill p-0.5" style="background: var(--input-bg); height: 32px; align-items: center; gap: 1px;">
-                        <button class="btn btn-sm text-info rounded-pill border-0 d-inline-flex align-items-center justify-content-center" id="view-mode-grid" onclick="setViewMode('grid')" style="font-size: 0.8rem; background: transparent; width: 28px; height: 28px; padding: 0;"><i class="bi bi-grid-fill"></i></button>
-                        <button class="btn btn-sm text-muted rounded-pill border-0 d-inline-flex align-items-center justify-content-center" id="view-mode-list" onclick="setViewMode('list')" style="font-size: 0.8rem; background: transparent; width: 28px; height: 28px; padding: 0;"><i class="bi bi-list"></i></button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Wide Bento Library Grid -->
-            <div class="row g-4 mb-4">
+            <!-- Unified Wide Bento Library Grid -->
+            <div class="row g-4 mb-0">
                 <div class="col-12">
-                    <div class="bento-card d-flex flex-column">
-                        <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+                    <div class="bento-card library-shell-card d-flex flex-column">
+                        <!-- Row 1: Title + Search + Status Filter -->
+                        <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-3">
                             <div class="d-flex align-items-center gap-2">
                                 <h5 class="fw-bold mb-0">Unit Library</h5>
                                 <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle px-2 py-0.5 rounded-pill" id="stat-raw-files-count" style="font-size: 0.65rem;">0 files</span>
                             </div>
-                            <!-- Series & Book Filter Pills Ribbon -->
+
+                            <!-- Search Input -->
+                            <div class="position-relative d-flex align-items-center flex-grow-1 mx-md-2" style="max-width: 380px; min-width: 220px;">
+                                <i class="bi bi-search position-absolute text-muted" style="left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; font-size: 0.82rem; z-index: 2;"></i>
+                                <input type="text" id="library-search-input" class="form-control form-control-sm rounded-pill" placeholder="Search units, titles, CEFR (e.g. B2)... [/]" style="background: var(--input-bg); border-color: var(--card-border); font-size: 0.78rem; height: 32px; color: var(--on-surface); padding-left: 36px !important; padding-right: 32px !important;" oninput="onLibrarySearchInput(this.value)" onkeydown="onLibrarySearchKeydown(event)">
+                                <button type="button" id="library-search-clear" class="btn btn-link btn-sm position-absolute text-muted p-0 d-none" style="right: 10px; top: 50%; transform: translateY(-50%); text-decoration: none; z-index: 2;" onclick="clearLibrarySearch()" title="Clear search"><i class="bi bi-x-circle-fill" style="font-size: 0.82rem;"></i></button>
+                            </div>
+
+                            <!-- Filter Toggles -->
+                            <div class="d-flex align-items-center gap-1.5 p-1 rounded-pill" style="height: 36px; background: var(--input-bg); border: 1px solid var(--card-border);">
+                                <button class="filter-ribbon-btn active" id="filter-all" onclick="setLibraryFilter('all')">All</button>
+                                <button class="filter-ribbon-btn" id="filter-compiled" onclick="setLibraryFilter('compiled')">Compiled</button>
+                                <button class="filter-ribbon-btn" id="filter-raw" onclick="setLibraryFilter('raw')">Raw only</button>
+                            </div>
+                        </div>
+
+                        <!-- Row 2: Series & Book Filter Pills + Sort & View Toggles -->
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 pb-3 mb-3 border-bottom" style="border-color: var(--card-border) !important;">
                             <div class="d-flex align-items-center gap-2 flex-wrap" id="series-pills-bar"></div>
+
+                            <div class="d-flex align-items-center gap-2 ms-auto flex-shrink-0">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="text-muted small" style="font-size: 0.78rem;">Sort:</span>
+                                    <select class="form-select form-select-sm border border-secondary rounded-pill py-1 px-3" id="library-sort" onchange="onLibrarySort()" style="background: var(--input-bg); font-size: 0.78rem; height: 32px; width: 138px; line-height: 1;">
+                                        <option value="unit_order" selected>Unit Order</option>
+                                        <option value="recent">Most recent</option>
+                                        <option value="cefr">CEFR Level</option>
+                                        <option value="name">Alphabetical</option>
+                                    </select>
+                                </div>
+                                <div class="d-flex border border-secondary rounded-pill p-0.5" style="background: var(--input-bg); height: 32px; align-items: center; gap: 1px;">
+                                    <button class="btn btn-sm text-info rounded-pill border-0 d-inline-flex align-items-center justify-content-center" id="view-mode-grid" onclick="setViewMode('grid')" style="font-size: 0.8rem; background: transparent; width: 28px; height: 28px; padding: 0;"><i class="bi bi-grid-fill"></i></button>
+                                    <button class="btn btn-sm text-muted rounded-pill border-0 d-inline-flex align-items-center justify-content-center" id="view-mode-list" onclick="setViewMode('list')" style="font-size: 0.8rem; background: transparent; width: 28px; height: 28px; padding: 0;"><i class="bi bi-list"></i></button>
+                                </div>
+                            </div>
                         </div>
-                        
-                        <div class="row g-3 overflow-y-auto pe-1" style="max-height: 600px;" id="document-library-grid">
+
+                        <div class="row g-3 overflow-y-auto pe-1 flex-grow-1" style="min-height: 0; align-content: flex-start;" id="document-library-grid">
                             <div class="text-center py-5 text-muted">Loading unit library...</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Interlinking Graph Section (Collapsible Galaxy Map) -->
-            <div class="row">
-                <div class="col-12">
-                    <div class="bento-card position-relative">
-                        <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
-                            <div class="d-flex align-items-center gap-2">
-                                <h5 class="fw-bold mb-0"><i class="bi bi-stars text-info me-2"></i>Interactive Linguistic Galaxy Map</h5>
-                                <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill font-monospace" style="font-size: 0.65rem;">GALAXY HUD v2</span>
-                            </div>
-                            
-                            <!-- Interactive Galaxy Filter HUD Ribbon & Actions -->
-                            <div class="d-flex align-items-center gap-2 flex-wrap">
-                                <!-- Group Filter Ribbon -->
-                                <div class="d-flex align-items-center gap-1 p-1 rounded-pill" style="background: var(--input-bg); border: 1px solid var(--card-border); font-size: 0.72rem;">
-                                    <button class="filter-ribbon-btn active" id="graph-filter-all" onclick="setGraphCategoryFilter('all')">All</button>
-                                    <button class="filter-ribbon-btn" id="graph-filter-source" onclick="setGraphCategoryFilter('source')"><i class="bi bi-circle-fill text-warning me-1" style="font-size: 0.5rem;"></i>Sources</button>
-                                    <button class="filter-ribbon-btn" id="graph-filter-vocabulary" onclick="setGraphCategoryFilter('vocabulary')"><i class="bi bi-circle-fill text-info me-1" style="font-size: 0.5rem;"></i>Vocab</button>
-                                    <button class="filter-ribbon-btn" id="graph-filter-grammar" onclick="setGraphCategoryFilter('grammar')"><i class="bi bi-circle-fill text-danger me-1" style="font-size: 0.5rem;"></i>Grammar</button>
-                                    <button class="filter-ribbon-btn" id="graph-filter-concepts" onclick="setGraphCategoryFilter('concepts')"><i class="bi bi-circle-fill text-purple me-1" style="font-size: 0.5rem;"></i>Concepts</button>
-                                </div>
-                                
-                                <div class="d-flex gap-1.5">
-                                    <button class="btn btn-sm btn-outline-secondary py-1 px-2.5" onclick="exportGraphImage()" title="Export Galaxy Image"><i class="bi bi-camera me-1"></i> Export</button>
-                                    <button class="btn btn-sm btn-outline-secondary py-1 px-2.5" onclick="refreshGraph()" title="Re-simulate Force Layout"><i class="bi bi-arrow-clockwise me-1"></i> Re-layout</button>
-                                    <button class="btn btn-sm btn-outline-secondary py-1 px-2.5" data-bs-toggle="collapse" data-bs-target="#graphCollapse"><i class="bi bi-arrows-expand"></i></button>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div class="collapse show" id="graphCollapse">
-                            <div class="graph-container position-relative" style="height: 480px;">
-                                <!-- Floating Glassmorphic Galaxy Legend -->
-                                <div class="position-absolute top-0 start-0 m-3 p-2.5 rounded-3 border d-flex flex-column gap-1.5 shadow-sm" style="background: var(--surface-glass); border-color: var(--card-border); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); z-index: 5; font-size: 0.72rem; min-width: 150px; pointer-events: auto;">
-                                    <div class="fw-bold mb-1 text-on-surface d-flex align-items-center justify-content-between" style="font-size: 0.75rem;">
-                                        <span><i class="bi bi-compass-fill text-info me-1"></i>Galaxy Legend</span>
-                                        <span class="badge bg-secondary-subtle text-secondary font-monospace" style="font-size: 0.58rem;" id="galaxy-node-count-badge">0 nodes</span>
-                                    </div>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="rounded-circle shadow-sm" style="width: 10px; height: 10px; background: #fbbf24; box-shadow: 0 0 6px #fbbf24; display: inline-block;"></span>
-                                        <span class="text-on-surface-variant fw-medium">Source Star</span>
-                                    </div>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="rounded-circle shadow-sm" style="width: 8px; height: 8px; background: #38bdf8; box-shadow: 0 0 6px #38bdf8; display: inline-block;"></span>
-                                        <span class="text-on-surface-variant">Vocabulary</span>
-                                    </div>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="rounded-circle shadow-sm" style="width: 8px; height: 8px; background: #ec4899; box-shadow: 0 0 6px #ec4899; display: inline-block;"></span>
-                                        <span class="text-on-surface-variant">Grammar</span>
-                                    </div>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="rounded-circle shadow-sm" style="width: 8px; height: 8px; background: #34d399; box-shadow: 0 0 6px #34d399; display: inline-block;"></span>
-                                        <span class="text-on-surface-variant">Summaries</span>
-                                    </div>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="rounded-circle shadow-sm" style="width: 8px; height: 8px; background: #a855f7; box-shadow: 0 0 6px #a855f7; display: inline-block;"></span>
-                                        <span class="text-on-surface-variant">Concepts</span>
-                                    </div>
-                                </div>
-
-                                <canvas id="wiki-canvas"></canvas>
-
-                                <!-- Bottom Zoom and Control Cluster -->
-                                <div class="position-absolute bottom-0 end-0 m-3 d-flex gap-1 p-1 rounded-3 border" style="background: var(--surface-glass); border-color: var(--card-border); backdrop-filter: blur(10px); z-index: 5;">
-                                    <button class="btn btn-sm btn-outline-primary border-0 py-1 px-2" onclick="zoomIn()" title="Zoom In"><i class="bi bi-plus-lg"></i></button>
-                                    <button class="btn btn-sm btn-outline-primary border-0 py-1 px-2" onclick="zoomOut()" title="Zoom Out"><i class="bi bi-dash-lg"></i></button>
-                                    <button class="btn btn-sm btn-outline-primary border-0 py-1 px-2" onclick="zoomReset()" title="Fit View"><i class="bi bi-house"></i></button>
-                                </div>
-                            </div>
                         </div>
                     </div>
                 </div>
@@ -416,10 +343,9 @@
 
                             <!-- Raw Source Viewport -->
                             <div class="workspace-subtab-content" id="subtab-raw">
-                                <!-- Option A Source Document Switcher -->
-                                <div id="workspace-source-switcher" class="d-none mb-3 p-2 rounded-3 d-flex flex-wrap align-items-center gap-2" style="background: rgba(255,255,255,0.02); border: 1px solid var(--card-border);">
-                                    <span class="text-secondary fw-semibold small me-1" style="font-size: 0.72rem;"><i class="bi bi-layers me-1 text-info"></i>Source Document:</span>
-                                    <div id="workspace-source-pills" class="d-flex flex-wrap align-items-center gap-1.5"></div>
+                                <div id="workspace-active-source-bar" class="d-none mb-2 px-3 py-1.5 rounded-3 d-flex align-items-center justify-content-between gap-2" style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); font-size: 0.74rem;">
+                                    <span class="text-on-surface-variant text-truncate"><i class="bi bi-file-earmark-text text-warning me-1.5"></i><span id="workspace-active-source-label"></span></span>
+                                    <button type="button" class="btn btn-link btn-sm p-0 text-info text-decoration-none flex-shrink-0" style="font-size: 0.72rem;" onclick="resetToPrimarySourceDoc()"><i class="bi bi-arrow-return-left me-1"></i>Primary Text</button>
                                 </div>
                                 <div class="p-4 rounded-3 font-monospace text-on-surface shadow-sm" id="workspace-raw-file-content" style="white-space: pre-wrap;">
                                     Loading source text...
@@ -914,60 +840,6 @@
 </div>
 
 
-<!-- SECTION 4: LEXIS ASK FLOATING ASSISTANT (RAG DRAWER) -->
-<div id="lexis-ask-container" style="position: fixed; bottom: 20px; right: 20px; z-index: 1100;">
-    <!-- Collapsed state -->
-    <button id="lexis-ask-collapsed" class="btn d-flex align-items-center gap-2 px-3.5 py-2.5 border-0 shadow-lg" 
-            style="background: var(--surface-glass); backdrop-filter: blur(12px); border-radius: 50px; color: var(--on-surface); font-weight: 600; border: 1px solid var(--card-border) !important; cursor: pointer;"
-            onclick="toggleLexisAsk(true)">
-        <span style="position: relative; display: inline-flex; align-items: center;">
-            🧠
-            <span id="lexis-ask-status-dot" class="pulsing-dot" style="position: absolute; bottom: -2px; right: -2px; width: 8px; height: 8px; background-color: #10b981; border-radius: 50%; box-shadow: 0 0 8px #10b981;"></span>
-        </span>
-        <span>Lexis Ask</span>
-    </button>
-
-    <!-- Expanded Chat Log panel drawer -->
-    <div id="lexis-ask-expanded" class="bento-card p-0 d-none shadow-lg" 
-         style="position: absolute; bottom: 0; right: 0; width: 380px; height: 500px; display: flex; flex-direction: column; background: var(--surface-glass); backdrop-filter: blur(16px); border: 1px solid var(--card-border) !important; border-radius: var(--radius-lg); overflow: hidden; transform-origin: bottom right; box-shadow: 0 12px 40px rgba(0,0,0,0.45);">
-        
-        <!-- Header -->
-        <div class="p-3 d-flex justify-content-between align-items-center" style="border-bottom: 1px solid var(--card-border); background: rgba(255,255,255,0.02); height: 60px;">
-            <div class="d-flex align-items-center gap-2">
-                <span class="fs-5">🧠</span>
-                <div>
-                    <h6 class="fw-bold mb-0" style="font-size: 0.95rem;">RAG Assistant</h6>
-                    <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle px-2 py-0.5 rounded-pill" id="lexis-ask-stats-badge" style="font-size: 0.65rem; opacity: 0.85;"><i class="bi bi-search me-1"></i>Searching...</span>
-                </div>
-            </div>
-            <button class="btn-close" style="font-size: 0.75rem; opacity: 0.75;" onclick="toggleLexisAsk(false); event.stopPropagation();"></button>
-        </div>
-
-        <!-- Chat messages area -->
-        <div class="flex-grow-1 p-3 overflow-y-auto d-flex flex-column gap-3" id="lexis-ask-chat-log" style="font-size: 0.85rem; scroll-behavior: smooth; background: rgba(0,0,0,0.05);">
-            <div class="p-3 rounded" style="background: rgba(255,255,255,0.03); border: 1px solid var(--card-border); color: var(--on-surface-variant);">
-                <p class="mb-2 fw-semibold" style="color: var(--on-surface);">Welcome to Lexis Ask! 👋</p>
-                <p class="mb-0 small" style="line-height: 1.45;">I am your pedagogical RAG assistant. Ask me anything about definitions, grammatical patterns, summaries, or links.</p>
-            </div>
-        </div>
-
-        <!-- Chat Input Form -->
-        <div class="p-3" style="border-top: 1px solid var(--card-border); background: rgba(255,255,255,0.01);">
-            <form id="lexis-ask-form" onsubmit="submitLexisAsk(event)" class="d-flex gap-2 mb-0">
-                <input type="text" id="lexis-ask-input" class="form-control form-control-sm border-0 py-2 px-3" 
-                       style="background: var(--input-bg); border: 1px solid var(--input-border) !important; color: var(--on-surface); border-radius: 20px; font-size: 0.82rem;" 
-                       placeholder="Ask about your wiki content..." required autocomplete="off">
-                <button class="btn btn-primary btn-sm d-flex align-items-center justify-content-center" 
-                        style="width: 36px; height: 36px; border-radius: 50%; min-width: 36px; background-color: var(--primary); border: none;">
-                    <i class="bi bi-send-fill" style="font-size: 0.85rem;"></i>
-                </button>
-            </form>
-        </div>
-            </div>
-        </div>
-    </div>
-</div>
-
 <!-- SECTION 5: SOURCE MATERIAL & SYLLABUS EDITOR MODAL -->
 <div class="modal fade" id="source-editor-modal" tabindex="-1" aria-labelledby="sourceEditorModalLabel" aria-hidden="true" style="z-index: 1056;">
     <div class="modal-dialog modal-dialog-centered modal-xl">
@@ -1219,25 +1091,6 @@
     <div class="offcanvas-body p-0 h-100 position-relative" style="overflow: hidden;">
         <iframe id="quiz-preview-iframe-offcanvas" src="" class="w-100 h-100 border-0" style="background: white;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
         <div id="markdown-preview-container" class="w-100 h-100 p-4 text-on-surface d-none" style="overflow-y: auto; background: var(--surface);"></div>
-    </div>
-</div>
-
-<!-- Interactive Knowledge Graph Node Preview Drawer (Option 3) -->
-<div class="offcanvas offcanvas-end" tabindex="-1" id="offcanvasNodePreview" aria-labelledby="offcanvasNodePreviewLabel" style="width: 450px; max-width: 95vw; background: var(--surface); border-left: 1px solid var(--card-border); border-top-left-radius: 1rem; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: -8px 0 32px rgba(0,0,0,0.35);">
-    <div class="offcanvas-header d-flex align-items-center justify-content-between px-3 py-2" style="border-bottom: 1px solid var(--card-border); background: rgba(255,255,255,0.02); min-height: 48px;">
-        <div class="d-flex align-items-center gap-2 text-truncate" style="min-width: 0;">
-            <span class="d-flex align-items-center justify-content-center rounded" style="width: 28px; height: 28px; background: rgba(14,165,233,0.12); flex-shrink: 0;">
-                <i class="bi bi-journal-text text-info" style="font-size: 0.8rem;"></i>
-            </span>
-            <span class="fw-semibold text-on-surface text-truncate" id="offcanvasNodePreviewLabel" style="font-size: 0.82rem;">Node Insights</span>
-        </div>
-        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close" style="font-size: 0.7rem; opacity: 0.6;"></button>
-    </div>
-    <div class="offcanvas-body p-4 text-on-surface" style="overflow-y: auto;">
-        <div id="node-preview-header" class="mb-3 border-bottom pb-2"></div>
-        <div id="node-preview-content">
-            <!-- Content will be rendered dynamically -->
-        </div>
     </div>
 </div>
 

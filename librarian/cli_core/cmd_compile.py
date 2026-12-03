@@ -1,5 +1,5 @@
 """
-CLI subparser and handler for file compilation and wiki RAG querying.
+CLI subparser and handler for file compilation.
 """
 
 import argparse
@@ -21,11 +21,6 @@ def register_subparser(subparsers: argparse._SubParsersAction) -> None:
         help="Comma-separated list of categories to compile (e.g., vocabulary,grammar,summary,mindmap)",
     )
     compile_parser.set_defaults(handler=handle_compile)
-
-    # Ask command
-    ask_parser = subparsers.add_parser("ask", help="Query the wiki and raw files using full-file context (RAG)")
-    ask_parser.add_argument("query", help="Your question about the units, vocabulary, or concepts")
-    ask_parser.set_defaults(handler=handle_ask)
 
 
 def handle_compile(args: argparse.Namespace) -> None:
@@ -50,13 +45,3 @@ def handle_compile(args: argparse.Namespace) -> None:
         else:
             print("No files were saved. Check the LLM output for formatting issues.")
             sys.exit(1)
-
-
-def handle_ask(args: argparse.Namespace) -> None:
-    print(f"Querying Wiki: {args.query}...")
-    answer = processor.ask_wiki(args.query)
-    print("\n" + "=" * 50)
-    print(answer)
-    print("=" * 50 + "\n")
-    if isinstance(answer, str) and answer.startswith("Error"):
-        sys.exit(1)

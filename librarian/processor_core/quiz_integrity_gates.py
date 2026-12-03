@@ -23,7 +23,7 @@ from ..schemas import (
     VocabularyExtraction, GrammarExtraction, SummaryExtraction,
     VocabularyItem, GrammarItem,
     VocabularyQuiz, ReadingQuiz, TranslationQuiz, ListeningQuiz,
-    RoutingResult, MindMapExtraction,
+    MindMapExtraction,
     validate_and_map
 )
 

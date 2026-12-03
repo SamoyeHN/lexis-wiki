@@ -415,16 +415,6 @@
             overflow: hidden;
         }
 
-        #wiki-canvas {
-            display: block;
-            width: 100%;
-            height: 100%;
-            cursor: grab;
-        }
-        #wiki-canvas:active {
-            cursor: grabbing;
-        }
-
         .wiki-link-item {
             padding: 0.5rem 0.75rem;
             border-radius: var(--radius-default);
@@ -1261,6 +1251,17 @@
         main {
             margin-top: var(--header-height);
             transition: margin-top 0.2s ease;
+        }
+
+        /* Library App-Shell: fit card inside viewport below fixed header so only #document-library-grid scrolls */
+        .library-shell-card {
+            height: calc(100vh - var(--header-height) - 2.5rem);
+            height: calc(100dvh - var(--header-height) - 2.5rem);
+            min-height: 420px;
+            overflow: hidden;
+        }
+        .library-shell-card:hover {
+            transform: none;
         }
 
         body.in-workspace {

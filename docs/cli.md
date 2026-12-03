@@ -56,12 +56,15 @@ lexis compile Book_4_Unit_1 --categories vocabulary,grammar
 
 ## 3. Generating Interactive Handouts & Quizzes
 
-Lexis supports 5 distinct assessment modalities, each outputting self-contained, offline-ready HTML handouts:
+Lexis supports 6 distinct assessment modalities, each outputting self-contained, offline-ready HTML handouts:
 
 ```bash
-# 1. Reading Comprehension Quiz (10 questions)
-# Text-grounded reasoning, detail validation, and 3-tier distractor traps
-lexis quiz Book_4_Unit_1 --template reading --count 10
+# 1. Pure Open Cloze Quiz (0-Token, Acceptable-Word Scoring)
+lexis quiz Book_4_Unit_1 --template cloze
+
+# 2. Reading Comprehension Quiz (5-6 discourse items)
+# Discourse graph anchors (main idea, causal, contrast, modality/attribution, rhetorical purpose, inference)
+lexis quiz Book_4_Unit_1 --template reading --count 5
 
 # 2. In-Context Vocabulary Quiz (20 questions)
 # Target-collocation blanking and part-of-speech trap options
@@ -158,4 +161,14 @@ lexis lint --prune
 # Renames a unit directory and automatically updates all internal filenames,
 # frontmatter links, and media paths without breaking connections
 lexis rename Book_4_Unit_1 Book_4_Unit_A
+
+# 5. View / Update Runtime Configuration
+lexis config --show
+
+# 6. Export Portable Quiz Bundle (HTML + companion media ZIP)
+lexis export-bundle wiki/Unit_Video_1/handouts/Unit_Video_1_video_quiz.html
+
+# 7. Run Golden Set E2E Regression & PedLex Sync
+lexis golden-set
+lexis pedlex --help
 ```

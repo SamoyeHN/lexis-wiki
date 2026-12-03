@@ -1,7 +1,6 @@
 """Modular route mixins and core services for Lexis Wiki Web Dashboard."""
 
 from .frontmatter_utils import extract_series_edition, get_raw_file_stem, inject_or_lock_frontmatter
-from .routes_ask import RoutesAskMixin
 from .routes_base import RoutesBaseMixin
 from .routes_files import RoutesFilesMixin
 from .routes_glossary import RoutesGlossaryMixin
@@ -37,5 +36,4 @@ __all__ = [
     "RoutesQuizzesMixin",
     "RoutesFilesMixin",
     "RoutesMediaMixin",
-    "RoutesAskMixin",
 ]

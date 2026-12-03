@@ -50,7 +50,7 @@ Lexis Wiki 采用独创的**「神经-符号双引擎」**架构，将学术级�
 ### 2. 📝 6 大开箱即用的互动测试卷
 - 🔤 **词汇与搭配单选 (Vocabulary Quiz)**：基于课文锁定的核心义项生成高质量语境填空，选项词形严格平行，零干扰项冲突。
 - 🧩 **纯开放式语篇完形 (Pure Open Cloze)**：零 Token 离线运行，完全脱离生词表与四选一干扰项，均衡考查语篇衔接、固定搭配与词汇语法，支持 `accepted_answers` 多合法答案白名单判分。
-- 📖 **篇章阅读理解 (Reading Quiz)**：涵盖主旨归纳、细节事实与深度推断题，紧密贴合四六级/考研/雅思/托福等标准化考试标准。
+- 📖 **篇章阅读理解 (Reading Quiz)**：基于语篇结构图谱，覆盖主旨归纳、因果链、转折对比、例证/修辞目的、精确归因观点与单步推断，经四六级、雅思及 SAT 阅读真题基准校验。
 - ✍️ **对比翻译测评 (Translation Quiz)**：精选课文典型句，剖析优质译文与常见中式英语错误对比。
 - 🎧 **双角色磨耳朵听力 (Listening Quiz)**：基于课文主题自动编排多轮日常交际对话，内置 **Kokoro** / **Edge-TTS** 双发音人高清语音朗读。
 - 🎬 **本地音视频测验 (Video Quiz)**：拖入本地音视频，借助 **faster-whisper** 自动提取双语字幕并精准锚定时间戳，边看视频边刷题。
@@ -63,6 +63,10 @@ Lexis Wiki 采用独创的**「神经-符号双引擎」**架构，将学术级�
 - 直接集成在主页每个单元卡片的 **`⋮` 菜单 →「Re-Audit Unit」**：只读调用裁判模型（不重跑生成模型），一次性复审该单元已生成的 **Extractions**（`vocabulary` 词义对齐、`grammar`、`summary`、`mindmap`）与 **Quizzes**（`vocabulary`、`reading`、`translation`、`listening`、`video`；纯开放 `cloze` 保持 0-Token L1 门控不参与 L2 审题）。
 - 弹窗内提供实时进度条与滚动日志，结果按 **Quizzes** / **Extractions** 双标签页展示，附带完整 **`[JSON]`** 报告链接以及单项 **一键重生成 / 重编译** 按钮。
 - 默认遵循 `wiki_config.json` 中的 `max_parallel`（默认 `1` 并发），避免普通显卡显存争抢。
+
+### 5. 📊 跨册累积词库台账与精简控制台
+- **跨册 SLA 螺旋进阶台账**：按教材系列持久化追踪词汇暴露历史（`wiki/_glossary/<series>/`），自动区分新授词、义项迁移与间隔复习。
+- **一体化 Unit Library 与工作区**：支持按教材/册次过滤，默认按 **Unit Order**（自然课次）排序并支持 **CEFR Level**、最近更新与字母序；单课工作区左侧 **Unit Files** 一站式切换主课文 `.md` 与音视频字幕 `.md`。
 
 ---
 
@@ -129,8 +133,9 @@ lexis dashboard
 # 为指定单元编译精读笔记（词汇、短语、语法、思维导图）
 lexis compile Book_2_Unit_1_Section_A
 
-# 生成指定类型与题量的交互式试卷
+# 生成指定类型与题量的交互式试卷（vocabulary | cloze | reading | translation | listening | video）
 lexis quiz Book_2_Unit_1_Section_A --template vocabulary --count 15
+lexis quiz Book_2_Unit_1_Section_A --template cloze
 lexis quiz Book_2_Unit_1_Section_A --template reading --count 10
 
 # 导入本地音视频文件并自动使用 Whisper 提取字幕
@@ -221,6 +226,7 @@ Lexis Wiki 的底层并非简单的提示词工程，而是一套严谨的计算
    - [听力交际对话场景与会话分析架构](docs/listening-functional-dialogue-architecture.md)
    - [阅读理解语篇关系与心理测量干扰项模型](docs/reading-discourse-architecture.md)
    - [纯开放式语篇完形架构规范](docs/cloze-discourse-architecture.md)
+   - [跨册累积词库台账与 SLA 螺旋进阶](docs/cumulative-lexical-ledger-and-cross-book-ancestry.md)
    - [质检评分标准与审核指南](docs/audit-scores-guide.md)
 </details>
 

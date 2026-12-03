@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 from typing import Dict
 
-from .dashboard_core.routes_ask import RoutesAskMixin
 from .dashboard_core.routes_base import RoutesBaseMixin
 from .dashboard_core.routes_files import RoutesFilesMixin
 from .dashboard_core.routes_glossary import RoutesGlossaryMixin
@@ -27,7 +26,6 @@ class DashboardRoutesMixin(
     RoutesQuizzesMixin,
     RoutesFilesMixin,
     RoutesMediaMixin,
-    RoutesAskMixin,
 ):
     """Unified route dispatcher mixin for DashboardHTTPRequestHandler."""
 
@@ -42,8 +40,6 @@ class DashboardRoutesMixin(
         "/api/llm-health": "_api_get_llm_health",
         "/api/logs": "_api_get_logs",
         "/api/hero-board": "_api_get_hero_board",
-        "/api/ask/stats": "_api_get_ask_stats",
-        "/api/wiki-graph": "_api_get_wiki_graph",
         "/api/book-glossary": "_api_get_book_glossary",
     }
 
@@ -69,7 +65,6 @@ class DashboardRoutesMixin(
         "/api/check-upload-collision": "_api_post_check_upload_collision",
         "/api/upload-file": "_api_post_upload_file",
         "/api/upload-media": "_api_post_upload_media",
-        "/api/ask": "_api_post_ask",
     }
 
     def handle_api_get(self, path: str, query_str: str) -> None:

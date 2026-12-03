@@ -50,7 +50,7 @@ Lexis Wiki solves this with a **Neuro-Symbolic Architecture** that pairs authori
 ### 2. 📝 6 Self-Contained Interactive Quizzes
 - 🔤 **Vocabulary & Collocation Quiz**: Strict sense-locked context stems with symmetric, zero-collision distractors.
 - 🧩 **Pure Open Cloze (Discourse Cloze)**: Zero-token Cambridge Part 2 style open cloze decoupled from syllabus wordlists, balancing discourse cohesion, bound collocations, and lexico-grammar with Acceptable-Word Scoring (`accepted_answers`).
-- 📖 **Reading Comprehension**: Text-grounded main idea, detail recall, and logical inference questions aligned with IELTS / TOEFL / CET standards.
+- 📖 **Reading Comprehension**: Discourse-graph blueprints covering main idea, causal chains, rhetorical contrast, rhetorical/example purpose, attributed viewpoints, and single-step inference aligned with IELTS / SAT / CET-4 & CET-6 benchmarks.
 - ✍️ **Comparative Translation**: Highlighting natural target language phrasing vs. common Chinglish translation flaws.
 - 🎧 **Dual-Speaker Listening Comprehension**: Realistic multi-turn dialogues with built-in **Kokoro** or **Edge-TTS** dual-speaker voice synthesis.
 - 🎬 **Video Comprehension**: Uses **faster-whisper** to auto-transcribe local video/audio, anchoring questions to exact timestamps.
@@ -64,6 +64,10 @@ Lexis Wiki solves this with a **Neuro-Symbolic Architecture** that pairs authori
 - Available directly inside every unit card's `⋮` menu (**Re-Audit Unit**): runs a read-only Level-2 expert judge across the unit's generated **Extractions** (`vocabulary` WSD, `grammar`, `summary`, `mindmap`) and **Quizzes** (`vocabulary`, `reading`, `translation`, `listening`, `video`; Pure Open `cloze` relies strictly on L1 deterministic gates).
 - Displays a live progress bar, streaming logs, and cleanly separated **Quizzes** / **Extractions** result tabs with clickable `[JSON]` full audit reports and one-click per-item **Regenerate / Re-compile** actions.
 - Respects `max_parallel` in `wiki_config.json` (defaults to `1` worker) so local GPUs are never overloaded.
+
+### 5. 📊 Cumulative Lexical Ledger & Streamlined Web Dashboard
+- **Cross-Book SLA Spiral Progression**: Tracks prior vocabulary exposure across books (`wiki/_glossary/<series>/`) to distinguish new targets, sense shifts, and spaced review.
+- **Unified Unit Library & Workspace**: Filter by series/book and compilation status, sort by **Unit Order** (default), **CEFR Level**, **Most recent**, or **Alphabetical**, and switch seamlessly between primary lesson `.md` texts and media transcripts directly from the **Unit Files** sidebar.
 
 ---
 
@@ -130,8 +134,9 @@ lexis dashboard
 # Compile study notes (vocabulary, grammar, summary, mindmap) for a unit
 lexis compile Book_2_Unit_1_Section_A
 
-# Generate interactive HTML quizzes (vocabulary | reading | translation | listening | video)
+# Generate interactive HTML quizzes (vocabulary | cloze | reading | translation | listening | video)
 lexis quiz Book_2_Unit_1_Section_A --template vocabulary --count 15
+lexis quiz Book_2_Unit_1_Section_A --template cloze
 lexis quiz Book_2_Unit_1_Section_A --template reading --count 10
 
 # Import video/audio media with automatic Whisper transcription
@@ -221,6 +226,7 @@ Unlike simple prompt wrappers, Lexis Wiki implements computational Second Langua
    - [Listening Functional Dialogue Architecture](docs/listening-functional-dialogue-architecture.md)
    - [Reading Discourse & Psychometric Distractor Model](docs/reading-discourse-architecture.md)
    - [Discourse Pure Open Cloze Architecture](docs/cloze-discourse-architecture.md)
+   - [Cumulative Lexical Ledger & Cross-Book Ancestry](docs/cumulative-lexical-ledger-and-cross-book-ancestry.md)
    - [QA Audit Scores & Rubric Guide](docs/audit-scores-guide.md)
 </details>
 

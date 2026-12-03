@@ -13,7 +13,7 @@
 
     // Filter/Sort Ribbon State
     let libraryFilter = 'all';
-    let librarySortOption = 'recent';
+    let librarySortOption = 'unit_order';
     let libraryViewMode = 'grid';
     let librarySearchQuery = '';
     let selectedSeries = 'all';
@@ -231,16 +231,12 @@
 
         setTimeout(() => {
             syncHeaderHeight();
-            resizeCanvas();
-            refreshGraph();
         }, 120);
     });
 
-    // Handle viewport resize for Force Graph & Dynamic Header Height
+    // Handle viewport resize for Dynamic Header Height
     window.addEventListener('resize', () => {
         syncHeaderHeight();
-        resizeCanvas();
-        drawGraph();
     });
 
     // ------------------ WORKSPACE STATE CONTROL ------------------
@@ -305,6 +301,25 @@
 
     let activeSourceDocPath = null;
 
+    function syncSidebarSourceActive(docUrl) {
+        document.querySelectorAll('.sidebar-unit-link[data-source-url]').forEach(link => {
+            if (link.getAttribute('data-source-url') === docUrl) {
+                link.classList.add('active');
+            } else {
+                link.classList.remove('active');
+            }
+        });
+    }
+
+    function resetToPrimarySourceDoc() {
+        if (!currentUnit) return;
+        const unitName = currentUnit.replace(/\.[^/.]+$/, "");
+        const file = rawFiles.find(f => f.name === currentUnit);
+        const label = file ? (file.title || file.stem || currentUnit) : unitName;
+        loadWorkspaceSourceDoc(`/wiki/${unitName}/sources/${currentUnit}`, label);
+        switchWorkspaceSubTab('raw');
+    }
+
     function loadWorkspaceSourceDoc(docUrl, label) {
         activeSourceDocPath = docUrl;
         const rawContentEl = document.getElementById('workspace-raw-file-content');
@@ -324,20 +339,19 @@
                 }
             });
 
-        // Update active class on source document pills
-        document.querySelectorAll('.source-doc-pill').forEach(pill => {
-            if (pill.getAttribute('data-url') === docUrl) {
-                pill.classList.add('active');
-                pill.style.background = 'var(--primary)';
-                pill.style.borderColor = 'var(--primary)';
-                pill.style.color = '#fff';
+        syncSidebarSourceActive(docUrl);
+
+        const activeBar = document.getElementById('workspace-active-source-bar');
+        const activeLabel = document.getElementById('workspace-active-source-label');
+        if (activeBar && activeLabel) {
+            const primaryUrl = currentUnit ? `/wiki/${currentUnit.replace(/\.[^/.]+$/, "")}/sources/${currentUnit}` : '';
+            if (docUrl && primaryUrl && docUrl !== primaryUrl) {
+                activeLabel.textContent = label || docUrl.split('/').pop();
+                activeBar.classList.remove('d-none');
             } else {
-                pill.classList.remove('active');
-                pill.style.background = 'rgba(255, 255, 255, 0.05)';
-                pill.style.borderColor = 'var(--card-border)';
-                pill.style.color = 'var(--on-surface-variant)';
+                activeBar.classList.add('d-none');
             }
-        });
+        }
     }
 
     function closeUnitWorkspace() {
@@ -624,101 +638,6 @@
         const srcSelect = document.getElementById('quiz-source-select');
         if (srcSelect) {
             srcSelect.innerHTML = `<option value="${filename}" selected>${filename}</option>`;
-        }
-
-        // Option A (Canvas First): Render Source Document Switcher pills
-        const switcherContainer = document.getElementById('workspace-source-switcher');
-        const pillsContainer = document.getElementById('workspace-source-pills');
-        if (switcherContainer && pillsContainer) {
-            const unitSources = [];
-            // 1. Primary Text Source
-            const primaryUrl = `/wiki/${baseName}/sources/${filename}`;
-            const primaryLabel = file ? (file.title || file.stem || filename) : filename;
-            unitSources.push({
-                url: primaryUrl,
-                label: `Primary Text: ${primaryLabel}`,
-                isPrimary: true,
-                filename: filename
-            });
-
-            // 2. Transcripts from unit media
-            if (compiledUnits.media) {
-                compiledUnits.media.forEach(mPath => {
-                    const cleanPath = mPath.replace(/\\/g, '/').replace(/^\/+/, '');
-                    const parts = cleanPath.split('/');
-                    const wikiIdx = parts.indexOf('wiki');
-                    const mUnit = (wikiIdx !== -1 && wikiIdx + 1 < parts.length) ? parts[wikiIdx + 1] : (parts.length > 1 ? parts[0] : '');
-                    if (mUnit.toLowerCase() === baseName.toLowerCase() && cleanPath.endsWith('.md')) {
-                        const mFileName = cleanPath.split('/').pop();
-                        const mTitle = mFileName.replace(/\.[^/.]+$/, "").replace(/_/g, " ");
-                        unitSources.push({
-                            url: `/wiki/${mUnit}/sources/media/${mFileName}`,
-                            label: `Transcript: ${mTitle}`,
-                            isPrimary: false,
-                            filename: mFileName
-                        });
-                    }
-                });
-            }
-
-            // Also check supplemental files for companion markdown transcripts if any
-            if (compiledUnits.supplemental) {
-                compiledUnits.supplemental.forEach(sPath => {
-                    const cleanPath = sPath.replace(/\\/g, '/').replace(/^\/+/, '');
-                    const parts = cleanPath.split('/');
-                    const wikiIdx = parts.indexOf('wiki');
-                    const sUnit = (wikiIdx !== -1 && wikiIdx + 1 < parts.length) ? parts[wikiIdx + 1] : (parts.length > 1 ? parts[0] : '');
-                    if (sUnit.toLowerCase() === baseName.toLowerCase() && cleanPath.endsWith('.md')) {
-                        const sFileName = cleanPath.split('/').pop();
-                        const sTitle = sFileName.replace(/\.[^/.]+$/, "").replace(/_/g, " ");
-                        const sUrl = cleanPath.startsWith('wiki/') ? `/${cleanPath}` : `/wiki/${cleanPath}`;
-                        if (!unitSources.some(s => s.url === sUrl || s.filename === sFileName)) {
-                            unitSources.push({
-                                url: sUrl,
-                                label: `Supplementary: ${sTitle}`,
-                                isPrimary: false,
-                                filename: sFileName
-                            });
-                        }
-                    }
-                });
-            }
-
-            if (unitSources.length > 1) {
-                switcherContainer.classList.remove('d-none');
-                pillsContainer.innerHTML = '';
-                unitSources.forEach(src => {
-                    const pillBtn = document.createElement('button');
-                    pillBtn.type = 'button';
-                    pillBtn.className = 'btn btn-sm source-doc-pill d-flex align-items-center gap-1.5 px-2.5 py-1 rounded-pill border';
-                    pillBtn.setAttribute('data-url', src.url);
-                    pillBtn.style.fontSize = '0.72rem';
-                    pillBtn.style.cursor = 'pointer';
-                    pillBtn.style.transition = 'all 0.15s ease';
-
-                    const isCurrentActive = (activeSourceDocPath === src.url) || (!activeSourceDocPath && src.isPrimary);
-                    if (isCurrentActive) {
-                        pillBtn.classList.add('active');
-                        pillBtn.style.background = 'var(--primary)';
-                        pillBtn.style.borderColor = 'var(--primary)';
-                        pillBtn.style.color = '#fff';
-                    } else {
-                        pillBtn.style.background = 'rgba(255, 255, 255, 0.05)';
-                        pillBtn.style.borderColor = 'var(--card-border)';
-                        pillBtn.style.color = 'var(--on-surface-variant)';
-                    }
-
-                    const icon = src.isPrimary ? 'bi-file-earmark-text' : 'bi-file-earmark-play';
-                    pillBtn.innerHTML = `<i class="bi ${icon} me-1"></i><span class="text-truncate" style="max-width: 260px;" title="${esc(src.label)}">${esc(src.label)}</span>`;
-                    pillBtn.onclick = () => {
-                        loadWorkspaceSourceDoc(src.url, src.label);
-                        switchWorkspaceSubTab('raw');
-                    };
-                    pillsContainer.appendChild(pillBtn);
-                });
-            } else {
-                switcherContainer.classList.add('d-none');
-            }
         }
     }
 
@@ -2011,7 +1930,6 @@
         if (!health) return;
         lastLlmHealth = health;
         const dotEl = document.getElementById('headbar-status-dot');
-        const askDotEl = document.getElementById('lexis-ask-status-dot');
         const nameEl = document.getElementById('headbar-model-name');
         const pillEl = document.getElementById('headbar-status-pill');
 
@@ -2033,10 +1951,6 @@
         if (dotEl) {
             dotEl.style.backgroundColor = color;
             dotEl.style.boxShadow = `0 0 8px ${color}`;
-        }
-        if (askDotEl) {
-            askDotEl.style.backgroundColor = color;
-            askDotEl.style.boxShadow = `0 0 8px ${color}`;
         }
         if (nameEl) {
             nameEl.innerText = label;
@@ -2281,13 +2195,42 @@
                     });
                 }
 
-                // 3. Sorting ("recent", "name", "size")
+                // 3. Sorting ("recent", "unit_order", "cefr", "name")
+                const extractUnitNum = (f) => {
+                    if (f.unit !== undefined && f.unit !== null && f.unit !== '') {
+                        const n = Number(f.unit);
+                        if (!Number.isNaN(n)) return n;
+                    }
+                    const m = (f.stem || f.name || '').match(/(?:unit|lesson|chapter|module|part)[_\s-]*(\d+)/i);
+                    return m ? Number(m[1]) : 9999;
+                };
+                const compareUnitOrder = (a, b) => {
+                    const sa = a.series || '~';
+                    const sb = b.series || '~';
+                    if (sa !== sb) return sa.localeCompare(sb, undefined, { numeric: true, sensitivity: 'base' });
+                    const ba = (a.book !== undefined && a.book !== null && a.book !== '') ? Number(a.book) : 9999;
+                    const bb = (b.book !== undefined && b.book !== null && b.book !== '') ? Number(b.book) : 9999;
+                    if (ba !== bb) return ba - bb;
+                    const ua = extractUnitNum(a);
+                    const ub = extractUnitNum(b);
+                    if (ua !== ub) return ua - ub;
+                    return (a.stem || a.name).localeCompare(b.stem || b.name, undefined, { numeric: true, sensitivity: 'base' });
+                };
+
                 if (librarySortOption === 'recent') {
                     filesToRender.sort((a, b) => b.mtime - a.mtime);
+                } else if (librarySortOption === 'unit_order') {
+                    filesToRender.sort(compareUnitOrder);
+                } else if (librarySortOption === 'cefr') {
+                    const cefrRank = { A1: 1, A2: 2, 'A2+': 2.5, B1: 3, 'B1+': 3.5, B2: 4, 'B2+': 4.5, C1: 5, C2: 6 };
+                    filesToRender.sort((a, b) => {
+                        const ra = cefrRank[(a.cefr_level || '').toUpperCase()] ?? 99;
+                        const rb = cefrRank[(b.cefr_level || '').toUpperCase()] ?? 99;
+                        if (ra !== rb) return ra - rb;
+                        return compareUnitOrder(a, b);
+                    });
                 } else if (librarySortOption === 'name') {
-                    filesToRender.sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name));
-                } else if (librarySortOption === 'size') {
-                    filesToRender.sort((a, b) => b.size - a.size);
+                    filesToRender.sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name, undefined, { numeric: true, sensitivity: 'base' }));
                 }
 
                 // Prepend Dedicated permanent "+ Create New" Card as the first card in the grid
@@ -2666,12 +2609,17 @@
                                         <i class="bi bi-folder-fill me-1 text-warning"></i>Sources
                                     </div>
                                     <div class="ps-1">
-                                        ${unit.rawFile ? `
-                                        <a class="sidebar-unit-link py-1 px-2.5 d-flex align-items-center justify-content-between text-truncate ${isCurrentUnit && activeSubTab === 'raw' ? 'active' : ''}" onclick="openUnitWorkspace('${esc(unit.rawFile.name)}'); switchWorkspaceSubTab('raw')" style="min-width: 0;">
-                                            <span class="text-truncate" title="${esc(unit.rawFile.title || unit.rawFile.name)}"><i class="bi bi-file-earmark-text-fill me-2 text-secondary"></i>${esc(unit.rawFile.title || unit.rawFile.name)}</span>
-                                            <span class="text-muted ms-2 flex-shrink-0" style="font-size: 0.6rem;">${(unit.rawFile.size / 1024).toFixed(1)} KB</span>
-                                        </a>
-                                        ` : '<div class="text-muted ps-3 py-1" style="font-size: 0.65rem; font-style: italic;">No source file</div>'}
+                                        ${unit.rawFile ? (() => {
+                                            const rawUrl = `/wiki/${unit.id}/sources/${unit.rawFile.name}`;
+                                            const rawLabel = unit.rawFile.title || unit.rawFile.name;
+                                            const isRawActive = (activeSourceDocPath === rawUrl || (!activeSourceDocPath && isCurrentUnit)) && activeSubTab === 'raw';
+                                            return `
+                                            <a class="sidebar-unit-link py-1 px-2.5 d-flex align-items-center justify-content-between text-truncate ${isRawActive ? 'active' : ''}" data-source-url="${esc(rawUrl)}" onclick="loadWorkspaceSourceDoc('${esc(rawUrl)}', '${esc(rawLabel)}'); switchWorkspaceSubTab('raw')" style="min-width: 0;">
+                                                <span class="text-truncate" title="${esc(rawLabel)}"><i class="bi bi-file-earmark-text-fill me-2 text-secondary"></i>${esc(rawLabel)}</span>
+                                                <span class="text-muted ms-2 flex-shrink-0" style="font-size: 0.6rem;">${(unit.rawFile.size / 1024).toFixed(1)} KB</span>
+                                            </a>
+                                            `;
+                                        })() : '<div class="text-muted ps-3 py-1" style="font-size: 0.65rem; font-style: italic;">No source file</div>'}
                                         
                                         ${unit.media && unit.media.length > 0 ? `
                                         <div class="mt-2.5 ps-1">
@@ -2682,21 +2630,46 @@
                                                  const mName = mediaPath.split('/').pop();
                                                  const isActive = activeMediaMap[unit.id] === mName;
                                                  const isMd = mName.toLowerCase().endsWith('.md');
+                                                 const mediaUrl = `/wiki/${mediaPath}`;
                                                  const targetUnitName = unit.rawFile ? esc(unit.rawFile.name) : esc(unit.id);
-                                                 const clickAction = isMd
-                                                     ? `(currentUnit === '${targetUnitName}' ? null : openUnitWorkspace('${targetUnitName}')); loadWorkspaceSourceDoc('/wiki/${esc(mediaPath)}', '${esc(mName)}'); switchWorkspaceSubTab('raw')`
-                                                     : `(currentUnit === '${targetUnitName}' ? null : openUnitWorkspace('${targetUnitName}')); loadHandoutPreview('/wiki/${esc(mediaPath)}')`;
+                                                 const isMediaActive = isMd ? (activeSourceDocPath === mediaUrl && activeSubTab === 'raw') : isActive;
+                                                 const coreAction = isMd
+                                                     ? `(currentUnit === '${targetUnitName}' ? null : openUnitWorkspace('${targetUnitName}')); selectActiveMedia('${esc(unit.id)}', '${esc(mName)}'); loadWorkspaceSourceDoc('${esc(mediaUrl)}', '${esc(mName)}'); switchWorkspaceSubTab('raw')`
+                                                     : `(currentUnit === '${targetUnitName}' ? null : openUnitWorkspace('${targetUnitName}')); selectActiveMedia('${esc(unit.id)}', '${esc(mName)}'); loadHandoutPreview('${esc(mediaUrl)}', true)`;
                                                  return `
                                                  <div class="d-flex align-items-center gap-1 my-0.5" style="border-radius: var(--radius-sm); overflow: hidden;">
-                                                     <input type="radio" name="active-media-${unit.id}" class="form-check-input my-0 ms-1" style="width: 0.72rem; height: 0.72rem; cursor: pointer; flex-shrink: 0;" ${isActive ? 'checked' : ''} onclick="event.stopPropagation(); selectActiveMedia('${esc(unit.id)}', '${esc(mName)}')" />
-                                                     <a class="sidebar-unit-link flex-grow-1 py-1 px-2 border-0 m-0 d-flex align-items-center justify-content-between text-truncate" onclick="${clickAction}" style="min-width: 0;">
-                                                         <span class="text-truncate"><i class="bi ${isMd ? 'bi-file-earmark-text-fill text-warning' : 'bi-file-earmark-play-fill text-info'} me-2"></i>${mName}</span>
+                                                     <input type="radio" name="active-media-${unit.id}" class="form-check-input my-0 ms-1" style="width: 0.72rem; height: 0.72rem; cursor: pointer; flex-shrink: 0;" ${isActive ? 'checked' : ''} onclick="event.stopPropagation(); this.checked = true; ${coreAction}" />
+                                                     <a class="sidebar-unit-link flex-grow-1 py-1 px-2 border-0 m-0 d-flex align-items-center justify-content-between text-truncate ${isMediaActive ? 'active' : ''}" ${isMd ? `data-source-url="${esc(mediaUrl)}"` : ''} onclick="if (this.previousElementSibling) this.previousElementSibling.checked = true; ${coreAction}" style="min-width: 0;">
+                                                         <span class="text-truncate" title="${esc(mName)}"><i class="bi ${isMd ? 'bi-file-earmark-text-fill text-warning' : 'bi-file-earmark-play-fill text-info'} me-2"></i>${esc(mName)}</span>
                                                      </a>
                                                  </div>
                                                  `;
                                              }).join('')}
                                         </div>
                                         ` : ''}
+                                        ${(() => {
+                                            const mediaSet = new Set((unit.media || []).map(p => p.split('/').pop().toLowerCase()));
+                                            const supMds = (unit.supplemental || []).filter(p => p.toLowerCase().endsWith('.md') && !mediaSet.has(p.split('/').pop().toLowerCase()));
+                                            if (!supMds.length) return '';
+                                            return `
+                                            <div class="mt-2.5 ps-1">
+                                                <div class="text-uppercase text-secondary fw-bold mb-1.5 d-flex align-items-center" style="font-size: 0.52rem; letter-spacing: 0.05em; opacity: 0.8;">
+                                                    <i class="bi bi-files me-1 text-info"></i>Transcripts
+                                                </div>
+                                                ${supMds.map(sPath => {
+                                                    const cleanS = sPath.replace(/\\/g, '/').replace(/^\/+/, '');
+                                                    const sName = cleanS.split('/').pop();
+                                                    const sUrl = cleanS.startsWith('wiki/') ? '/' + cleanS : '/wiki/' + cleanS;
+                                                    const isSupActive = activeSourceDocPath === sUrl && activeSubTab === 'raw';
+                                                    return `
+                                                    <a class="sidebar-unit-link py-1 px-2 d-flex align-items-center justify-content-between text-truncate ${isSupActive ? 'active' : ''}" data-source-url="${esc(sUrl)}" onclick="loadWorkspaceSourceDoc('${esc(sUrl)}', '${esc(sName)}'); switchWorkspaceSubTab('raw')" style="min-width: 0;">
+                                                        <span class="text-truncate" title="${esc(sName)}"><i class="bi bi-file-earmark-text-fill me-2 text-warning"></i>${esc(sName)}</span>
+                                                    </a>
+                                                    `;
+                                                }).join('')}
+                                            </div>
+                                            `;
+                                        })()}
                                     </div>
                                 </div>
                                 
@@ -4021,7 +3994,6 @@
         document.documentElement.setAttribute('data-bs-theme', target);
         localStorage.setItem('lexis-theme', target);
         updateThemeUI(target);
-        drawGraph();
     }
     function updateThemeUI(theme) {
         const icon = document.getElementById('theme-icon');
@@ -4038,95 +4010,6 @@
         const activeTheme = document.documentElement.getAttribute('data-bs-theme') || 'dark';
         updateThemeUI(activeTheme);
     });
-
-    // 🧠 LEXIS ASK FLOATING DRAWER CONTROLLER
-    let isAskOpen = false;
-    function toggleLexisAsk(open) {
-        const expanded = document.getElementById('lexis-ask-expanded');
-        const collapsed = document.getElementById('lexis-ask-collapsed');
-        if (open) {
-            expanded.classList.remove('d-none');
-            collapsed.classList.add('d-none');
-            isAskOpen = true;
-            fetch('/api/ask/stats')
-                .then(res => res.json())
-                .then(data => {
-                    if (data.success) {
-                        document.getElementById('lexis-ask-stats-badge').innerHTML = `<i class="bi bi-search me-1"></i>Searching ${data.node_count} nodes...`;
-                    }
-                });
-        } else {
-            expanded.classList.add('d-none');
-            collapsed.classList.remove('d-none');
-            isAskOpen = false;
-        }
-    }
-
-    function submitLexisAsk(e) {
-        e.preventDefault();
-        const input = document.getElementById('lexis-ask-input');
-        const chatLog = document.getElementById('lexis-ask-chat-log');
-        const question = input.value.trim();
-        if (!question) return;
-
-        const userMsg = document.createElement('div');
-        userMsg.className = 'align-self-end p-2 px-3 rounded text-white shadow-sm';
-        userMsg.style.background = 'var(--primary)';
-        userMsg.style.maxWidth = '85%';
-        userMsg.innerText = question;
-        chatLog.appendChild(userMsg);
-        
-        input.value = '';
-        chatLog.scrollTop = chatLog.scrollHeight;
-
-        const thinkingMsg = document.createElement('div');
-        thinkingMsg.className = 'align-self-start p-2 px-3 rounded text-muted';
-        thinkingMsg.style.background = 'rgba(255,255,255,0.02)';
-        thinkingMsg.style.border = '1px solid var(--card-border)';
-        thinkingMsg.style.maxWidth = '85%';
-        thinkingMsg.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Thinking...';
-        chatLog.appendChild(thinkingMsg);
-        chatLog.scrollTop = chatLog.scrollHeight;
-
-        fetch('/api/ask', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ question })
-        })
-        .then(res => res.json())
-        .then(data => {
-            if (chatLog.contains(thinkingMsg)) chatLog.removeChild(thinkingMsg);
-            const msg = document.createElement('div');
-            msg.className = 'align-self-start p-3 rounded shadow-sm';
-            msg.style.background = 'rgba(255, 255, 255, 0.03)';
-            msg.style.border = '1px solid var(--card-border)';
-            msg.style.maxWidth = '90%';
-            msg.style.color = 'var(--on-surface)';
-            
-            if (data.success) {
-                let formatted = data.answer
-                    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-                    .replace(/\n/g, '<br>')
-                    .replace(/\*\*(.*?)\*\"/g, '<strong class="fw-bold text-on-surface">$1</strong>')
-                    .replace(/`([^`]+)`/g, '<code class="font-monospace p-1 rounded small" style="background: var(--input-bg); color: var(--accent-error); border: 1px solid var(--input-border);">$1</code>')
-                    .replace(/\[\[(.*?)\]\]/g, '<span class="text-info text-decoration-underline fw-semibold" style="cursor: pointer;">$1</span>');
-                msg.innerHTML = formatted;
-            } else {
-                msg.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle-fill"></i> ${data.error}</span>`;
-            }
-            chatLog.appendChild(msg);
-            chatLog.scrollTop = chatLog.scrollHeight;
-        })
-        .catch(err => {
-            if (chatLog.contains(thinkingMsg)) chatLog.removeChild(thinkingMsg);
-            const errMsg = document.createElement('div');
-            errMsg.className = 'align-self-start p-2 px-3 rounded text-danger small';
-            errMsg.style.border = '1px solid var(--card-border)';
-            errMsg.innerText = 'Request failed: ' + err.message;
-            chatLog.appendChild(errMsg);
-            chatLog.scrollTop = chatLog.scrollHeight;
-        });
-    }
 
     function exportUnit(unitName) {
         closeAllDropdowns();
@@ -4182,15 +4065,6 @@
         if (!currentUnit) { showToast('No active unit selected.', 'error'); return; }
         exportUnit(currentUnit);
     }
-
-    document.addEventListener('click', (e) => {
-        if (isAskOpen) {
-            const container = document.getElementById('lexis-ask-container');
-            if (container && !container.contains(e.target)) {
-                toggleLexisAsk(false);
-            }
-        }
-    });
 
     // Bootstrap 5 tooltips are NOT auto-initialized by the bundle — create instances here.
     if (window.bootstrap && bootstrap.Tooltip) {
@@ -4255,6 +4129,7 @@
     window.refreshQuizTotal = refreshQuizTotal;
     window.renderMarkdownNode = renderMarkdownNode;
     window.renderSeriesPillsBar = renderSeriesPillsBar;
+    window.resetToPrimarySourceDoc = resetToPrimarySourceDoc;
     window.saveGlobalConfigurationAndClose = saveGlobalConfigurationAndClose;
     window.saveSourceAndSyllabus = saveSourceAndSyllabus;
     window.selectActiveMedia = selectActiveMedia;
@@ -4266,12 +4141,10 @@
     window.setSeriesFilter = setSeriesFilter;
     window.setViewMode = setViewMode;
     window.stopTTSVoicePreview = stopTTSVoicePreview;
-    window.submitLexisAsk = submitLexisAsk;
     window.switchMediaTab = switchMediaTab;
     window.switchSettingsTab = switchSettingsTab;
     window.switchWorkspaceSubTab = switchWorkspaceSubTab;
     window.syncHeaderHeight = syncHeaderHeight;
-    window.toggleLexisAsk = toggleLexisAsk;
     window.toggleSidebarUnitGroup = toggleSidebarUnitGroup;
     window.toggleTheme = toggleTheme;
     window.transcribeLocalVideo = transcribeLocalVideo;
