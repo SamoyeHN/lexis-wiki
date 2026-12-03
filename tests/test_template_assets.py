@@ -252,3 +252,16 @@ item_count: 5
     assert "--accent-navy" in html_out
     assert "serendipity" in html_out
 
+
+def test_dashboard_html_div_balance():
+    """Ensure dashboard.html has balanced <div> and </div> tags so modals/offcanvas are not swallowed."""
+    import re
+    from pathlib import Path
+
+    html = (Path(__file__).resolve().parent.parent / "librarian" / "templates" / "dashboard.html").read_text(
+        encoding="utf-8"
+    )
+    opens = len(re.findall(r"<div\b", html))
+    closes = len(re.findall(r"</div>", html))
+    assert opens == closes, f"Unbalanced div tags in dashboard.html: <div={opens}, </div>={closes}"
+
