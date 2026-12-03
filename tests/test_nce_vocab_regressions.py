@@ -390,3 +390,89 @@ def test_currency_unit_detection_and_quiz_exclusion():
     targets = [sk["target_word"] for sk in sks]
     assert "pence" not in targets
     assert "thrifty" in targets and "sum" in targets
+
+
+def test_untestable_quiz_target_excludes_seven_categories_and_keeps_general_concepts():
+    should_block = [
+        # 1. Currency
+        ("pence", "noun", None),
+        ("shilling", "noun", None),
+        ("euro", "noun", None),
+        # 2. Measurement units
+        ("inch", "noun", None),
+        ("ounce", "noun", None),
+        ("hectare", "noun", None),
+        ("kilogram", "noun", None),
+        ("litre", "noun", None),
+        # 3. Proper / geo nouns
+        ("france", "noun", None),
+        ("celsius", "noun", None),
+        # 4. Calendar names
+        ("monday", "noun", None),
+        ("january", "noun", None),
+        # 5. Abbreviations
+        ("kg", "noun", "the written abbreviation of kilogram or kilograms"),
+        # 6. Chemical elements / minerals / alkaloids
+        ("nicotine", "noun", None),
+        ("tungsten", "noun", None),
+        ("granite", "noun", None),
+        # 7. Specific flowers / plants / animal species
+        ("puma", "noun", None),
+        ("deer", "noun", None),
+        ("viper", "noun", None),
+        ("porpoise", "noun", None),
+        ("tulip", "noun", None),
+        ("orchid", "noun", None),
+        ("carnation", "noun", None),
+        ("blackberry", "noun", None),
+        ("oak", "noun", None),
+        ("pine", "noun", None),
+        ("daisy", "noun", None),
+    ]
+    for w, pos, defn in should_block:
+        assert LinguisticEngine.is_untestable_quiz_target(w, pos=pos, definition=defn) is True, w
+
+    should_keep = [
+        ("predator", "noun", None),
+        ("prey", "noun", None),
+        ("carnivore", "noun", None),
+        ("herbivore", "noun", None),
+        ("mammal", "noun", None),
+        ("species", "noun", None),
+        ("wildlife", "noun", None),
+        ("livestock", "noun", None),
+        ("parasite", "noun", None),
+        ("crop", "noun", None),
+        ("weed", "noun", None),
+        ("vegetation", "noun", None),
+        ("metal", "noun", "a hard, usually shiny substance such as iron, gold, or steel"),
+        ("anniversary", "noun", "a date on which something special or important happened"),
+        ("photon", "noun", "[technical] a unit of energy that carries light and has zero mass"),
+        ("vicar", "noun", None),
+        ("monastery", "noun", None),
+        ("ashtray", "noun", None),
+        ("status", "noun", None),
+        # Non-noun POS uses must never be blocked
+        ("plant", "verb", None),
+        ("inch", "verb", None),
+        ("rose", "verb", None),
+        ("pound", "verb", None),
+    ]
+    for w, pos, defn in should_keep:
+        assert LinguisticEngine.is_untestable_quiz_target(w, pos=pos, definition=defn) is False, (w, pos)
+
+    batch = [
+        {"word": "pence", "part_of_speech": "noun", "definition": "[British English] a plural of penny"},
+        {"word": "inch", "part_of_speech": "noun", "definition": "a unit of length"},
+        {"word": "puma", "part_of_speech": "noun", "definition": "a large wild cat"},
+        {"word": "tulip", "part_of_speech": "noun", "definition": "a brightly coloured flower"},
+        {"word": "nicotine", "part_of_speech": "noun", "definition": "a poisonous substance found in tobacco"},
+        {"word": "status", "part_of_speech": "noun", "definition": "social or professional position"},
+        {"word": "predator", "part_of_speech": "noun", "definition": "an animal that kills and eats other animals"},
+        {"word": "metal", "part_of_speech": "noun", "definition": "a hard, usually shiny substance such as iron, gold, or steel"},
+        {"word": "anniversary", "part_of_speech": "noun", "definition": "a date on which something special happened in a previous year"},
+    ]
+    sks = LinguisticEngine.build_precomputed_target_skeletons(batch, target_count=10, passage_level="B2")
+    targets = {sk["target_word"] for sk in sks}
+    assert targets.isdisjoint({"pence", "inch", "puma", "tulip", "nicotine"})
+    assert {"status", "predator", "metal", "anniversary"}.issubset(targets)

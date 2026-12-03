@@ -94,15 +94,16 @@ class QuizSkeletonBuilderMixin:
         nlp = cls.get_spacy()
         parsed_items = cls._normalize_vocab_items_input(vocab_content, preserve_slash_slots=True)
         if len(parsed_items) > 1:
-            non_currency_items = [
+            testable_items = [
                 it for it in parsed_items
-                if not cls.is_currency_unit_word(
+                if not cls.is_untestable_quiz_target(
                     str(it.get("word") or ""),
+                    pos=it.get("part_of_speech"),
                     definition=it.get("definition"),
                 )
             ]
-            if non_currency_items:
-                parsed_items = non_currency_items
+            if testable_items:
+                parsed_items = testable_items
         if multi_word_ratio <= 0.0 and len(parsed_items) > target_count:
             # Vocabulary Quiz evaluates single lexical items exclusively; exclude multi-word collocations/phrases
             single_candidates = [

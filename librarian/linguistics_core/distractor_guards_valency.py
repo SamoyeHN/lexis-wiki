@@ -93,6 +93,104 @@ class DistractorGuardsValencyMixin:
                 return True
         return False
 
+    _UNTESTABLE_GENERAL_EXEMPT = frozenset({
+        "predator", "prey", "carnivore", "herbivore", "omnivore", "mammal", "reptile",
+        "amphibian", "vertebrate", "invertebrate", "species", "subspecies", "wildlife",
+        "livestock", "cattle", "poultry", "parasite", "pest", "crop", "weed", "vegetation",
+        "foliage", "flora", "fauna", "creature", "organism", "beast", "animal", "plant",
+        "tree", "flower", "shrub", "bush", "herb", "grass", "moss", "fern", "fungus",
+        "bird", "fish", "insect", "fruit", "vegetable", "grain", "cereal", "seed", "root",
+        "leaf", "branch", "stem", "bark", "petal", "pollen", "nectar", "habitat", "forest",
+        "jungle", "woodland", "meadow", "pasture", "orchard", "garden",
+        "metal", "mineral", "element", "substance", "compound", "acid", "rock", "stone",
+        "iron", "gold", "silver", "steel", "salt", "gas", "oil", "coal", "water", "ice",
+        "steam", "wood", "timber", "lumber",
+        "second", "minute", "hour", "day", "week", "month", "year", "decade", "century",
+        "era", "age", "period", "moment", "instant", "degree", "level", "point", "foot",
+        "hand", "step", "pace",
+    })
+
+    @classmethod
+    def is_untestable_quiz_target(
+        cls,
+        word: str,
+        pos: Optional[str] = None,
+        definition: Optional[str] = None,
+    ) -> bool:
+        """
+        Determines whether `word` belongs to an untestable/interchangeable category for
+        vocabulary quizzes (while keeping it in wiki extraction):
+        1. Currency units (`pence`, `shilling`, `euro`)
+        2. Pure abbreviations (`kg`, `mph`)
+        3. Geopolitical/proper nouns (`france`, `celsius`)
+        4. Calendar names (`monday`, `january`)
+        5. Measurement units (`inch`, `ounce`, `hectare`, `kilogram`, `litre`)
+        6. Chemical elements/minerals/alkaloids (`nicotine`, `tungsten`, `granite`)
+        7. Specific flower/plant/animal species (`puma`, `deer`, `viper`, `tulip`, `blackberry`, `oak`)
+        """
+        w_low = (word or "").strip().lower()
+        if not w_low or " " in w_low:
+            return False
+
+        # 1. Currency units
+        if cls.is_currency_unit_word(w_low, definition=definition):
+            return True
+
+        # 2. Pure abbreviations
+        d_low = str(definition or "").strip().lower()
+        if d_low and re.search(
+            r"\b(?:written\s+)?abbreviation\s+(?:of|for)\b|\bshort\s+form\s+of\b",
+            d_low,
+        ):
+            return True
+        entry = cls.get_ldoce_entry(w_low) if hasattr(cls, "get_ldoce_entry") else None
+        if isinstance(entry, dict) and (
+            entry.get("kind") == "abbreviation" or entry.get("is_abbreviation")
+        ):
+            return True
+
+        # 3. POS gate: only filter noun-like targets for categories 3-7
+        if pos:
+            p_low = str(pos).strip().lower()
+            if "noun" not in p_low and p_low != "n":
+                return False
+
+        # 4. General/ecological/material/time exemption set
+        if w_low in cls._UNTESTABLE_GENERAL_EXEMPT:
+            return False
+
+        # 5. Measurement-unit definition fast-path
+        if d_low and re.search(
+            r"\b(?:unit of (?:measurement|length|weight|mass|area|volume|capacity|temperature|distance)|metric unit|imperial unit)\b",
+            d_low,
+        ):
+            return True
+
+        # 6. Cached OEWN taxonomic classifier + sense-alignment check
+        cat = _cached_untestable_quiz_wn_category(cls, w_low)
+        if not cat:
+            return False
+        if cat in ("proper_noun", "calendar"):
+            return True
+        if not d_low:
+            return True
+        if cat == "measurement_unit":
+            return bool(re.search(
+                r"\b(?:unit|measure|weight|length|distance|area|volume|capacity|temperature|equal to|gram|metre|meter|litre|liter|inch|foot|mile|ounce|pound|ton|degree)\b",
+                d_low,
+            ))
+        if cat == "chem_mineral":
+            return bool(re.search(
+                r"\b(?:chemical|element|metal|gas|mineral|rock|substance|poison|alkaloid|compound|acid|stone)\b",
+                d_low,
+            ))
+        if cat == "species":
+            return bool(re.search(
+                r"\b(?:animal|mammal|bird|fish|snake|reptile|insect|spider|worm|creature|cat|dog|deer|bear|fox|wolf|whale|shark|dolphin|frog|plant|flower|tree|bush|shrub|herb|grass|fruit|berry|nut|vegetable|fungus|mushroom|moss|fern|wood|species|breed)\b",
+                d_low,
+            ))
+        return False
+
     @classmethod
     def is_attested_pedlex_pos(cls, word: str, pos: str) -> bool:
         """
@@ -1251,6 +1349,62 @@ def _cached_is_currency_unit_wn(cls: Any, w_low: str) -> bool:
         if set(h.lemmas()) & {"monetary unit", "fractional monetary unit"}:
             return True
     return False
+
+
+_WN_MEASUREMENT_HYPS = frozenset({
+    "unit of measurement", "monetary unit", "fractional monetary unit",
+    "temperature unit", "linear unit", "area unit", "volume unit",
+    "weight unit", "mass unit", "capacity unit", "metric unit",
+})
+_WN_CALENDAR_HYPS = frozenset({"day of the week", "calendar month"})
+_WN_CHEM_MINERAL_HYPS = frozenset({
+    "chemical element", "mineral", "alkaloid", "rock",
+    "igneous rock", "sedimentary rock", "metamorphic rock",
+})
+_WN_SPECIES_PARENT_HYPS = frozenset({
+    "mammal", "bird", "fish", "reptile", "amphibian", "insect", "arachnid",
+    "crustacean", "mollusk", "worm", "coelenterate", "echinoderm",
+    "flower", "angiosperm", "flowering plant", "tree", "shrub", "woody plant",
+    "herbaceous plant", "bulbous plant", "succulent", "fern", "moss", "fungus",
+    "conifer", "grass", "edible fruit", "berry", "vegetable", "cereal", "grain",
+})
+
+
+@functools.lru_cache(maxsize=4096)
+def _cached_untestable_quiz_wn_category(cls: Any, w_low: str) -> Optional[str]:
+    wn = cls.get_wordnet()
+    if not wn:
+        return None
+    wn_words = wn.words(w_low)
+    if wn_words and all((x.lemma() or "")[:1].isupper() for x in wn_words):
+        return "proper_noun"
+    syns = wn.synsets(w_low, pos="n")
+    if not syns:
+        return None
+    low_syns = [
+        s for s in syns
+        if any(lm[:1].islower() for lm in (s.lemmas() or []))
+    ]
+    if not low_syns:
+        return None
+    s0 = low_syns[0]
+    lf = s0.lexfile() if hasattr(s0, "lexfile") else ""
+    hyps = {lm.lower() for h in s0.closure("hypernym") for lm in (h.lemmas() or [])}
+    if hyps & _WN_CALENDAR_HYPS:
+        return "calendar"
+    if lf == "noun.quantity" and (hyps & _WN_MEASUREMENT_HYPS):
+        return "measurement_unit"
+    if lf == "noun.substance" and (hyps & _WN_CHEM_MINERAL_HYPS):
+        return "chem_mineral"
+    if lf in ("noun.animal", "noun.plant", "noun.food") and (hyps & _WN_SPECIES_PARENT_HYPS):
+        return "species"
+    if lf == "noun.plant" and len(low_syns) > 1:
+        direct_hyps = {lm.lower() for h in s0.hypernyms() for lm in (h.lemmas() or [])}
+        if "wood" in direct_hyps:
+            s1_hyps = {lm.lower() for h in low_syns[1].closure("hypernym") for lm in (h.lemmas() or [])}
+            if s1_hyps & {"tree", "woody plant"}:
+                return "species"
+    return None
 
 
 __all__ = ["DistractorGuardsValencyMixin"]
