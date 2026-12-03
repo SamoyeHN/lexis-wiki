@@ -131,18 +131,27 @@ class ExtractionExpressionsSkeletonsMixin:
                             # Skip bare Verb + Particle/Prep pairs (handled by ExpressionPatternEngine)
                             if span_t[0].pos_ in ("VERB", "AUX") and span_t[1].pos_ in ("ADP", "PART", "ADV"):
                                 continue
-                            # Skip grammatical fragments ('to think', 'there are', 'be seen', 'be wrong', 'you see', 'the most')
+                            # Skip grammatical fragments ('to think', 'there are', 'be seen', 'be wrong', 'you see', 'the most', 'have taken', 'our own')
                             if (
                                 span_t[0].pos_ in ("PART", "DET", "PRON", "AUX")
                                 and span_t[0].lower_ in (
                                     "to", "there", "be", "you", "i", "we", "they", "it", "the", "a", "an", "this", "that"
                                 )
-                            ) or span_t[0].lemma_.lower() == "be":
+                            ) or span_t[0].lemma_.lower() == "be" or (
+                                span_t[0].lemma_.lower() == "have" and span_t[1].tag_ == "VBN"
+                            ) or (
+                                span_t[0].lower_ in _poss_dets and span_t[1].lower_ == "own"
+                            ):
                                 continue
                             # Skip bare 'Noun/Adj/Adv + of' genitive/partitive fragments ('loss of', 'crew of', 'south of')
                             if span_t[1].lower_ == "of" and span_t[0].pos_ in ("NOUN", "ADJ", "ADV"):
                                 continue
                         elif not any(t.pos_ in ("NOUN", "VERB", "ADJ") for t in span_t):
+                            continue
+                        # Skip dummy-it openers ('it is possible', 'it is true', 'it is not uncommon') and modal 'have to + VERB'
+                        if (span_t[0].lower_ == "it" and span_t[1].lemma_.lower() == "be") or (
+                            len(span_t) >= 3 and span_t[0].lemma_.lower() == "have" and span_t[1].lower_ == "to" and span_t[2].pos_ in ("VERB", "AUX")
+                        ):
                             continue
                         # Must not start or end with a determiner/pronoun unless start is 'a'/'an'/'the' in a noun idiom
                         if span_t[-1].pos_ in ("DET", "PRON", "AUX", "CCONJ", "SCONJ"):

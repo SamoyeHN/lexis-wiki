@@ -105,9 +105,10 @@ def test_vocab_mining_preserves_modest_excludes_ordinals_and_surnames():
 
 def test_expression_mining_excludes_be_adj_and_be_adv_fragments():
     text = (
-        "They believed their assumptions could be wrong, though the station was miles away along the valley."
+        "They believed their assumptions could be wrong, though the station was miles away along the valley.\n\n"
+        "It is possible that we have taken our own path and have to offer a new solution."
     )
-    exprs = LinguisticEngine.mine_expression_skeletons(text, target_count=10)
+    exprs = LinguisticEngine.mine_expression_skeletons(text, target_count=15)
     phrases = {x["phrase"].lower() for x in exprs}
-    assert "be wrong" not in phrases
-    assert "be along" not in phrases
+    for bad in ("be wrong", "be along", "it is possible", "have taken", "our own", "have to offer"):
+        assert bad not in phrases
