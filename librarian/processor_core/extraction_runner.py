@@ -319,6 +319,19 @@ class ExtractionRunnerMixin:
         # Gate 1 (Sense Locking) and Gate 2 (Evidence Completeness) before holding back or padding single words.
         det_vocab_data = None
         det_expressions_data = None
+        passage_cefr = LinguisticEngine.calculate_text_cefr(raw_source_text)
+        unit_ledger = None
+        prior_exp: Dict[str, Set[str]] = {"word_pos": set(), "lemmas": set(), "expressions": set()}
+        m_ser_fm = re.search(r'^series:\s*["\']?(.*?)["\']?\s*$', content[:1200], re.MULTILINE)
+        m_bk_fm = re.search(r'^book:\s*["\']?(.*?)["\']?\s*$', content[:1200], re.MULTILINE)
+        if m_ser_fm and m_bk_fm and m_ser_fm.group(1).strip() and m_bk_fm.group(1).strip():
+            try:
+                from ..glossary_ledger import get_or_create_ledger
+                unit_ledger = get_or_create_ledger(m_ser_fm.group(1).strip(), m_bk_fm.group(1).strip())
+                prior_exp = unit_ledger.get_prior_exposure_sets(file_stem)
+            except Exception as ledger_err:
+                logger.debug(f"Could not load prior exposure sets for {file_stem}: {ledger_err}")
+
         try:
             with LinguisticEngine.wsd_log_session(file_stem):
                 e_items_list = []
@@ -334,6 +347,7 @@ class ExtractionRunnerMixin:
                         target_count=target_expr_count,
                         syllabus_expressions=syllabus_expressions,
                         unit_name=file_stem,
+                        prior_expressions=prior_exp["expressions"] if (prior_exp["expressions"] and not syllabus_expressions) else None,
                     )
                     for it in raw_e_items:
                         if not str(it.get("definition", "")).strip() and syllabus_expressions:
@@ -377,6 +391,7 @@ class ExtractionRunnerMixin:
                             raw_source_text,
                             target_count=target_expr_count + 5,
                             syllabus_expressions=None,
+                            prior_expressions=prior_exp["expressions"] if prior_exp["expressions"] else None,
                         )
                         for sup in supplementary_items:
                             if len(e_items_list) >= target_expr_count:
@@ -493,6 +508,9 @@ class ExtractionRunnerMixin:
                         target_count=effective_vocab_count,
                         exclude_words=vocab_exclude_words if vocab_exclude_words else None,
                         unit_name=file_stem,
+                        passage_cefr=passage_cefr,
+                        prior_words=prior_exp["lemmas"] if prior_exp["lemmas"] else None,
+                        prior_word_pos=prior_exp["word_pos"] if prior_exp["word_pos"] else None,
                     )
                     v_items_list = []
                     for it in raw_v_items:
@@ -705,6 +723,15 @@ class ExtractionRunnerMixin:
                     vocab_data["vocabulary"] = merged_vocab
 
                 all_saved.extend(self._save_extraction_results(vocab_data, source_path.name, category_override="vocabulary"))
+                if unit_ledger is not None:
+                    try:
+                        ledger_rows = [
+                            (dataclasses.asdict(it) if dataclasses.is_dataclass(it) else dict(it))
+                            for it in merged_vocab
+                        ]
+                        unit_ledger.record_unit_extraction(file_stem, ledger_rows)
+                    except Exception as ledger_sync_err:
+                        logger.warning(f"Could not sync glossary ledger for {file_stem}: {ledger_sync_err}")
             elif expressions_data:
                 from ..schemas import VocabularyExtraction, VocabularyItem
                 vocab_list = []
@@ -725,6 +752,12 @@ class ExtractionRunnerMixin:
                     vocabulary=vocab_list
                 )
                 all_saved.extend(self._save_extraction_results(v_extracted, source_path.name, category_override="vocabulary"))
+                if unit_ledger is not None:
+                    try:
+                        ledger_rows = [dataclasses.asdict(it) for it in vocab_list]
+                        unit_ledger.record_unit_extraction(file_stem, ledger_rows)
+                    except Exception as ledger_sync_err:
+                        logger.warning(f"Could not sync glossary ledger for {file_stem}: {ledger_sync_err}")
 
             # Save other results (grammar, summary)
             for category, data in other_results:

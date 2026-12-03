@@ -11,7 +11,14 @@ logger = logging.getLogger("librarian.linguistics")
 
 class ExtractionVocabCandidatesMixin:
     @classmethod
-    def mine_vocabulary_skeletons(cls, text: str, target_count: int = 20) -> List[Dict[str, Any]]:
+    def mine_vocabulary_skeletons(
+        cls,
+        text: str,
+        target_count: int = 20,
+        passage_cefr: Optional[str] = None,
+        prior_words: Optional[Set[str]] = None,
+        prior_word_pos: Optional[Set[str]] = None,
+    ) -> List[Dict[str, Any]]:
         """
         Deterministically mines genuine academic vocabulary targets from the indexed sentence pool.
         Uses spaCy context-aware lemmatization to extract base dictionary headwords,
@@ -31,6 +38,19 @@ class ExtractionVocabCandidatesMixin:
             return []
 
         nlp = cls.get_spacy()
+        eff_cefr = (passage_cefr or cls.calculate_text_cefr(text) or "B1").strip().upper()
+        _CEFR_RANK = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+        eff_cefr_rank = _CEFR_RANK.get(eff_cefr, 3)
+        prior_words_l = {str(w).strip().lower() for w in (prior_words or set()) if w}
+        prior_wp_l = {str(wp).strip().lower() for wp in (prior_word_pos or set()) if wp}
+        _POS_TO_LEDGER = {
+            "noun": "noun",
+            "verb": "verb",
+            "adjective": "adj",
+            "adverb": "adv",
+            "preposition": "prep",
+            "conjunction": "conj",
+        }
 
         # Closed whitelist of parts of speech accepted by schema
         VALID_POS_MAP = {
@@ -79,6 +99,19 @@ class ExtractionVocabCandidatesMixin:
         seen_lemmas: Set[str] = set()
 
         cand_map: Dict[str, Dict[str, Any]] = {}
+        propn_lemmas: Set[str] = set()
+        lowercase_lemmas: Set[str] = set()
+        _NUMBER_WORDS = frozenset({
+            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+            "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy",
+            "eighty", "ninety", "hundred", "thousand", "million", "billion", "trillion",
+            "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+            "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth",
+            "seventeenth", "eighteenth", "nineteenth", "twentieth", "thirtieth", "fortieth",
+            "fiftieth", "sixtieth", "seventieth", "eightieth", "ninetieth",
+            "hundredth", "thousandth", "millionth", "billionth", "half", "quarter",
+        })
 
         def _add_or_update_candidate(
             word_key: str,
@@ -89,12 +122,20 @@ class ExtractionVocabCandidatesMixin:
             score_val: float,
             is_connective_val: bool = False,
         ) -> None:
+            ledger_pos = _POS_TO_LEDGER.get(pos_val, pos_val)
+            is_prior_repeat = f"{word_key}#{ledger_pos}" in prior_wp_l
+            if is_prior_repeat:
+                adj_score = round(score_val - 45.0, 2)
+            elif word_key in prior_words_l:
+                adj_score = round(score_val - 3.0, 2)
+            else:
+                adj_score = score_val
             if word_key in cand_map:
                 existing_occs = cand_map[word_key]["occurrences"]
                 if all(o[0] != sid_val for o in existing_occs):
                     existing_occs.append((sid_val, quote_val, pos_val))
-                if score_val > cand_map[word_key]["score"]:
-                    cand_map[word_key]["score"] = score_val
+                if adj_score > cand_map[word_key]["score"]:
+                    cand_map[word_key]["score"] = adj_score
                 return
             entry_dict: Dict[str, Any] = {
                 "sid": sid_val,
@@ -102,7 +143,8 @@ class ExtractionVocabCandidatesMixin:
                 "word": word_key,
                 "part_of_speech": pos_val,
                 "is_awl": is_awl_val,
-                "score": score_val,
+                "score": adj_score,
+                "is_prior_repeat": is_prior_repeat,
                 "occurrences": [(sid_val, quote_val, pos_val)],
             }
             if is_connective_val:
@@ -111,7 +153,7 @@ class ExtractionVocabCandidatesMixin:
 
         for sid, sentence in pool.items():
             sent_clean = sentence.strip()
-            if len(sent_clean.split()) < 5:
+            if len(sent_clean.split()) < (2 if sid == "S-1" else 5):
                 continue
 
             doc = nlp(cls._strip_lexical_quotes(sent_clean))
@@ -128,9 +170,14 @@ class ExtractionVocabCandidatesMixin:
             # First pass: mine any attested hyphenated compounds in the sentence as intact units
             for m_hc in re.finditer(r"\b([a-zA-Z]+(?:-[a-zA-Z]+)+)\b", sent_clean):
                 hc = m_hc.group(1).lower()
+                hc_parts = hc.split("-")
+                if all(p in _NUMBER_WORDS for p in hc_parts):
+                    continue
                 hc_entry = cls.get_ldoce_entry(hc)
                 if hc_entry and hc_entry.get("kind") != "derived" and hc_entry.get("senses"):
                     hc_pos_raw = (hc_entry.get("pos") or "adjective").lower()
+                    if "number" in hc_pos_raw:
+                        continue
                     hc_pos = "noun" if "noun" in hc_pos_raw else ("verb" if "verb" in hc_pos_raw else ("adverb" if "adverb" in hc_pos_raw else "adjective"))
                     _add_or_update_candidate(
                         hc, sid, sent_clean, hc_pos, True, round(30.0 + min(len(hc), 10) * 0.3, 2)
@@ -171,6 +218,12 @@ class ExtractionVocabCandidatesMixin:
                         lemma = surf_low
                 if len(lemma) < 3 or not lemma.isalpha() or lemma in WH_AND_PRONOUN_STOPS:
                     continue
+                if token.text and token.text[0].islower():
+                    lowercase_lemmas.add(lemma)
+                if token.pos_ == "PROPN" or token.ent_type_ in ("PERSON", "ORG", "GPE"):
+                    propn_lemmas.add(lemma)
+                if token.ent_type_ == "ORDINAL" or lemma in _NUMBER_WORDS:
+                    continue
 
                 # 1. Academic Closed-Paradigm Function Word Gate:
                 # If lemma belongs to our curated high-utility closed paradigms (e.g. 'whereas',
@@ -178,7 +231,7 @@ class ExtractionVocabCandidatesMixin:
                 if cls.is_function_word(lemma):
                     # Filter out elementary/common prepositions and conjunctions so passage mining focuses on academic lexis
                     ULTRA_BASIC_FUNC_WORDS = frozenset({
-                        "in", "at", "on", "to", "for", "with", "from", "by", "of",
+                        "in", "at", "on", "to", "for", "with", "from", "by", "of", "about",
                         "and", "but", "or", "nor", "so", "for", "yet",
                         "if", "when", "as", "than", "that", "because",
                         "without", "within", "upon", "onto", "into", "until", "till",
@@ -235,35 +288,67 @@ class ExtractionVocabCandidatesMixin:
                 if lemma == "following" and re.search(r"\bthe\s+following\b", sent_clean, re.IGNORECASE):
                     continue
                 l_entry = cls.get_ldoce_entry(lemma) or {}
+                if "number" in str(l_entry.get("pos") or "").lower():
+                    continue
+                if (
+                    token.pos_ == "ADJ"
+                    and surf_low.endswith("ed")
+                    and l_entry.get("word")
+                    and str(l_entry.get("word")).lower() != lemma
+                    and cls.get_oald_pos_cefr_info(lemma, "adjective") is None
+                    and cls.get_oald_pos_cefr_info(str(l_entry.get("word")).lower(), "verb") is not None
+                ):
+                    lemma = str(l_entry.get("word")).lower()
+                    w_cefr = cls.get_word_cefr(lemma) or "B1"
+                    is_awl = w_cefr in ("B2", "C1", "C2")
                 # Comparative/Superlative Adjective De-inflection Fallback:
                 # If a token is an inflected comparative (-er) or superlative (-est) adjective (e.g. 'plumper' -> 'plump', 'warmer' -> 'warm'),
                 # resolve to the attested base adjective lemma in PedLex and prevent spurious agent/instrument noun entries
                 # (e.g. 'warmer' [noun = plate warmer], 'cooler' [noun = cool box]) from hijacking predicative or causative adjective slots.
                 base_adj = cls.deinflect_comparative_superlative(surf_low) or cls.deinflect_comparative_superlative(lemma)
                 if base_adj:
-                    is_causative = cls.is_causative_object_complement(token, doc)
-                    is_copula_pred = (
-                        token.head.lemma_.lower() in ("be", "become", "seem", "look", "feel", "get", "remain", "stay", "grow", "appear", "sound")
-                        and not any(c.pos_ == "VERB" and c.tag_ in ("VBN", "VBG") for c in token.head.children)
+                    has_nom_child = any(ch.dep_ in ("det", "poss", "amod", "nummod") for ch in token.children)
+                    has_noun_sense = bool(
+                        l_entry.get("senses")
+                        and any(cls._pos_code(s.get("pos")) == "n" for s in (l_entry.get("senses") or []))
                     )
-                    is_attr_before_noun = (
-                        token.dep_ == "amod"
-                        or (token.i + 1 < len(doc) and doc[token.i + 1].pos_ in ("NOUN", "PROPN") and not doc[token.i + 1].text.startswith((".", ",", "!", "?", ":", ";", '"', "'", "”", "’")))
+                    has_adj_sense = bool(
+                        l_entry.get("senses")
+                        and any(cls._pos_code(s.get("pos")) == "adj" for s in (l_entry.get("senses") or []))
                     )
-                    if (
-                        token.pos_ == "ADJ"
-                        or token.tag_ in ("JJR", "JJS")
-                        or is_causative
-                        or is_copula_pred
-                        or is_attr_before_noun
-                        or token.dep_ in ("acomp", "oprd")
-                    ):
-                        lemma = base_adj
-                        l_entry = cls.get_ldoce_entry(base_adj) or {}
-                        w_cefr = cls.get_word_cefr(base_adj) or "B1"
-                        is_awl = w_cefr in ("B2", "C1", "C2")
+                    is_nominal_token = token.pos_ in ("NOUN", "PROPN") and (has_nom_child or has_noun_sense)
+                    is_attested_base_adj = has_adj_sense and token.tag_ not in ("JJR", "JJS")
+                    if not is_nominal_token and not is_attested_base_adj:
+                        is_causative = cls.is_causative_object_complement(token, doc)
+                        is_copula_pred = (
+                            token.head.lemma_.lower() in ("be", "become", "seem", "look", "feel", "get", "remain", "stay", "grow", "appear", "sound")
+                            and token.pos_ != "NOUN"
+                            and not has_nom_child
+                            and not any(c.pos_ == "VERB" and c.tag_ in ("VBN", "VBG") for c in token.head.children)
+                        )
+                        is_attr_before_noun = (
+                            token.dep_ == "amod"
+                            or (token.i + 1 < len(doc) and doc[token.i + 1].pos_ in ("NOUN", "PROPN") and not doc[token.i + 1].text.startswith((".", ",", "!", "?", ":", ";", '"', "'", "”", "’")))
+                        )
+                        if (
+                            token.pos_ == "ADJ"
+                            or token.tag_ in ("JJR", "JJS")
+                            or is_causative
+                            or is_copula_pred
+                            or is_attr_before_noun
+                            or (token.dep_ in ("acomp", "oprd") and token.pos_ != "NOUN")
+                        ):
+                            lemma = base_adj
+                            l_entry = cls.get_ldoce_entry(base_adj) or {}
+                            w_cefr = cls.get_word_cefr(base_adj) or "B1"
+                            is_awl = w_cefr in ("B2", "C1", "C2")
                 if l_entry.get("kind") == "derived":
-                    continue
+                    if not (
+                        l_entry.get("senses")
+                        and w_cefr in ("B2", "C1", "C2")
+                        and VALID_POS_MAP.get(token.pos_) in ("noun", "verb", "adjective")
+                    ):
+                        continue
                 if cls._ldoce_conn is not None and not l_entry.get("senses"):
                     continue
                 # Bound Idiom Constituent Gate:
@@ -333,6 +418,28 @@ class ExtractionVocabCandidatesMixin:
                             core_lv = 2
                             break
 
+                ctx_pos = cls.determine_contextual_pos(lemma, sent_clean) or VALID_POS_MAP[token.pos_]
+                lookup_pos = ctx_pos
+                if (
+                    ctx_pos == "adjective"
+                    and (token.tag_ == "VBN" or (token.pos_ == "ADJ" and surf_low.endswith("ed")))
+                    and cls.get_oald_pos_cefr_info(lemma, "adjective") is None
+                    and cls.get_oald_pos_cefr_info(lemma, "verb") is not None
+                ):
+                    lookup_pos = "verb"
+                pos_cefr = cls.get_word_pos_cefr(lemma, lookup_pos, default=w_cefr)
+                if pos_cefr:
+                    w_cefr = pos_cefr
+                    is_awl = w_cefr in ("B2", "C1", "C2")
+                if core_lv == 3 and lookup_pos in ("verb", "adjective", "adverb"):
+                    oald_info = cls.get_oald_pos_cefr_info(lemma, lookup_pos)
+                    if (
+                        oald_info is not None
+                        and (not oald_info[2] or oald_info[0] in ("B2", "C1", "C2"))
+                        and cls.has_lower_primary_pos(lemma, lookup_pos)
+                    ):
+                        core_lv = 1
+
                 # Filter out elementary A1 Top-1000 words ('science', 'language', 'famous', etc.) and short A1/A2 non-AWL words;
                 # keep A2 / AWL Top-1000 words at negative base score (-6.0) only as last-resort fallback for A1/A2 beginner texts.
                 if core_lv == 3 and w_cefr == "A1" and not pedlex_awl:
@@ -340,7 +447,6 @@ class ExtractionVocabCandidatesMixin:
                 if w_cefr in ("A1", "A2") and core_lv >= 2 and not pedlex_awl and len(lemma) < 5:
                     continue
 
-                ctx_pos = cls.determine_contextual_pos(lemma, sent_clean) or VALID_POS_MAP[token.pos_]
                 reg_tags = [str(r).lower() for r in (l_entry.get("register_tags") or [])]
                 is_informal = any("informal" in r or "spoken" in r or "slang" in r for r in reg_tags)
 
@@ -380,10 +486,29 @@ class ExtractionVocabCandidatesMixin:
                 else:
                     awl_pts = 0.0
 
-                score = round(core_pts + cefr_pts + awl_pts + min(len(lemma), 10) * 0.2, 2)
+                cefr_delta = _CEFR_RANK.get(w_cefr, 3) - eff_cefr_rank
+                if cefr_delta == 1:
+                    level_fit_pts = 4.0
+                elif cefr_delta == 0:
+                    level_fit_pts = 3.0
+                elif cefr_delta >= 2:
+                    level_fit_pts = -3.0 if (ctx_pos == "noun" and core_lv == 0 and not pedlex_awl) else 0.0
+                elif cefr_delta == -1:
+                    level_fit_pts = -1.0
+                else:
+                    level_fit_pts = -4.0
+
+                title_boost = 3.0 if sid == "S-1" else 0.0
+                score = round(core_pts + cefr_pts + awl_pts + level_fit_pts + title_boost + min(len(lemma), 10) * 0.2, 2)
                 is_awl_flag = bool(pedlex_awl or w_cefr in ("B2", "C1", "C2") or core_lv <= 1)
 
                 _add_or_update_candidate(lemma, sid, sent_clean, ctx_pos, is_awl_flag, score)
+
+        if propn_lemmas:
+            cand_map = {
+                k: v for k, v in cand_map.items()
+                if not (k in propn_lemmas and k not in lowercase_lemmas)
+            }
 
         if not cand_map:
             return []
@@ -423,8 +548,9 @@ class ExtractionVocabCandidatesMixin:
                         cnt == 0
                         and any(abs(s_num - _get_sid_index(ssid)) <= 1 for ssid, c_v in sid_counts.items() if c_v > 0)
                     )
-                    density_pen = 2.5 * cnt if cnt <= 1 else 14.0 * cnt
-                    return density_pen + (0.8 if adj_clash else 0.0)
+                    density_pen = 2.5 * cnt if cnt <= 1 else 5.0 * cnt
+                    title_pref_pen = 1.5 if (s_id == "S-1" and len(occs) > 1) else 0.0
+                    return density_pen + title_pref_pen + (0.8 if adj_clash else 0.0)
 
                 chosen_occ = min(occs, key=_occ_penalty)
                 eff_score = item["score"] - _occ_penalty(chosen_occ)
@@ -434,6 +560,12 @@ class ExtractionVocabCandidatesMixin:
                     best_occ = chosen_occ
 
             if best_cand is None or best_occ is None:
+                break
+            if (
+                eff_cefr in ("B1", "B2", "C1", "C2")
+                and len(selected) >= min(target_count, 10)
+                and best_cand["score"] < 0.0
+            ):
                 break
 
             chosen_sid, chosen_quote, chosen_pos = best_occ

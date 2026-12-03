@@ -15,7 +15,8 @@ class ExtractionExpressionsSkeletonsMixin:
         cls,
         text: str,
         target_count: int = 8,
-        syllabus_expressions: Optional[List[str]] = None
+        syllabus_expressions: Optional[List[str]] = None,
+        prior_expressions: Optional[Set[str]] = None,
     ) -> List[Dict[str, str]]:
         """
         Deterministically extracts high-value multi-word expressions, phrasal verbs,
@@ -48,7 +49,7 @@ class ExtractionExpressionsSkeletonsMixin:
 
         for sid, sentence in pool.items():
             sent_clean = sentence.strip()
-            if len(sent_clean.split()) < 5:
+            if len(sent_clean.split()) < (2 if sid == "S-1" else 5):
                 continue
 
             doc = nlp(sent_clean)
@@ -57,6 +58,7 @@ class ExtractionExpressionsSkeletonsMixin:
             # 1. Dependency Syntax Phrasal Verbs & Prepositional Combinations via Declarative Expression Pattern Engine
             for match in expr_engine.match_sentence(doc):
                 m_type = match["type"]
+                demoted_from_pv = False
                 if m_type == "phrasal verb":
                     m_words = match["phrase"].lower().split()
                     if len(m_words) == 2 and m_words[1] not in COMMON_PARTICLES and not cls._unit_blocks(match["phrase"].lower()):
@@ -79,6 +81,7 @@ class ExtractionExpressionsSkeletonsMixin:
                                 primary_governs_prep = True
                         if not primary_governs_prep and not cls._phrasal_verb_blocks(match["phrase"].lower(), v_lem_0):
                             m_type = "collocation"
+                            demoted_from_pv = True
                 raw_candidates.append({
                     "sid": sid,
                     "quote": sent_clean,
@@ -87,6 +90,7 @@ class ExtractionExpressionsSkeletonsMixin:
                     "pattern_formula": match["pattern_formula"],
                     "pobj": match.get("pobj"),
                     "pobj_proper": match.get("pobj_proper", False),
+                    "demoted_from_pv": demoted_from_pv,
                     "score": match.get("priority", 8),
                 })
 
@@ -102,7 +106,11 @@ class ExtractionExpressionsSkeletonsMixin:
                 }
                 covered_indices: Set[int] = set()
                 _poss_dets = {"my", "your", "his", "her", "its", "our", "their"}
-                for n_len in (5, 4, 3):
+                _TRANSPARENT_A1_PREP_PHRASES = frozenset({
+                    "in the morning", "in the afternoon", "in the evening", "in the country",
+                    "at night", "at home", "in bed", "at school", "at work", "on time", "in time",
+                })
+                for n_len in (5, 4, 3, 2):
                     if len(w_toks) < n_len:
                         continue
                     for start_i in range(len(w_toks) - n_len + 1):
@@ -117,7 +125,24 @@ class ExtractionExpressionsSkeletonsMixin:
                         ):
                             continue
                         # Must contain at least one open-class content word
-                        if not any(t.pos_ in ("NOUN", "VERB", "ADJ") for t in span_t):
+                        if n_len == 2:
+                            if not any(t.pos_ in ("NOUN", "VERB", "ADJ", "ADV") for t in span_t):
+                                continue
+                            # Skip bare Verb + Particle/Prep pairs (handled by ExpressionPatternEngine)
+                            if span_t[0].pos_ in ("VERB", "AUX") and span_t[1].pos_ in ("ADP", "PART", "ADV"):
+                                continue
+                            # Skip grammatical fragments ('to think', 'there are', 'be seen', 'be wrong', 'you see', 'the most')
+                            if (
+                                span_t[0].pos_ in ("PART", "DET", "PRON", "AUX")
+                                and span_t[0].lower_ in (
+                                    "to", "there", "be", "you", "i", "we", "they", "it", "the", "a", "an", "this", "that"
+                                )
+                            ) or span_t[0].lemma_.lower() == "be":
+                                continue
+                            # Skip bare 'Noun/Adj/Adv + of' genitive/partitive fragments ('loss of', 'crew of', 'south of')
+                            if span_t[1].lower_ == "of" and span_t[0].pos_ in ("NOUN", "ADJ", "ADV"):
+                                continue
+                        elif not any(t.pos_ in ("NOUN", "VERB", "ADJ") for t in span_t):
                             continue
                         # Must not start or end with a determiner/pronoun unless start is 'a'/'an'/'the' in a noun idiom
                         if span_t[-1].pos_ in ("DET", "PRON", "AUX", "CCONJ", "SCONJ"):
@@ -137,6 +162,10 @@ class ExtractionExpressionsSkeletonsMixin:
                         cand_lookup_keys: List[Tuple[str, str, str]] = []
                         b_key = " ".join(base_toks)
                         cand_lookup_keys.append((b_key, b_key, b_key))
+                        if n_len == 2 and span_t[0].pos_ == "ADP" and b_key not in by_key:
+                            be_key = f"be {b_key}"
+                            if be_key in by_key:
+                                cand_lookup_keys.append((be_key, b_key, b_key))
                         if has_internal_poss:
                             your_toks = [
                                 "your" if (0 < idx_k < n_len - 1 and tk in _poss_dets) else tk
@@ -176,6 +205,18 @@ class ExtractionExpressionsSkeletonsMixin:
                                 p_name = "be made up of"
                                 p_formula = "be made up of [sth]"
                                 extra_cov_indices = [start_i + n_len]
+                            # Guard C: 'be used to' + bare infinitive ('was used to carry tea') is passive purpose, not 'be used to [doing sth]'
+                            if l_key == "be used to" and start_i + n_len < len(w_toks):
+                                next_t = w_toks[start_i + n_len]
+                                if next_t.pos_ == "VERB" and next_t.tag_ == "VB":
+                                    continue
+                            # Guard D: 'as good as' in literal negation/comparison ('is not as good as one') is not the idiom 'as good as (=almost)'
+                            if l_key == "as good as":
+                                prev_ctx = {w_toks[k].text.lower() for k in range(max(0, start_i - 2), start_i)}
+                                if prev_ctx & {"not", "n't", "never", "hardly", "no"}:
+                                    continue
+                                if start_i + n_len < len(w_toks) and w_toks[start_i + n_len].pos_ in ("NUM", "PRON"):
+                                    continue
                             if p_name in existing_phrases_in_sent:
                                 covered_indices.update(span_indices)
                                 covered_indices.update(extra_cov_indices)
@@ -193,6 +234,25 @@ class ExtractionExpressionsSkeletonsMixin:
                             if not cls.is_pedagogical_expression(p_name) or not cls.is_pedagogical_expression(final_formula):
                                 continue
                             m_type_su = cls.classify_expression_type(p_name, sent_clean) or "set phrase"
+                            content_toks = [t for t in span_t if t.pos_ in ("NOUN", "VERB", "ADJ", "ADV")]
+                            all_a12_core3 = bool(content_toks) and all(
+                                ((cls.get_ldoce_entry(t.lemma_.lower()) or {}).get("core_level") == 3)
+                                and ((cls.get_word_cefr(t.lemma_.lower()) or "A1") in ("A1", "A2"))
+                                for t in content_toks
+                            )
+                            is_transparent_prep_or_of = (
+                                p_name in _TRANSPARENT_A1_PREP_PHRASES
+                                or (
+                                    all_a12_core3
+                                    and (
+                                        span_t[0].pos_ == "ADP"
+                                        or (len(span_t) >= 3 and any(t.text.lower() == "of" for t in span_t[1:-1]))
+                                    )
+                                )
+                            )
+                            su_score = 45 if is_transparent_prep_or_of else (92 if n_len >= 3 else 89)
+                            if sid == "S-1" and not is_transparent_prep_or_of:
+                                su_score += 3
                             raw_candidates.append({
                                 "sid": sid,
                                 "quote": sent_clean,
@@ -201,12 +261,132 @@ class ExtractionExpressionsSkeletonsMixin:
                                 "pattern_formula": final_formula,
                                 "pobj": None,
                                 "pobj_proper": False,
-                                "score": 92,
+                                "score": su_score,
                             })
                             existing_phrases_in_sent.add(p_name)
                             covered_indices.update(span_indices)
                             covered_indices.update(extra_cov_indices)
                             break
+
+                # 3. Dependency-Tree Discontinuous Collocation Scan (O(1) lookup via by_key):
+                # Recovers discontinuous collocations across intervened objects/passive subjects:
+                #   Path A: VERB --advmod--> ADV ('they were not taken seriously' -> 'take [sb/sth] seriously')
+                #   Path B: VERB --prep--> PREP --pobj--> NOUN ('keep this rule in mind' -> 'keep [sb/sth] in mind')
+                #   Path C: VERB --oprd/xcomp/acomp--> ADJ/VBG/VBN ('reported missing', 'make the point clear')
+                _TRIVIAL_DISC_ADVS = frozenset({
+                    "not", "n't", "never", "very", "also", "just", "only", "still", "already",
+                    "now", "then", "here", "there", "too", "so", "well", "more", "most", "even",
+                    "always", "often", "again", "soon", "yet", "ever", "almost", "quite", "rather",
+                    "however", "instead", "thus", "therefore", "perhaps", "maybe", "really",
+                    "actually", "probably", "certainly", "apparently", "suddenly", "immediately",
+                })
+                _GENERIC_LOC_VERBS = frozenset({
+                    "be", "go", "come", "live", "stay", "sit", "stand", "walk", "run", "work", "arrive",
+                })
+                for v_tok in doc:
+                    if v_tok.pos_ != "VERB":
+                        continue
+                    v_lem = v_tok.lemma_.lower()
+                    if not v_lem.isalpha():
+                        continue
+                    has_obj_or_pass = any(
+                        c.dep_ in ("dobj", "obj", "nsubjpass", "nsubj:pass", "auxpass")
+                        for c in v_tok.children
+                    )
+                    for ch in v_tok.children:
+                        # Path A: VERB --advmod--> ADV
+                        if ch.dep_ == "advmod" and ch.pos_ == "ADV" and ch.i > v_tok.i:
+                            adv_w = ch.text.lower()
+                            if adv_w in _TRIVIAL_DISC_ADVS or not adv_w.isalpha():
+                                continue
+                            cand_a = f"{v_lem} {adv_w}"
+                            rows_a = by_key.get(cand_a) or []
+                            if (
+                                any(r[2] == "sense_unit" for r in rows_a)
+                                and cand_a not in existing_phrases_in_sent
+                                and cls.is_pedagogical_expression(cand_a)
+                            ):
+                                form_a = f"{v_lem} [sb/sth] {adv_w}" if has_obj_or_pass else cand_a
+                                raw_candidates.append({
+                                    "sid": sid,
+                                    "quote": sent_clean,
+                                    "phrase": cand_a,
+                                    "type": cls.classify_expression_type(cand_a, sent_clean) or "collocation",
+                                    "pattern_formula": form_a,
+                                    "pobj": None,
+                                    "pobj_proper": False,
+                                    "score": 91,
+                                })
+                                existing_phrases_in_sent.add(cand_a)
+                        # Path B: VERB --prep--> PREP --pobj--> NOUN
+                        elif ch.dep_ == "prep" and ch.i > v_tok.i:
+                            prep_w = ch.text.lower()
+                            pobj_tok = next(
+                                (gc for gc in ch.children if gc.dep_ == "pobj" and gc.pos_ == "NOUN" and gc.text.isalpha()),
+                                None,
+                            )
+                            if pobj_tok is None:
+                                continue
+                            n_w = pobj_tok.text.lower()
+                            has_the = any(gc.text.lower() == "the" for gc in pobj_tok.children)
+                            cand_keys = (
+                                [f"{v_lem} {prep_w} the {n_w}", f"{v_lem} {prep_w} {n_w}"]
+                                if has_the
+                                else [f"{v_lem} {prep_w} {n_w}"]
+                            )
+                            for ck in cand_keys:
+                                rows_b = by_key.get(ck) or []
+                                is_su_b = any(r[2] == "sense_unit" for r in rows_b)
+                                if not (is_su_b or (v_lem not in _GENERIC_LOC_VERBS and cls.is_attested_phrase(ck))):
+                                    continue
+                                if ck in existing_phrases_in_sent or not cls.is_pedagogical_expression(ck):
+                                    continue
+                                if v_lem in _GENERIC_LOC_VERBS:
+                                    n_core = (cls.get_ldoce_entry(pobj_tok.lemma_.lower()) or {}).get("core_level")
+                                    n_cefr = cls.get_word_cefr(pobj_tok.lemma_.lower()) or "A1"
+                                    if n_core == 3 and n_cefr in ("A1", "A2"):
+                                        continue
+                                if has_obj_or_pass:
+                                    mid_the = "the " if (has_the and f" {prep_w} the {n_w}" in ck) else ""
+                                    form_b = f"{v_lem} [sb/sth] {prep_w} {mid_the}{n_w}"
+                                else:
+                                    form_b = ck
+                                raw_candidates.append({
+                                    "sid": sid,
+                                    "quote": sent_clean,
+                                    "phrase": ck,
+                                    "type": cls.classify_expression_type(ck, sent_clean) or "idiom",
+                                    "pattern_formula": form_b,
+                                    "pobj": None,
+                                    "pobj_proper": False,
+                                    "score": 92,
+                                })
+                                existing_phrases_in_sent.add(ck)
+                                break
+                        # Path C: VERB --oprd/xcomp/acomp--> ADJ/VBG/VBN
+                        elif ch.dep_ in ("oprd", "xcomp", "acomp") and ch.tag_ in ("JJ", "VBG", "VBN") and ch.i > v_tok.i:
+                            comp_w = ch.text.lower()
+                            if not comp_w.isalpha():
+                                continue
+                            cand_c = f"{v_lem} {comp_w}"
+                            rows_c = by_key.get(cand_c) or []
+                            if (
+                                any(r[2] == "sense_unit" for r in rows_c)
+                                and cand_c not in existing_phrases_in_sent
+                                and cls.is_pedagogical_expression(cand_c)
+                            ):
+                                form_c = f"{v_lem} [sb/sth] {comp_w}" if has_obj_or_pass else cand_c
+                                raw_candidates.append({
+                                    "sid": sid,
+                                    "quote": sent_clean,
+                                    "phrase": cand_c,
+                                    "type": cls.classify_expression_type(cand_c, sent_clean) or "collocation",
+                                    "pattern_formula": form_c,
+                                    "pobj": None,
+                                    "pobj_proper": False,
+                                    "score": 90,
+                                })
+                                existing_phrases_in_sent.add(cand_c)
 
 
         # PedLex attestation gate: a candidate ships only when PedLex itself states the unit.
@@ -219,10 +399,30 @@ class ExtractionExpressionsSkeletonsMixin:
         # ship, because an example is exactly where a stray preposition looks most like a phrase.
         verified_candidates: List[Dict[str, Any]] = []
 
+        _TABOO_MARKERS = ("taboo", "vulgar", "offensive", "not polite", "sexually", "oral sex", "sexual organs", "sexual pleasure")
+
+        def _is_taboo_expression(ph_str: str) -> bool:
+            senses_to_check: List[Dict[str, Any]] = []
+            for blk in cls._unit_blocks(ph_str):
+                senses_to_check.extend(blk.get("senses") or [])
+            ent_ph = cls.get_pedlex_entry(ph_str)
+            if ent_ph and ent_ph.get("senses"):
+                senses_to_check.extend(ent_ph.get("senses") or [])
+            if not senses_to_check:
+                return False
+            for s in senses_to_check:
+                reg = " ".join(str(r).lower() for r in (s.get("register_tags") or []))
+                defn = str(s.get("definition") or "").lower()
+                if not any(m in reg or m in defn for m in _TABOO_MARKERS):
+                    return False
+            return True
+
         for item in raw_candidates:
             phrase = item.get("phrase", "").lower().strip()
             item_formula = item.get("pattern_formula", phrase)
             if not cls.is_pedagogical_expression(phrase) or not cls.is_pedagogical_expression(item_formula):
+                continue
+            if _is_taboo_expression(phrase):
                 continue
             item_type = item.get("type")
             words = phrase.split()
@@ -268,6 +468,8 @@ class ExtractionExpressionsSkeletonsMixin:
 
             # Collocations (ACL items, possessive frames like 'hear [one\'s] voice')
             elif item_type == "collocation":
+                if item.get("demoted_from_pv"):
+                    continue
                 # ACL items or verified possessive collocations
                 verified_candidates.append(item)
                 continue
@@ -883,6 +1085,16 @@ class ExtractionExpressionsSkeletonsMixin:
 
         # Phase 2: If no syllabus provided and still under target_count, fill from computational NLP/ACL/OCD candidates
         if not syllabus_expressions and len(selected) < target_count:
+            if prior_expressions:
+                prior_expr_set = {
+                    re.sub(r"\s+", " ", re.sub(r"\[.*?\]|\(.*?\)", "", str(pe)).strip().lower())
+                    for pe in prior_expressions
+                    if pe
+                }
+                for rc in raw_candidates:
+                    rc_norm = re.sub(r"\s+", " ", re.sub(r"\[.*?\]|\(.*?\)", "", str(rc.get("phrase") or "")).strip().lower())
+                    if rc_norm in prior_expr_set:
+                        rc["score"] = rc.get("score", 0) - 25.0
             # Sort raw_candidates by score descending
             raw_candidates.sort(key=lambda x: x["score"], reverse=True)
 

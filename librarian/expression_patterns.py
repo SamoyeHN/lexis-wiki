@@ -608,12 +608,24 @@ class ExpressionPatternEngine:
                 except (KeyError, TypeError, AttributeError):
                     pass
 
+                pobj_lemma = None
+                pobj_proper = False
+                pobj_nodes = [p for p in prep.children if p.dep_ == "pobj"]
+                if pobj_nodes:
+                    pobj_tok = pobj_nodes[0]
+                    pobj_lemma = pobj_tok.lemma_.lower()
+                    pobj_proper = pobj_tok.pos_ == "PROPN" or bool(
+                        pobj_tok.text[:1].isupper() and not pobj_tok.is_sent_start
+                    )
+
                 phrase = cand_phrase
                 formula = f"{v_lemma} {p_text} {prep_text} [sth/sb]"
                 return {
                     "pattern_id": pattern_id,
                     "phrase": phrase,
                     "pattern_formula": formula,
+                    "pobj": pobj_lemma,
+                    "pobj_proper": pobj_proper,
                     "type": "phrasal verb",
                     "priority": priority,
                     "token_indices": [root_verb.i, particle.i, prep.i]
@@ -649,6 +661,10 @@ class ExpressionPatternEngine:
                 return None
             p_text = particle.text.lower()
             if p_text not in COMMON_PARTICLES:
+                return None
+            if v_lemma == "be" and particle.dep_ == "advmod" and (particle.i - root_verb.i > 1):
+                return None
+            if particle.i + 1 < len(doc) and doc[particle.i + 1].pos_ == "ADV" and doc[particle.i + 1].lower_ in ("here", "there"):
                 return None
 
             # Check if particle is immediately followed by an adverb/adjective forming an attested 3-word PedLex phrase (e.g. 'laugh out loud')
@@ -773,6 +789,12 @@ class ExpressionPatternEngine:
                 return None
             prep = next((t for t in tokens if t.dep_ == "prep" and t.i > root_verb.i), None)
             if not prep or (prep.i - root_verb.i > 2):
+                return None
+            # Reject if the verb already has a particle (e.g. 'set out from' -> 'set from', 'handed down from' -> 'hand from')
+            if any(c.dep_ == "prt" for c in root_verb.children):
+                return None
+            # Reject if the verb takes a clausal complement (e.g. 'realized to his horror that ...' -> 'realize to')
+            if any(c.dep_ in ("ccomp", "xcomp") for c in root_verb.children):
                 return None
             # Must not have direct object
             if any(c.dep_ in ("dobj", "obj") for c in root_verb.children):

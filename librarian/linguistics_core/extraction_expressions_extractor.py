@@ -19,7 +19,8 @@ class ExtractionExpressionsExtractorMixin:
         enable_llm_disambiguation: bool = True,
         exclude_words: Optional[Set[str]] = None,
         exclude_definitions: Optional[Set[str]] = None,
-        unit_name: str = ""
+        unit_name: str = "",
+        prior_expressions: Optional[Set[str]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Extracts genuine multi-word academic expressions and collocations from text
@@ -40,7 +41,8 @@ class ExtractionExpressionsExtractorMixin:
             skeletons = cls.mine_expression_skeletons(
                 text,
                 target_count=max(target_count, len(syllabus_expressions)) if syllabus_expressions else target_count + 8,
-                syllabus_expressions=syllabus_expressions
+                syllabus_expressions=syllabus_expressions,
+                prior_expressions=prior_expressions,
             )
             for sk in skeletons:
                 sk["_is_syllabus"] = bool(syllabus_expressions)
@@ -49,7 +51,8 @@ class ExtractionExpressionsExtractorMixin:
                 reserve_exprs = cls.mine_expression_skeletons(
                     text,
                     target_count=target_count + 10,
-                    syllabus_expressions=None
+                    syllabus_expressions=None,
+                    prior_expressions=prior_expressions,
                 )
                 for rs in reserve_exprs:
                     rph = re.sub(r'\[.*?\]|\(.*?\)', '', rs.get("phrase", "")).strip().lower()

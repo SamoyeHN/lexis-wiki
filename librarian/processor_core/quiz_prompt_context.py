@@ -39,6 +39,7 @@ def _build_vocabulary_context(
     data: Dict[str, Any],
     count: int,
     ctx: QuizPromptContext,
+    core_name: str = "",
 ) -> None:
     raw_vocab = data.get("content", "")
     _, unit_headwords, banned_quiz_sentences = processor._sanitize_vocab_for_quiz(raw_vocab)
@@ -46,9 +47,50 @@ def _build_vocabulary_context(
     ctx.banned_quiz_sentences = banned_quiz_sentences
 
     unit_cefr = data.get("cefr_level")
+    quiz_ledger = None
+    prior_exp: Dict[str, set] = {"word_pos": set(), "lemmas": set(), "expressions": set()}
+    prior_ledgers = []
+    if core_name:
+        try:
+            from pathlib import Path
+            from ..config import config
+            from ..glossary_ledger import get_or_create_ledger, normalize_pos
+            src_dir = Path(config.project_root) / "wiki" / core_name / "sources"
+            if src_dir.exists():
+                for sf in sorted(src_dir.glob("*.md")):
+                    head = sf.read_text(encoding="utf-8")[:1200]
+                    m_ser = re.search(r'^series:\s*["\']?(.*?)["\']?\s*$', head, re.MULTILINE)
+                    m_bk = re.search(r'^book:\s*["\']?(.*?)["\']?\s*$', head, re.MULTILINE)
+                    if m_ser and m_bk and m_ser.group(1).strip() and m_bk.group(1).strip():
+                        quiz_ledger = get_or_create_ledger(m_ser.group(1).strip(), m_bk.group(1).strip())
+                        prior_ledgers = quiz_ledger.load_prior_ledgers()
+                        prior_exp = quiz_ledger.get_prior_exposure_sets(core_name)
+                    break
+        except Exception as q_ledger_err:
+            logger.debug(f"Skipping quiz lexical quota ledger lookup for {core_name}: {q_ledger_err}")
+
+    has_prior_history = bool(prior_ledgers or prior_exp["word_pos"] or prior_exp["lemmas"])
+    pool_target = max(count + 5, 15) if has_prior_history else count
     skeletons = LinguisticEngine.build_precomputed_target_skeletons(
-        raw_vocab, target_count=count, multi_word_ratio=0.0, passage_level=unit_cefr
+        raw_vocab, target_count=pool_target, multi_word_ratio=0.0, passage_level=unit_cefr
     )
+    if quiz_ledger is not None and has_prior_history and len(skeletons) > count:
+        from ..glossary_ledger import normalize_pos
+        for sk in skeletons:
+            tw = str(sk.get("base_headword") or sk.get("target_word") or "").strip().lower()
+            pos_n = normalize_pos(str(sk.get("part_of_speech") or "noun"))
+            defn = str(sk.get("definition") or "")
+            role = quiz_ledger.classify_cross_book_role(tw, pos_n, defn, prior_ledgers=prior_ledgers)
+            tier = role["acquisition_tier"]
+            if tier == "target_new":
+                if f"{tw}#{pos_n}" in prior_exp["word_pos"]:
+                    tier = "recycled_spaced_review"
+                elif tw in prior_exp["lemmas"]:
+                    tier = "recycled_sense_shift"
+            sk["acquisition_tier"] = tier
+        alloc = quiz_ledger.allocate_quiz_lexical_quota(skeletons, total_count=count)
+        skeletons = alloc["selected_items"]
+        logger.info(f"📊 SLA Spiral Quota Allocation ({core_name}): {alloc['quota_breakdown']}")
     effective_count = min(count, len(skeletons)) if skeletons else 0
     ctx.kwargs["count"] = effective_count
     ctx.has_prescribed_options = True
@@ -495,7 +537,7 @@ def build_quiz_prompt_context(
     ctx = QuizPromptContext(kwargs={"count": count})
 
     if template_name == "vocabulary":
-        _build_vocabulary_context(processor, data, count, ctx)
+        _build_vocabulary_context(processor, data, count, ctx, core_name=core_name)
     elif template_name == "reading":
         _build_reading_context(data, count, ctx)
     elif template_name == "translation":

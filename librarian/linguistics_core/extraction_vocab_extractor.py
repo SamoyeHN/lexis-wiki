@@ -18,7 +18,10 @@ class ExtractionVocabExtractorMixin:
         target_count: int = 20,
         enable_llm_disambiguation: bool = True,
         exclude_words: Optional[Set[str]] = None,
-        unit_name: str = ""
+        unit_name: str = "",
+        passage_cefr: Optional[str] = None,
+        prior_words: Optional[Set[str]] = None,
+        prior_word_pos: Optional[Set[str]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Pure Computational Linguistic & Lexicographic Extractor (0 Tokens, 100% Deterministic).
@@ -150,7 +153,13 @@ class ExtractionVocabExtractorMixin:
                 for w in cleaned_syllabus:
                     target_candidates.append({"word": w, "sid": "", "quote": "", "is_syllabus": True})
                 # Reserve passage candidates to replace any syllabus item dropped by Gate 2 (Evidence-Completeness)
-                reserve_skels = cls.mine_vocabulary_skeletons(text, target_count=max(target_count, 20) + 15)
+                reserve_skels = cls.mine_vocabulary_skeletons(
+                    text,
+                    target_count=max(target_count, 20) + 15,
+                    passage_cefr=passage_cefr,
+                    prior_words=prior_words,
+                    prior_word_pos=prior_word_pos,
+                )
                 for sk in reserve_skels:
                     rw = sk.get("word", "").strip().lower()
                     if rw and rw not in seen_clean:
@@ -159,7 +168,13 @@ class ExtractionVocabExtractorMixin:
                         sk_copy["is_syllabus"] = False
                         target_candidates.append(sk_copy)
             else:
-                skels = cls.mine_vocabulary_skeletons(text, target_count=target_count + 15)
+                skels = cls.mine_vocabulary_skeletons(
+                    text,
+                    target_count=target_count + 15,
+                    passage_cefr=passage_cefr,
+                    prior_words=prior_words,
+                    prior_word_pos=prior_word_pos,
+                )
                 target_candidates = skels
 
             results: List[Dict[str, Any]] = []

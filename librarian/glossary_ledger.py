@@ -41,6 +41,21 @@ def _normalize_series_text(s: str) -> str:
     return s.strip().lower()
 
 
+def _unit_sort_key(book_str: str, unit_name: str) -> tuple[int, int, int, str]:
+    """Natural chronological sort key supporting both Unit_N and Lesson_N slugs."""
+    b_num = int(book_str) if str(book_str).isdigit() else 0
+    m_u = re.search(r"(?:Unit|Lesson)_(\d+)", str(unit_name))
+    u_num = int(m_u.group(1)) if m_u else 999
+    is_p2 = 2 if ("Passage_B" in str(unit_name) or "Section_B" in str(unit_name)) else 1
+    return (b_num, u_num, is_p2, str(unit_name))
+
+
+def _normalize_expr_key(raw: str) -> str:
+    """Strips metasyntax slots like [sth], (sb) for expression deduplication."""
+    s = re.sub(r"\[.*?\]|\(.*?\)", "", str(raw or "")).strip().lower()
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def normalize_pos(raw_pos: str) -> str:
     """Normalizes part of speech strings (e.g. 'ad.' -> 'adv', 'a.' -> 'adj', 'noun' -> 'noun')."""
     p = raw_pos.strip().lower().rstrip(".")
@@ -345,14 +360,8 @@ class GlossaryLedger:
             except (OSError, UnicodeDecodeError):
                 pass
 
-        # Sort units naturally: Unit 1 Passage A, Unit 1 Passage B, Unit 2...
-        def _sort_key(p: Path) -> tuple[int, int, str]:
-            m_u = re.search(r"Unit_(\d+)", p.name)
-            u_num = int(m_u.group(1)) if m_u else 999
-            is_p2 = 2 if ("Passage_B" in p.name or "Section_B" in p.name) else 1
-            return (int(self.book) if self.book.isdigit() else 0, u_num, p.name)
-
-        matching_units.sort(key=_sort_key)
+        # Sort units naturally: Unit 1 Passage A, Unit 1 Passage B, Lesson 1, Lesson 2...
+        matching_units.sort(key=lambda p: _unit_sort_key(self.book, p.name))
 
         harvested_count = 0
         entries = self.data.setdefault("entries", {})
@@ -622,6 +631,31 @@ class GlossaryLedger:
                 "tier_label": f"Sense Shift (Book {earliest['book']} {earliest['pos']})",
             }
 
+        prior_def = str(exact_pos_match.get("definition") or "").strip().lower()
+        cur_def = str(definition or "").strip().lower()
+        if prior_def and cur_def:
+            _def_stops = {
+                "someone", "something", "somebody", "used", "make", "have", "that", "this",
+                "with", "from", "into", "when", "what", "which", "about", "there", "their",
+                "they", "them", "very", "more", "most", "much", "many", "such", "some",
+                "also", "other", "being", "where", "after", "before", "person", "thing",
+            }
+            cur_toks = {w for w in re.findall(r"[a-z]{4,}", cur_def) if w not in _def_stops}
+            prior_toks = {w for w in re.findall(r"[a-z]{4,}", prior_def) if w not in _def_stops}
+            if cur_toks and prior_toks:
+                jaccard = len(cur_toks & prior_toks) / len(cur_toks | prior_toks)
+                if jaccard < 0.15:
+                    return {
+                        "acquisition_tier": "recycled_sense_shift",
+                        "prior_exposure": {
+                            "book": exact_pos_match["book"],
+                            "unit": exact_pos_match["unit"],
+                            "pos": exact_pos_match["pos"],
+                            "note": f"Same POS sense shift from Book {exact_pos_match['book']}",
+                        },
+                        "tier_label": f"Sense Shift (Book {exact_pos_match['book']} {norm_pos})",
+                    }
+
         return {
             "acquisition_tier": "recycled_spaced_review",
             "prior_exposure": {
@@ -632,6 +666,148 @@ class GlossaryLedger:
             },
             "tier_label": f"Spaced Review (Book {exact_pos_match['book']})",
         }
+
+    def get_prior_exposure_sets(self, current_unit_slug: str) -> dict[str, set[str]]:
+        """
+        Collects previously taught single words and multi-word expressions from:
+          1. All prior books in the same series.
+          2. Earlier units in the same book (chronologically before `current_unit_slug`),
+             checking both the JSON ledger and on-disk `extractions/*_vocabulary.md`.
+        """
+        word_pos_set: set[str] = set()
+        lemmas_set: set[str] = set()
+        exprs_set: set[str] = set()
+
+        def _ingest_pair(raw_lemma: str, raw_pos: str) -> None:
+            lem = str(raw_lemma or "").strip().lower()
+            if not lem:
+                return
+            if " " in lem:
+                ek = _normalize_expr_key(lem)
+                if ek:
+                    exprs_set.add(ek)
+            else:
+                npos = normalize_pos(raw_pos or "noun")
+                lemmas_set.add(lem)
+                word_pos_set.add(f"{lem}#{npos}")
+
+        for p_ledger in self.load_prior_ledgers():
+            for p_entry in (p_ledger.data.get("entries") or {}).values():
+                _ingest_pair(p_entry.get("lemma", ""), p_entry.get("pos", "noun"))
+
+        cur_key = _unit_sort_key(self.book, current_unit_slug)
+        cur_entries = self.data.get("entries") or {}
+        for u_name, k_list in (self.data.get("unit_index") or {}).items():
+            if u_name == current_unit_slug:
+                continue
+            if _unit_sort_key(self.book, u_name) < cur_key:
+                for ek in (k_list or []):
+                    ent = cur_entries.get(ek)
+                    if ent:
+                        _ingest_pair(ent.get("lemma", ""), ent.get("pos", "noun"))
+
+        wiki_dir = self.project_root / "wiki"
+        if wiki_dir.exists():
+            for u_dir in wiki_dir.iterdir():
+                if not u_dir.is_dir() or u_dir.name.startswith(("_", ".")) or u_dir.name == current_unit_slug:
+                    continue
+                if _unit_sort_key(self.book, u_dir.name) >= cur_key:
+                    continue
+                vocab_file = u_dir / "extractions" / f"{u_dir.name}_vocabulary.md"
+                if not vocab_file.exists():
+                    continue
+                src_file = u_dir / "sources" / f"{u_dir.name}.md"
+                if not src_file.exists():
+                    continue
+                try:
+                    head = src_file.read_text(encoding="utf-8")[:1000]
+                    m_ser = re.search(r'^series:\s*["\']?(.*?)["\']?\s*$', head, re.MULTILINE)
+                    m_bk = re.search(r'^book:\s*["\']?(.*?)["\']?\s*$', head, re.MULTILINE)
+                    u_ser = m_ser.group(1).strip() if m_ser else ""
+                    u_bk = m_bk.group(1).strip() if m_bk else ""
+                    if not (self._series_matches(u_ser) and str(u_bk) == str(self.book)):
+                        continue
+                    for item in self._parse_vocabulary_markdown(vocab_file.read_text(encoding="utf-8")):
+                        _ingest_pair(item.get("lemma", ""), item.get("pos", "noun"))
+                except (OSError, UnicodeDecodeError):
+                    continue
+
+        return {
+            "word_pos": word_pos_set,
+            "lemmas": lemmas_set,
+            "expressions": exprs_set,
+        }
+
+    def record_unit_extraction(self, unit_slug: str, vocab_items: list[dict[str, Any]]) -> int:
+        """
+        Incrementally records extracted vocabulary and expression items for `unit_slug`
+        into the ledger, re-classifies cross-book tiers, and saves to disk.
+        """
+        entries = self.data.setdefault("entries", {})
+        unit_idx = self.data.setdefault("unit_index", {})
+        used_hashes = self.data.setdefault("used_example_hashes", {})
+        u_list = unit_idx.setdefault(unit_slug, [])
+        recorded = 0
+
+        for item in (vocab_items or []):
+            raw_word = str(item.get("word") or item.get("lemma") or "").strip()
+            if not raw_word:
+                continue
+            lemma = raw_word.lower()
+            pos = normalize_pos(str(item.get("part_of_speech") or item.get("pos") or "noun"))
+            entry_key = f"{lemma}#{pos}"
+            ex_text = str(item.get("example_usage") or item.get("example") or "").strip()
+            ex_hash = hash_example_text(ex_text) if ex_text else None
+            if ex_hash and ex_text:
+                used_hashes[ex_hash] = {
+                    "unit": unit_slug,
+                    "lemma": lemma,
+                    "example": ex_text,
+                }
+
+            if entry_key not in entries:
+                entries[entry_key] = {
+                    "lemma": lemma,
+                    "display_word": raw_word,
+                    "pos": pos,
+                    "cefr": item.get("cefr"),
+                    "definition": item.get("definition"),
+                    "first_unit": unit_slug,
+                    "source_type": "bottom_up_extracted",
+                    "occurrences": [
+                        {
+                            "unit": unit_slug,
+                            "role": "target_new",
+                            "example": ex_text,
+                            "example_hash": ex_hash,
+                        }
+                    ],
+                    "used_examples": [ex_text] if ex_text else [],
+                }
+            else:
+                ent = entries[entry_key]
+                if not ent.get("definition") and item.get("definition"):
+                    ent["definition"] = item.get("definition")
+                if not ent.get("cefr") and item.get("cefr"):
+                    ent["cefr"] = item.get("cefr")
+                occ_units = {o.get("unit") for o in ent.get("occurrences", [])}
+                if unit_slug not in occ_units:
+                    ent.setdefault("occurrences", []).append({
+                        "unit": unit_slug,
+                        "role": "recycled_review",
+                        "example": ex_text,
+                        "example_hash": ex_hash,
+                    })
+                if ex_text and ex_text not in ent.setdefault("used_examples", []):
+                    ent["used_examples"].append(ex_text)
+
+            if entry_key not in u_list:
+                u_list.append(entry_key)
+            recorded += 1
+
+        self.classify_all_entries()
+        self.save()
+        return recorded
 
     def classify_all_entries(self) -> dict[str, int]:
         """

@@ -359,6 +359,102 @@ class CefrCalibrationMixin:
         except Exception:
             return default
 
+    _oald_pos_cefr_cache: Dict[Tuple[str, str], Optional[Tuple[Optional[str], Optional[str], bool]]] = {}
+
+    @classmethod
+    def get_oald_pos_cefr_info(
+        cls, word: str, pos: Optional[str]
+    ) -> Optional[Tuple[Optional[str], Optional[str], bool]]:
+        """
+        Returns (min_cefr, max_cefr, has_ox5000) for (word, pos) from OALD 10 (`pedlex_oald_pos_cefr`).
+        Returns None when PedLex is disabled, the table is absent, or the (word, pos) pair is missing.
+        """
+        if not word or not pos or cls._is_ldoce_disabled():
+            return None
+        p_norm = str(pos).strip().lower()
+        p_norm = {"n": "noun", "v": "verb", "adj": "adjective", "adv": "adverb"}.get(p_norm, p_norm)
+        if p_norm not in ("noun", "verb", "adjective", "adverb"):
+            return None
+        w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word).lower()).strip()
+        if not w_clean or " " in w_clean:
+            return None
+        key = (w_clean, p_norm)
+        if key in cls._oald_pos_cefr_cache:
+            return cls._oald_pos_cefr_cache[key]
+
+        res: Optional[Tuple[Optional[str], Optional[str], bool]] = None
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        if cls._ldoce_conn and cls._ldoce_table_exists("pedlex_oald_pos_cefr"):
+            try:
+                row = cls._ldoce_conn.execute(
+                    "SELECT min_cefr, max_cefr, has_ox5000 FROM pedlex_oald_pos_cefr WHERE word = ? AND pos = ? LIMIT 1",
+                    (w_clean, p_norm),
+                ).fetchone()
+                if row:
+                    min_c = str(row[0]).upper() if row[0] else None
+                    max_c = str(row[1]).upper() if row[1] else None
+                    res = (min_c, max_c, bool(row[2]))
+            except Exception:
+                res = None
+        cls._oald_pos_cefr_cache[key] = res
+        return res
+
+    @classmethod
+    def has_lower_primary_pos(cls, word: str, exclude_pos: str) -> bool:
+        """Returns True if `word` has an A1/A2 primary entry in a different POS in OALD 10."""
+        if not word or cls._is_ldoce_disabled():
+            return False
+        w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word).lower()).strip()
+        if not w_clean or " " in w_clean:
+            return False
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        if cls._ldoce_conn and cls._ldoce_table_exists("pedlex_oald_pos_cefr"):
+            try:
+                row = cls._ldoce_conn.execute(
+                    "SELECT 1 FROM pedlex_oald_pos_cefr WHERE word = ? AND pos != ? AND min_cefr IN ('A1', 'A2') LIMIT 1",
+                    (w_clean, exclude_pos),
+                ).fetchone()
+                return bool(row)
+            except Exception:
+                return False
+        return False
+
+    @classmethod
+    def get_word_pos_cefr(
+        cls, word: str, pos: Optional[str] = None, default: Optional[str] = None
+    ) -> Optional[str]:
+        """
+        POS-aware CEFR lookup:
+          1. Queries OALD 10 `pedlex_oald_pos_cefr` for (word, pos).
+          2. Falls back to cefrpy's `get_word_pos_level_CEFR` when OALD row is absent.
+          3. Falls back to `get_word_cefr(word, default=default)`.
+        """
+        if not word:
+            return default
+        p_norm = str(pos or "").strip().lower()
+        p_norm = {"n": "noun", "v": "verb", "adj": "adjective", "adv": "adverb"}.get(p_norm, p_norm)
+        if p_norm in ("noun", "verb", "adjective", "adverb"):
+            info = cls.get_oald_pos_cefr_info(word, p_norm)
+            if info is not None:
+                min_c, _max_c, has_ox = info
+                if min_c in cls.CEFR_ORDER:
+                    return min_c
+                if not has_ox:
+                    return "C1"
+            analyzer = cls.get_cefr_analyzer()
+            tag_map = {"noun": "NN", "verb": "VB", "adjective": "JJ", "adverb": "RB"}
+            if analyzer and p_norm in tag_map:
+                try:
+                    w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word).lower()).strip()
+                    lvl = analyzer.get_word_pos_level_CEFR(w_clean, tag_map[p_norm])
+                    if lvl and str(lvl).upper() in cls.CEFR_ORDER:
+                        return str(lvl).upper()
+                except Exception:
+                    pass
+        return cls.get_word_cefr(word, default=default)
+
     # Closed-class function words / grammar stopwords excluded from passage CEFR lexical density
     # so function-word dilution (~55-60% of running tokens at A1=1.0) never artificially caps
     # technical/academic C1 passages (e.g. IELTS reading) at B2.
