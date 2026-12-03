@@ -476,3 +476,45 @@ def test_untestable_quiz_target_excludes_seven_categories_and_keeps_general_conc
     targets = {sk["target_word"] for sk in sks}
     assert targets.isdisjoint({"pence", "inch", "puma", "tulip", "nicotine"})
     assert {"status", "predator", "metal", "anniversary"}.issubset(targets)
+
+
+def test_pedlex_pluralization_zero_anchor_frames_and_archaic_paronyms():
+    # 1. PedLex-first & -woman/-man compound pluralization
+    assert LinguisticEngine.pluralize_noun("sportswoman") == "sportswomen"
+    assert LinguisticEngine.pluralize_noun("policeman") == "policemen"
+    assert LinguisticEngine.pluralize_noun("spokeswoman") == "spokeswomen"
+    assert LinguisticEngine.pluralize_noun("ox") == "oxen"
+    assert LinguisticEngine.pluralize_noun("goose") == "geese"
+    assert LinguisticEngine.pluralize_noun("human") == "humans"
+    assert LinguisticEngine.pluralize_noun("roman") == "romans"
+    assert LinguisticEngine.pluralize_noun("talisman") == "talismans"
+
+    # 2. Zero-anchor determiner-only / generic placeholder / bare 'to ____' frames rejected
+    ok_det, r_det = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... the ____", "skiers", "noun")
+    assert ok_det is False and any("determiner-only" in r for r in r_det)
+    ok_obj, r_obj = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... ____ [object]", "invigorate", "verb")
+    assert ok_obj is False and any("generic placeholder" in r for r in r_obj)
+    ok_pg, r_pg = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... ____ [person/group]", "astonished", "verb")
+    assert ok_pg is False and any("generic placeholder" in r for r in r_pg)
+    ok_to, r_to = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... to ____", "adopt", "verb")
+    assert ok_to is False and any("bare 'to ____'" in r for r in r_to)
+
+    # 3. Severed PROPN subject or punctuation-separated PROPN never leaks into cloze frame
+    f_paradigm = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Pius XII remained the paradigm of being a great leader.",
+        "paradigm",
+        "paradigm",
+        "noun",
+    )
+    assert f_paradigm is None or "XII" not in f_paradigm
+    f_tanker = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Donson and Frudd - tanker drivers - were convicted of thefts.",
+        "tanker",
+        "tanker",
+        "noun",
+    )
+    assert f_tanker is None or "frudd" not in f_tanker.lower()
+
+    # 4. Archaic/literary low-frequency paronyms blocked when PedLex is enabled
+    if LinguisticEngine.get_ldoce_entry("paramour"):
+        assert LinguisticEngine.is_safe_orthographic_paronym("paradigm", "paramour", pos="n") is False

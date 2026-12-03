@@ -1639,6 +1639,18 @@ class MorphologyEngineMixin:
         if w == 'lens':
             return 'lenses'
 
+        # PedLex authoritative plural inflection lookup (`plural sportswomen /-ˌwɪmɪn/`, `plural oxen`, etc.)
+        if hasattr(cls, "get_ldoce_entry"):
+            entry = cls.get_ldoce_entry(w)
+            if isinstance(entry, dict):
+                for h in entry.get("homographs") or []:
+                    if not isinstance(h, dict):
+                        continue
+                    if "noun" in str(h.get("pos") or "").lower() and h.get("inflections"):
+                        m_pl = re.search(r"\bplural\s+([a-z][a-z\-]*)\b", str(h.get("inflections")), re.IGNORECASE)
+                        if m_pl:
+                            return m_pl.group(1).lower()
+
         # Check if word is already recognized as a genuine plural noun (e.g. 'things', 'assets', 'possessions', 'dreams')
         # to prevent corrupt pseudo-plurals like 'thingses' or 'dreamses' while properly pluralizing 'specimen' -> 'specimens'.
         if cls._is_genuine_plural_noun(w):
@@ -1656,6 +1668,19 @@ class MorphologyEngineMixin:
         if w.endswith('fe'):
             if w in ('life', 'knife', 'wife'):
                 return w[:-2] + 'ves'
+        if w.endswith("woman") and len(w) > 5:
+            return w[:-5] + "women"
+        if (
+            w.endswith("man")
+            and len(w) > 3
+            and w not in {
+                "human", "roman", "german", "shaman", "norman", "ottoman",
+                "talisman", "caiman", "cayman", "dolman", "desman",
+            }
+            and hasattr(cls, "is_human_noun")
+            and cls.is_human_noun(w, include_groups=False)
+        ):
+            return w[:-3] + "men"
         return w + 's'
 
     @classmethod

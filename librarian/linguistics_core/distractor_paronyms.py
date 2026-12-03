@@ -408,6 +408,29 @@ class DistractorParonymsMixin:
         # 3. Primary POS, Proper-Noun & Register/Taboo Verification in PedLex (when available):
         if cls._is_taboo_or_proper_noun(cand, wn_pos=wn_pos):
             return False
+
+        e_cand = cls.get_ldoce_entry(cand) if hasattr(cls, "get_ldoce_entry") else None
+        if isinstance(e_cand, dict):
+            if (
+                int(e_cand.get("core_level") or 0) == 0
+                and not e_cand.get("freq_tags")
+                and not e_cand.get("is_awl")
+            ):
+                p_code = {"n": "n", "v": "v", "a": "adj", "r": "adv"}.get(wn_pos, "")
+                senses = e_cand.get("senses") or []
+                pos_senses = [
+                    s for s in senses
+                    if not p_code or not s.get("pos") or cls._pos_code(s.get("pos")) == p_code
+                ] or senses
+                _archaic_regs = (
+                    "literary", "old-fashioned", "archaic", "dated",
+                    "old use", "biblical", "humorous", "slang", "dialect",
+                )
+                if pos_senses and all(
+                    any(ar in str(s.get("register") or "").lower() for ar in _archaic_regs)
+                    for s in pos_senses
+                ):
+                    return False
         p_code = {"n": "n", "v": "v", "a": "adj", "r": "adv"}.get(wn_pos, "n")
         e_cand = cls.get_ldoce_entry(cand)
         if e_cand:

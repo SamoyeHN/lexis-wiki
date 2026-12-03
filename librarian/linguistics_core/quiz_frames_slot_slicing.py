@@ -245,9 +245,24 @@ class QuizFramesSlotSlicingMixin:
             if re.search(r"\b(?:a|an|a\(n\)|each|every|another|one)\s+_{2,}\b", f_low):
                 reasons.append("singular determiner before plural noun")
         if pos != "phrase" and " " not in tw:
+            if re.match(
+                r"^(?:\.\.\.\s*)?_{2,}\s+\[(?:object|something|someone|person/group)\](?:\s*\.\.\.)?$",
+                f_low,
+            ):
+                reasons.append("generic placeholder only frame")
+            if pos == "verb" and re.match(r"^(?:\.\.\.\s*)?to\s+_{2,}(?:\s*\.\.\.)?$", f_low):
+                reasons.append("bare 'to ____' verb frame (no lexical anchor)")
             ctx_words = re.findall(r"[a-z]+", re.sub(r"_{2,}", " ", f_low))
             if not ctx_words:
                 reasons.append("bare blank with no context words")
+            elif all(
+                w in {
+                    "the", "a", "an", "this", "that", "these", "those",
+                    "my", "your", "his", "her", "its", "our", "their", "some", "any",
+                }
+                for w in ctx_words
+            ):
+                reasons.append("determiner-only frame (no lexical anchor)")
             elif pos in ("verb", "adj") and all(w in cls._INCIDENTAL_VERB_ADVS for w in ctx_words):
                 reasons.append("incidental adverb only frame (no syntactic constraint)")
 
@@ -1571,7 +1586,7 @@ class QuizFramesSlotSlicingMixin:
             if ctx.patient_ontology_slot:
                 return f"... {left_aux}____ {ctx.patient_ontology_slot}"
             return f"... {left_aux}____".strip()
-        return f"... ____ {ctx.patient_ontology_slot or '[object]'}"
+        return f"... ____ {ctx.patient_ontology_slot}" if ctx.patient_ontology_slot else None
         return None
 
     @classmethod
@@ -1595,7 +1610,15 @@ class QuizFramesSlotSlicingMixin:
             None,
         )
         amod_tok = next(
-            (c for c in ctx.t_tok.children if c.dep_ in ("amod", "compound") and c.i < ctx.t_tok.i and c.is_alpha and not ctx.is_forbidden(c.lemma_.lower())),
+            (
+                c for c in ctx.t_tok.children
+                if c.dep_ in ("amod", "compound")
+                and c.i < ctx.t_tok.i
+                and c.is_alpha
+                and c.pos_ != "PROPN"
+                and not any(ctx.doc[k].is_punct for k in range(c.i + 1, ctx.t_tok.i))
+                and not ctx.is_forbidden(c.lemma_.lower())
+            ),
             None,
         )
         if amod_tok is None and ctx.t_tok.i > 0 and ctx.doc[ctx.t_tok.i - 1].pos_ == "ADJ" and ctx.doc[ctx.t_tok.i - 1].is_alpha and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i - 1].lemma_.lower()):
@@ -1764,7 +1787,7 @@ class QuizFramesSlotSlicingMixin:
             if subj_tok is not None:
                 if subj_tok.dep_ == "expl":
                     s_str = "there "
-                elif subj_tok.pos_ in ("NOUN", "PROPN") and not ctx.is_forbidden(subj_tok.lemma_.lower()):
+                elif subj_tok.pos_ == "NOUN" and not ctx.is_forbidden(subj_tok.lemma_.lower()):
                     s_det = next((c.text.lower() for c in subj_tok.children if c.dep_ in ("det", "poss") and c.i < subj_tok.i), "")
                     s_str = f"{s_det} {ctx.tok_surface(subj_tok)} ".strip() + " "
             d_str = f"{det_str} " if det_str else ""
@@ -1978,8 +2001,7 @@ class QuizFramesSlotSlicingMixin:
             acl_tail = f" {ctx.tok_surface(acl_dobj)}" if (acl_dobj and acl_dobj.is_alpha and not ctx.is_forbidden(acl_dobj.lemma_.lower())) else ""
             pref_str = f"{d_pref} " if d_pref else ""
             return f"... {pref_str}____ {rel_pref}{_acl_v.text.lower()}{acl_tail}"
-        pref_str = f"{d_pref} " if d_pref else ""
-        return f"... {pref_str}____".strip()
+        return None
         return None
 
     @classmethod
