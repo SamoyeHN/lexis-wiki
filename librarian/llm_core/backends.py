@@ -12,6 +12,28 @@ from .model_profiles import LLMError, get_model_profile
 
 logger = logging.getLogger("librarian.llm")
 
+_NUMERIC_SCHEMA_KEYWORDS = frozenset({
+    "minItems", "maxItems", "minLength", "maxLength", "minimum", "maximum",
+})
+
+
+def _sanitize_gbnf_schema(obj: Any) -> Any:
+    """Recursively strips uninterpolated string placeholders (e.g. `'{count}'`) from
+    numeric JSON Schema keywords so strict GBNF compilers (Ollama 0.40+) never reject
+    raw schemas with HTTP 400 (`minItems must be a non-negative integer`)."""
+    if isinstance(obj, list):
+        return [_sanitize_gbnf_schema(item) for item in obj]
+    if isinstance(obj, dict):
+        cleaned: Dict[str, Any] = {}
+        for k, v in obj.items():
+            if k in _NUMERIC_SCHEMA_KEYWORDS and isinstance(v, str):
+                if v.isdigit():
+                    cleaned[k] = int(v)
+                continue
+            cleaned[k] = _sanitize_gbnf_schema(v)
+        return cleaned
+    return obj
+
 
 class LLMBackendsMixin:
     """Mixin providing Ollama and OpenAI API transport and streaming handlers."""
@@ -76,7 +98,7 @@ class LLMBackendsMixin:
         use_gbnf = profile.get("enforce_gbnf", False)
         enforce_json = profile.get("enforce_json_format", True)
         if schema and use_gbnf:
-            payload["format"] = get_json_schema(schema, include_descriptions=False)
+            payload["format"] = _sanitize_gbnf_schema(get_json_schema(schema, include_descriptions=False))
         elif (json_format or schema) and enforce_json:
             payload["format"] = "json"
             
@@ -106,7 +128,7 @@ class LLMBackendsMixin:
                         f"Model '{self.model}' returned empty/trivial content ('{content.strip()}') in prompt-guided mode. Automatically retrying with strict JSON schema constraint..."
                     )
                     fallback_payload = dict(payload)
-                    fallback_payload["format"] = get_json_schema(schema, include_descriptions=False)
+                    fallback_payload["format"] = _sanitize_gbnf_schema(get_json_schema(schema, include_descriptions=False))
 
                 fb_response = requests.post(url, json=fallback_payload, timeout=timeout_val)
                 fb_response.raise_for_status()
@@ -180,7 +202,7 @@ class LLMBackendsMixin:
             schema_name = getattr(schema, "__name__", "ResponseSchema") if not isinstance(schema, dict) else "ResponseSchema"
             payload["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": schema_name, "strict": True, "schema": get_json_schema(schema, include_descriptions=False)}
+                "json_schema": {"name": schema_name, "strict": True, "schema": _sanitize_gbnf_schema(get_json_schema(schema, include_descriptions=False))}
             }
         elif json_format or schema:
             payload["response_format"] = {"type": "json_object"}
@@ -198,7 +220,7 @@ class LLMBackendsMixin:
                         schema_name = getattr(schema, "__name__", "ResponseSchema") if not isinstance(schema, dict) else "ResponseSchema"
                         payload["response_format"] = {
                             "type": "json_schema",
-                            "json_schema": {"name": schema_name, "strict": True, "schema": get_json_schema(schema, include_descriptions=False)}
+                            "json_schema": {"name": schema_name, "strict": True, "schema": _sanitize_gbnf_schema(get_json_schema(schema, include_descriptions=False))}
                         }
                     else:
                         # Server only accepts 'text' or doesn't support json_object

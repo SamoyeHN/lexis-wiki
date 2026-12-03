@@ -86,13 +86,13 @@ MODEL_CAPABILITY_PROFILES = [
         "think": False,
     },
     {
-        # Inkling family (e.g. inkling-2-mini): Looped-layer model with default 'high' thinking
-        # Requires think=False to prevent context/token exhaustion, temperature=0.7 to avoid
-        # looped resonance limits, and enforce_gbnf=True to guarantee strict schema adherence.
+        # Inkling family (e.g. inkling-2-mini): Looped-layer model with default 'high' thinking.
+        # Ollama 0.40+ supports leveled thinking ("low"); think=False breaks structured JSON
+        # adherence while default 'high' risks token exhaustion. Keep enforce_gbnf=True + temp=0.7.
         "match": ["inkling"],
         "enforce_gbnf": True,
         "enforce_json_format": True,
-        "think": False,
+        "think": "low",
         "temperature": 0.7,
     },
     {

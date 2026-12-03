@@ -404,7 +404,7 @@ class VocabularyItem:
 @dataclasses.dataclass
 class VocabularyExtraction:
     title: str = dataclasses.field(default="", metadata={"minLength": 1})
-    vocabulary: List[VocabularyItem] = dataclasses.field(default_factory=list, metadata={"maxItems": "{count}"})
+    vocabulary: List[VocabularyItem] = dataclasses.field(default_factory=list)
 
 @dataclasses.dataclass
 class ExpressionItem:
@@ -421,7 +421,7 @@ class ExpressionItem:
 @dataclasses.dataclass
 class ExpressionsExtraction:
     title: str = dataclasses.field(default="", metadata={"minLength": 1})
-    expressions: List[ExpressionItem] = dataclasses.field(default_factory=list, metadata={"maxItems": "{count}"})
+    expressions: List[ExpressionItem] = dataclasses.field(default_factory=list)
 
 GRAMMAR_CATEGORIES = Literal[
     "Rhetoric & Emphasis",
@@ -442,7 +442,7 @@ class GrammarItem:
 @dataclasses.dataclass
 class GrammarExtraction:
     title: str = dataclasses.field(default="", metadata={"minLength": 1})
-    grammar_patterns: List[GrammarItem] = dataclasses.field(default_factory=list, metadata={"maxItems": "{count}"})
+    grammar_patterns: List[GrammarItem] = dataclasses.field(default_factory=list)
 
 @dataclasses.dataclass
 class SubConceptItem:
@@ -503,12 +503,12 @@ class DiscourseClozeQuiz:
     passage: str = dataclasses.field(default="")
     masked_passage: str = dataclasses.field(default="")
     blanks: List[DiscourseClozeBlank] = dataclasses.field(default_factory=list)
-    questions: List[DiscourseClozeBlank] = dataclasses.field(default_factory=list, metadata={"maxItems": "{count}"})
+    questions: List[DiscourseClozeBlank] = dataclasses.field(default_factory=list)
 
 @dataclasses.dataclass
 class VocabularyQuiz:
     title: str = dataclasses.field(default="", metadata={"minLength": 1})
-    questions: List[QuizQuestion] = dataclasses.field(default_factory=list, metadata={"minItems": "{count}", "maxItems": "{count}"})
+    questions: List[QuizQuestion] = dataclasses.field(default_factory=list, metadata={"maxItems": "{count}"})
 
 @dataclasses.dataclass
 class ReadingQuizQuestion:
