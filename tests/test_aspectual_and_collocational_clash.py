@@ -175,7 +175,7 @@ def test_end_to_end_asleep_near_synonym_and_antonym_distractors():
     )
     assert len(distractors) == 3
     assert "awake" in distractors
-    assert "sleepy" in distractors or "sleepless" in distractors
+    assert any(d in distractors for d in ("sleepy", "sleepless", "waking"))
     # Verify zero double-key collisions against the quote
     for d in distractors:
         is_dk, _ = LE.double_key_collision(

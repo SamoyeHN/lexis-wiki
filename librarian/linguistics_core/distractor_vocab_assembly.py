@@ -648,7 +648,7 @@ class DistractorVocabAssemblyMixin:
 
         # Gradability Degree Adverb Arena: prioritize scalar vs totality degree adverb foils
         # when modifying an extreme/scalar adjective before generic adverb contrast fallbacks.
-        if len(safe_distractors) < target_count and wn_pos == "r" and not is_fronted_inv_slot:
+        if wn_pos == "r" and not is_fronted_inv_slot:
             from .linguistic_rules_loader import get_gradability_rules
 
             _g_rules = get_gradability_rules()
@@ -665,18 +665,42 @@ class DistractorVocabAssemblyMixin:
                 _arena_pool = _s_advs
             elif clean_target in _s_advs and _mod_grad == "scalar":
                 _arena_pool = _t_advs
-            for _ga in _arena_pool:
-                if (
-                    _ga != clean_target
-                    and _ga not in exclude_words
-                    and _ga not in safe_distractors
-                    and not cls.are_same_word_family(_ga, clean_target)
-                    and not any(cls.are_same_word_family(_ga, s) for s in safe_distractors)
-                    and cls.is_cefr_compliant_distractor(_ga, clean_target)
-                ):
-                    safe_distractors.append(_ga)
-                    distractor_metadata[_ga] = "gradability_contrast"
-                    if len(safe_distractors) >= target_count:
+            if len(safe_distractors) < target_count:
+                for _ga in _arena_pool:
+                    if (
+                        _ga != clean_target
+                        and _ga not in exclude_words
+                        and _ga not in safe_distractors
+                        and not cls.are_same_word_family(_ga, clean_target)
+                        and not any(cls.are_same_word_family(_ga, s) for s in safe_distractors)
+                        and cls.is_cefr_compliant_distractor(_ga, clean_target)
+                    ):
+                        safe_distractors.append(_ga)
+                        distractor_metadata[_ga] = "gradability_contrast"
+                        if len(safe_distractors) >= target_count:
+                            break
+            elif (
+                _arena_pool
+                and "gradability_contrast" not in distractor_metadata.values()
+                and any(distractor_metadata.get(d) == "adv_semantic_contrast" for d in safe_distractors)
+            ):
+                for _ga in _arena_pool:
+                    if (
+                        _ga != clean_target
+                        and _ga not in exclude_words
+                        and _ga not in safe_distractors
+                        and not cls.are_same_word_family(_ga, clean_target)
+                        and not any(cls.are_same_word_family(_ga, s) for s in safe_distractors)
+                        and cls.is_cefr_compliant_distractor(_ga, clean_target)
+                    ):
+                        rep_idx = max(
+                            idx for idx, d in enumerate(safe_distractors)
+                            if distractor_metadata.get(d) == "adv_semantic_contrast"
+                        )
+                        popped = safe_distractors.pop(rep_idx)
+                        distractor_metadata.pop(popped, None)
+                        safe_distractors.append(_ga)
+                        distractor_metadata[_ga] = "gradability_contrast"
                         break
 
         # Fallback for Focus / Degree / Approximation / Discourse / Temporal Adverbs before Orthographic Paronym Tier
@@ -915,7 +939,7 @@ class DistractorVocabAssemblyMixin:
                         can_replace_coord = is_true_orthographic_peer and (
                             best_p_score >= 45
                             or (
-                                pure_generic_coords
+                                (pure_generic_coords or slot3_replaceable)
                                 and best_p_score >= 28
                                 and cls._common_prefix_len(clean_target, best_p_word) >= 4
                             )
