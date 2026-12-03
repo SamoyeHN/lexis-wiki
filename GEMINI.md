@@ -29,6 +29,10 @@
 - **Mandatory Correction of Flawed Methods (`违背常识与既有学科理论的方法必须主动纠偏`)**:
   - Never blindly execute requests that violate SLA, Conversation Analysis, cognitive load, or psychometric theory.
   - Proactively challenge flawed assumptions (e.g., plotline-stitching in listening) and enforce established theoretical models (Conversation Analysis Three-Part Turn Micro-Structure, Lexical Approach semi-open skeletons, Light/Heavy Turn Alternation, and Cambridge/IELTS `Bait → Real Key` listening signposts).
+- **Gold-Standard Contrastive Benchmarking & Regression-Gated Error Analysis (`黄金标准真题对照基准验证与回归闭环`)**:
+  - Never rely solely on synthetic thought experiments or single-textbook sanity checks to validate lexical extraction, vocabulary quizzes, or reading blueprints.
+  - Systematically run the neuro-symbolic pipeline on authoritative human-authored gold-standard benchmarks (e.g., `Exam2900`, `NCE 3–4`, `CET-4/6`, `IELTS Academic`, `SAT Critical Reading`) and perform side-by-side **Differential Error Analysis** against human-curated vocabulary lists, item anchors, stems, and distractors.
+  - Abstract every discovered defect into a general syntactic/psychometric invariant (never word-specific band-aids) and lock it behind automated regression unit tests (`tests/`), forming a closed-loop **Benchmark → Error Analysis → Structural Invariant → Regression Gate** discipline.
 
 ---
 
