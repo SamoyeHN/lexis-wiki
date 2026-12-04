@@ -311,43 +311,6 @@ class QuizShufflerMixin:
                             setattr(q, "translated_sentence", healed_stem)
                     q_stem = healed_stem
 
-            # 3b. Redundant Finite Copula Auto-Healing before bare-infinitive 'be ...' phrase options:
-            if q_stem and options and all(str(opt).strip().lower().startswith("be ") for opt in options if str(opt).strip()):
-                def _heal_copula(m: re.Match) -> str:
-                    cop = m.group(1).lower()
-                    adv_mid = m.group(2) or ""
-                    blank_tok = m.group(3)
-                    is_cap = m.group(1)[0].isupper()
-                    is_past = cop in ("was", "were") or cop.startswith("had ")
-                    if adv_mid.strip():
-                        aux = ("Would" if is_cap else "would") if is_past else ("Can" if is_cap else "can")
-                    elif is_past:
-                        aux = "Seemed to" if is_cap else "seemed to"
-                    elif cop == "is" or cop.startswith("has "):
-                        aux = "Tends to" if is_cap else "tends to"
-                    else:
-                        aux = "Tend to" if is_cap else "tend to"
-                    return f"{aux} {adv_mid}{blank_tok}"
-
-                healed_cop_stem = re.sub(
-                    r"\b(am|is|are|was|were|(?:has|have|had)\s+been)\s+((?:(?:not|never|always|often|also|still|deeply|completely|fully|truly|quite|very|\w+ly)\s+)*)(_{2,})\b",
-                    _heal_copula,
-                    q_stem,
-                    flags=re.IGNORECASE,
-                )
-                if healed_cop_stem != q_stem:
-                    if "question" in q_dict:
-                        if isinstance(q, dict):
-                            q["question"] = healed_cop_stem
-                        else:
-                            setattr(q, "question", healed_cop_stem)
-                    elif "translated_sentence" in q_dict:
-                        if isinstance(q, dict):
-                            q["translated_sentence"] = healed_cop_stem
-                        else:
-                            setattr(q, "translated_sentence", healed_cop_stem)
-                    q_stem = healed_cop_stem
-
             # 3c. Verb Inflection Agreement Auto-Healing (动词同型自愈门禁):
             # Blueprint-driven quizzes (preserve_blueprint_order=True) already have authoritative POS
             # and pre-inflected options from LinguisticEngine; never override them downstream.

@@ -134,60 +134,32 @@ class QuizIntegrityGatesMixin:
                                 if hasattr(q, "question"): setattr(q, "question", stem)
                                 elif hasattr(q, "translated_sentence"): setattr(q, "translated_sentence", stem)
 
-                # Auto-heal redundant finite copula before bare-infinitive 'be ...' phrase options
-                # (e.g., 'was ____' + 'be filled with' -> 'seemed to ____' + 'be filled with')
+                # Read-only L1 defect flag: finite copula directly before bare-infinitive 'be ...' phrase options
                 if options and all(str(opt).strip().lower().startswith("be ") for opt in options if str(opt).strip()):
-                    def _repl_copula_gate(m: re.Match) -> str:
-                        cop = m.group(1).lower()
-                        adv_mid = m.group(2) or ""
-                        blank_tok = m.group(3)
-                        is_cap = m.group(1)[0].isupper()
-                        is_past = cop in ("was", "were") or cop.startswith("had ")
-                        if adv_mid.strip():
-                            aux = ("Would" if is_cap else "would") if is_past else ("Can" if is_cap else "can")
-                        elif is_past:
-                            aux = "Seemed to" if is_cap else "seemed to"
-                        elif cop == "is" or cop.startswith("has "):
-                            aux = "Tends to" if is_cap else "tends to"
-                        else:
-                            aux = "Tend to" if is_cap else "tend to"
-                        return f"{aux} {adv_mid}{blank_tok}"
-
-                    healed_cop_stem = re.sub(
-                        r"\b(am|is|are|was|were|(?:has|have|had)\s+been)\s+((?:(?:not|never|always|often|also|still|deeply|completely|fully|truly|quite|very|\w+ly)\s+)*)(_{2,})\b",
-                        _repl_copula_gate,
+                    if re.search(
+                        r"\b(?:am|is|are|was|were|(?:has|have|had)\s+been)\s+(?:(?:not|never|always|often|also|still|deeply|completely|fully|truly|quite|very|\w+ly)\s+)*_{2,}\b",
                         stem,
                         flags=re.IGNORECASE,
-                    )
-                    if healed_cop_stem != stem:
-                        stem = healed_cop_stem
-                        if isinstance(q, dict):
-                            if "question" in q: q["question"] = stem
-                            elif "translated_sentence" in q: q["translated_sentence"] = stem
-                        elif dataclasses.is_dataclass(q):
-                            if hasattr(q, "question"): setattr(q, "question", stem)
-                            elif hasattr(q, "translated_sentence"): setattr(q, "translated_sentence", stem)
+                    ):
+                        flagged_indices.add(idx)
+                        defect_messages.append(
+                            f"Item #{idx + 1} ('{target}'): Finite copula directly precedes bare-infinitive 'be ...' options."
+                        )
 
-                # Auto-heal redundant catenative 'promised/agreed/decided/sought/refused to ____' before past-tense '-ed' verb options
-                # (e.g. 'The minister promised to ____ that...' + [denied, assured, affirmed, testified] -> 'The minister ____ that...')
+                # Read-only L1 defect flag: infinitive 'to ____' before past-tense '-ed' verb options
                 if options and len(options) == 4 and all(
                     str(opt).strip().lower().endswith("ed") and " " not in str(opt).strip()
                     for opt in options if str(opt).strip()
                 ):
-                    healed_vbd_stem = re.sub(
-                        r"\b(?:promised|agreed|decided|chose|sought|tended|seemed|appeared|managed|attempted|tried|refused|claimed|offered|hoped|wanted)\s+to\s+(_{2,}\b)",
-                        r"\1",
+                    if re.search(
+                        r"\b(?:promised|agreed|decided|chose|sought|tended|seemed|appeared|managed|attempted|tried|refused|claimed|offered|hoped|wanted)\s+to\s+_{2,}\b",
                         stem,
                         flags=re.IGNORECASE,
-                    )
-                    if healed_vbd_stem != stem:
-                        stem = healed_vbd_stem
-                        if isinstance(q, dict):
-                            if "question" in q: q["question"] = stem
-                            elif "translated_sentence" in q: q["translated_sentence"] = stem
-                        elif dataclasses.is_dataclass(q):
-                            if hasattr(q, "question"): setattr(q, "question", stem)
-                            elif hasattr(q, "translated_sentence"): setattr(q, "translated_sentence", stem)
+                    ):
+                        flagged_indices.add(idx)
+                        defect_messages.append(
+                            f"Item #{idx + 1} ('{target}'): Infinitive 'to ____' precedes past-tense '-ed' options."
+                        )
 
                 blank_matches = re.findall(r'_{2,}', stem)
                 if len(blank_matches) > 1:
