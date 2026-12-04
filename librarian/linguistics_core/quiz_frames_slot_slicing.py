@@ -78,7 +78,12 @@ class _SlotSlicingContext:
         if prep_tok is None:
             return ""
         pobj = next(
-            (c for c in prep_tok.children if c.dep_ == "pobj" and c.pos_ in ("NOUN", "PROPN", "PRON", "NUM")),
+            (
+                c for c in prep_tok.children
+                if c.dep_ == "pobj"
+                and c.pos_ in ("NOUN", "PRON", "NUM")
+                and c.ent_type_ not in ("GPE", "PERSON", "ORG", "NORP", "LOC")
+            ),
             None,
         )
         if pobj is None:
@@ -314,6 +319,13 @@ class QuizFramesSlotSlicingMixin:
                 and toks[2].text.lower() == target_last
             ):
                 reasons.append("aux-less progressive participle before target")
+            for idx_t, tok_t in enumerate(toks[:-1]):
+                if (
+                    tok_t.tag_ in ("NNS", "NNPS")
+                    and toks[idx_t + 1].text.lower() in ("is", "was")
+                ):
+                    reasons.append("plural noun directly before singular copula")
+                    break
             if pos == "adj":
                 for idx_t, tok_t in enumerate(toks[:-1]):
                     if tok_t.text.lower() == target_last:
@@ -1816,8 +1828,18 @@ class QuizFramesSlotSlicingMixin:
                 if subj_tok.dep_ == "expl":
                     s_str = "there "
                 elif subj_tok.pos_ == "NOUN" and not ctx.is_forbidden(subj_tok.lemma_.lower()):
-                    s_det = next((c.text.lower() for c in subj_tok.children if c.dep_ in ("det", "poss") and c.i < subj_tok.i), "")
-                    s_str = f"{s_det} {ctx.tok_surface(subj_tok)} ".strip() + " "
+                    has_compound_mod = any(
+                        c.dep_ in ("compound", "amod") or c.text == "-"
+                        for c in subj_tok.children
+                    )
+                    adj_hyphen = (
+                        (subj_tok.i > 0 and ctx.doc[subj_tok.i - 1].text == "-")
+                        or (subj_tok.i + 1 < len(ctx.doc) and ctx.doc[subj_tok.i + 1].text == "-")
+                    )
+                    num_clash = subj_tok.tag_ in ("NNS", "NNPS") and cop_txt in ("is", "was")
+                    if not has_compound_mod and not adj_hyphen and not num_clash:
+                        s_det = next((c.text.lower() for c in subj_tok.children if c.dep_ in ("det", "poss") and c.i < subj_tok.i), "")
+                        s_str = f"{s_det} {ctx.tok_surface(subj_tok)} ".strip() + " "
             d_str = f"{det_str} " if det_str else ""
             if prep_after is not None:
                 return f"... {s_str}{cop_txt} {d_str}____ {prep_after.text.lower()}{ctx.pobj_phrase(prep_after)}"
@@ -1898,7 +1920,15 @@ class QuizFramesSlotSlicingMixin:
                     _be_comp = next(
                         (
                             c for c in v_head.children
-                            if c.dep_ in ("acomp", "attr") and c.i > v_head.i and c.is_alpha and not ctx.is_forbidden(c.lemma_.lower())
+                            if c.dep_ in ("acomp", "attr")
+                            and c.i > v_head.i
+                            and c.is_alpha
+                            and c.pos_ in ("ADJ", "NOUN")
+                            and c.lemma_.lower() not in {
+                                "one", "ones", "something", "someone", "somebody",
+                                "thing", "things", "part", "kind", "sort", "way",
+                            }
+                            and not ctx.is_forbidden(c.lemma_.lower())
                         ),
                         None,
                     )

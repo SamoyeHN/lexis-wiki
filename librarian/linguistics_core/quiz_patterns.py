@@ -1716,7 +1716,7 @@ class QuizPatternsMixin:
             "pattern_bundle_native",
             "pattern_bundle_sense_verb_colloc",
         }
-        if win_tier == "collocations_corpus":
+        if win_tier in ("collocations_corpus", "language_activator"):
             curated_fb = next(
                 (item for item in scored_exs if item[3] in _CURATED_SENSE_TIERS and item[0] >= 0 and _complete_map.get(item[1])),
                 None,

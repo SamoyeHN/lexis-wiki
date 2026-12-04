@@ -491,3 +491,56 @@ def test_principle3_complete_slicing_and_readonly_assertion_gate():
     )
     assert fr_lik == "In all ____, ..."
 
+
+def test_main_entry_over_lla_and_three_slicing_guards():
+    import json
+    import sqlite3
+    from pathlib import Path
+    from librarian.linguistics import LinguisticEngine
+
+    # 1. Main-entry finite sentence must outrank language_activator (e.g. impatient)
+    db_path = Path("librarian/data/pedlex.db")
+    if db_path.exists():
+        conn = sqlite3.connect(str(db_path))
+        row = conn.execute("SELECT data_json FROM ldoce WHERE word='impatient'").fetchone()
+        conn.close()
+        if row:
+            d = json.loads(row[0])
+            s0 = (d.get("senses") or [None])[0]
+            win_ex, _, win_tier = LinguisticEngine.select_optimal_five_source_example(
+                "impatient", "impatient", "adj", d, s0, 0
+            )
+            assert win_tier == "sense_example"
+            assert any(k in (win_ex or "") for k in ("growing impatient with", "impatient gesture"))
+
+    # 2. innovation: never slice truncated hyphenated compound plural subject into '... the kids is a(n) ____'
+    fr_innov = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="The kids-only Internet service is a great innovation which will help parents control their children's access to the Internet.",
+        final_target="innovation",
+        base_word="innovation",
+        canonical_pos="noun",
+    )
+    assert fr_innov is None or "kids" not in fr_innov.lower()
+    ok_kids, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+        "... the kids is a(n) ____", "innovation", "noun"
+    )
+    assert not ok_kids
+
+    # 3. emergence: never freeze PROPN ('Japan') into pobj_phrase
+    fr_emerge = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="the emergence of Japan as a world leader",
+        final_target="emergence",
+        base_word="emergence",
+        canonical_pos="noun",
+    )
+    assert fr_emerge == "... the ____ of"
+
+    # 4. intersection: never emit truncated vague pronominal 'is one'
+    fr_inter = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="The intersection is one of the busiest in the city.",
+        final_target="intersection",
+        base_word="intersection",
+        canonical_pos="noun",
+    )
+    assert fr_inter is None or "is one" not in fr_inter.lower()
+
