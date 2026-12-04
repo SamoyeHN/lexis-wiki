@@ -336,7 +336,7 @@ class QuizSkeletonDistractorsMixin:
                     if p_info:
                         hw, s_idx = p_info[0], p_info[1]
                         e = cls.get_ldoce_entry(hw)
-                        if e and 0 <= s_idx < len(e.get("senses", [])):
+                        if e and isinstance(s_idx, int) and 0 <= s_idx < len(e.get("senses", [])):
                             s_obj = e["senses"][s_idx]
                             cand_sent = (s_obj.get("examples") or [""])[0]
                 if not cand_sent:

@@ -150,7 +150,7 @@ def _build_vocabulary_context(
         micro_task_str = s.get("micro_task", "")
         pattern_line = f"- Required Stem Frame: {frame_str}\n"
         extra_note = re.sub(
-            r"^Fit into (?:frame\s+'[^']*'|the Required Stem Frame above)\.\s*",
+            r"^Fit into (?:frame\s+'.+?'\.|the Required Stem Frame above\.)\s*",
             "",
             micro_task_str,
         ).strip()

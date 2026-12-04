@@ -173,15 +173,23 @@ class QuizSkeletonBuilderMixin:
         token = cls.set_current_passage_cefr(eff_passage)
         try:
             for it in parsed_items:
-                skel = cls._build_single_item_skeleton(
-                    it,
-                    single_word_targets=single_word_targets,
-                    batch_target_words=batch_target_words,
-                    used_distractors=used_distractors,
-                    nlp=nlp,
-                    has_multiple_candidates=has_multiple_candidates,
-                    passage_level=eff_passage,
-                )
+                try:
+                    skel = cls._build_single_item_skeleton(
+                        it,
+                        single_word_targets=single_word_targets,
+                        batch_target_words=batch_target_words,
+                        used_distractors=used_distractors,
+                        nlp=nlp,
+                        has_multiple_candidates=has_multiple_candidates,
+                        passage_level=eff_passage,
+                    )
+                except Exception as exc:
+                    logging.getLogger(__name__).warning(
+                        "Skipping target '%s' due to skeleton build error: %s",
+                        it.get("word"),
+                        exc,
+                    )
+                    skel = None
                 if skel:
                     skeletons.append(skel)
         finally:

@@ -1723,11 +1723,21 @@ class QuizSkeletonFramesMixin:
                         if t.lower() not in _sg_stop
                     ]
                     if len(_sg_content) <= 1:
-                        _s0_short = _sg_s0[:65].rstrip(" ,;.")
-                        _lk_short = _sg_locked[:65].rstrip(" ,;.")
-                        task_parts.append(
-                            f"(Sense Guard: lock to '{_lk_short}' — do NOT use primary sense '{_s0_short}')."
-                        )
+                        def _trim_sense_gloss(text: str, limit: int = 65) -> str:
+                            t = text.strip()
+                            if len(t) <= limit:
+                                return t.rstrip(" ,;.")
+                            trimmed = t[:limit].rsplit(" ", 1)[0].rstrip(" ,;.([")
+                            if trimmed.count("(") > trimmed.count(")"):
+                                trimmed = trimmed[: trimmed.rfind("(")].rstrip(" ,;.")
+                            return trimmed or t[:limit].rstrip(" ,;.")
+
+                        _s0_short = _trim_sense_gloss(_sg_s0)
+                        _lk_short = _trim_sense_gloss(_sg_locked)
+                        if _s0_short and _lk_short:
+                            task_parts.append(
+                                f"(Sense Guard: lock to '{_lk_short}' — do NOT use primary sense '{_s0_short}')."
+                            )
 
         # Universal Post-Frame Double-Key Exit Gate: re-screen options against the final synchronized
         # anchor & anchor_type before building discriminator notes and final blueprint output.

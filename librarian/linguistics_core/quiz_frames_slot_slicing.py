@@ -1522,7 +1522,7 @@ class QuizFramesSlotSlicingMixin:
                     xcomp_bridge = " ".join(bridge_toks) + " "
         if subj_c is not None and not ctx.is_forbidden(subj_c.lemma_.lower()):
             mid_aux = left_aux
-            if not mid_aux and not xcomp_bridge and subj_c.i + 1 < ctx.t_tok.i:
+            if (not mid_aux or mid_aux.strip().lower() in ("be", "been")) and not xcomp_bridge and subj_c.i + 1 < ctx.t_tok.i:
                 aux_span = [
                     t.text.lower()
                     for t in ctx.doc[subj_c.i + 1 : ctx.t_tok.i]

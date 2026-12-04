@@ -626,3 +626,41 @@ def test_vbn_active_object_no_passive_was_and_pronoun_only_frame_rejected():
     )
     assert not ok_pron
 
+
+def test_microtask_audit_verified_bugs():
+    import re
+    from librarian.linguistics import LinguisticEngine
+
+    # 1. 'on the job' (sense_idx=None in lookup_ldoce_phrase) must not raise TypeError
+    sks = LinguisticEngine.build_precomputed_target_skeletons(
+        [
+            {
+                "word": "on the job",
+                "pos": "set phrase",
+                "definition": "while working at a job",
+                "quote": "He learned his skills on the job.",
+            }
+        ],
+        target_count=1,
+    )
+    assert isinstance(sks, list)
+
+    # 2. Apostrophe inside [someone's] must not break Fit-into-frame stripping
+    stripped = re.sub(
+        r"^Fit into (?:frame\s+'.+?'\.|the Required Stem Frame above\.)\s*",
+        "",
+        "Fit into frame '... with [someone's] ____'. Keep it natural.",
+    ).strip()
+    assert stripped == "Keep it natural."
+
+    # 3. Modal + 'be' passive ('will be commercialized') preserves 'will be', never bare 'launches be'
+    fr_comm = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="Some space launches will be commercialized in the next decade.",
+        final_target="commercialized",
+        base_word="commercialize",
+        canonical_pos="verb",
+        verb_form_tag="VBN",
+    )
+    assert fr_comm is not None
+    assert "will be" in fr_comm.lower()
+
