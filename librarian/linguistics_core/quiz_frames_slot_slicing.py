@@ -259,6 +259,8 @@ class QuizFramesSlotSlicingMixin:
             reasons.append("double determiner")
         if re.search(r"\ba\s+very\s+_{2,}\b", f_low):
             reasons.append("residual 'a very ____'")
+        if re.search(r"\b(?:a|an|a\(n\))\s+(?:most|many|much|more|several|some|any|all|both|each|every)\s+_{2,}\b", f_low):
+            reasons.append("article before quantifier + blank")
         if re.search(r"\b(?:and|or|but|that|which|who|a|an|the|a\(n\))\s*$", f_low):
             reasons.append("dangling tail token")
         if pos == "verb" and re.search(r"\b(?:the|a|an|a\(n\)|their|his|her|its|our|my)\s+_{2,}\b", f_low):
@@ -326,6 +328,29 @@ class QuizFramesSlotSlicingMixin:
                 ):
                     reasons.append("plural noun directly before singular copula")
                     break
+            if (
+                pos == "noun"
+                and len(toks) == 3
+                and toks[1].text.lower() in ("a", "an", "the")
+                and toks[2].text.lower() == target_last
+            ):
+                _t0_is_verbless_noun = toks[0].pos_ in ("NOUN", "PROPN")
+                if not _t0_is_verbless_noun and toks[0].pos_ == "VERB":
+                    _t0_ent = cls.get_ldoce_entry(toks[0].text.lower())
+                    if _t0_ent and str(_t0_ent.get("pos") or "").split(",")[0].strip().lower() == "noun":
+                        _t0_vsenses = [
+                            s for h in (_t0_ent.get("homographs") or [])
+                            if "verb" in str(h.get("pos") or "").lower()
+                            for s in (h.get("senses") or [])
+                        ]
+                        if not any(
+                            "transitive" in str(s.get("grammar") or "").lower()
+                            and "intransitive" not in str(s.get("grammar") or "").lower()
+                            for s in _t0_vsenses
+                        ):
+                            _t0_is_verbless_noun = True
+                if _t0_is_verbless_noun:
+                    reasons.append("verbless noun-determiner-noun fragment")
             if pos == "adj":
                 for idx_t, tok_t in enumerate(toks[:-1]):
                     if tok_t.text.lower() == target_last:
@@ -1548,20 +1573,21 @@ class QuizFramesSlotSlicingMixin:
                     _raw_p_aux = re.sub(r"\b(?:has|have)\b", "has/have", _raw_p_aux)
                     return f"... {ctx.patient_ontology_slot} {_raw_p_aux}____{post_adv}"
                 if subj_c.pos_ == "PRON":
-                    if ctx.patient_ontology_slot and (
-                        is_tok_passive
-                        or ctx.verb_form_tag in ("VBD", "VBG", "VBN")
-                        or bool(xcomp_bridge or mid_aux)
-                    ):
-                        _aux_norm = xcomp_bridge or mid_aux or ""
-                        if is_tok_passive:
-                            _aux_norm = _aux_norm or "was/were "
-                            _aux_norm = re.sub(r"\b(?:was|were)\b", "was/were", _aux_norm)
-                            _aux_norm = re.sub(r"\b(?:is|are)\b", "is/are", _aux_norm)
-                            _aux_norm = re.sub(r"\b(?:has|have)\b", "has/have", _aux_norm)
+                    _aux_raw = xcomp_bridge or mid_aux or ""
+                    _aux_exp = re.sub(r"(?i)'ll\b", "will", _aux_raw)
+                    _aux_exp = re.sub(r"(?i)'ve\b", "have", _aux_exp)
+                    _aux_exp = re.sub(r"(?i)'d\b", "would", _aux_exp)
+                    _aux_exp = re.sub(r"(?i)'m\b", "am", _aux_exp)
+                    _aux_exp = re.sub(r"(?i)'re\b", "are", _aux_exp)
+                    _aux_exp = re.sub(r"(?i)'s\b", "is", _aux_exp)
+                    if ctx.patient_ontology_slot and is_tok_passive:
+                        _aux_norm = _aux_exp or "was/were "
+                        _aux_norm = re.sub(r"\b(?:was|were)\b", "was/were", _aux_norm)
+                        _aux_norm = re.sub(r"\b(?:is|are)\b", "is/are", _aux_norm)
+                        _aux_norm = re.sub(r"\b(?:has|have)\b", "has/have", _aux_norm)
                         return f"... {ctx.patient_ontology_slot} {_aux_norm}____{post_adv}".replace("  ", " ")
-                    if not (xcomp_bridge or mid_aux):
-                        _pron_val = cls._extract_verb_gramexa_valency(ctx.locked_sense, ctx.bw_low)
+                    _pron_val = cls._extract_verb_gramexa_valency(ctx.locked_sense, ctx.bw_low)
+                    if not _aux_exp:
                         for _bp in _pron_val["bound_preps"]:
                             if not ctx.is_forbidden(_bp):
                                 return f"... {subj_c.text.lower()} ____ {_bp}"
@@ -1569,7 +1595,12 @@ class QuizFramesSlotSlicingMixin:
                             return f"... {subj_c.text.lower()} ____ to [verb]"
                         if _pron_val["takes_gerund"]:
                             return f"... {subj_c.text.lower()} ____ [doing sth]"
-                    return f"... {subj_c.text.lower()} {xcomp_bridge or mid_aux}____"
+                    if _aux_exp.strip().lower() in ("will", "would", "can", "could", "may", "might", "must", "should"):
+                        for _bp in _pron_val["bound_preps"]:
+                            if not ctx.is_forbidden(_bp):
+                                return f"... {_aux_exp.strip()} ____ {_bp}"
+                        return f"... {_aux_exp.strip()} ____"
+                    return f"... {subj_c.text.lower()} {_aux_exp}____"
                 s_det = next((c.text.lower() for c in subj_c.children if c.dep_ in ("det", "poss") and c.i < subj_c.i), "")
                 s_prefix = f"{s_det} {ctx.tok_surface(subj_c)}".strip()
                 return f"... {s_prefix} {xcomp_bridge or mid_aux}____{post_adv}"
@@ -1649,6 +1680,11 @@ class QuizFramesSlotSlicingMixin:
             (c for c in ctx.t_tok.children if c.dep_ in ("det", "poss") and c.i < ctx.t_tok.i),
             None,
         )
+        _QUANTIFIER_NON_AMOD = {
+            "most", "many", "much", "more", "less", "few", "fewer",
+            "several", "some", "any", "all", "both", "each", "every",
+            "other", "another", "such",
+        }
         amod_tok = next(
             (
                 c for c in ctx.t_tok.children
@@ -1656,12 +1692,20 @@ class QuizFramesSlotSlicingMixin:
                 and c.i < ctx.t_tok.i
                 and c.is_alpha
                 and c.pos_ != "PROPN"
+                and c.text.lower() not in _QUANTIFIER_NON_AMOD
                 and not any(ctx.doc[k].is_punct for k in range(c.i + 1, ctx.t_tok.i))
                 and not ctx.is_forbidden(c.lemma_.lower())
             ),
             None,
         )
-        if amod_tok is None and ctx.t_tok.i > 0 and ctx.doc[ctx.t_tok.i - 1].pos_ == "ADJ" and ctx.doc[ctx.t_tok.i - 1].is_alpha and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i - 1].lemma_.lower()):
+        if (
+            amod_tok is None
+            and ctx.t_tok.i > 0
+            and ctx.doc[ctx.t_tok.i - 1].pos_ == "ADJ"
+            and ctx.doc[ctx.t_tok.i - 1].is_alpha
+            and ctx.doc[ctx.t_tok.i - 1].text.lower() not in _QUANTIFIER_NON_AMOD
+            and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i - 1].lemma_.lower())
+        ):
             amod_tok = ctx.doc[ctx.t_tok.i - 1]
         amod_txt = ""
         amod_first_i = amod_tok.i if amod_tok is not None else ctx.t_tok.i

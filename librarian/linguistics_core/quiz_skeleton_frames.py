@@ -1109,7 +1109,10 @@ class QuizSkeletonFramesMixin:
                             and re.search(r"_{2,}\s+(?:someone|something|oneself|\[sb\]|\[sth\]|\[sb/sth\])\s+[a-z]+", cloze_slot_frame.lower())
                             and not re.search(r"_{2,}\s+(?:someone|something|oneself|\[sb\]|\[sth\]|\[sb/sth\])\s+[a-z]+", sliced_frame.lower())
                         )
-                        if not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj:
+                        _pat_rt_ok = cls.validate_cloze_slot_frame_roundtrip(
+                            cloze_slot_frame, final_target, canonical_pos
+                        )[0]
+                        if not _pat_rt_ok or (not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj):
                             cloze_slot_frame = sliced_frame
 
         # Semi-open paired-slot frame projection for LDOCE `V something/someone <prep> something/someone`
@@ -1466,12 +1469,15 @@ class QuizSkeletonFramesMixin:
             stem_core = "Write a natural sentence matching the Definition above."
         elif cloze_slot_frame:
             if not _is_cxn_family:
-                # Expand leading contracted clitics right after '...' (e.g. "... 's a(n) ____" -> "... is a(n) ____")
+                # Expand leading and mid-frame contracted clitics (e.g. "... 's a(n) ____" -> "... is a(n) ____")
                 cloze_slot_frame = re.sub(r"^\.\.\.\s+'s\b", "... is", cloze_slot_frame)
                 cloze_slot_frame = re.sub(r"^\.\.\.\s+'re\b", "... are", cloze_slot_frame)
                 cloze_slot_frame = re.sub(r"^\.\.\.\s+'ve\b", "... have", cloze_slot_frame)
                 cloze_slot_frame = re.sub(r"^\.\.\.\s+'m\b", "... am", cloze_slot_frame)
                 cloze_slot_frame = re.sub(r"^\.\.\.\s+'ll\b", "... will", cloze_slot_frame)
+                cloze_slot_frame = re.sub(r"\s+'ll\b", " will", cloze_slot_frame)
+                cloze_slot_frame = re.sub(r"\s+'ve\b", " have", cloze_slot_frame)
+                cloze_slot_frame = re.sub(r"\s+'re\b", " are", cloze_slot_frame)
                 # Resolve any remaining metasyntax brackets ('[sb]', '[sb/sth]', '[sth]', 'to do [sth]') to concrete single-choice cues
                 cloze_slot_frame = re.sub(r"\bto\s+do\s+\[sth\]", "to [verb]", cloze_slot_frame, flags=re.IGNORECASE)
                 cloze_slot_frame = re.sub(r"\[sb\]", "someone", cloze_slot_frame, flags=re.IGNORECASE)

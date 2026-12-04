@@ -544,3 +544,45 @@ def test_main_entry_over_lla_and_three_slicing_guards():
     )
     assert fr_inter is None or "is one" not in fr_inter.lower()
 
+
+def test_batch2_root_causes_wander_pavement_annoyance():
+    from librarian.linguistics import LinguisticEngine
+
+    # 1. wander: active verb must never place Patient ('the streets') in subject position or leak "'ll"
+    fr_wander = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="I'll wander around the mall for half an hour.",
+        final_target="wander",
+        base_word="wander",
+        canonical_pos="verb",
+        patient_ontology_slot="[physical person or concrete object, e.g. the streets / the corridor]",
+    )
+    assert fr_wander is not None
+    assert "streets" not in fr_wander.lower()
+    assert "'ll" not in fr_wander
+
+    # 2. pavement: quantifier 'most' must never become '... on a most ____'
+    fr_pave = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="A Great Tightness lies on most pavements unleashing itself round all passing ankles.",
+        final_target="pavement",
+        base_word="pavement",
+        canonical_pos="noun",
+    )
+    assert fr_pave is None or "a most" not in fr_pave.lower()
+    ok_most, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+        "... on a most ____", "pavement", "noun"
+    )
+    assert not ok_most
+
+    # 3. annoyance: verbless 'NOUN + a(n) + NOUN' rejected by 3B, while valid example slice succeeds
+    ok_ann, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+        "... traffic a(n) ____", "annoyance", "noun"
+    )
+    assert not ok_ann
+    fr_ann = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="Alan found the constant noise of the traffic an annoyance.",
+        final_target="annoyance",
+        base_word="annoyance",
+        canonical_pos="noun",
+    )
+    assert fr_ann == "... found [something] an ____"
+
