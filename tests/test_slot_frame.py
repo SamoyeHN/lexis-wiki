@@ -364,3 +364,80 @@ def test_post_wsd_isolation_wall_ignores_quote_in_slot_frame():
     assert "mentioning" not in surf_ger
     assert surf_ger == "... ____ [action in -ing form]"
 
+
+def test_principle2_pattern_first_projection():
+    from librarian.linguistics import LinguisticEngine
+
+    # 1. Finite-ize leading `be` (prevents raw `be` and noun ambiguity)
+    assert (
+        LinguisticEngine._project_dictionary_pattern_to_frame(
+            "be subject to something", "subject", "subject", "adj"
+        )
+        == "... is ____ to [something]"
+    )
+    assert (
+        LinguisticEngine._project_dictionary_pattern_to_frame(
+            "be absorbed in something", "absorbed", "absorb", "verb", verb_form_tag="VBN"
+        )
+        == "... is ____ in [something]"
+    )
+
+    # 2. Verbs with open slots & possessives
+    urge_fr = LinguisticEngine._project_dictionary_pattern_to_frame(
+        "urge somebody to do something", "urged", "urge", "verb"
+    )
+    assert urge_fr == "... ____ [someone] to do [sth]"
+    urge_surf, _ = SlotFrame.from_symbolic_str(urge_fr).to_llm_surface(example_txt="")
+    assert urge_surf == "... ____ [someone] to"
+
+    assert (
+        LinguisticEngine._project_dictionary_pattern_to_frame(
+            "sacrifice something for something", "sacrifice", "sacrifice", "verb"
+        )
+        == "... ____ [something] for [something]"
+    )
+    assert (
+        LinguisticEngine._project_dictionary_pattern_to_frame(
+            "catch somebody's eye", "catch", "catch", "verb"
+        )
+        == "... ____ [someone's] eye"
+    )
+
+    # 3. Gloss stripping, slash first-option, etc stripping, adverb pattern
+    assert (
+        LinguisticEngine._project_dictionary_pattern_to_frame(
+            "fall into abeyance (=no longer be used)", "abeyance", "abeyance", "noun"
+        )
+        == "... fall into ____"
+    )
+    assert (
+        LinguisticEngine._project_dictionary_pattern_to_frame(
+            "abortive attempt/effort", "abortive", "abortive", "adj"
+        )
+        == "... ____ attempt"
+    )
+    assert (
+        LinguisticEngine._project_dictionary_pattern_to_frame(
+            "abstract idea/concept etc", "abstract", "abstract", "adj"
+        )
+        == "... ____ idea"
+    )
+    assert (
+        LinguisticEngine._project_dictionary_pattern_to_frame(
+            "acutely aware/conscious (of/that)", "acutely", "acutely", "adv"
+        )
+        == "... ____ aware"
+    )
+
+    # 4. Pre-projection skip guards (must return None without blind deletion)
+    assert LinguisticEngine._project_dictionary_pattern_to_frame("abandoned ... attempt", "abandoned", "abandon", "adj") is None
+    assert LinguisticEngine._project_dictionary_pattern_to_frame("away", "absent", "absent", "adj") is None
+    assert LinguisticEngine._project_dictionary_pattern_to_frame("is short for", "abbreviation", "abbreviation", "noun") is None
+    assert (
+        LinguisticEngine._project_dictionary_pattern_to_frame(
+            "absurdly low/high Prices seem absurdly low to Western tourists.", "absurdly", "absurdly", "adv"
+        )
+        is None
+    )
+    assert LinguisticEngine._project_dictionary_pattern_to_frame("eye for an eye", "eye", "eye", "noun") is None
+

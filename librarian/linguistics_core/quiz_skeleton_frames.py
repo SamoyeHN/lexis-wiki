@@ -11,6 +11,151 @@ from .quiz_skeleton_context import CXN_ANCHOR_TYPES, SkeletonContext
 
 class QuizSkeletonFramesMixin:
     @classmethod
+    def _project_dictionary_pattern_to_frame(
+        cls,
+        raw_pattern: str,
+        final_target: str,
+        base_word: str,
+        canonical_pos: str,
+        *,
+        verb_form_tag: Optional[str] = None,
+        is_plural_noun: bool = False,
+        is_cxn_family: bool = False,
+        resolved_obj_anim: str = "[something/someone]",
+        nlp: Any = None,
+    ) -> Optional[str]:
+        """Project a native LDOCE pattern bundle into a normalized single-blank SlotFrame."""
+        pat = (raw_pattern or "").strip()
+        if not pat:
+            return None
+        if not is_cxn_family and ("..." in pat or "…" in pat):
+            return None
+        if len(pat.split()) < 2:
+            return None
+        # Skip sentence-glued noise (e.g. "absurdly low/high Prices seem absurdly low to Western tourists.")
+        if re.search(r"[.!?]\s+[A-Z]", pat) or re.search(
+            r"\b[a-z/]+\s+[A-Z][a-z]+(?:\s+\S+){3,}[.!?]\s*$", pat
+        ):
+            return None
+
+        # 1. Lossless normalization
+        p_clean = re.sub(r"\(\s*=[^)]*\)", "", pat)
+        p_clean = re.sub(
+            r"\b(?:American|British|Australian|North American)\s+English\b",
+            "",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(
+            r"\b(?:formal|informal|spoken|written|technical|literary|dialect)\b",
+            "",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(
+            r"\((from|to|into|of|in|on|with|for|about|at|by|as)\)",
+            r"\1",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(r"\((?!should\))[^)]*\)", "", p_clean)
+        p_clean = re.sub(r"\s+\betc\.?(?=\s|$)", "", p_clean, flags=re.IGNORECASE)
+        p_clean = re.sub(r"\s{2,}", " ", p_clean).strip()
+        if not p_clean or len(p_clean.split()) < 2:
+            return None
+
+        # 2. Metasyntax placeholder unification
+        p_clean = re.sub(
+            r"\[(?:someone's|somebody's|sb's|one's)\]|(?<![\[/])\b(?:someone's|somebody's|sb's|one's)\b(?![\]/])",
+            "[someone's]",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        slash_obj_repl = (
+            resolved_obj_anim
+            if resolved_obj_anim in ("[someone]", "[something]")
+            else "[something/someone]"
+        )
+        p_clean = re.sub(
+            r"\[(?:sb/sth|sth/sb|somebody/something|something/somebody|someone/something|something/someone)\]"
+            r"|\b(?:somebody/something|something/somebody|someone/something|something/someone|sb/sth|sth/sb)\b",
+            slash_obj_repl,
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(r"\bdoing\s+(?:something|\[sth\])\b", "[doing sth]", p_clean, flags=re.IGNORECASE)
+        p_clean = re.sub(r"\[doing\s+sth\]", "[doing sth]", p_clean, flags=re.IGNORECASE)
+        sb_repl = "[sb]" if is_cxn_family else "[someone]"
+        sth_repl = "[sth]" if is_cxn_family else "[something]"
+        p_clean = re.sub(
+            r"\[sb\]|(?<![\[/])\b(?:somebody|someone)\b(?![\]/'])",
+            sb_repl,
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(
+            r"\[sth\]|(?<![\[/])\bsomething\b(?![\]/])",
+            sth_repl,
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(
+            r"\bto\s+(?:do\s+(?:something|\[something\]|\[sth\])|\[verb\])",
+            "to do [sth]",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(
+            r"\[(?!(?:sb|sth|someone|something|someone's|something/someone|doing sth|V-base|verb|noun|adj|close|great|special)\]).*?\]",
+            "",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(r"\s{2,}", " ", p_clean).strip()
+
+        # 3. Resolve non-placeholder slash alternatives outside [...] (take first/highest-freq option)
+        if "/" in p_clean:
+            p_clean = re.sub(r"\b(into|in)/out\s+of\b", r"\1", p_clean, flags=re.IGNORECASE)
+            p_clean = re.sub(
+                r"(?<!\[)\b([a-zA-Z'-]+)(?:/[a-zA-Z'-]+)+(?![a-zA-Z'\[\]/])",
+                r"\1",
+                p_clean,
+            )
+
+        # 4. Finite-ize leading `be ` (never emit raw `be ____`)
+        p_clean = re.sub(
+            r"^be\s+",
+            "was " if verb_form_tag == "VBD" else "is ",
+            p_clean,
+            flags=re.IGNORECASE,
+        ).strip()
+
+        # 5. Single-blank masking (`count=1` only; reject missing-target or duplicate-target patterns)
+        bw_low = (base_word or final_target or "").strip().lower()
+        ft_low = (final_target or bw_low).strip().lower()
+        w_lemma = nlp(bw_low)[0].lemma_.lower() if (nlp and bw_low and " " not in bw_low) else bw_low
+        target_forms = set(cls.inflected_forms(bw_low)) | {bw_low, ft_low, w_lemma}
+        if w_lemma and w_lemma != bw_low and " " not in w_lemma:
+            target_forms |= set(cls.inflected_forms(w_lemma))
+        sorted_forms = sorted((f for f in target_forms if f), key=len, reverse=True)
+        if not sorted_forms:
+            return None
+        t_pat = r"\b(?:" + "|".join(re.escape(f) for f in sorted_forms) + r")\b"
+        matches = list(re.finditer(t_pat, p_clean, flags=re.IGNORECASE))
+        if len(matches) != 1:
+            return None
+
+        m = matches[0]
+        frame = (p_clean[: m.start()] + "____" + p_clean[m.end() :]).strip()
+        if is_plural_noun:
+            frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "____", frame, flags=re.IGNORECASE).strip()
+        if re.match(r"^(?:a|an|the|to)?\s*_{2,}\s*$", frame, flags=re.IGNORECASE):
+            return None
+        if not frame.startswith("...") and not frame.lower().startswith("it "):
+            frame = f"... {frame}"
+        return frame
+
+    @classmethod
     def _assemble_skeleton_micro_task(
         cls,
         ctx: SkeletonContext,
@@ -807,6 +952,7 @@ class QuizSkeletonFramesMixin:
             or anchor_type in _cxn_anchor_types
         )
         cloze_slot_frame = None
+        used_pattern_first = False
         if is_quantifier_frame and quant_head_noun:
             q_det = w_lower.split()[0] if w_lower.split() and w_lower.split()[0] in ("a", "an") else "a"
             cloze_slot_frame = f"... {q_det} ____ of"
@@ -814,57 +960,26 @@ class QuizSkeletonFramesMixin:
             cloze_slot_frame = half_slice_frame
         elif cxn_override_frame:
             cloze_slot_frame = cxn_override_frame
-        elif best_pattern and (_is_cxn_family or ("..." not in best_pattern and "…" not in best_pattern)):
-            # Preserve trailing object placeholders ([sb/sth], [sb], [sth], [doing sth], [V-base]) and optional prepositions while stripping editorial notes
-            p_clean = re.sub(
-                r"\((from|to|into|of|in|on|with|for|about|at|by|as)\)",
-                r"\1",
-                best_pattern,
-                flags=re.IGNORECASE,
+        elif best_pattern:
+            pattern_projected_frame = cls._project_dictionary_pattern_to_frame(
+                raw_pattern=best_pattern,
+                final_target=final_target,
+                base_word=w_lower,
+                canonical_pos=canonical_pos,
+                verb_form_tag=verb_form_tag,
+                is_plural_noun=is_plural_noun,
+                is_cxn_family=_is_cxn_family,
+                resolved_obj_anim=resolved_obj_anim,
+                nlp=nlp,
             )
-            p_clean = re.sub(r"\((?!should\)).*?\)", "", p_clean).strip()
-            p_clean = re.sub(r"\s{2,}", " ", p_clean)
-            if _is_cxn_family:
-                p_clean = re.sub(r"\bdoing\s+something\b", "[doing sth]", p_clean, flags=re.IGNORECASE)
-                p_clean = re.sub(r"\bto\s+do\s+something\b", "to do [sth]", p_clean, flags=re.IGNORECASE)
-                p_clean = re.sub(r"\bsomebody\b", "[sb]", p_clean, flags=re.IGNORECASE)
-                p_clean = re.sub(r"\bsomething\b", "[sth]", p_clean, flags=re.IGNORECASE)
-            else:
-                p_clean = re.sub(r"\bdoing\s+(?:something|\[sth\])\b", "doing something", p_clean, flags=re.IGNORECASE)
-                p_clean = re.sub(r"\bto\s+do\s+(?:something|\[sth\])\b", "to do something", p_clean, flags=re.IGNORECASE)
-                p_clean = re.sub(r"\bsomebody\b", "someone", p_clean, flags=re.IGNORECASE)
-                p_clean = re.sub(r"\bsomething\b", "something", p_clean, flags=re.IGNORECASE)
-                p_clean = re.sub(r"\[sb\]", "someone", p_clean, flags=re.IGNORECASE)
-                p_clean = re.sub(r"\[sth\]", "something", p_clean, flags=re.IGNORECASE)
-                p_clean = re.sub(r"\[doing\s+sth\]", "doing something", p_clean, flags=re.IGNORECASE)
-                p_clean = re.sub(r"\bto\s+\[verb\]", "to do something", p_clean, flags=re.IGNORECASE)
-                p_clean = re.sub(r"\[(?:sb/sth|sth/sb)\]", resolved_obj_anim, p_clean, flags=re.IGNORECASE)
-            p_clean = re.sub(
-                r"\[(?!(?:sb|sth|somebody|something|doing sth|V-base|verb|noun|adj|close|great|special)\]).*?\]",
-                "",
-                p_clean,
-                flags=re.IGNORECASE,
-            ).strip()
-            if p_clean.lower() == w_lower or p_clean.lower() == final_target.lower():
-                best_pattern = None
-                p_clean = ""
-            else:
-                w_lemma = nlp(w_lower)[0].lemma_.lower() if (nlp and " " not in w_lower) else w_lower
-                target_forms = set(cls.inflected_forms(w_lower)) | {w_lower, final_target, w_lemma}
-                if w_lemma != w_lower and " " not in w_lemma:
-                    target_forms |= set(cls.inflected_forms(w_lemma))
-                sorted_forms = sorted((f for f in target_forms if f), key=len, reverse=True)
-                t_pat = r"\b(?:" + "|".join(re.escape(f) for f in sorted_forms) + r")\b"
-                if re.search(t_pat, p_clean, re.IGNORECASE):
-                    cloze_slot_frame = re.sub(t_pat, "____", p_clean, flags=re.IGNORECASE).strip()
-                    if is_plural_noun:
-                        cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "____", cloze_slot_frame, flags=re.IGNORECASE).strip()
-                    if not cloze_slot_frame.startswith("...") and not cloze_slot_frame.lower().startswith("it "):
-                        cloze_slot_frame = f"... {cloze_slot_frame}"
-                elif any(p_clean.lower().startswith(prep) for prep in ("on ", "in ", "at ", "for ", "with ", "about ", "under ", "from ", "to ", "by ")):
+            if pattern_projected_frame:
+                cloze_slot_frame = pattern_projected_frame
+                used_pattern_first = True
+            elif _is_cxn_family or ("..." not in best_pattern and "…" not in best_pattern):
+                # Fallback for prepositional patterns where target headword is omitted (e.g. 'on behalf of')
+                p_clean = re.sub(r"\([^)]*\)", "", best_pattern).strip()
+                if any(p_clean.lower().startswith(prep) for prep in ("on ", "in ", "at ", "for ", "with ", "about ", "under ", "from ", "to ", "by ")):
                     cloze_slot_frame = f"... {p_clean} ____"
-                    if is_plural_noun:
-                        cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "____", cloze_slot_frame, flags=re.IGNORECASE).strip()
                 elif (
                     not any(final_target.lower().endswith(" " + prep) for prep in ("on", "in", "at", "for", "with", "about", "under", "from", "to", "by", "of", "into"))
                     and any(p_clean.lower().endswith(" " + prep) for prep in ("on", "in", "at", "for", "with", "about", "under", "from", "to", "by", "of", "into"))
@@ -944,27 +1059,58 @@ class QuizSkeletonFramesMixin:
                     locked_sense=locked_sense,
                 )
             if sliced_frame:
-                _sliced_is_bare = bool(
-                    re.match(
-                        r"^\.\.\.\s*(?:a|an|the|each|every|his|her|their|its|our|my|your|to|someone|somebody|he|she|they)?\s*_{2,}\s*$",
-                        sliced_frame.strip(),
-                        re.IGNORECASE,
+                _strong_pattern_first = bool(
+                    used_pattern_first
+                    and cloze_slot_frame
+                    and (
+                        (
+                            canonical_pos == "verb"
+                            and (
+                                re.search(
+                                    r"\[(?:someone|something|someone's|something/someone|sb|sth|doing sth)\]|to do \[sth\]",
+                                    cloze_slot_frame,
+                                    re.I,
+                                )
+                                or re.search(
+                                    r"_{2,}\s+(?:to|with|from|on|for|in|into|of|against|at|upon|towards|toward|over|under|about|by|as)\b",
+                                    cloze_slot_frame,
+                                    re.I,
+                                )
+                            )
+                        )
+                        or bool(re.match(r"^\.\.\.\s*(?:is|was)\s+", cloze_slot_frame.strip(), re.I))
                     )
                 )
-                if not cloze_slot_frame or _is_bare_det_frame:
-                    cloze_slot_frame = sliced_frame
-                elif not _sliced_is_bare:
-                    # Prefer `sliced_frame` unless `cloze_slot_frame` preserves a required `anchor` (or intervening trivalent object) that is attested in the example
-                    _anc_low = str(anchor or "").strip().lower()
-                    _pat_has_anc = bool(_anc_low and _anc_in_ex and re.search(rf"\b{re.escape(_anc_low)}\b", cloze_slot_frame.lower()))
-                    _sliced_has_anc = bool(_anc_low and re.search(rf"\b{re.escape(_anc_low)}\b", sliced_frame.lower()))
-                    _pat_has_mid_obj = bool(
-                        orig_disc_prep
-                        and re.search(r"_{2,}\s+(?:someone|something|oneself|\[sb\]|\[sth\]|\[sb/sth\])\s+[a-z]+", cloze_slot_frame.lower())
-                        and not re.search(r"_{2,}\s+(?:someone|something|oneself|\[sb\]|\[sth\]|\[sb/sth\])\s+[a-z]+", sliced_frame.lower())
+                if _strong_pattern_first:
+                    if (
+                        canonical_pos == "verb"
+                        and verb_form_tag in (None, "VB")
+                        and sliced_frame.strip().lower().startswith("... to ____")
+                        and cloze_slot_frame.strip().startswith("... ____ ")
+                    ):
+                        cloze_slot_frame = "... to " + cloze_slot_frame.strip()[4:].lstrip()
+                else:
+                    _sliced_is_bare = bool(
+                        re.match(
+                            r"^\.\.\.\s*(?:a|an|the|each|every|his|her|their|its|our|my|your|to|someone|somebody|he|she|they)?\s*_{2,}\s*$",
+                            sliced_frame.strip(),
+                            re.IGNORECASE,
+                        )
                     )
-                    if not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj:
+                    if not cloze_slot_frame or _is_bare_det_frame:
                         cloze_slot_frame = sliced_frame
+                    elif not _sliced_is_bare:
+                        # Prefer `sliced_frame` unless `cloze_slot_frame` preserves a required `anchor` (or intervening trivalent object) that is attested in the example
+                        _anc_low = str(anchor or "").strip().lower()
+                        _pat_has_anc = bool(_anc_low and _anc_in_ex and re.search(rf"\b{re.escape(_anc_low)}\b", cloze_slot_frame.lower()))
+                        _sliced_has_anc = bool(_anc_low and re.search(rf"\b{re.escape(_anc_low)}\b", sliced_frame.lower()))
+                        _pat_has_mid_obj = bool(
+                            orig_disc_prep
+                            and re.search(r"_{2,}\s+(?:someone|something|oneself|\[sb\]|\[sth\]|\[sb/sth\])\s+[a-z]+", cloze_slot_frame.lower())
+                            and not re.search(r"_{2,}\s+(?:someone|something|oneself|\[sb\]|\[sth\]|\[sb/sth\])\s+[a-z]+", sliced_frame.lower())
+                        )
+                        if not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj:
+                            cloze_slot_frame = sliced_frame
 
         # Semi-open paired-slot frame projection for LDOCE `V something/someone <prep> something/someone`
         # patterns (e.g. `sacrifice something for something` -> `... to ____ [something] for [something]`,
