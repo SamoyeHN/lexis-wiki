@@ -106,3 +106,45 @@ Before emitting any `cloze_slot_frame` to the LLM prompt (`<1ms`, `0` tokens):
 ### Principle 4 — Prompt Left/Right Lock & L1 Dangling-Preposition Gate
 - `librarian/prompts/vocabulary_quiz.md` explicitly enforces preserving `Required Stem Frame` tokens on the **exact same side of `____`** (left-side vs. right-side frames).
 - `librarian/evaluator_core/scorer_pedagogy_quiz.py` runs an L1 zero-token check rejecting dangling inverted prepositions immediately before punctuation/end (`filled with ____ in.` against `... in ____`) while passing complete post-blank prepositional phrases (`a look of ____ in her eyes.`).
+
+---
+
+## 4. Finalized Three-Principle Architecture (2026-12-04 Spec)
+
+> **Governance Note**: This specification is the finalized architectural baseline. First-principles exceptions or superior mechanisms may update this spec after explicit alignment with the user.
+
+### 4.1 Principle 1 — Post-WSD One-Way Isolation Wall
+- Once WSD locks `(headword, pos, locked_sense)`, downstream definition, frame projection, fallback examples, and distractors **never read the passage `quote` again**.
+- Even if upstream WSD occasionally drifted to a secondary sense, the downstream item remains 100% internally coherent (`locked_sense` $\leftrightarrow$ `Required Stem Frame` $\leftrightarrow$ distractors); WSD drift is fixed upstream, never patched downstream.
+
+### 4.2 Principle 2 — Full-POS Dictionary Pattern-First Projection & Lossless Normalization
+Prefer direct deterministic projection from `locked_sense` native `pattern_bundles` (`gramexa` / `colloinexa` / `collo` / `phrvb_hw`) before falling back to example slicing:
+
+1. **POS Routing Across All Categories**:
+   - **Verbs & Predicative Adjectives**: `gramexa` outranks `colloinexa` / `collo` (respecting LDOCE corpus frequency ordering, e.g., `urge somebody to do something` over rare `urge something on/upon somebody`).
+   - **Nouns & Attributive Adjectives**: `gramexa` / `colloinexa` / `collo` are first-class patterns.
+   - **Adverbs (4-Way Functional Routing)**:
+     1. Clean pattern (`... ____ involved`, `... ____ aware of`, `... start ____`);
+     2. Discourse / parenthetical / evaluative stance (`____, ...` or `... will ____ [verb phrase]`);
+     3. Fronted negative inversion (`____ had ...` / `____ does ...`);
+     4. Manner / degree without pattern $\rightarrow$ Principle 3A complete head projection.
+   - **Multi-Word Units**: `phrasal verb` (continuous single-blank slot), `collocation` (preserve core + outer argument slot), `set phrase` / `idiom` (discourse `____, ...`, complex prep `... ____ [something]`, or predicative `... is/are ____ [something]`; normalize `one's`/`somebody's` $\rightarrow$ `[someone's]`, preserve concrete `your`/`their` for prompt-level subject agreement).
+   - **Function Words**: `preposition` $\rightarrow$ `... ____ [something]`, `conjunction` $\rightarrow$ `... ____ [clause]`, `determiner`/`pronoun` $\rightarrow$ number/countability slot.
+2. **Pre-Projection Lossless Normalization vs. Skip Rules**:
+   - **Lossless Normalization**: Strip `(=...)` glosses; finite-ize leading `be ` $\rightarrow$ `is/are ` (subject agreement handled by prompt); unify metasyntax placeholders (`[something]`, `[someone]`, `[someone's]`, `[something/someone]`); strip `etc` and select first slash option.
+   - **Skip Untouched (Never Blind-Delete)**: Skip `<2`-word fragments, target-missing entries, sentence-glued noise, internal `...` ellipses, and duplicate-target patterns.
+
+### 4.3 Principle 3 — Fallback Complete Slicing (3A) & Read-Only Assertion Gate (3B)
+- **Principle 3A (Fallback Five-Source Complete Slicing)**: Retained for the ~22%–59% of senses lacking `pattern_bundles`. Draws strictly from `locked_sense` five-source dictionary examples (preferring active SVO without Heavy NP Shift or adjacent `PROPN`), enforcing 4 completeness invariants:
+  1. Verb transitivity / object preservation (never emit `V_trans + bare prep`);
+  2. Copula preservation (`is/are/was/were`) for predicative `ADJ + prep`;
+  3. Valid anchor preservation for nouns and attributive adjectives;
+  4. Parenthetical / discourse slot preservation (`____, ...` / `In all ____, ...`).
+- **Principle 3B (Read-Only Pure Assertion Gate, 0 String Mutation)**:
+  - Never runs blind `re.sub` repairs. Enforces: single-blank invariant, **slice-level** target/cognate zero-leakage (checked on the sliced frame rather than the full source sentence so clean slices from longer examples are not discarded), absence of unnormalized artifacts, and `<1ms` Plug-Back `spaCy` POS/inflection/argument closure check.
+  - On `Reject`, advances the candidate generator cleanly: next Pattern $\rightarrow$ next 3A example $\rightarrow$ safe minimal open skeleton or skip target ("宁缺勿滥").
+
+### 4.4 Recorded Pending Fixes (Tracked Backlog, Not Yet Applied)
+1. **`[Fixed]` [expert_auditor.py](file:///home/byteuser/projects/lexis-wiki/librarian/expert_auditor.py#L65)**: Optional-bracket/colon regex (`[\(\[\{]?(?:correct\s*)?(?:answer|key|target)[\:\s\-]+...`) truncated normal stems containing `target ` / `key ` / `answer ` (root cause of `Book_4_Unit_1_Section_A` `demographic` `"to better."` truncation) — fixed to match only bracketed annotations or explicit colon-delimited option tags.
+2. **`urged` (`Book_2_Unit_5_Section_A` #4)**: Heavy NP Shift (`I have urged upon him the need for extreme secrecy.`) sliced to broken `... have ____ upon [someone]` (cured structurally by Principle 2 Pattern-First + Principle 3A transitivity invariant).
+3. **`availability` (`... subject to ____`) & `likelihood` (`... in all ____`)**: Missing `be` on predicative `ADJ + prep` and lost parenthetical slot on `in all likelihood` (cured structurally by Principle 2 + Principle 3A).

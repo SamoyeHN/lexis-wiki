@@ -62,7 +62,11 @@ class ExpertAuditor:
             
             # 1. Clean stem: strip markdown emphasis (**bold**, `code`) and accidental answer leaks, while strictly preserving '____' blanks
             clean_stem = str(raw_text)
-            clean_stem = re.sub(r"(?i)\s*[\(\[\{]?(?:correct\s*)?(?:answer|key|target)[\:\s\-]+[a-d\w\s]+[\)\]\}]?", "", clean_stem)
+            clean_stem = re.sub(
+                r"(?i)\s*(?:[\(\[\{]\s*(?:correct\s+)?(?:answer|key|target)\s*[:\-]\s*[^)\]}]+[\)\]\}]|\b(?:correct\s+)?(?:answer|key|target)\s*:\s*[A-D]\b)",
+                "",
+                clean_stem,
+            )
             clean_stem = re.sub(r"[*`]", "", clean_stem)
             # Strip standalone single underscore markdown italics (e.g. _word_) without touching multi-underscore blanks (____)
             clean_stem = re.sub(r"(?<!_)_(?!_)", "", clean_stem).strip()

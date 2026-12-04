@@ -42,6 +42,38 @@ class TestExpertAuditor(unittest.TestCase):
         self.assertIn("[A] To prevent animal suffering", blind_text)
         self.assertIn("[B] To run for political office", blind_text)
 
+    def test_format_quiz_for_blind_audit_preserves_target_key_answer_prose(self):
+        questions = [
+            {
+                "question": "The marketing team needs to analyze ____ trends to better target their new advertising campaign.",
+                "options": ["sociological", "civic", "collective", "demographic"],
+                "correct_answer_index": 3,
+                "target_word": "demographic",
+            },
+            {
+                "question": "Communication is the key to building ____ in any organization. (Answer: A)",
+                "options": ["trust", "fear", "doubt", "conflict"],
+                "correct_answer_index": 0,
+                "target_word": "trust",
+            },
+            {
+                "question": "Students must answer the ____ clearly. [Target: question] Correct Answer: B",
+                "options": ["task", "question", "note", "letter"],
+                "correct_answer_index": 1,
+                "target_word": "question",
+            },
+        ]
+        blind_text = ExpertAuditor.format_quiz_for_blind_audit("", questions)
+        self.assertIn(
+            "Stem: The marketing team needs to analyze ____ trends to better target their new advertising campaign.",
+            blind_text,
+        )
+        self.assertIn("Stem: Communication is the key to building ____ in any organization.", blind_text)
+        self.assertNotIn("(Answer: A)", blind_text)
+        self.assertIn("Stem: Students must answer the ____ clearly.", blind_text)
+        self.assertNotIn("[Target: question]", blind_text)
+        self.assertNotIn("Correct Answer: B", blind_text)
+
     @patch("librarian.expert_auditor.LLMClient")
     def test_audit_quiz_success_and_divergence_check(self, mock_llm_cls):
         mock_llm_instance = MagicMock()
