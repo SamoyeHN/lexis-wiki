@@ -231,6 +231,25 @@ class QuizFramesSlotSlicingMixin:
 
         if len(re.findall(r"_{2,}", f_clean)) != 1:
             reasons.append("blank count != 1")
+        f_inner = re.sub(r"^\.\.\.\s*", "", f_clean)
+        f_inner = re.sub(r"\s*\.\.\.$", "", f_inner).strip()
+        if "..." in f_inner or "…" in f_inner:
+            reasons.append("internal ellipsis")
+        if re.search(r"\(\s*=[^)]*\)", f_clean):
+            reasons.append("editorial gloss parenthesis")
+        f_no_brackets = re.sub(r"\[[^\]]*\]", " ", f_inner)
+        if re.search(r"[a-z]+/[a-z]+", f_no_brackets, re.IGNORECASE):
+            reasons.append("unresolved slash enumeration")
+        if re.match(r"^(?:\.\.\.\s*)?be\s+", f_low):
+            reasons.append("bare uninflected 'be' copula")
+        if " " not in tw and len(tw) >= 4 and tw.isalpha():
+            tw_low = tw.lower()
+            f_lex = re.sub(r"\[[^\]]*\]", " ", re.sub(r"_{2,}", " ", f_clean))
+            for tok_w in re.findall(r"\b[a-zA-Z]{4,}\b", f_lex):
+                tok_low = tok_w.lower()
+                if tok_low == tw_low or cls.shares_derivational_root(tok_low, tw_low):
+                    reasons.append(f"target/cognate leakage in frame: '{tok_w}'")
+                    break
         if re.search(r"\b(the|a|an|a\(n\)|his|her|their|its|my|our|your|this|that)\s+(the|a|an|a\(n\))\b", f_low):
             reasons.append("double determiner")
         if re.search(r"\ba\s+very\s+_{2,}\b", f_low):
@@ -270,6 +289,14 @@ class QuizFramesSlotSlicingMixin:
         if nlp is not None and not reasons:
             plugged = re.sub(r"^\.\.\.\s*", "", f_clean)
             plugged = re.sub(r"\s*\.\.\.$", "", plugged)
+            plugged = re.sub(r"\[someone's\]", "their", plugged, flags=re.IGNORECASE)
+            plugged = re.sub(r"\[(?:someone|sb)\]", "the team", plugged, flags=re.IGNORECASE)
+            plugged = re.sub(r"\[(?:something|sth)\]", "the issue", plugged, flags=re.IGNORECASE)
+            plugged = re.sub(r"\[(?:something/someone|sb/sth)\]", "the project", plugged, flags=re.IGNORECASE)
+            plugged = re.sub(r"\[clause\]", "the plan succeeds", plugged, flags=re.IGNORECASE)
+            plugged = re.sub(r"\[doing\s+sth\]", "working", plugged, flags=re.IGNORECASE)
+            plugged = re.sub(r"\bto\s+do\s+\[sth\]", "to act", plugged, flags=re.IGNORECASE)
+            plugged = re.sub(r"\[verb\s+phrase\]", "succeed", plugged, flags=re.IGNORECASE)
             plugged = re.sub(
                 r"\ba\(n\)\s+_{2,}",
                 ("an " if tw[:1].lower() in "aeiou" else "a ") + tw,
@@ -1933,6 +1960,22 @@ class QuizFramesSlotSlicingMixin:
             )
             if is_initial_prep and ctx.t_end_i < len(ctx.doc) and ctx.doc[ctx.t_end_i].text in (",", ";"):
                 return f"{p_left.capitalize()} {det_in_ex + ' ' if det_in_ex else ''}____, ..."
+            is_parenthetical_pp = (
+                (
+                    left_prep_tok.i > 0
+                    and ctx.doc[left_prep_tok.i - 1].text == ","
+                    and ctx.t_end_i < len(ctx.doc)
+                    and ctx.doc[ctx.t_end_i].text == ","
+                )
+                or (
+                    p_left == "in"
+                    and det_in_ex == "all"
+                    and left_prep_tok.i > 0
+                    and ctx.doc[left_prep_tok.i - 1].tag_ == "MD"
+                )
+            )
+            if is_parenthetical_pp:
+                return f"{p_left.capitalize()} {det_in_ex + ' ' if det_in_ex else ''}____, ..."
             _gov = left_prep_tok.head if (left_prep_tok.head and left_prep_tok.head != left_prep_tok) else None
             if (
                 _gov is not None
@@ -1944,6 +1987,29 @@ class QuizFramesSlotSlicingMixin:
             ):
                 d_gov = left_prep_tok.i - _gov.i
                 if 0 < d_gov <= 2:
+                    if _gov.pos_ == "ADJ":
+                        _adj_head = _gov.head if (_gov.head and _gov.head != _gov) else None
+                        _cop_prefix = ""
+                        if _adj_head is not None and 0 < _gov.i - _adj_head.i <= 2 and _adj_head.pos_ in ("AUX", "VERB"):
+                            if _adj_head.tag_ == "VBN":
+                                _aux_pass = next(
+                                    (
+                                        c.text.lower()
+                                        for c in _adj_head.children
+                                        if c.dep_ in ("auxpass", "aux") and c.i < _adj_head.i
+                                    ),
+                                    "",
+                                )
+                                _cop_prefix = f"{_aux_pass} {_adj_head.text.lower()} ".lstrip()
+                            elif _adj_head.lemma_.lower() in (
+                                "be", "seem", "remain", "become", "appear", "stay", "feel", "look"
+                            ):
+                                _cop_prefix = f"{_adj_head.text.lower()} "
+                        elif _gov.dep_ in ("acomp", "attr", "oprd") or _gov.text.lower() in (
+                            "subject", "prone", "immune", "open", "short", "aware", "capable"
+                        ):
+                            _cop_prefix = "is "
+                        return f"... {_cop_prefix}{_gov.text.lower()} {p_left} {det_in_ex + ' ' if det_in_ex else ''}____"
                     return f"... {_gov.text.lower()} {p_left} {det_in_ex + ' ' if det_in_ex else ''}____"
                 if 2 < d_gov <= 5 and _gov.pos_ == "VERB":
                     # Check for intervening direct object: verb + dobj + prep + ____ (e.g. raised £200 for charity)

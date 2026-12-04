@@ -441,3 +441,53 @@ def test_principle2_pattern_first_projection():
     )
     assert LinguisticEngine._project_dictionary_pattern_to_frame("eye for an eye", "eye", "eye", "noun") is None
 
+
+def test_principle3_complete_slicing_and_readonly_assertion_gate():
+    from librarian.linguistics import LinguisticEngine
+
+    # 1. Principle 3B Read-Only Assertion Gate: reject unnormalized artifacts & slice-level cognates
+    for bad_frame, target, pos in [
+        ("... abandoned ... ____", "attempt", "noun"),
+        ("... fall into ____ (=unused)", "abeyance", "noun"),
+        ("... ____ attempt/effort", "abortive", "adj"),
+        ("... be ____ to [something]", "subject", "adj"),
+        ("... achieve his ____", "achievement", "noun"),
+    ]:
+        ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(bad_frame, target, pos)
+        assert not ok, f"Expected reject for {bad_frame!r}, got ok=True"
+        assert reasons
+
+    for good_frame, target, pos in [
+        ("... ____ [something] upon [someone]", "urged", "verb"),
+        ("... is ____ to [something]", "subject", "adj"),
+        ("... ____ [someone's] eye", "catch", "verb"),
+        ("In all ____, ...", "likelihood", "noun"),
+    ]:
+        ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(good_frame, target, pos)
+        assert ok, f"Expected pass for {good_frame!r}, got reasons={reasons}"
+
+    # 2. Principle 3A Complete Fallback Slicing: copula/predicate & parenthetical PP preservation
+    fr_avail = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="Rooms are offered subject to availability.",
+        final_target="availability",
+        base_word="availability",
+        canonical_pos="noun",
+    )
+    assert fr_avail == "... are offered subject to ____"
+
+    fr_change = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="Prices are subject to change.",
+        final_target="change",
+        base_word="change",
+        canonical_pos="noun",
+    )
+    assert fr_change == "... are subject to ____"
+
+    fr_lik = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="If I refused, it would in all likelihood mean I'd lose my job.",
+        final_target="likelihood",
+        base_word="likelihood",
+        canonical_pos="noun",
+    )
+    assert fr_lik == "In all ____, ..."
+
