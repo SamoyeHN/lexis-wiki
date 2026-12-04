@@ -263,6 +263,11 @@ class QuizFramesSlotSlicingMixin:
             reasons.append("article before quantifier + blank")
         if re.search(r"\b(?:and|or|but|that|which|who|a|an|the|a\(n\))\s*$", f_low):
             reasons.append("dangling tail token")
+        if pos in ("noun", "phrase", "idiom_slot") and re.match(
+            r"^(?:\.\.\.\s*)?(?:i|you|he|she|it|we|they|me|him|her|us|them)\s+_{2,}(?:\s*\.\.\.)?$",
+            f_low,
+        ):
+            reasons.append("pronoun-only frame (missing governing verb/anchor)")
         if pos == "verb" and re.search(r"\b(?:the|a|an|a\(n\)|their|his|her|its|our|my)\s+_{2,}\b", f_low):
             reasons.append("verb target directly after determiner")
         if pos == "noun" and re.match(r"^(?:\.\.\.\s*)?to\s+_{2,}\b", f_low):

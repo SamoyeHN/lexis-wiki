@@ -267,8 +267,18 @@ class SlotFrame:
                 and not re.search(r"\b(?:is|are|was|were|be|been|being|has|have|had|get|got)\s+_{2,}", surface, flags=re.IGNORECASE)
                 and re.search(rf"\b(?:is|are|was|were|be|been|get|got)\s+(?:\w+\s+)?{re.escape(tw_low)}\b", example_txt, flags=re.IGNORECASE)
             ):
-                surface = re.sub(r"____", "was ____", surface, count=1)
-                notes.append("Keep a passive auxiliary ('was/were/is/are') directly before '____'.")
+                _has_direct_obj_after_blank = bool(
+                    re.search(
+                        r"_{2,}\s+\[(?:something|someone|something/someone|someone's)\]",
+                        surface,
+                        flags=re.IGNORECASE,
+                    )
+                )
+                if _has_direct_obj_after_blank:
+                    surface = re.sub(r"____", "has ____", surface, count=1)
+                else:
+                    surface = re.sub(r"____", "was ____", surface, count=1)
+                    notes.append("Keep a passive auxiliary ('was/were/is/are') directly before '____'.")
 
         # 5b. Subject-verb agreement guard when an auxiliary (`have`, `has`, `are`, `were`) is locked directly before `____`
         if re.search(r"\bhave\s+_{2,}", surface, flags=re.IGNORECASE):

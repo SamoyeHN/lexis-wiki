@@ -602,3 +602,27 @@ def test_adj_in_and_adv_prep_double_key_guards():
     assert is_dk_adv is True
     assert kind_adv in ("double_key_prep", "double_key_slot")
 
+
+def test_vbn_active_object_no_passive_was_and_pronoun_only_frame_rejected():
+    from librarian.linguistics import LinguisticEngine
+
+    # 1. VBN verb with direct open-slot object must get active 'has ____', never passive 'was ____'
+    surf_active, _ = SlotFrame.from_symbolic_str("... ____ [something] for [something]").to_llm_surface(
+        example_txt="The meeting was rescheduled for Friday.",
+        skeleton={"verb_form_tag": "VBN", "target_word": "rescheduled"},
+    )
+    assert surf_active == "... has ____ [something] for [something]"
+
+    # 2. VBN passive agent frame without direct object keeps passive 'was ____'
+    surf_passive, _ = SlotFrame.from_symbolic_str("... ____ by the team").to_llm_surface(
+        example_txt="The anomaly was discovered by researchers.",
+        skeleton={"verb_form_tag": "VBN", "target_word": "discovered"},
+    )
+    assert surf_passive == "... was ____ by the team"
+
+    # 3. Bare pronoun-only frame ('... you ____') rejected across all POS including phrase
+    ok_pron, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+        "... you ____", "peace of mind", "phrase"
+    )
+    assert not ok_pron
+
