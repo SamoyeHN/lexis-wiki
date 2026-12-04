@@ -46,6 +46,9 @@ class QuizSkeletonFramesMixin:
         quote_is_transitive = ctx.quote_is_transitive
         target_inflections_set = ctx.target_inflections_set
         locked_sense = ctx.locked_sense
+        # Principle 1 (Post-WSD One-Way Isolation Wall): once locked_sense is bound,
+        # frame projection, fallback examples, and patient ontology never consult passage quote.
+        _frame_quote = None if locked_sense else (it.get("quote") or it.get("raw_quote"))
         t_s_idx = ctx.t_s_idx
         target_entry = ctx.target_entry
         initial_atomic_bundle = ctx.initial_atomic_bundle
@@ -101,7 +104,7 @@ class QuizSkeletonFramesMixin:
                 prep_obj if anchor_type == "partitive" else anchor,
                 locked_sense=locked_sense,
                 definition=it.get("definition"),
-                quote=it.get("quote"),
+                quote=_frame_quote,
                 pos=canonical_pos
             )
 
@@ -111,7 +114,7 @@ class QuizSkeletonFramesMixin:
                 final_target,
                 pos=canonical_pos,
                 definition=it.get("definition"),
-                quote=it.get("quote"),
+                quote=_frame_quote,
                 locked_sense=locked_sense
             )
 
@@ -140,7 +143,7 @@ class QuizSkeletonFramesMixin:
                     final_target,
                     pos=canonical_pos,
                     definition=it.get("definition"),
-                    quote=it.get("quote"),
+                    quote=_frame_quote,
                     locked_sense=locked_sense,
                 ),
                 (it.get("example_usage") or "").strip().strip('"').strip(),
@@ -451,7 +454,7 @@ class QuizSkeletonFramesMixin:
                 if anchor and anchor_type == "prep" and anchor.lower() not in pat_preps_sync:
                     # Re-select a sense pattern that matches the final anchor, or clear best_pattern
                     re_bundle = cls.pick_atomic_pattern_bundle(
-                        locked_sense, final_target, quote=it.get("quote") or it.get("raw_quote"), preferred_anchor=anchor
+                        locked_sense, final_target, quote=_frame_quote, preferred_anchor=anchor
                     )
                     if re_bundle and re_bundle.get("pattern") and anchor.lower() in (re_bundle.get("preps") or []):
                         re_ex = re_bundle.get("example")
@@ -672,7 +675,7 @@ class QuizSkeletonFramesMixin:
         resolved_obj_anim = cls._resolve_object_animacy_from_example(
             ldoce_pattern_example,
             final_target,
-            quote=it.get("quote") or it.get("raw_quote"),
+            quote=_frame_quote,
             default_tag="[sb/sth]",
         )
         if best_pattern:
@@ -793,7 +796,7 @@ class QuizSkeletonFramesMixin:
                 locked_sense=locked_sense,
                 definition=str(it.get("definition") or ""),
                 authentic_example=ldoce_pattern_example or "",
-                quote=str(it.get("quote") or it.get("raw_quote") or ""),
+                quote=str(_frame_quote or ""),
                 forbidden_words=batch_target_words,
             )
             patient_ontology_slot = (patient_ontology_info or {}).get("slot_label")

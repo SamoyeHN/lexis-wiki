@@ -346,3 +346,21 @@ def test_adverb_functional_classes_and_transitive_verb_fallback_frame():
     assert res["cloze_slot_frame"] != "... folded ____"
     assert any(tok in res["cloze_slot_frame"] for tok in ("[sth]", "something", "letter", "clock"))
 
+
+def test_post_wsd_isolation_wall_ignores_quote_in_slot_frame():
+    f_inf = SlotFrame.from_symbolic_str("... ____ to do [sth]")
+    surf_inf, _ = f_inf.to_llm_surface(
+        example_txt="",
+        skeleton={"quote": "They decided to demolish the old barn."},
+    )
+    assert surf_inf == "... ____ to"
+    assert "demolish" not in surf_inf
+
+    f_ger = SlotFrame.from_symbolic_str("... ____ [doing sth]")
+    surf_ger, _ = f_ger.to_llm_surface(
+        example_txt="",
+        skeleton={"quote": "She avoided mentioning the incident."},
+    )
+    assert "mentioning" not in surf_ger
+    assert surf_ger == "... ____ [action in -ing form]"
+

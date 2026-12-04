@@ -111,11 +111,6 @@ class SlotFrame:
             corpus_sources = []
             if example_txt:
                 corpus_sources.append(example_txt.lower())
-            if skeleton:
-                for q_field in ("candidate_quote", "licensed_quote", "quote"):
-                    q_val = str(skeleton.get(q_field) or "").strip().lower()
-                    if q_val:
-                        corpus_sources.append(q_val)
             tw_low = str((skeleton or {}).get("target_word") or "").strip().lower()
             bw_low = str((skeleton or {}).get("base_headword") or tw_low).strip().lower()
             prescribed = {str(opt).strip().lower() for opt in (skeleton or {}).get("prescribed_options") or []}
@@ -149,11 +144,6 @@ class SlotFrame:
             corpus_sources = []
             if example_txt:
                 corpus_sources.append(example_txt.lower())
-            if skeleton:
-                for q_field in ("candidate_quote", "licensed_quote", "quote"):
-                    q_val = str(skeleton.get(q_field) or "").strip().lower()
-                    if q_val:
-                        corpus_sources.append(q_val)
             tw_low = str((skeleton or {}).get("target_word") or "").strip().lower()
             bw_low = str((skeleton or {}).get("base_headword") or tw_low).strip().lower()
             prescribed = {str(opt).strip().lower() for opt in (skeleton or {}).get("prescribed_options") or []}
@@ -182,11 +172,6 @@ class SlotFrame:
             corpus_sources = []
             if example_txt:
                 corpus_sources.append(example_txt)
-            if skeleton:
-                for q_field in ("candidate_quote", "licensed_quote", "quote"):
-                    q_val = str(skeleton.get(q_field) or "").strip()
-                    if q_val:
-                        corpus_sources.append(q_val)
             for c_src in corpus_sources:
                 m_c = re.search(r"\bthat\s+((?:the\s+|a\s+|an\s+|[a-z]+\s+)[a-z]+\s+(?:be\b|should\s+[a-z]+|[a-z]+))\b", c_src, re.IGNORECASE)
                 if m_c:

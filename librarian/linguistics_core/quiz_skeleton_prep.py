@@ -634,7 +634,10 @@ class QuizSkeletonPrepMixin:
         pattern_anchor = None
         best_pattern = None
         initial_atomic_bundle = cls.pick_atomic_pattern_bundle(
-            locked_sense, w_lower, quote=it.get("quote"), preferred_anchor=discontinuous_prep
+            locked_sense,
+            w_lower,
+            quote=None if locked_sense else it.get("quote"),
+            preferred_anchor=discontinuous_prep,
         )
         if initial_atomic_bundle and initial_atomic_bundle.get("prep"):
             _ib_prep = initial_atomic_bundle["prep"]
