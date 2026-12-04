@@ -1515,8 +1515,14 @@ class MorphologyEngineMixin:
         Lemmas are validated against the dictionary so the lemmatizer's
         OOV fallback can never corrupt a headword (e.g. 'embed' -> 'embe').
         """
+        target = (word_or_phrase or "").strip()
+        if not target:
+            return ""
+        return _cached_lemmatize_headword(cls, target)
+
+    @classmethod
+    def _lemmatize_headword_uncached(cls, target: str) -> str:
         nlp = cls.get_spacy()
-        target = word_or_phrase.strip()
 
         # If a single word or hyphenated compound
         if "-" in target:
@@ -1525,7 +1531,7 @@ class MorphologyEngineMixin:
             if wn and (wn.synsets(target) or wn.synsets(target.replace("-", "")) or wn.synsets(target.replace("-", "_"))):
                 return target.lower()
             parts = target.split("-")
-            last_lemma = cls.lemmatize_headword(parts[-1], context_sentence)
+            last_lemma = cls.lemmatize_headword(parts[-1])
             return "-".join(parts[:-1] + [last_lemma])
 
         if " " not in target:
@@ -1740,4 +1746,9 @@ class MorphologyEngineMixin:
                             return True
             return False
         return True
+
+
+@lru_cache(maxsize=16384)
+def _cached_lemmatize_headword(cls: Any, target: str) -> str:
+    return cls._lemmatize_headword_uncached(target)
 

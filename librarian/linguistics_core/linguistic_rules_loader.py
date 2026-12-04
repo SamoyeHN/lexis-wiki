@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -16,15 +17,21 @@ logger = logging.getLogger("librarian")
 
 _RULES_CACHE: Optional[Dict[str, Any]] = None
 _RULES_MTIME: float = 0.0
+_RULES_LAST_CHECK: float = 0.0
+_RULES_JSON_PATH: Path = Path(__file__).resolve().parent.parent / "data" / "linguistic_rules.json"
 
 
 def _get_rules_json_path() -> Path:
-    return Path(__file__).resolve().parent.parent / "data" / "linguistic_rules.json"
+    return _RULES_JSON_PATH
 
 
 def load_linguistic_rules() -> Dict[str, Any]:
     """Loads and caches linguistic rules from `librarian/data/linguistic_rules.json`."""
-    global _RULES_CACHE, _RULES_MTIME
+    global _RULES_CACHE, _RULES_MTIME, _RULES_LAST_CHECK
+    now = time.monotonic()
+    if _RULES_CACHE is not None and (now - _RULES_LAST_CHECK) < 1.0:
+        return _RULES_CACHE
+    _RULES_LAST_CHECK = now
     json_path = _get_rules_json_path()
     try:
         if json_path.exists():

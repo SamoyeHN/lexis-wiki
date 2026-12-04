@@ -1,5 +1,6 @@
 import os
 import json
+import time
 from pathlib import Path
 
 DEFAULT_CONFIG = {
@@ -57,6 +58,7 @@ class Config:
         self.data = DEFAULT_CONFIG.copy()
         self.project_root = self.find_project_root()
         self._config_mtime = 0.0
+        self._last_stat_check = 0.0
         self.load_config()
         self.ensure_dirs()
 
@@ -76,7 +78,15 @@ class Config:
         # Fallback to the directory containing the package if not found
         return current.parent
 
+    def _maybe_reload(self):
+        now = time.monotonic()
+        if (now - self._last_stat_check) < 0.5:
+            return
+        self._last_stat_check = now
+        self.load_config()
+
     def load_config(self):
+        self._last_stat_check = time.monotonic()
         config_path = self.project_root / "wiki_config.json"
         if config_path.exists():
             try:
@@ -167,7 +177,7 @@ class Config:
             return False, str(e)
 
     def get(self, key, default=None):
-        self.load_config()
+        self._maybe_reload()
         return self.data.get(key, default)
 
     def get_quiz_config(self, quiz_type: str, param: str, default=None):
@@ -179,7 +189,7 @@ class Config:
         3. Falls back to top-level key (e.g. enable_authentic_cloze, count, etc.)
         4. Returns default
         """
-        self.load_config()
+        self._maybe_reload()
         qd = self.data.get("quiz_defaults", {})
         type_cfg = qd.get(quiz_type)
 

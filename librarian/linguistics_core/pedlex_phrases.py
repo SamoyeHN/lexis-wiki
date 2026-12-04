@@ -548,11 +548,20 @@ class PedlexPhrasesMixin:
         3. Lemmatized verb fallback
         Returns (host_word, sense_idx, tier, raw_phrase) or None.
         """
-        if not phrase or not cls._ensure_in_memory_phrase_index():
+        if not phrase:
             return None
-
         raw = str(phrase).strip()
         if not raw:
+            return None
+        pedlex_on = not cls._is_ldoce_disabled()
+        return _cached_lookup_ldoce_phrase(cls, raw, pedlex_on)
+
+    @classmethod
+    def _lookup_ldoce_phrase_uncached(
+        cls,
+        raw: str,
+    ) -> Optional[Tuple[str, Optional[int], str, str]]:
+        if not cls._ensure_in_memory_phrase_index():
             return None
 
         by_raw = cls._phrase_by_raw_cache or {}
@@ -604,7 +613,7 @@ class PedlexPhrasesMixin:
 
         # Track 3: Lemmatized headword/verb fallback (e.g. "banked up" -> "bank up")
         words = raw.split()
-        if words:
+        if words and not (words[0].isalpha() and cls.is_exact_pedlex_headword(words[0].lower())):
             lemmatized_head = cls._surface_lemma(words[0]) or cls.lemmatize_headword(words[0])
             if lemmatized_head and lemmatized_head != words[0]:
                 lemmatized_phrase = " ".join([lemmatized_head] + words[1:])
@@ -978,5 +987,12 @@ class PedlexPhrasesMixin:
                     return cand_tpl
 
         return None
+
+
+@lru_cache(maxsize=16384)
+def _cached_lookup_ldoce_phrase(
+    cls: Any, raw: str, pedlex_on: bool
+) -> Optional[Tuple[str, Optional[int], str, str]]:
+    return cls._lookup_ldoce_phrase_uncached(raw)
 
 

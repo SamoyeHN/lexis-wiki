@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -77,6 +78,11 @@ class DistractorGuardsCountabilityMixin:
         cw = (cand_w or "").strip().lower()
         if not cw:
             return True
+        pedlex_on = not cls._is_ldoce_disabled() if hasattr(cls, "_is_ldoce_disabled") else True
+        return _cached_is_taboo_or_proper_noun(cls, cw, wn_pos, pedlex_on)
+
+    @classmethod
+    def _is_taboo_or_proper_noun_uncached(cls, cw: str, wn_pos: Optional[str] = None) -> bool:
         _classroom_sensitive = {
             "nudity", "mistress", "prostitute", "prostitution", "harlot",
             "concubine", "brothel", "adultery", "erotic", "porn", "pornography",
@@ -529,6 +535,12 @@ class DistractorGuardsCountabilityMixin:
 
         return has_to_inf, has_to_prep
 
+
+@functools.lru_cache(maxsize=16384)
+def _cached_is_taboo_or_proper_noun(
+    cls: Any, cw: str, wn_pos: Optional[str], pedlex_on: bool
+) -> bool:
+    return cls._is_taboo_or_proper_noun_uncached(cw, wn_pos=wn_pos)
 
 
 __all__ = ["DistractorGuardsCountabilityMixin"]

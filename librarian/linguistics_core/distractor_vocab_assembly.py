@@ -500,22 +500,25 @@ class DistractorVocabAssemblyMixin:
                                 cls._pedlex_lexfile_cache[lf].append(w)
                 _ref_syn = target_syns_pre[0]
                 _ref_hyp = _ref_syn.hypernyms()[0] if _ref_syn.hypernyms() else _ref_syn
+                _pool_cap = max(36, _pre_fill_cap * 6)
                 for t_lf in target_lfs_pre:
-                    raw_lf_pool = [
-                        fb for fb in cls._pedlex_lexfile_cache.get(t_lf, [])
+                    raw_lf_pool: List[str] = []
+                    for fb in cls._pedlex_lexfile_cache.get(t_lf, []):
                         if (
                             fb != clean_target
                             and fb not in forbidden_words
                             and fb not in exclude_words
                             and fb not in global_synonyms
                             and fb not in safe_distractors
-                            and not _is_primarily_adj_or_verb(fb)
+                            and cls.is_cefr_compliant_distractor(fb, clean_target)
                             and not _is_informal_or_slang_distractor(fb)
+                            and not _is_primarily_adj_or_verb(fb)
                             and _is_aligned_noun_coord(fb, _ref_syn, _ref_hyp)
                             and cls.is_noun_ontology_compatible(clean_target, fb, target_synsets=target_synsets)
-                            and cls.is_cefr_compliant_distractor(fb, clean_target)
-                        )
-                    ]
+                        ):
+                            raw_lf_pool.append(fb)
+                            if len(raw_lf_pool) >= _pool_cap:
+                                break
                     if "_coord_sort_key" in locals():
                         raw_lf_pool.sort(key=_coord_sort_key)
                     for fb in raw_lf_pool:
@@ -1268,21 +1271,24 @@ class DistractorVocabAssemblyMixin:
                                 if lf not in cls._pedlex_lexfile_cache:
                                     cls._pedlex_lexfile_cache[lf] = []
                                 cls._pedlex_lexfile_cache[lf].append(w)
+                _fb_cap = max(36, target_count * 8)
                 for t_lf in target_lfs:
-                    raw_fb_pool = [
-                        fb for fb in cls._pedlex_lexfile_cache.get(t_lf, [])
+                    raw_fb_pool: List[str] = []
+                    for fb in cls._pedlex_lexfile_cache.get(t_lf, []):
                         if (
                             fb != clean_target
                             and fb not in forbidden_words
                             and fb not in exclude_words
                             and fb not in global_synonyms
                             and fb not in safe_distractors
-                            and not _is_primarily_adj_or_verb(fb)
-                            and not _is_informal_or_slang_distractor(fb)
-                            and cls.is_noun_ontology_compatible(clean_target, fb, target_synsets=target_synsets)
                             and cls.is_cefr_compliant_distractor(fb, clean_target)
-                        )
-                    ]
+                            and not _is_informal_or_slang_distractor(fb)
+                            and not _is_primarily_adj_or_verb(fb)
+                            and cls.is_noun_ontology_compatible(clean_target, fb, target_synsets=target_synsets)
+                        ):
+                            raw_fb_pool.append(fb)
+                            if len(raw_fb_pool) >= _fb_cap:
+                                break
                     if "_coord_sort_key" in locals():
                         raw_fb_pool.sort(key=_coord_sort_key)
                     else:

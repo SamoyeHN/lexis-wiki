@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import re
@@ -111,6 +112,23 @@ class DistractorVocabWsdMixin:
 
     @classmethod
     def _is_informal_or_slang_distractor(
+        cls,
+        cand_w: str,
+        wn_pos: Optional[str] = "n",
+        target_is_informal: bool = False,
+        target_lfs_set: Optional[Set[str]] = None,
+    ) -> bool:
+        cw = (cand_w or "").strip().lower()
+        if not cw:
+            return True
+        pedlex_on = not cls._is_ldoce_disabled() if hasattr(cls, "_is_ldoce_disabled") else True
+        lfs_key = tuple(sorted(target_lfs_set)) if target_lfs_set else ()
+        return _cached_is_informal_or_slang_distractor(
+            cls, cw, wn_pos, bool(target_is_informal), lfs_key, pedlex_on
+        )
+
+    @classmethod
+    def _is_informal_or_slang_distractor_uncached(
         cls,
         cand_w: str,
         wn_pos: Optional[str] = "n",
@@ -870,3 +888,20 @@ class DistractorVocabWsdMixin:
             "sense_antonyms": sense_antonyms,
             "has_auditory_context": locals().get("has_auditory_context", False),
         }
+
+
+@functools.lru_cache(maxsize=16384)
+def _cached_is_informal_or_slang_distractor(
+    cls: Any,
+    cand_w: str,
+    wn_pos: Optional[str],
+    target_is_informal: bool,
+    target_lfs_key: Tuple[str, ...],
+    pedlex_on: bool,
+) -> bool:
+    return cls._is_informal_or_slang_distractor_uncached(
+        cand_w,
+        wn_pos=wn_pos,
+        target_is_informal=target_is_informal,
+        target_lfs_set=set(target_lfs_key) if target_lfs_key else None,
+    )

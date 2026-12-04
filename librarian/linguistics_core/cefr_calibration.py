@@ -252,8 +252,19 @@ class CefrCalibrationMixin:
         analyzer = cls.get_cefr_analyzer()
         if not analyzer:
             return default
+        clean = re.sub(r"\[.*?\]|\(.*?\)", "", word.lower()).strip()
+        if not clean:
+            return default
+        pedlex_on = not cls._is_ldoce_disabled()
+        res = _cached_get_word_cefr(cls, clean, pedlex_on)
+        return res if res is not None else default
+
+    @classmethod
+    def _compute_word_cefr_uncached(cls, clean: str) -> Optional[str]:
+        analyzer = cls.get_cefr_analyzer()
+        if not analyzer:
+            return None
         try:
-            clean = re.sub(r"\[.*?\]|\(.*?\)", "", word.lower()).strip()
             # 1. Oxford Topics CEFR (OALD 10 topic lists). Each row rates ONE topical sense
             # ('focus' in the-environment = C2 earthquake focus, 'box' in sports = C2 penalty box,
             # 'matter' in physics = B2), so it is an upper bound on the headword level, not the
@@ -321,8 +332,8 @@ class CefrCalibrationMixin:
             if " " not in clean and "-" not in clean:
                 s_lem = cls._surface_lemma(clean) if hasattr(cls, "_surface_lemma") else None
                 if s_lem and s_lem != clean:
-                    return cls.get_word_cefr(s_lem, default=default)
-                return default
+                    return cls.get_word_cefr(s_lem, default=None)
+                return None
             tokens = [
                 t for t in re.findall(r"[a-z]+", clean)
                 if t not in ("be", "a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "with", "from", "about", "as", "into", "up", "down", "out", "off", "over", "one", "ones", "sth", "sb")
@@ -355,9 +366,9 @@ class CefrCalibrationMixin:
                     best_lvl = tok_best_lvl
             if best_lvl:
                 return best_lvl
-            return str(res).upper() if res else default
+            return str(res).upper() if res else None
         except Exception:
-            return default
+            return None
 
     _oald_pos_cefr_cache: Dict[Tuple[str, str], Optional[Tuple[Optional[str], Optional[str], bool]]] = {}
 
@@ -854,6 +865,11 @@ class CefrCalibrationMixin:
         f = (form or "").strip().lower()
         if not f:
             return (False, False, None, "")
+        pedlex_on = not cls._is_ldoce_disabled()
+        return _cached_lexicon_profile(cls, f, pedlex_on)
+
+    @classmethod
+    def _compute_lexicon_profile_uncached(cls, f: str) -> Tuple[bool, bool, Optional[str], str]:
         in_pedlex = cls.is_exact_pedlex_headword(f)
         level = cls.get_word_cefr(f)
         resolved = f
@@ -1336,4 +1352,16 @@ class CefrCalibrationMixin:
                     continue
                 found[token] = level
         return sorted(found.items(), key=lambda kv: (-cls.CEFR_ORDER.get(kv[1], 0), kv[0]))
+
+
+@lru_cache(maxsize=16384)
+def _cached_get_word_cefr(cls: Any, clean: str, pedlex_on: bool) -> Optional[str]:
+    return cls._compute_word_cefr_uncached(clean)
+
+
+@lru_cache(maxsize=16384)
+def _cached_lexicon_profile(
+    cls: Any, f: str, pedlex_on: bool
+) -> Tuple[bool, bool, Optional[str], str]:
+    return cls._compute_lexicon_profile_uncached(f)
 
