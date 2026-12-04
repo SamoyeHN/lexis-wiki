@@ -586,3 +586,19 @@ def test_batch2_root_causes_wander_pavement_annoyance():
     )
     assert fr_ann == "... found [something] an ____"
 
+
+def test_adj_in_and_adv_prep_double_key_guards():
+    from librarian.linguistics import LinguisticEngine
+
+    is_dk_adj, kind_adj = LinguisticEngine.double_key_collision(
+        "conventional", "traditional", anchor="in", anchor_type="prep", pos="adj"
+    )
+    assert is_dk_adj is True
+    assert kind_adj == "double_key_prep"
+
+    is_dk_adv, kind_adv = LinguisticEngine.double_key_collision(
+        "independently", "separately", anchor="of", anchor_type="prep", pos="adv"
+    )
+    assert is_dk_adv is True
+    assert kind_adv in ("double_key_prep", "double_key_slot")
+

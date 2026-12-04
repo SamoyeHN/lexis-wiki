@@ -537,8 +537,8 @@ class DistractorGuardsCollisionMixin:
                     if d in _t_th_a or d_lem in _t_th_a:
                         return True, "double_key_prep"
                     if (
-                        anchor.lower() in ("about", "over")
-                        or (anchor.lower() in ("of", "for", "in", "at", "with", "by") and not d_preps)
+                        anchor.lower() in ("about", "over", "in")
+                        or (anchor.lower() in ("of", "for", "at", "with", "by") and not d_preps)
                     ):
                         d_strict_a_syns = (
                             cls.get_synonyms(t)
@@ -547,6 +547,14 @@ class DistractorGuardsCollisionMixin:
                         )
                         if d in d_strict_a_syns or d_lem in d_strict_a_syns:
                             return True, "double_key_prep"
+                    d_strict_a_recip = (
+                        cls.get_strict_pedlex_and_oxford_synonyms(d, pos="adj")
+                        | cls.get_strict_pedlex_and_oxford_synonyms(d_lem, pos="adj")
+                    )
+                    if (t in d_strict_a_recip or t_lem in d_strict_a_recip) and anchor.lower() in ("in", "about", "over", "for", "with", "at", "by"):
+                        return True, "double_key_prep"
+                if pos and str(pos).lower().startswith("adv"):
+                    return True, "double_key_prep"
                 # A near-synonym that either lacks competing prepositional valency in PedLex/OCD
                 # or, when the target verb itself can take a direct object (`V + [sth] + prep`, e.g.,
                 # `convert/adapt [sth] into [sth]`), is also a transitive verb cannot be safely
