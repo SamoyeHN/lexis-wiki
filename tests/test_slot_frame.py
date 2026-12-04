@@ -143,23 +143,38 @@ def test_slot_frame_to_llm_surface_open_person_object():
     # 1. With trailing preposition and generic someone
     f1 = SlotFrame.from_symbolic_str("... ____ [person/group, e.g. someone] as")
     surf1, notes1 = f1.to_llm_surface()
-    assert surf1 == "... ____ ... as"
-    assert "someone" not in surf1
+    assert surf1 == "... ____ [someone] as"
     assert any("concrete person or group noun phrase" in n for n in notes1)
 
     # 2. Bare [person/group] without exemplars
     f2 = SlotFrame.from_symbolic_str("... ____ [person/group] into")
     surf2, notes2 = f2.to_llm_surface()
-    assert surf2 == "... ____ ... into"
+    assert surf2 == "... ____ [someone] into"
     assert "[person/group]" not in surf2
     assert any("concrete person or group noun phrase" in n for n in notes2)
 
     # 3. Trailing [person/group] at clause end
     f3 = SlotFrame.from_symbolic_str("... ____ [person/group]")
     surf3, notes3 = f3.to_llm_surface()
-    assert surf3 == "... ____ ..."
-    assert "someone" not in surf3
+    assert surf3 == "... ____ [someone]"
     assert any("concrete person or group noun phrase" in n for n in notes3)
+
+    # 4. Paired open-slot frame must never inject example_txt nouns (e.g. 'the labour')
+    f4 = SlotFrame.from_symbolic_str("... to ____ [something] for [something]")
+    surf4, _ = f4.to_llm_surface(
+        example_txt="A Labour government chose to sacrifice defence for welfare."
+    )
+    assert surf4 == "... to ____ [something] for [something]"
+    assert "labour" not in surf4.lower()
+
+    # 5. Dictionary somebody/something & sth/sb normalize cleanly; concrete nouns stay intact
+    f5 = SlotFrame.from_symbolic_str("... ____ somebody/something with something")
+    surf5, _ = f5.to_llm_surface()
+    assert surf5 == "... ____ [something/someone] with [something]"
+
+    f6 = SlotFrame.from_symbolic_str("... to ____ curiosity")
+    surf6, _ = f6.to_llm_surface(example_txt="A Labour government chose to sacrifice defence.")
+    assert surf6 == "... to ____ curiosity"
 
 
 def test_slot_frame_to_llm_surface_aux_agreement():

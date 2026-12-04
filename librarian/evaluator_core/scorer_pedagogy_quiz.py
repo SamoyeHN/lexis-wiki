@@ -181,7 +181,7 @@ def validate_quiz_item(
             r"|\b(?:to\s+do|doing)\s+something\b"
             r"|\b(?:is/are|was/were|sb/sth|sth/sb)\b"
             r"|\(\s*should\s*\)"
-            r"|\[(?:concrete\s+physical|physical\s+(?:object|person)|sb|sth|doing\s+sth|someone|something|V-base|verb|noun)[^\]]*\])",
+            r"|\[(?:concrete\s+physical|physical\s+(?:object|person)|sb|sth|doing\s+sth|someone|somebody|something|person/group|object|V-base|verb|noun)[^\]]*\])",
             question,
             flags=re.IGNORECASE,
         )

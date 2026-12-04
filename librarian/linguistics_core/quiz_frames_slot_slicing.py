@@ -253,9 +253,9 @@ class QuizFramesSlotSlicingMixin:
             if pos == "verb" and re.match(r"^(?:\.\.\.\s*)?to\s+_{2,}(?:\s*\.\.\.)?$", f_low):
                 reasons.append("bare 'to ____' verb frame (no lexical anchor)")
             ctx_words = re.findall(r"[a-z]+", re.sub(r"_{2,}", " ", f_low))
-            if not ctx_words:
+            if not ctx_words and not (pos == "adv" and f_low == "____, ..."):
                 reasons.append("bare blank with no context words")
-            elif all(
+            elif ctx_words and all(
                 w in {
                     "the", "a", "an", "this", "that", "these", "those",
                     "my", "your", "his", "her", "its", "our", "their", "some", "any",

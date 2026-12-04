@@ -81,7 +81,7 @@ class SlotFrame:
                         f"modifier or bare plural."
                     )
                     return first_ex
-                if cat.lower() in ("person/group", "person", "someone"):
+                if cat.lower() in ("person/group", "person", "someone", "somebody"):
                     concrete_ex = [
                         ex.strip()
                         for ex in re.split(r"\s*/\s*", examples_raw)
@@ -91,31 +91,8 @@ class SlotFrame:
                         ex_hint = " (avoid generic 'someone')"
                         notes.append(f"Object slot requires a concrete person or group noun phrase{ex_hint}.")
                         return concrete_ex[0]
-                    # If only generic 'someone' was in the hint, try extracting from example_txt or skeleton quotes
-                    person_from_ex = ""
-                    corpus_texts = []
-                    if example_txt:
-                        corpus_texts.append(example_txt.lower())
-                    if skeleton:
-                        for q_field in ("candidate_quote", "licensed_quote", "quote"):
-                            q_val = str(skeleton.get(q_field) or "").strip().lower()
-                            if q_val:
-                                corpus_texts.append(q_val)
-                    for c_txt in corpus_texts:
-                        m_p = re.search(
-                            r"\b(?:the|a|an|his|her|their|our)\s+([a-z]+(?:ers|ors|ants|ents|ians|ists|eens|men|women|children|people|students|workers|staff|team|crew|colleagues|clients|guests|audience|passengers))\b",
-                            c_txt,
-                        )
-                        if m_p:
-                            person_from_ex = f"the {m_p.group(1)}"
-                            break
-                    if person_from_ex:
-                        notes.append(f"Object slot requires a concrete person or group noun phrase (e.g. '{person_from_ex}').")
-                        return person_from_ex
-
-                    ex_hint = " (avoid generic 'someone')"
-                    notes.append(f"Object slot requires a concrete person or group noun phrase{ex_hint}.")
-                    return "..."
+                    notes.append("Object slot requires a concrete person or group noun phrase (avoid generic 'someone').")
+                    return "[someone]"
                 prefix = "" if cat.lower().startswith("concrete") else "concrete "
                 notes.append(f"Use a {prefix}{cat} noun (e.g. '{first_ex}' or similar).")
                 return first_ex
@@ -246,47 +223,35 @@ class SlotFrame:
             surface,
             flags=re.IGNORECASE,
         )
-        if re.search(r"\[(?:sb|someone|person/group)\]", surface, flags=re.IGNORECASE):
-            person_model = ""
-            corpus_texts = []
-            if example_txt:
-                corpus_texts.append(example_txt.lower())
-            if skeleton:
-                for q_field in ("candidate_quote", "licensed_quote", "quote"):
-                    q_val = str(skeleton.get(q_field) or "").strip().lower()
-                    if q_val:
-                        corpus_texts.append(q_val)
-            for c_txt in corpus_texts:
-                m_person = re.search(
-                    r"\b(?:the|a|an|his|her|their|our)\s+([a-z]+(?:ers|ors|ants|ents|ians|ists|eens|men|women|children|people|students|workers|staff|team|crew|colleagues|clients|guests|audience|passengers))\b",
-                    c_txt,
+        surface = re.sub(
+            r"\[(?:sb/sth|sth/sb|something/someone|someone/something|somebody/something|something/somebody)\]"
+            r"|\b(?:somebody/something|something/somebody|someone/something|something/someone|sb/sth|sth/sb)\b",
+            "[something/someone]",
+            surface,
+            flags=re.IGNORECASE,
+        )
+        if re.search(
+            r"\[(?:sb|someone|somebody|person/group)\]|(?<![\[/])\b(?:somebody|someone)\b(?![\]/])",
+            surface,
+            flags=re.IGNORECASE,
+        ):
+            surface = re.sub(
+                r"\[(?:sb|someone|somebody|person/group)\]|(?<![\[/])\b(?:somebody|someone)\b(?![\]/])",
+                "[someone]",
+                surface,
+                flags=re.IGNORECASE,
+            )
+            if not any("concrete person or group" in n for n in notes):
+                notes.append(
+                    "Object slot requires a concrete person or group noun phrase "
+                    "(avoid generic 'someone')."
                 )
-                if m_person:
-                    person_model = f"the {m_person.group(1)}"
-                    break
-            if person_model:
-                surface = re.sub(r"\[(?:sb|someone|person/group)\]", person_model, surface, flags=re.IGNORECASE)
-                if not any("concrete person or group" in n for n in notes):
-                    notes.append(
-                        "Object slot requires a concrete person or group noun phrase "
-                        "(avoid generic 'someone')."
-                    )
-            else:
-                surface = re.sub(r"\[(?:sb|someone|person/group)\]", "...", surface, flags=re.IGNORECASE)
-                if not any("concrete person or group" in n for n in notes):
-                    notes.append(
-                        "Object slot requires a concrete person or group noun phrase "
-                        "(avoid generic 'someone')."
-                    )
-        sth_model = ""
-        if example_txt:
-            m_np = re.search(r"\b(?:the|a|an|his|her|their|our)\s+([a-z]{3,})\b", example_txt.lower())
-            if m_np and m_np.group(1) not in ("issue", "project", "way", "fact", "thing"):
-                sth_model = f"the {m_np.group(1)}"
-        surface = re.sub(r"\[sth\]", sth_model or "the situation", surface, flags=re.IGNORECASE)
-        surface = re.sub(r"\[something\]", sth_model or "the situation", surface, flags=re.IGNORECASE)
-        surface = re.sub(r"\[(?:sb/sth|sth/sb)\]", sth_model or "the matter", surface, flags=re.IGNORECASE)
-        surface = re.sub(r"\[object\]", sth_model or "the situation", surface, flags=re.IGNORECASE)
+        surface = re.sub(
+            r"\[(?:sth|something|object)\]|(?<![\[/])\bsomething\b(?![\]/])",
+            "[something]",
+            surface,
+            flags=re.IGNORECASE,
+        )
         surface = re.sub(r"\[V-base\]", "take action", surface, flags=re.IGNORECASE)
         surface = re.sub(r"\[verb\]", "take action", surface, flags=re.IGNORECASE)
         surface = re.sub(r"\[noun\]", "system", surface, flags=re.IGNORECASE)
