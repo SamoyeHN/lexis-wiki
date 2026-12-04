@@ -9,6 +9,12 @@ def test_inkling_profile_uses_low_thinking_and_gbnf():
     assert profile["enforce_gbnf"] is True
     assert profile["enforce_json_format"] is True
     assert profile["temperature"] == 0.7
+    assert profile["num_ctx"] == 24576
+    assert profile["num_predict"] == 12288
+
+    gemma_profile = get_model_profile("gemma4:12b-it-qat")
+    assert "num_ctx" not in gemma_profile
+    assert "num_predict" not in gemma_profile
 
 
 def test_sanitize_gbnf_schema_strips_uninterpolated_count_placeholders():

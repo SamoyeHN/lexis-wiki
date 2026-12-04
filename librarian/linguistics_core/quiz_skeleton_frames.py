@@ -963,6 +963,47 @@ class QuizSkeletonFramesMixin:
                     if not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj:
                         cloze_slot_frame = sliced_frame
 
+        # Semi-open paired-slot frame projection for LDOCE `V something/someone <prep> something/someone`
+        # patterns (e.g. `sacrifice something for something` -> `... to ____ [something] for [something]`,
+        # `replace something with something` -> `... ____ [something] with [something]`), freeing the LLM
+        # from narrow corpus nouns (e.g. `defence`) while keeping the diagnostic preposition constraint.
+        if (
+            canonical_pos == "verb"
+            and verb_form_tag != "VBN"
+            and not cxn_override_frame
+            and not half_slice_frame
+            and best_pattern
+        ):
+            _p_pair_clean = re.sub(r"\([^)]*\)", "", str(best_pattern)).strip()
+            _m_pair = re.match(
+                r"^(?:to\s+)?[a-z]+(?:-[a-z]+)*\s+"
+                r"(something|somebody|someone|sth|sb|\[something\]|\[someone\]|\[sb/sth\]|\[sb\]|\[sth\])\s+"
+                r"(for|with|from|into|to|against|by|in|on|of|over|as)\s+"
+                r"(something|somebody|someone|sth|sb|\[something\]|\[someone\]|\[sb/sth\]|\[sb\]|\[sth\])\b",
+                _p_pair_clean,
+                re.IGNORECASE,
+            )
+            if _m_pair:
+                def _norm_paired_slot(raw_s: str) -> str:
+                    s_low = raw_s.strip().lower()
+                    if s_low in ("somebody", "someone", "sb", "[someone]", "[sb]"):
+                        return "[someone]"
+                    return "[something]"
+
+                _slot1 = _norm_paired_slot(_m_pair.group(1))
+                _prep_p = _m_pair.group(2).lower()
+                _slot2 = _norm_paired_slot(_m_pair.group(3))
+                _to_pref = (
+                    "to "
+                    if (
+                        verb_form_tag in (None, "VB")
+                        and cloze_slot_frame
+                        and re.match(r"^\.\.\.\s*to\s+_{2,}\b", cloze_slot_frame.strip(), re.IGNORECASE)
+                    )
+                    else ""
+                )
+                cloze_slot_frame = f"... {_to_pref}____ {_slot1} {_prep_p} {_slot2}"
+
         # Preserve bound preposition `anchor` when noun example-slicing degraded to a bare determiner frame
         if (
             canonical_pos == "noun"

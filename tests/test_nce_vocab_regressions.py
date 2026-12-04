@@ -518,3 +518,34 @@ def test_pedlex_pluralization_zero_anchor_frames_and_archaic_paronyms():
     # 4. Archaic/literary low-frequency paronyms blocked when PedLex is enabled
     if LinguisticEngine.get_ldoce_entry("paramour"):
         assert LinguisticEngine.is_safe_orthographic_paronym("paradigm", "paramour", pos="n") is False
+
+
+def test_paired_open_slot_frame_projection_and_pobj_preservation():
+    f_raw = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "A Labour government chose to sacrifice defence for welfare.",
+        "sacrifice",
+        "sacrifice",
+        "verb",
+    )
+    assert f_raw == "... to ____ defence for welfare"
+
+    sks = LinguisticEngine.build_precomputed_target_skeletons(
+        [
+            {
+                "word": "sacrifice",
+                "part_of_speech": "verb",
+                "definition": (
+                    "to willingly stop having something you want or doing something you like "
+                    "in order to get something more important"
+                ),
+            }
+        ],
+        target_count=1,
+        passage_level="B1",
+    )
+    assert len(sks) == 1
+    fr = sks[0].get("cloze_slot_frame") or ""
+    assert "____ [something] for [something]" in fr
+    assert "defence" not in fr.lower()
+    ok_rt, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip(fr, "sacrifice", "verb")
+    assert ok_rt is True

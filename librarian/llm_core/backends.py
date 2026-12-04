@@ -43,6 +43,12 @@ class LLMBackendsMixin:
         profile = get_model_profile(self.model)
         cfg_num_ctx = config.get("num_ctx", 16384)
         cfg_max_tokens = config.get("max_tokens", 8192)
+        prof_num_ctx = profile.get("num_ctx")
+        prof_num_predict = profile.get("num_predict")
+        if isinstance(prof_num_ctx, int) and prof_num_ctx > cfg_num_ctx:
+            cfg_num_ctx = prof_num_ctx
+        if isinstance(prof_num_predict, int) and prof_num_predict > cfg_max_tokens:
+            cfg_max_tokens = prof_num_predict
 
         options = {
             "num_predict": cfg_max_tokens,

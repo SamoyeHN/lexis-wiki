@@ -94,6 +94,8 @@ MODEL_CAPABILITY_PROFILES = [
         "enforce_json_format": True,
         "think": "low",
         "temperature": 0.7,
+        "num_ctx": 24576,
+        "num_predict": 12288,
     },
     {
         # Native GBNF / strict grammar standard families (Llama 3+, Mistral, Mixtral, Codestral):

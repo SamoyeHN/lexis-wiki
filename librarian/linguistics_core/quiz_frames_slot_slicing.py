@@ -1343,7 +1343,8 @@ class QuizFramesSlotSlicingMixin:
                     if nxt_low == "as" and dobj_c.i + 2 < len(ctx.doc) and ctx.doc[dobj_c.i + 2].text.lower() == "to":
                         trail_prt_or_prep = " as to"
                     else:
-                        trail_prt_or_prep = f" {nxt_low}"
+                        _pobj_tail = ctx.pobj_phrase(nxt_after_obj, max_words=3) if dobj_c.pos_ in ("NOUN", "PROPN") else ""
+                        trail_prt_or_prep = f" {nxt_low}{_pobj_tail}"
             _q_dobj = cls._abstract_quant_np(dobj_c)
             if _q_dobj and not partitive_of_tail:
                 return f"... {left_aux}____ {_q_dobj}{trail_prt_or_prep}".strip()
