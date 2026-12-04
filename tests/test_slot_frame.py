@@ -232,9 +232,19 @@ def test_slot_frame_to_llm_surface_possessive_placeholder_and_exert_collision():
     from librarian.linguistics import LinguisticEngine
     f_poss = SlotFrame.from_symbolic_str("... ____ someone's displeasure")
     surf, notes = f_poss.to_llm_surface()
-    assert surf == "... ____ displeasure"
-    assert "someone's" not in surf
+    assert surf == "... ____ [someone's] displeasure"
+    assert "[[" not in surf
     assert any("never write literal 'someone's'" in n for n in notes)
+
+    for raw, expected in [
+        ("... ____ somebody's mind", "... ____ [someone's] mind"),
+        ("... ____ sb's eye", "... ____ [someone's] eye"),
+        ("... come to ____ one's aid", "... come to ____ [someone's] aid"),
+        ("... ____ their hats to [something]", "... ____ their hats to [something]"),
+        ("... ____ your hat", "... ____ your hat"),
+    ]:
+        s_out, _ = SlotFrame.from_symbolic_str(raw).to_llm_surface()
+        assert s_out == expected
 
     cands, _ = LinguisticEngine.get_construction_contrast_distractors(
         "exert", pos="verb", context_anchor="pressure", anchor_type="lv_triad"

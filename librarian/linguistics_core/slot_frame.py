@@ -209,20 +209,22 @@ class SlotFrame:
             notes.append("Use a subjunctive base-form verb after 'that' (never write '(should)' or brackets).")
 
         # 4. Resolve remaining metasyntax brackets and number-neutral slash copulas
-        def _repl_poss_placeholder(m: re.Match) -> str:
-            head_n = m.group(1).strip()
-            notes.append(
-                f"Possessive slot: precede '{head_n}' with a context-matching possessive "
-                f"(use a context-matching possessive or bare '{head_n}' — never write literal 'someone's')."
-            )
-            return head_n
-
-        surface = re.sub(
-            r"\b(?:someone's|somebody's|sb's|one's)\s+([a-zA-Z]+)\b",
-            _repl_poss_placeholder,
+        if re.search(
+            r"\[(?:someone's|somebody's|sb's|one's)\]|(?<![\[/])\b(?:someone's|somebody's|sb's|one's)\b(?![\]/])",
             surface,
             flags=re.IGNORECASE,
-        )
+        ):
+            surface = re.sub(
+                r"\[(?:someone's|somebody's|sb's|one's)\]|(?<![\[/])\b(?:someone's|somebody's|sb's|one's)\b(?![\]/])",
+                "[someone's]",
+                surface,
+                flags=re.IGNORECASE,
+            )
+            if not any("Possessive slot:" in n for n in notes):
+                notes.append(
+                    "Possessive slot: replace '[someone's]' with a context-matching possessive "
+                    "(e.g. 'his', 'her', 'their', or a named person's possessive — never write literal 'someone's')."
+                )
         surface = re.sub(
             r"\[(?:sb/sth|sth/sb|something/someone|someone/something|somebody/something|something/somebody)\]"
             r"|\b(?:somebody/something|something/somebody|someone/something|something/someone|sb/sth|sth/sb)\b",
