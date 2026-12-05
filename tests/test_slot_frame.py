@@ -736,3 +736,37 @@ def test_findings_systemic_fixes():
             assert win_tier != "language_activator"
             assert "armed raid" in (win_ex or "").lower()
 
+
+def test_audit_double_key_and_studio_prefix_fixes():
+    import json
+    import sqlite3
+    from pathlib import Path
+    from librarian.linguistics import LinguisticEngine
+
+    # 1. Polysemous Oxford Thesaurus synonym blindspot ('scramble' vs 'scurry' under 'into')
+    dk1, kind1 = LinguisticEngine.double_key_collision(
+        "scramble", "scurry", anchor="into", anchor_type="prep", pos="verb"
+    )
+    assert dk1 is True
+    assert kind1 in ("double_key_prep", "double_key_slot")
+
+    dk2, kind2 = LinguisticEngine.double_key_collision(
+        "scrambled", "scurried", anchor="into", anchor_type="prep", pos="verb"
+    )
+    assert dk2 is True
+    assert kind2 in ("double_key_prep", "double_key_slot")
+
+    # 2. Broadcast stage-direction prefix ('Read in studio ') stripped from LDOCE examples
+    db_path = Path("librarian/data/pedlex.db")
+    if db_path.exists():
+        conn = sqlite3.connect(str(db_path))
+        row = conn.execute("SELECT data_json FROM ldoce WHERE word='raid'").fetchone()
+        conn.close()
+        if row:
+            d = json.loads(row[0])
+            s2 = d["senses"][2]
+            win_ex, _, _ = LinguisticEngine.select_optimal_five_source_example(
+                "raid", "raid", "noun", d, s2, 2
+            )
+            assert not (win_ex or "").lower().startswith("read in studio")
+

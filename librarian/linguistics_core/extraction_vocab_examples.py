@@ -38,7 +38,7 @@ class ExtractionVocabExamplesMixin:
         def _is_valid_distinct(ex_str: str, check_pos: bool = True) -> bool:
             if not ex_str or not str(ex_str).strip():
                 return False
-            ex_clean = str(ex_str).strip().strip('"“”')
+            ex_clean = re.sub(r"^Read in studio\s+", "", str(ex_str).strip().strip('"“”'), flags=re.IGNORECASE).strip()
             e_norm = re.sub(r'\s+', ' ', ex_clean).lower()
             if e_norm == q_norm or (q_norm and (e_norm in q_norm or q_norm in e_norm) and abs(len(e_norm) - len(q_norm)) <= 12):
                 return False
@@ -171,10 +171,10 @@ class ExtractionVocabExamplesMixin:
                 if isinstance(u_obj, dict):
                     for ex in (u_obj.get("examples") or []):
                         if ex:
-                            cand_pool.append(str(ex).strip())
+                            cand_pool.append(re.sub(r"^Read in studio\s+", "", str(ex).strip(), flags=re.IGNORECASE))
             for ex in (sense.get("examples") or []):
                 if ex:
-                    cand_pool.append(str(ex).strip())
+                    cand_pool.append(re.sub(r"^Read in studio\s+", "", str(ex).strip(), flags=re.IGNORECASE))
             # Also include sense-isolated full-sentence examples from cross_collocations, thesaurus, and collocations
             # when explicitly bound to this sense index or matching a sense-exclusive lexical cue from this sense
             _ent_for_sense = cls.get_ldoce_entry(clean_target) if not is_multi else None
@@ -331,7 +331,7 @@ class ExtractionVocabExamplesMixin:
             fallback_short_ex = None
 
         if _is_valid_distinct(current_example, check_pos=(sense is None)):
-            c_ex_str = str(current_example).strip().strip('"“”')
+            c_ex_str = re.sub(r"^Read in studio\s+", "", str(current_example).strip().strip('"“”'), flags=re.IGNORECASE)
             if _is_full_sentence_example(c_ex_str):
                 return c_ex_str
             if not fallback_short_ex:

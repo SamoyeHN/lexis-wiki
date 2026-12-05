@@ -262,13 +262,34 @@ class DistractorGuardsCollisionMixin:
             near_lem, ant_lem = cls.semantic_fields(t_lem, pos=pos)
             near |= near_lem
             antonyms |= ant_lem
-        ped_ox_syns, ped_ox_ants = cls.get_pedlex_and_oxford_synonyms_antonyms(t, pos=pos)
+        ped_ox_syns, ped_ox_ants = cls.get_pedlex_and_oxford_synonyms_antonyms(t, pos=pos, quote=quote)
         for sw in ped_ox_syns:
             if sw not in (t, t_lem):
                 near.add(sw)
         for aw in ped_ox_ants:
             if aw not in (t, t_lem):
                 antonyms.add(aw)
+        # Union top-6 direct synonyms from every same-POS Oxford Thesaurus sense for double-key safety
+        # on polysemous targets (e.g. `scramble` sense 2 -> `scurry`, `rush`, `hasten`).
+        _ox_norm_pos = str(pos or "").strip().lower()
+        if _ox_norm_pos.startswith("v"):
+            _ox_norm_pos = "verb"
+        elif _ox_norm_pos.startswith("n"):
+            _ox_norm_pos = "noun"
+        elif _ox_norm_pos.startswith("adj") or _ox_norm_pos == "a":
+            _ox_norm_pos = "adjective"
+        elif _ox_norm_pos.startswith("adv") or _ox_norm_pos == "r":
+            _ox_norm_pos = "adverb"
+        for q_ox in ({t, t_lem}):
+            for ox_blk in cls.get_oxford_thesaurus_entries(q_ox):
+                ox_p = str(ox_blk.get("pos") or "").strip().lower()
+                if _ox_norm_pos in {"verb", "noun", "adjective", "adverb"} and ox_p and ox_p != _ox_norm_pos:
+                    continue
+                for s_blk in (ox_blk.get("senses") or []):
+                    for sw in (s_blk.get("synonyms") or [])[:6]:
+                        sw_c = re.sub(r"\s*\([^)]*\)", "", str(sw)).strip().lower()
+                        if sw_c and " " not in sw_c and sw_c not in (t, t_lem) and sw_c not in antonyms:
+                            near.add(sw_c)
         # Also include PedLex thesaurus words and grammar_boxes comparison_peers in near semantic field
         for q_t in ({t, t_lem}):
             for item in cls.get_ldoce_thesaurus(q_t):

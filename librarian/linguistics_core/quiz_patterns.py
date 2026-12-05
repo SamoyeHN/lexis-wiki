@@ -1178,6 +1178,7 @@ class QuizPatternsMixin:
 
         for raw_ex, pat_hint, tier in raw_candidates:
             ex_clean = re.sub(r"\s*\(=[^)]*\)", "", str(raw_ex or "")).strip().strip('"').strip()
+            ex_clean = re.sub(r"^Read in studio\s+", "", ex_clean, flags=re.IGNORECASE).strip()
             if not ex_clean:
                 continue
             # Gate 2 Sense-Isolation Invariant: For polysemous words, candidates drawn from external compartments
