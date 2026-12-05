@@ -785,4 +785,6 @@ def test_audit_double_key_and_studio_prefix_fixes():
         if "scrambled" in by_t:
             opts = set(by_t["scrambled"].get("prescribed_options") or [])
             assert not (opts & {"chopped", "grilled", "flavoured"})
+        if "busily" in by_t:
+            assert "Semantic Exclusion Guard" in (by_t["busily"].get("micro_task") or "")
 

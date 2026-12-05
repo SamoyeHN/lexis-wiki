@@ -1848,6 +1848,22 @@ class QuizSkeletonFramesMixin:
                 f"(Polarity Guard: include a clear directional, situational, or logical contrast clue that rules out antonym {_ant_str})."
             )
 
+        _is_pure_semantic_track = (
+            canonical_pos in ("adv", "adj", "noun", "verb")
+            and anchor_type not in ("prep", "to_inf", "that_clause", "sb_to_do", "gerund", "shell_to_do")
+            and not any(
+                str(m).startswith(("countability_contrast", "valency_clash", "inversion"))
+                for m in dist_base_meta.values()
+            )
+        )
+        if _is_pure_semantic_track:
+            _sem_distractors = [d_w for d_w in dist_base_list if d_w and d_w not in _ant_distractors]
+            if _sem_distractors:
+                _sem_str = ", ".join(f"'{d}'" for d in _sem_distractors[:3])
+                task_parts.append(
+                    f"(Semantic Exclusion Guard: embed an explicit situational, physical, or logical clue in the stem to decisively rule out each distractor: {_sem_str})."
+                )
+
         micro_task = " ".join(task_parts)
 
         # Determine anchor source: "quote" if anchor appeared in authentic quote text, else "dictionary"
