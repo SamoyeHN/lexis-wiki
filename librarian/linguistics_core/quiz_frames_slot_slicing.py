@@ -53,6 +53,8 @@ class _SlotSlicingContext:
         if d_l.endswith("'s") or d_l.endswith("’s"):
             return "their"
         if self.canonical_pos == "noun":
+            if d_l in ("my", "your", "our"):
+                return "[someone's]"
             if self.is_plural_noun:
                 if d_l in ("a", "an", "each", "every", "one"):
                     return "several" if self.has_uncountable_contrast_foil else ""

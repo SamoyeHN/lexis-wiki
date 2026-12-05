@@ -788,3 +788,12 @@ def test_audit_double_key_and_studio_prefix_fixes():
         if "busily" in by_t:
             assert "Semantic Exclusion Guard" in (by_t["busily"].get("micro_task") or "")
 
+    # 4. 1st/2nd-person possessives ('my'/'your'/'our') generalized to '[someone's]' in single-noun frames
+    fr_hl = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="Suddenly, a figure appeared in my headlights.",
+        final_target="headlights",
+        base_word="headlight",
+        canonical_pos="noun",
+    )
+    assert fr_hl == "... in [someone's] ____"
+
