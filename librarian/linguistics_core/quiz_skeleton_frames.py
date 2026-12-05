@@ -1722,7 +1722,7 @@ class QuizSkeletonFramesMixin:
                         t for t in re.findall(r"[a-zA-Z]+", cloze_slot_frame or "")
                         if t.lower() not in _sg_stop
                     ]
-                    if len(_sg_content) <= 1:
+                    if len(_sg_content) <= 2:
                         def _trim_sense_gloss(text: str, limit: int = 65) -> str:
                             t = text.strip()
                             if len(t) <= limit:
@@ -1837,6 +1837,16 @@ class QuizSkeletonFramesMixin:
             filtered_disc = re.sub(r"\s*Grammar Box:.*$", "", filtered_disc).strip()
             if filtered_disc:
                 task_parts.append(filtered_disc)
+
+        _ant_distractors = [
+            d_w for d_w in dist_base_list
+            if dist_base_meta.get(d_w) == "antonym"
+        ]
+        if _ant_distractors:
+            _ant_str = ", ".join(f"'{a}'" for a in _ant_distractors[:2])
+            task_parts.append(
+                f"(Polarity Guard: include a clear directional, situational, or logical contrast clue that rules out antonym {_ant_str})."
+            )
 
         micro_task = " ".join(task_parts)
 

@@ -565,6 +565,43 @@ class PedlexThesaurusMixin:
                         cand_slugs = non_sports_slugs
                         winning_slugs = non_sports_slugs
 
+            if len(cand_slugs) == 1 and has_context:
+                _spec_single_domains = {
+                    "cooking-and-eating", "food", "drinks",
+                    "sports-ball-and-racket-sports", "sports-other-sports", "sports-water-sports",
+                    "games-and-toys", "music", "art", "film-and-theatre",
+                    "religion-and-festivals", "farming", "computers",
+                    "biology", "physics-and-chemistry", "maths-and-measurement", "engineering",
+                }
+                if cand_slugs[0] in _spec_single_domains:
+                    _t_ent_ox = cls.get_ldoce_entry(w_clean) or {}
+                    _t_pos_senses = [
+                        _s for _s in (_t_ent_ox.get("senses") or [])
+                        if not _s.get("pos") or norm_pos in str(_s.get("pos")).lower()
+                    ]
+                    if len(_t_pos_senses) >= 2:
+                        _ctx_txt = f"{quote or ''} {definition or ''} {anchor or ''}"
+                        _raw_toks = set(re.findall(r"[a-zA-Z]{3,}", _ctx_txt.lower()))
+                        _t_lem_ox = cls.lemma_of(w_clean)
+                        _raw_toks.discard(w_clean)
+                        if _t_lem_ox:
+                            _raw_toks.discard(_t_lem_ox)
+                        _ctx_lems = {cls.lemma_of(t) for t in _raw_toks} | _raw_toks
+                        _ctx_lems.discard("")
+                        if _ctx_lems:
+                            _slug0 = cand_slugs[0]
+                            _sws = ({cls.lemma_of(sw) for sw in _slug0.split("-")} | set(_slug0.split("-"))) - {"and", "the", "etc"}
+                            _hit = bool(_sws & _ctx_lems)
+                            if not _hit:
+                                _ph = ",".join("?" for _ in _ctx_lems)
+                                _cnt = conn.execute(
+                                    f"SELECT count(DISTINCT word) FROM pedlex_oxford_topics WHERE topic_slug = ? AND word IN ({_ph})",
+                                    (_slug0, *_ctx_lems),
+                                ).fetchone()[0]
+                                _hit = _cnt >= 3
+                            if not _hit:
+                                return []
+
             if len(cand_slugs) > 1 and has_context:
                 context_text = f"{quote or ''} {definition or ''} {anchor or ''}"
                 if target_synsets:

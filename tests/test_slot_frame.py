@@ -770,3 +770,19 @@ def test_audit_double_key_and_studio_prefix_fixes():
             )
             assert not (win_ex or "").lower().startswith("read in studio")
 
+    # 3. Polarity Guard (upstairs vs downstairs), Sense Guard (raid sense 2), and oxford_topic verb transitivity (scrambled into)
+    v_p = Path("wiki/NCE_Book_3_Lesson_06/extractions/NCE_Book_3_Lesson_06_vocabulary.md")
+    if v_p.exists():
+        skels = LinguisticEngine.build_precomputed_target_skeletons(
+            v_p.read_text(encoding="utf-8"), target_count=15, multi_word_ratio=0.2
+        )
+        by_t = {s.get("target_word"): s for s in skels}
+        if "upstairs" in by_t:
+            assert "Polarity Guard" in (by_t["upstairs"].get("micro_task") or "")
+            assert "downstairs" in (by_t["upstairs"].get("micro_task") or "")
+        if "raid" in by_t:
+            assert "Sense Guard" in (by_t["raid"].get("micro_task") or "")
+        if "scrambled" in by_t:
+            opts = set(by_t["scrambled"].get("prescribed_options") or [])
+            assert not (opts & {"chopped", "grilled", "flavoured"})
+

@@ -162,6 +162,8 @@ class DistractorVocabHarvestMixin:
                             break
                 if _base_adj:
                     _adj_pool: List[str] = []
+                    _, _b_ants = cls.get_pedlex_and_oxford_synonyms_antonyms(_base_adj, pos="adj")
+                    _adj_pool.extend(list(_b_ants)[:8])
                     if hasattr(cls, "get_ldoce_thesaurus"):
                         for _th in cls.get_ldoce_thesaurus(_base_adj):
                             _tw = (_th.get("word") or "").strip().lower()
@@ -169,8 +171,6 @@ class DistractorVocabHarvestMixin:
                                 _adj_pool.append(_tw)
                     if hasattr(cls, "get_oxford_topic_peers"):
                         _adj_pool.extend(cls.get_oxford_topic_peers(_base_adj, pos="adj", limit=20))
-                    _, _b_ants = cls.get_pedlex_and_oxford_synonyms_antonyms(_base_adj, pos="adj")
-                    _adj_pool.extend(list(_b_ants)[:8])
                     for _ap in _adj_pool:
                         _ap_l = str(_ap or "").strip().lower()
                         if not _ap_l.isalpha():
@@ -617,6 +617,24 @@ class DistractorVocabHarvestMixin:
                         _p_intrans = "intransitive" in _p_v_g and "transitive" not in _p_v_g.replace("intransitive", "")
                         if (anchor_type == "object" or _t_trans) and _p_intrans:
                             continue
+                    elif wn_pos == "v" and anchor_type == "prep" and context_anchor:
+                        _prep_anc = context_anchor.strip().lower()
+                        if cls._verb_has_intransitive_prep_pattern(clean_target, _prep_anc):
+                            _p_ent_v = cls.get_ldoce_entry(peer) or {}
+                            _p_v_grams = [
+                                str(_ps.get("grammar") or "").lower()
+                                for _ps in (_p_ent_v.get("senses") or [])
+                                if "verb" in str(_ps.get("pos") or _p_ent_v.get("pos") or "").lower()
+                            ]
+                            _p_pure_trans = bool(_p_v_grams) and all(
+                                "transitive" in g and "intransitive" not in g for g in _p_v_grams
+                            )
+                            if (
+                                _p_pure_trans
+                                and _prep_anc not in cls.get_governed_prepositions(peer, pos="verb")
+                                and not cls._verb_has_intransitive_prep_pattern(peer, _prep_anc)
+                            ):
+                                continue
                     if not _is_adv_class_compatible(peer):
                         continue
                     if cls.double_key_collision(
