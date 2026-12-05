@@ -717,6 +717,9 @@ class DistractorGuardsCollisionMixin:
                             continue
                         if d in v_item.get("collocation", "").lower():
                             return True, "double_key_collocation"
+                a_bbi = cls.get_bbi_valency(a_clean, "noun")
+                if a_bbi and (d in a_bbi["verb_collocs"] or d_lem in a_bbi["verb_collocs"]):
+                    return True, "double_key_collocation"
             elif pos_low_anc.startswith(("a", "j")) and not pos_low_anc.startswith("adv") and anchor_type == "modified_noun":
                 a_entry = cls.get_pedlex_collocations(a_clean, pos="noun")
                 if d in [adj.split()[0].lower() for adj in a_entry.get("adj", [])] and d not in antonyms:
@@ -730,6 +733,9 @@ class DistractorGuardsCollisionMixin:
                             return True, "double_key_collocation"
                 if d not in antonyms and cls.lookup_ldoce_phrase(f"{d} {a_clean}"):
                     return True, "double_key_collocation"
+                a_bbi = cls.get_bbi_valency(a_clean, "noun")
+                if a_bbi and d in a_bbi["adj_collocs"] and d not in antonyms:
+                    return True, "double_key_collocation"
             elif pos_low_anc.startswith("n") and anchor_type in ("verb", "verb_subject"):
                 d_entry = cls.get_pedlex_collocations(d, pos="noun")
                 if a_clean in [v.split()[0].lower() for v in d_entry.get("verb_before", [])] and d not in antonyms:
@@ -741,6 +747,9 @@ class DistractorGuardsCollisionMixin:
                             continue
                         if a_clean in v_item.get("collocation", "").lower() and d not in antonyms:
                             return True, "double_key_collocation"
+                d_bbi = cls.get_bbi_valency(d_lem, "noun")
+                if d_bbi and a_clean in d_bbi["verb_collocs"] and d not in antonyms:
+                    return True, "double_key_collocation"
 
         return False, "none"
 

@@ -331,6 +331,11 @@ class DistractorGuardsValencyMixin:
             for pat in all_pats:
                 if isinstance(pat, str) and post_re.search(pat):
                     return True
+        # 4. BBI 3rd Ed. (`pedlex_bbi_valency`)
+        bbi = cls.get_bbi_valency(w, pos or "noun")
+        if bbi and p in bbi["prep_patterns"]:
+            if bbi["pos"] != "verb" or ("D" in bbi["verb_codes"] or "d" in bbi["verb_codes"]):
+                return True
         return False
 
     @classmethod
@@ -379,6 +384,19 @@ class DistractorGuardsValencyMixin:
                     for tok in tokens:
                         if tok in cls._STANDARD_PREPOSITIONS:
                             preps.add(tok)
+
+        # 4. BBI 3rd Ed. (`pedlex_bbi_valency`)
+        _bbi_poses = [pos] if pos else ["noun", "adjective", "verb"]
+        for _bp in _bbi_poses:
+            bbi = cls.get_bbi_valency(w, _bp)
+            if not bbi:
+                continue
+            if bbi["pos"] == "verb" and not ("D" in bbi["verb_codes"] or "d" in bbi["verb_codes"]):
+                continue
+            for p_bbi in bbi["prep_patterns"]:
+                p_clean = p_bbi.strip().lower()
+                if p_clean in cls._STANDARD_PREPOSITIONS:
+                    preps.add(p_clean)
 
         return preps
 
@@ -988,6 +1006,21 @@ class DistractorGuardsValencyMixin:
                 return True, "adj_only_before_noun_in_predicative_slot"
             if is_attr_adj_slot and c_prof["not_before_noun"] and not t_prof["not_before_noun"]:
                 return True, "adj_not_before_noun_in_attributive_slot"
+            if (
+                is_pred_adj_slot
+                and anchor_type not in ("prep", "to_inf", "that_clause")
+                and not extracted_gov_prep
+                and not is_to_inf_slot
+                and not is_to_prep_slot
+            ):
+                c_bbi_adj = cls.get_bbi_valency(c, "adjective")
+                t_bbi_adj = cls.get_bbi_valency(t, "adjective")
+                if (
+                    c_bbi_adj
+                    and "cannot_stand_alone" in c_bbi_adj["comp_patterns"]
+                    and not (t_bbi_adj and "cannot_stand_alone" in t_bbi_adj["comp_patterns"])
+                ):
+                    return True, "adj_cannot_stand_alone_in_bare_predicative_slot"
 
         # 2. Noun countability clash (pure [uncountable] in countable determiner/plural slot, or pure [countable] singular in uncountable slot)
         if (wn_pos == "n" or not wn_pos) and (
@@ -1017,6 +1050,16 @@ class DistractorGuardsValencyMixin:
                 or (active_verb_frame == "to_inf" and "V_to_do" in c_prof["forbidden_frames"])
             ):
                 return True, f"forbidden_frame_{active_verb_frame}"
+            if active_verb_frame in ("gerund", "to_inf"):
+                c_bbi_v = cls.get_bbi_valency(c, "verb")
+                t_bbi_v = cls.get_bbi_valency(t, "verb")
+                if c_bbi_v:
+                    c_vc = set(c_bbi_v["verb_codes"])
+                    t_vc = set(t_bbi_v["verb_codes"]) if t_bbi_v else set()
+                    if active_verb_frame == "gerund" and "E" in c_vc and not ({"G", "K"} & c_vc) and (not t_bbi_v or ({"G", "K"} & t_vc)):
+                        return True, "bbi_gerund_vs_infinitive_clash"
+                    if active_verb_frame == "to_inf" and ({"G", "K"} & c_vc) and not ({"E", "H"} & c_vc) and (not t_bbi_v or ({"E", "H"} & t_vc)):
+                        return True, "bbi_infinitive_vs_gerund_clash"
 
         # 4. Aspectual Duration / Modifier Clash (e.g. quick/brief vs stare/gaze; prolonged/steady vs glance)
         _INSTANTANEOUS_MODS = {"quick", "brief", "fleeting", "hasty", "momentary", "swift", "passing", "instant", "rapid"}

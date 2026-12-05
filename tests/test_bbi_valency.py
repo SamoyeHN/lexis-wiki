@@ -43,3 +43,43 @@ def test_bbi_valency_lookup_and_disabled_fallback(monkeypatch):
     LinguisticEngine._bbi_valency_cache.clear()
     assert LinguisticEngine.get_bbi_valency("suggest", "verb") is None
     LinguisticEngine._bbi_valency_cache.clear()
+
+
+def test_bbi_valency_gate_integration():
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    LinguisticEngine._bbi_valency_cache.clear()
+
+    # 1. Governed prepositions (with misc idiom exclusion on verbs without D/d)
+    raid_preps = LinguisticEngine.get_governed_prepositions("raid", pos="noun")
+    assert "into" in raid_preps
+    assert "on" in raid_preps
+
+    insist_preps = LinguisticEngine.get_governed_prepositions("insist", pos="verb")
+    assert "on" in insist_preps
+
+    avoid_preps = LinguisticEngine.get_governed_prepositions("avoid", pos="verb")
+    assert "at" not in avoid_preps
+    assert "like" not in avoid_preps
+
+    # 2. Non-finite verb complement clash (gerund vs to-infinitive)
+    clash_g, reason_g = LinguisticEngine.evaluate_syntactic_slot_clash(
+        "avoid", "decide", anchor_type="gerund", pos="verb"
+    )
+    assert clash_g is True
+    assert reason_g == "bbi_gerund_vs_infinitive_clash"
+
+    clash_inf, reason_inf = LinguisticEngine.evaluate_syntactic_slot_clash(
+        "decide", "postpone", anchor_type="to_inf", pos="verb"
+    )
+    assert clash_inf is True
+    assert reason_inf == "bbi_infinitive_vs_gerund_clash"
+
+    # 3. BBI V+N collocation double-key guard
+    is_dk, dk_kind = LinguisticEngine.double_key_collision(
+        "affirm", "appeal", anchor="decision", anchor_type="object", pos="verb"
+    )
+    assert is_dk is True
+    assert dk_kind == "double_key_collocation"
