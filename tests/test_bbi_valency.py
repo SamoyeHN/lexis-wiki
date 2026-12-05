@@ -83,3 +83,17 @@ def test_bbi_valency_gate_integration():
     )
     assert is_dk is True
     assert dk_kind == "double_key_collocation"
+
+    # 4. Polysemous adjectives with BBI cannot_stand_alone (e.g. 'hard') must NOT be barred in bare predicative slots
+    clash_hard, reason_hard = LinguisticEngine.evaluate_syntactic_slot_clash(
+        "soft", "hard", pos="adjective", quote="The surface is soft."
+    )
+    assert clash_hard is False
+    assert reason_hard == ""
+
+    # 5. Cleaned BBI noun collocations contain no preposition-headed strings or smb/smt placeholders
+    for w in ("raid", "decision", "advice"):
+        rec = LinguisticEngine.get_bbi_valency(w, "noun")
+        assert rec is not None
+        assert not any(x.startswith(("in ", "on ", "at ", "under")) for x in rec["adj_collocs"])
+        assert not any("smb" in x or "smt" in x for x in rec["verb_collocs"])

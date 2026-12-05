@@ -1020,7 +1020,13 @@ class DistractorGuardsValencyMixin:
                     and "cannot_stand_alone" in c_bbi_adj["comp_patterns"]
                     and not (t_bbi_adj and "cannot_stand_alone" in t_bbi_adj["comp_patterns"])
                 ):
-                    return True, "adj_cannot_stand_alone_in_bare_predicative_slot"
+                    c_ldoce = cls.get_ldoce_entry(c)
+                    c_adj_senses = [
+                        s for s in (c_ldoce.get("senses", []) if c_ldoce else [])
+                        if "adj" in str(s.get("pos") or c_ldoce.get("pos") or "").lower()
+                    ]
+                    if len(c_adj_senses) <= 1:
+                        return True, "adj_cannot_stand_alone_in_bare_predicative_slot"
 
         # 2. Noun countability clash (pure [uncountable] in countable determiner/plural slot, or pure [countable] singular in uncountable slot)
         if (wn_pos == "n" or not wn_pos) and (
