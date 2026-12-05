@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
@@ -35,6 +36,52 @@ class DistractorGuardsValencyMixin:
         "non_inverting_candidate_in_fronted_inversion_slot",
         "non_gradable_adj_in_scalar_adverb_slot",
     })
+
+    _bbi_valency_cache: Dict[Tuple[str, str], Optional[Dict[str, Any]]] = {}
+
+    @classmethod
+    def get_bbi_valency(cls, word: str, pos: str) -> Optional[Dict[str, Any]]:
+        """
+        Return headword+POS valency & collocation data from `pedlex_bbi_valency` (BBI 3rd Ed.).
+        Returns None when PedLex is disabled, the table is absent, or (word, pos) is missing.
+        """
+        if not word or not pos or cls._is_ldoce_disabled():
+            return None
+        p_norm = str(pos).strip().lower()
+        p_norm = {"n": "noun", "v": "verb", "adj": "adjective", "adv": "adverb"}.get(p_norm, p_norm)
+        if p_norm not in ("noun", "verb", "adjective", "adverb"):
+            return None
+        w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word).lower()).strip()
+        if not w_clean:
+            return None
+        key = (w_clean, p_norm)
+        if key in cls._bbi_valency_cache:
+            return cls._bbi_valency_cache[key]
+
+        res: Optional[Dict[str, Any]] = None
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        if cls._ldoce_conn and cls._ldoce_table_exists("pedlex_bbi_valency"):
+            try:
+                row = cls._ldoce_conn.execute(
+                    "SELECT verb_codes, prep_patterns, comp_patterns, verb_collocs, adj_collocs "
+                    "FROM pedlex_bbi_valency WHERE word = ? AND pos = ? LIMIT 1",
+                    (w_clean, p_norm),
+                ).fetchone()
+                if row:
+                    res = {
+                        "word": w_clean,
+                        "pos": p_norm,
+                        "verb_codes": json.loads(row[0] or "[]"),
+                        "prep_patterns": json.loads(row[1] or "[]"),
+                        "comp_patterns": json.loads(row[2] or "[]"),
+                        "verb_collocs": json.loads(row[3] or "[]"),
+                        "adj_collocs": json.loads(row[4] or "[]"),
+                    }
+            except Exception:
+                res = None
+        cls._bbi_valency_cache[key] = res
+        return res
 
     @classmethod
     def is_ditransitive_prep_verb(cls, verb: str, prep: str) -> bool:

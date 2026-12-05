@@ -625,4 +625,24 @@ To rebuild `librarian/data/pedlex.db` from raw `.mdx` sources or apply increment
 | [`scripts/audit_sense_extraction.py`](../scripts/audit_sense_extraction.py) | **End-to-End Passage WSD & Extraction Auditor**. Audits vocabulary and multi-word expression sense locking across textbook units. |
 | [`scripts/audit_corpus_offline.py`](../scripts/audit_corpus_offline.py) | **Offline Corpus Coverage & Gate 2 Example Auditor**. Verifies Gate 1–3 pass rates and authentic example coverage across all `wiki/` units. |
 | [`scripts/query_ldoce.py`](../scripts/query_ldoce.py) | **CLI Entry Inspector**. Pretty-prints any headword's JSON payload (`senses`, `collocations`, `phrasal_verbs`, `phrases`, `thesaurus`, `grammar_boxes`) from `librarian/data/pedlex.db`. |
+| [`scripts/enrich_pedlex_bbi_valency.py`](../scripts/enrich_pedlex_bbi_valency.py) | **BBI 3rd Edition Valency & Collocations Enrichment**. Parses the BBI 3rd Edition (2010) PDF into `pedlex_bbi_valency` (12,576 `(word, pos)` rows) without mutating `ldoce.data_json`. |
+
+### 9.3 BBI Valency & Collocations Table (`pedlex_bbi_valency` & `get_bbi_valency`)
+
+Populated from *The BBI Combinatory Dictionary of English* (3rd Edition, 2010) via [`scripts/enrich_pedlex_bbi_valency.py`](../scripts/enrich_pedlex_bbi_valency.py), `pedlex_bbi_valency` stores headword + POS-level grammatical valency and lexical collocations independently of `ldoce.data_json`:
+
+| Column | Type | Description |
+| :--- | :--- | :--- |
+| `word` | `TEXT` | Lowercased normalized headword (primary key with `pos`). |
+| `pos` | `TEXT` | Canonical POS (`verb`, `noun`, `adjective`, `adverb`). |
+| `verb_codes` | `TEXT` | JSON list of BBI verb pattern codes (`A`–`S`, `d`, `L_subj`). |
+| `prep_patterns` | `TEXT` | JSON list of governed prepositions following `~`. |
+| `comp_patterns` | `TEXT` | JSON list of complementation/restriction tags (`to_inf`, `that_clause`, `that_subj`, `cannot_stand_alone`, `doing`, `intr`, `tr`, `refl`, `obj_req`). |
+| `verb_collocs` | `TEXT` | JSON list of `V + N` verb collocates for noun entries (e.g. `["carry out", "conduct", "make"]` for `raid`). |
+| `adj_collocs` | `TEXT` | JSON list of `ADJ + N` modifier collocates for noun entries. |
+| `raw_snippet` | `TEXT` | Normalized BBI entry prefix (up to 400 chars) for offline auditing. |
+
+- **Runtime Query**: [`DistractorGuardsValencyMixin.get_bbi_valency(word, pos)`](../librarian/linguistics_core/distractor_guards_valency.py) provides cached read-only lookup and returns `None` when `DISABLE_PEDLEX=1` or the table is absent.
+- **Sense-Gating Boundary**: Because BBI records are indexed at `(word, pos)` rather than LDOCE sense granularity, distractor double-key/valency screening may treat `(word, pos)` as a union across senses, whereas target-word construction triggering must only activate for monosemous entries or when intersecting an already-locked LDOCE sense's attested patterns.
+
 
