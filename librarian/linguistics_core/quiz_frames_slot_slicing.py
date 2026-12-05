@@ -1690,46 +1690,63 @@ class QuizFramesSlotSlicingMixin:
             "several", "some", "any", "all", "both", "each", "every",
             "other", "another", "such",
         }
-        _amod_cands = sorted(
-            [
-                c for c in ctx.t_tok.children
-                if c.dep_ in ("amod", "compound")
-                and c.i < ctx.t_tok.i
-                and c.is_alpha
-                and c.pos_ != "PROPN"
-                and c.text.lower() not in _QUANTIFIER_NON_AMOD
-                and not any(ctx.doc[k].is_punct for k in range(c.i + 1, ctx.t_tok.i))
-                and not ctx.is_forbidden(c.lemma_.lower())
-            ],
-            key=lambda c: c.i,
-        )
-        # Keep the rightmost (innermost classifying) 1-2 modifiers closest to the head noun
-        _kept_amods = _amod_cands[-2:] if _amod_cands else []
-        amod_tok = _kept_amods[0] if _kept_amods else None
-        if (
-            amod_tok is None
-            and ctx.t_tok.i > 0
+        _premod_intervals = []
+        for c in ctx.t_tok.children:
+            if c.dep_ not in ("amod", "compound") or c.i >= ctx.t_start_i:
+                continue
+            lo = c.left_edge.i
+            hi = min(c.right_edge.i, ctx.t_start_i - 1)
+            if det_tok is not None and lo <= det_tok.i:
+                lo = det_tok.i + 1
+            if lo > hi:
+                continue
+            if lo == hi and ctx.doc[lo].text.lower() in _QUANTIFIER_NON_AMOD:
+                continue
+            span_toks = ctx.doc[lo : hi + 1]
+            if any(
+                ctx.is_forbidden(t.lemma_.lower())
+                or (t.pos_ == "PROPN" and t.text[:1].isupper())
+                or (t.is_punct and t.text not in ("-", "–"))
+                or t.dep_ in ("det", "poss")
+                for t in span_toks
+            ):
+                continue
+            _premod_intervals.append((lo, hi))
+        _premod_intervals.sort(key=lambda iv: iv[1], reverse=True)
+        _kept_intervals = []
+        _cursor = ctx.t_start_i
+        _token_budget = 0
+        _MAX_PREMOD_TOKENS = 4
+        for lo, hi in _premod_intervals:
+            if hi != _cursor - 1:
+                continue
+            _n_words = sum(1 for t in ctx.doc[lo : hi + 1] if not t.is_punct)
+            if _kept_intervals and _token_budget + _n_words > _MAX_PREMOD_TOKENS:
+                break
+            _kept_intervals.insert(0, (lo, hi))
+            _token_budget += _n_words
+            _cursor = lo
+
+        amod_tok = None
+        amod_txt = ""
+        amod_first_i = ctx.t_start_i
+        if _kept_intervals:
+            amod_first_i = _kept_intervals[0][0]
+            amod_tok = ctx.doc[amod_first_i]
+            amod_txt = "".join(
+                (t.text if (t.ent_type_ == "NORP" and t.text[:1].isupper()) else t.text.lower()) + t.whitespace_
+                for t in ctx.doc[amod_first_i : ctx.t_start_i]
+            ).strip()
+        elif (
+            ctx.t_tok.i > 0
             and ctx.doc[ctx.t_tok.i - 1].pos_ == "ADJ"
             and ctx.doc[ctx.t_tok.i - 1].is_alpha
             and ctx.doc[ctx.t_tok.i - 1].text.lower() not in _QUANTIFIER_NON_AMOD
             and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i - 1].lemma_.lower())
         ):
             amod_tok = ctx.doc[ctx.t_tok.i - 1]
-            _kept_amods = [amod_tok]
-        amod_txt = ""
-        amod_first_i = amod_tok.i if amod_tok is not None else ctx.t_tok.i
-        if _kept_amods:
-            if (
-                len(_kept_amods) == 1
-                and amod_tok.i >= 2
-                and ctx.doc[amod_tok.i - 1].text in ("-", "–")
-                and (ctx.doc[amod_tok.i - 2].is_alpha or ctx.doc[amod_tok.i - 2].like_num)
-                and not ctx.is_forbidden(ctx.doc[amod_tok.i - 2].lemma_.lower())
-            ):
-                amod_txt = f"{ctx.doc[amod_tok.i - 2].text.lower()}-{amod_tok.text.lower()}"
-                amod_first_i = amod_tok.i - 2
-            else:
-                amod_txt = " ".join(c.text.lower() for c in _kept_amods)
+            amod_first_i = amod_tok.i
+            amod_txt = amod_tok.text.lower()
         if det_tok is None:
             prev_det_i = (amod_first_i - 1) if amod_tok is not None else (ctx.t_tok.i - 1)
             if prev_det_i >= 0 and ctx.doc[prev_det_i].text.lower() in ("a", "an", "the", "each", "every", "his", "her", "their", "its", "our", "my", "your", "no"):
@@ -1762,13 +1779,13 @@ class QuizFramesSlotSlicingMixin:
                     if ctx.is_pure_uncountable_target or ctx.is_plural_noun:
                         det_for_amod = ("several" if ctx.has_uncountable_contrast_foil else "the") if ctx.is_plural_noun else ""
                     else:
-                        det_for_amod = "an" if amod_txt[0] in "aeiou" else "a"
+                        det_for_amod = "an" if amod_txt[0].lower() in "aeiou" else "a"
                 else:
                     det_for_amod = ctx.normalize_det(raw_d, det_tok_obj=det_tok)
             elif amod_txt.lower() in ("more", "less", "much", "enough", "greater", "further", "little", "fewer"):
                 det_for_amod = ""
             elif not ctx.is_pure_uncountable_target and not ctx.is_plural_noun:
-                det_for_amod = ("an" if amod_txt[0] in "aeiou" else "a") if (ctx.is_target_strictly_countable or ctx.has_uncountable_contrast_foil) else ""
+                det_for_amod = ("an" if amod_txt[0].lower() in "aeiou" else "a") if (ctx.is_target_strictly_countable or ctx.has_uncountable_contrast_foil) else ""
         prep_after = next(
             (c for c in ctx.t_tok.children if c.dep_ == "prep" and c.i == ctx.t_tok.i + 1 and c.text.lower() in ("of", "for", "in", "to", "on", "with", "over", "between", "from", "into", "against", "towards", "about", "behind", "throughout", "under", "like")),
             None,

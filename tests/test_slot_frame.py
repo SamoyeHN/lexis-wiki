@@ -687,14 +687,39 @@ def test_findings_systemic_fixes():
         assert earned == 20.0
         assert flags == []
 
-    # 3. Innermost classifying modifiers ('armed bank') preserved & locative 'in' + PROPN dropped
+    # 3. Contiguous pre-nominal modifier subtrees preserved & locative 'in' + PROPN dropped
     fr_raid = LinguisticEngine.derive_cloze_slot_frame_from_example(
         example_text="The police accused the woman of planning a huge armed bank raid in Scotland.",
         final_target="raid",
         base_word="raid",
         canonical_pos="noun",
     )
-    assert fr_raid == "... plan an armed bank ____"
+    assert fr_raid == "... plan a huge armed bank ____"
+
+    # 3b. Nested compound, hyphenated compound, and coordinated adjectives remain contiguous
+    fr_sys = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="They installed an advanced automated early warning system.",
+        final_target="system",
+        base_word="system",
+        canonical_pos="noun",
+    )
+    assert fr_sys == "... installed an advanced automated early warning ____"
+
+    fr_res = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="She conducts cutting-edge clinical cancer research.",
+        final_target="research",
+        base_word="research",
+        canonical_pos="noun",
+    )
+    assert fr_res == "... conduct cutting-edge clinical cancer ____"
+
+    fr_close = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="She had never had the physical or emotional closeness that she needed.",
+        final_target="closeness",
+        base_word="closeness",
+        canonical_pos="noun",
+    )
+    assert fr_close == "... had the physical or emotional ____"
 
     # 4. Rich main-entry noun NP fragment ('an armed raid on a shop in Glasgow') retained over LLA
     db_path = Path("librarian/data/pedlex.db")
