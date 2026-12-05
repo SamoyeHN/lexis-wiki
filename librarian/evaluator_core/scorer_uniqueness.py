@@ -34,7 +34,9 @@ def _score_uniqueness(
             # Composite identity for grammar: quote is primary, formula is secondary
             q_val = str(item.get("quote") or "").strip().lower()
             f_val = str(item.get("pattern_formula") or "").strip().lower()
-            if q_val:
+            if q_val and f_val:
+                headwords.append(f"{q_val}||{f_val}")
+            elif q_val:
                 headwords.append(q_val)
             elif f_val:
                 headwords.append(f_val)

@@ -664,3 +664,50 @@ def test_microtask_audit_verified_bugs():
     assert fr_comm is not None
     assert "will be" in fr_comm.lower()
 
+
+def test_findings_systemic_fixes():
+    import json
+    import sqlite3
+    from pathlib import Path
+    from librarian.linguistics import LinguisticEngine
+
+    # 1. [usually plural] usage tag must NOT suppress pluralization on singular headwords
+    assert LinguisticEngine.is_morphological_plural_noun("headlight") is False
+    assert LinguisticEngine.is_morphological_plural_noun("stocking") is False
+    assert LinguisticEngine.is_morphological_plural_noun("goody") is False
+    assert LinguisticEngine.is_morphological_plural_noun("headlights") is True
+    assert LinguisticEngine.is_morphological_plural_noun("children") is True
+
+    # 2. Grammar extraction composite uniqueness (quote + pattern_formula) passes _score_uniqueness
+    src_p = Path("wiki/NCE_Book_3_Lesson_06/sources/NCE_Book_3_Lesson_06.md")
+    if src_p.exists():
+        from librarian.evaluator_core.scorer_uniqueness import _score_uniqueness
+        g_items = LinguisticEngine.extract_deterministic_grammar(src_p.read_text(encoding="utf-8"))
+        earned, flags = _score_uniqueness(g_items, "grammar")
+        assert earned == 20.0
+        assert flags == []
+
+    # 3. Innermost classifying modifiers ('armed bank') preserved & locative 'in' + PROPN dropped
+    fr_raid = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        example_text="The police accused the woman of planning a huge armed bank raid in Scotland.",
+        final_target="raid",
+        base_word="raid",
+        canonical_pos="noun",
+    )
+    assert fr_raid == "... plan an armed bank ____"
+
+    # 4. Rich main-entry noun NP fragment ('an armed raid on a shop in Glasgow') retained over LLA
+    db_path = Path("librarian/data/pedlex.db")
+    if db_path.exists():
+        conn = sqlite3.connect(str(db_path))
+        row = conn.execute("SELECT data_json FROM ldoce WHERE word='raid'").fetchone()
+        conn.close()
+        if row:
+            d = json.loads(row[0])
+            s2 = d["senses"][2]
+            win_ex, _, win_tier = LinguisticEngine.select_optimal_five_source_example(
+                "raid", "raid", "noun", d, s2, 2
+            )
+            assert win_tier != "language_activator"
+            assert "armed raid" in (win_ex or "").lower()
+

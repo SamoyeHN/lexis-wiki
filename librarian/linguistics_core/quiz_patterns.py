@@ -1703,12 +1703,6 @@ class QuizPatternsMixin:
 
         scored_exs.sort(key=lambda x: x[0], reverse=True)
         win_score, win_ex, win_pat, win_tier = scored_exs[0]
-        # Quality floor: a complete finite clause always outranks a verbless fragment
-        # ('despite the lateness of the hour'), regardless of tier bonuses or anchor boosts.
-        if not _complete_map.get(win_ex):
-            complete_fb = next((item for item in scored_exs if _complete_map.get(item[1])), None)
-            if complete_fb is not None:
-                win_score, win_ex, win_pat, win_tier = complete_fb
         _CURATED_SENSE_TIERS = {
             "pattern_bundle_gramexa",
             "grammar_boxes",
@@ -1716,9 +1710,29 @@ class QuizPatternsMixin:
             "pattern_bundle_native",
             "pattern_bundle_sense_verb_colloc",
         }
+        def _is_rich_noun_np(ex_str: str, tier_str: str) -> bool:
+            return (
+                canonical_pos == "noun"
+                and tier_str in _CURATED_SENSE_TIERS
+                and len(ex_str.split()) >= 3
+                and bool(re.search(rf"\b{re.escape(ft_low)}\w*\s+(?:of|on|to|for|from|with|against|into)\b|\b[a-z]{{3,}}\s+{re.escape(ft_low)}\b", ex_str.lower()))
+            )
+
+        # Quality floor: a complete finite clause always outranks a verbless fragment,
+        # EXCEPT when `noun` already has a rich curated main-entry NP skeleton (e.g. 'an armed raid on a shop in Glasgow').
+        if not _complete_map.get(win_ex):
+            if _is_rich_noun_np(win_ex, win_tier):
+                complete_fb = next((item for item in scored_exs if _complete_map.get(item[1]) and item[3] in _CURATED_SENSE_TIERS and item[0] >= 0), None)
+            else:
+                complete_fb = next((item for item in scored_exs if _complete_map.get(item[1])), None)
+            if complete_fb is not None:
+                win_score, win_ex, win_pat, win_tier = complete_fb
         if win_tier in ("collocations_corpus", "language_activator"):
             curated_fb = next(
                 (item for item in scored_exs if item[3] in _CURATED_SENSE_TIERS and item[0] >= 0 and _complete_map.get(item[1])),
+                None,
+            ) or next(
+                (item for item in scored_exs if item[0] >= 0 and _is_rich_noun_np(item[1], item[3])),
                 None,
             )
             if curated_fb is not None:

@@ -241,7 +241,10 @@ class DistractorGuardsValencyMixin:
         if p.get("pure_uncountable"):
             return False
         if p.get("pure_plural"):
-            return True
+            # PedLex `[usually plural]` marks usage preference on singular headwords ('headlight', 'stocking', 'goody');
+            # only treat the surface string as already morphologically plural if it ends in 's' or equals its own plural.
+            if w_low.endswith("s") or cls.pluralize_noun(w_low).lower() == w_low:
+                return True
         wn = cls.get_wordnet()
         if wn:
             syns = wn.synsets(w_low, pos="n")

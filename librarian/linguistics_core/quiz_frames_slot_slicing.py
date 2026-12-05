@@ -1690,8 +1690,8 @@ class QuizFramesSlotSlicingMixin:
             "several", "some", "any", "all", "both", "each", "every",
             "other", "another", "such",
         }
-        amod_tok = next(
-            (
+        _amod_cands = sorted(
+            [
                 c for c in ctx.t_tok.children
                 if c.dep_ in ("amod", "compound")
                 and c.i < ctx.t_tok.i
@@ -1700,9 +1700,12 @@ class QuizFramesSlotSlicingMixin:
                 and c.text.lower() not in _QUANTIFIER_NON_AMOD
                 and not any(ctx.doc[k].is_punct for k in range(c.i + 1, ctx.t_tok.i))
                 and not ctx.is_forbidden(c.lemma_.lower())
-            ),
-            None,
+            ],
+            key=lambda c: c.i,
         )
+        # Keep the rightmost (innermost classifying) 1-2 modifiers closest to the head noun
+        _kept_amods = _amod_cands[-2:] if _amod_cands else []
+        amod_tok = _kept_amods[0] if _kept_amods else None
         if (
             amod_tok is None
             and ctx.t_tok.i > 0
@@ -1712,11 +1715,13 @@ class QuizFramesSlotSlicingMixin:
             and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i - 1].lemma_.lower())
         ):
             amod_tok = ctx.doc[ctx.t_tok.i - 1]
+            _kept_amods = [amod_tok]
         amod_txt = ""
         amod_first_i = amod_tok.i if amod_tok is not None else ctx.t_tok.i
-        if amod_tok is not None:
+        if _kept_amods:
             if (
-                amod_tok.i >= 2
+                len(_kept_amods) == 1
+                and amod_tok.i >= 2
                 and ctx.doc[amod_tok.i - 1].text in ("-", "–")
                 and (ctx.doc[amod_tok.i - 2].is_alpha or ctx.doc[amod_tok.i - 2].like_num)
                 and not ctx.is_forbidden(ctx.doc[amod_tok.i - 2].lemma_.lower())
@@ -1724,7 +1729,7 @@ class QuizFramesSlotSlicingMixin:
                 amod_txt = f"{ctx.doc[amod_tok.i - 2].text.lower()}-{amod_tok.text.lower()}"
                 amod_first_i = amod_tok.i - 2
             else:
-                amod_txt = amod_tok.text.lower()
+                amod_txt = " ".join(c.text.lower() for c in _kept_amods)
         if det_tok is None:
             prev_det_i = (amod_first_i - 1) if amod_tok is not None else (ctx.t_tok.i - 1)
             if prev_det_i >= 0 and ctx.doc[prev_det_i].text.lower() in ("a", "an", "the", "each", "every", "his", "her", "their", "its", "our", "my", "your", "no"):
@@ -1768,6 +1773,24 @@ class QuizFramesSlotSlicingMixin:
             (c for c in ctx.t_tok.children if c.dep_ == "prep" and c.i == ctx.t_tok.i + 1 and c.text.lower() in ("of", "for", "in", "to", "on", "with", "over", "between", "from", "into", "against", "towards", "about", "behind", "throughout", "under", "like")),
             None,
         )
+
+        def _prep_after_tail(p_tok) -> str:
+            if p_tok is None:
+                return ""
+            pobj_txt = ctx.pobj_phrase(p_tok)
+            if (
+                not pobj_txt
+                and p_tok.text.lower() in ("in", "at")
+                and any(
+                    c.dep_ == "pobj"
+                    and (c.pos_ == "PROPN" or c.ent_type_ in ("GPE", "PERSON", "ORG", "NORP", "LOC"))
+                    for c in p_tok.children
+                )
+            ):
+                return ""
+            return f" {p_tok.text.lower()}{pobj_txt}"
+
+        prep_tail = _prep_after_tail(prep_after)
         if prep_after is None and ctx.t_tok.i + 1 < len(ctx.doc) and ctx.doc[ctx.t_tok.i + 1].pos_ == "ADP" and ctx.doc[ctx.t_tok.i + 1].text.lower() in ("of", "for", "in", "to", "on", "with", "over", "between", "from", "into", "against", "towards", "about", "behind", "throughout", "under", "like"):
             prep_after = ctx.doc[ctx.t_tok.i + 1]
 
@@ -1863,8 +1886,8 @@ class QuizFramesSlotSlicingMixin:
                     np_mid = f"{np_mid_str} " if np_mid_str else ""
                 else:
                     np_mid = f"{det_str} " if det_str else ""
-                if prep_after is not None:
-                    return f"... {v_phrase} {np_mid}____ {prep_after.text.lower()}{ctx.pobj_phrase(prep_after)}"
+                if prep_tail:
+                    return f"... {v_phrase} {np_mid}____{prep_tail}"
                 return f"... {v_phrase} {np_mid}____"
 
         # 4a2. Predicate nominal / copular complement (`is a ____`, `was a ____`, `became a ____`)
@@ -1890,8 +1913,8 @@ class QuizFramesSlotSlicingMixin:
                         s_det = next((c.text.lower() for c in subj_tok.children if c.dep_ in ("det", "poss") and c.i < subj_tok.i), "")
                         s_str = f"{s_det} {ctx.tok_surface(subj_tok)} ".strip() + " "
             d_str = f"{det_str} " if det_str else ""
-            if prep_after is not None:
-                return f"... {s_str}{cop_txt} {d_str}____ {prep_after.text.lower()}{ctx.pobj_phrase(prep_after)}"
+            if prep_tail:
+                return f"... {s_str}{cop_txt} {d_str}____{prep_tail}"
             return f"... {s_str}{cop_txt} {d_str}____".strip()
 
         # 4b. Pre-nominal adjective modifier + noun (+ optional prep) (`a personal ____ for`, `an economic ____`)
@@ -1899,11 +1922,11 @@ class QuizFramesSlotSlicingMixin:
             np_mid = f"{det_for_amod} {amod_txt}".strip()
             if left_prep_tok is not None:
                 _lp = left_prep_tok.text.lower()
-                if prep_after is not None:
-                    return f"... {_lp} {np_mid} ____ {prep_after.text.lower()}{ctx.pobj_phrase(prep_after)}"
+                if prep_tail:
+                    return f"... {_lp} {np_mid} ____{prep_tail}"
                 return f"... {_lp} {np_mid} ____"
-            if prep_after is not None:
-                return f"... {np_mid} ____ {prep_after.text.lower()}{ctx.pobj_phrase(prep_after)}"
+            if prep_tail:
+                return f"... {np_mid} ____{prep_tail}"
             # If target noun is direct object of a verb, preserve governing verb (e.g. 'replaces plastic ____', 'boost retail ____')
             if ctx.t_tok.dep_ in ("dobj", "obj") and ctx.t_tok.head and ctx.t_tok.head.pos_ == "VERB" and ctx.t_tok.head.i < ctx.t_tok.i:
                 v_head = ctx.t_tok.head
@@ -1933,7 +1956,7 @@ class QuizFramesSlotSlicingMixin:
             return f"... {det_prefix}____ {head_tail}".strip()
 
         # 4c. Noun + bound preposition (`well in advance of the meeting`, `in advance of`, `the ____ of the copyright laws`, `a ____ of doctors`)
-        if prep_after is not None:
+        if prep_tail:
             p_left = ctx.t_tok.head if (ctx.t_tok.dep_ == "pobj" and ctx.t_tok.head and ctx.t_tok.head.pos_ in ("ADP", "SCONJ") and ctx.t_tok.head.i < ctx.t_tok.i) else None
             if p_left is not None and not ctx.is_forbidden(p_left.lemma_.lower()):
                 adv_left = next((c.text.lower() for c in p_left.children if c.dep_ == "advmod" and c.i < p_left.i), "")
@@ -1947,9 +1970,9 @@ class QuizFramesSlotSlicingMixin:
                 if p_gov is not None and p_left.i - p_gov.i <= 3:
                     gov_txt = p_gov.text.lower()
                     p_str = f"{gov_txt} {p_str}"
-                return f"... {p_str} ____ {prep_after.text.lower()}{ctx.pobj_phrase(prep_after)}"
+                return f"... {p_str} ____{prep_tail}"
             d_pref = det_str or (default_noun_det if not ctx.is_pure_uncountable_target else "")
-            return f"... {d_pref + ' ' if d_pref else ''}____ {prep_after.text.lower()}{ctx.pobj_phrase(prep_after)}"
+            return f"... {d_pref + ' ' if d_pref else ''}____{prep_tail}"
 
         # 4d. Subject of a lexical verb (`the ____ unfolds`, `____ will soon be paying higher airfares`)
         if ctx.t_tok.dep_ in ("nsubj", "nsubjpass") and ctx.t_tok.head and ctx.t_tok.head.pos_ in ("VERB", "AUX") and ctx.t_tok.head.i > ctx.t_tok.i:

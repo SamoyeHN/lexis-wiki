@@ -868,6 +868,11 @@ class ExtractionVocabCandidatesMixin:
                 headword_tokens_p = set(re.findall(r"\b[a-z]+\b", target_w_clean_p))
 
                 _pv_slot_stop_p = {"something", "somebody", "someone", "sth", "sb", "<->", "\u2194", "oneself", "one's", "etc"}
+                _raw_pv_parts = [
+                    w for w in re.sub(r"[\(\)\[\]]", " ", (word or "")).lower().split()
+                    if w not in _pv_slot_stop_p
+                ]
+                target_pv_particles = _raw_pv_parts[1:] if len(_raw_pv_parts) >= 2 else []
                 pv_sense_map_p: Dict[int, List[str]] = {}
                 for pv in entry.get("phrasal_verbs") or []:
                     phr = re.sub(r"[\(\)\[\]]", " ", pv.get("phrase", ""))
@@ -942,8 +947,18 @@ class ExtractionVocabCandidatesMixin:
                     s_sp_c = (s_c.get("signpost") or "").lower()
                     s_defn_c = (s_c.get("definition") or "").lower()
 
-                    # 1. Missing mandatory phrasal verb particle
-                    if s_idx_c in pv_sense_map_p:
+                    # 1. Missing mandatory phrasal verb particle (or prefix-shorter phrasal verb pollution, e.g. 'get away' for 'get away with')
+                    if target_pv_particles:
+                        if s_idx_c in pv_sense_map_p:
+                            req_ps = pv_sense_map_p[s_idx_c]
+                            if not all(
+                                any(cls.form_matches(tp, alt) for rp in req_ps for alt in rp.split("/") if alt)
+                                for tp in target_pv_particles
+                            ):
+                                return True
+                        else:
+                            return True
+                    elif s_idx_c in pv_sense_map_p:
                         req_ps = pv_sense_map_p[s_idx_c]
                         if not all(
                             any(cls.form_matches(tok_q, alt) for tok_q in q_seq_prune for alt in rp.split("/") if alt)
