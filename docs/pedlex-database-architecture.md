@@ -636,7 +636,8 @@ Populated from *The BBI Combinatory Dictionary of English* (3rd Edition, 2010) v
 | `word` | `TEXT` | Lowercased normalized headword (primary key with `pos`). |
 | `pos` | `TEXT` | Canonical POS (`verb`, `noun`, `adjective`, `adverb`). |
 | `verb_codes` | `TEXT` | JSON list of BBI verb pattern codes (`A`–`S`, `d`, `L_subj`). |
-| `prep_patterns` | `TEXT` | JSON list of governed prepositions following `~`. |
+| `prep_patterns` | `TEXT` | JSON list of governed prepositions following `~` (intransitive `V + prep` for verbs, post-head prepositions for nouns/adjectives). |
+| `tr_prep_patterns` | `TEXT` | JSON list of transitive `V + O + prep` governed prepositions for verbs (e.g. `["on", "to"]` for `accompany`). |
 | `comp_patterns` | `TEXT` | JSON list of complementation/restriction tags (`to_inf`, `that_clause`, `that_subj`, `cannot_stand_alone`, `doing`, `intr`, `tr`, `refl`, `obj_req`). |
 | `verb_collocs` | `TEXT` | JSON list of `V + N` verb collocates for noun entries (e.g. `["carry out", "conduct", "make"]` for `raid`). |
 | `adj_collocs` | `TEXT` | JSON list of `ADJ + N` modifier collocates for noun entries. |

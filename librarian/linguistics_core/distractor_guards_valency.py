@@ -64,7 +64,7 @@ class DistractorGuardsValencyMixin:
         if cls._ldoce_conn and cls._ldoce_table_exists("pedlex_bbi_valency"):
             try:
                 row = cls._ldoce_conn.execute(
-                    "SELECT verb_codes, prep_patterns, comp_patterns, verb_collocs, adj_collocs "
+                    "SELECT verb_codes, prep_patterns, tr_prep_patterns, comp_patterns, verb_collocs, adj_collocs "
                     "FROM pedlex_bbi_valency WHERE word = ? AND pos = ? LIMIT 1",
                     (w_clean, p_norm),
                 ).fetchone()
@@ -74,9 +74,10 @@ class DistractorGuardsValencyMixin:
                         "pos": p_norm,
                         "verb_codes": json.loads(row[0] or "[]"),
                         "prep_patterns": json.loads(row[1] or "[]"),
-                        "comp_patterns": json.loads(row[2] or "[]"),
-                        "verb_collocs": json.loads(row[3] or "[]"),
-                        "adj_collocs": json.loads(row[4] or "[]"),
+                        "tr_prep_patterns": json.loads(row[2] or "[]"),
+                        "comp_patterns": json.loads(row[3] or "[]"),
+                        "verb_collocs": json.loads(row[4] or "[]"),
+                        "adj_collocs": json.loads(row[5] or "[]"),
                     }
             except Exception:
                 res = None
@@ -1325,6 +1326,9 @@ def _cached_is_ditransitive_prep_verb(cls: Any, v_low: str, p_low: str, pedlex_o
                     )
                     if obj_pat.search(p_str):
                         return True
+        bbi_v = cls.get_bbi_valency(v_low, "verb")
+        if bbi_v and p_low in bbi_v.get("tr_prep_patterns", []):
+            return True
         return False
     return (
         p_low in cls.get_verb_prep_patterns(v_low)

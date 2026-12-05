@@ -97,3 +97,31 @@ def test_bbi_valency_gate_integration():
         assert rec is not None
         assert not any(x.startswith(("in ", "on ", "at ", "under")) for x in rec["adj_collocs"])
         assert not any("smb" in x or "smt" in x for x in rec["verb_collocs"])
+
+    # 6. Refined BBI tr/intr verb prep split, noun verb-colloc prep isolation, and adj simile/to-inf isolation
+    acc = LinguisticEngine.get_bbi_valency("accompany", "verb")
+    assert acc is not None
+    assert "to" in acc["tr_prep_patterns"]
+    assert "to" not in acc["prep_patterns"]
+    assert "intr" not in acc["comp_patterns"]
+    cl_acc, rs_acc = LinguisticEngine.evaluate_syntactic_slot_clash(
+        "attend", "accompany", anchor="to", anchor_type="prep", pos="verb"
+    )
+    assert cl_acc is True
+    assert rs_acc == "unattested_prepositional_government_clash"
+
+    ins = LinguisticEngine.get_bbi_valency("insist", "verb")
+    assert ins is not None
+    assert "intr" in ins["comp_patterns"]
+    assert "tr" not in ins["comp_patterns"]
+
+    cruelty = LinguisticEngine.get_bbi_valency("cruelty", "noun")
+    assert cruelty is not None
+    assert "on" not in cruelty["prep_patterns"]
+    assert "to" in cruelty["prep_patterns"]
+
+    hard = LinguisticEngine.get_bbi_valency("hard", "adjective")
+    assert hard is not None
+    assert "as" not in hard["prep_patterns"]
+    assert "on" in hard["prep_patterns"]
+    assert "for" in hard["prep_patterns"]
