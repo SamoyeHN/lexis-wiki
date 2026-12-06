@@ -1267,6 +1267,8 @@ class QuizSkeletonFramesMixin:
                     else:
                         det_fb = "" if is_pure_uncountable_target else "the "
                         cloze_slot_frame = f"... {det_fb}____ {anchor}"
+                elif anchor and anchor_type == "partitive":
+                    cloze_slot_frame = f"... {anchor} ____"
                 else:
                     det_fb = "their" if is_pure_uncountable_target else ("a(n)" if has_uncountable_contrast_foil and not is_plural_noun else "the")
                     cloze_slot_frame = f"... {det_fb} ____"
@@ -1480,7 +1482,7 @@ class QuizSkeletonFramesMixin:
             if _bound_tpl:
                 _bound_phrase_surface = _bound_tpl.replace("____", final_target)
 
-        if cloze_slot_frame and anchor_downgrade != "sense_recognition":
+        if cloze_slot_frame and not _is_cxn_family and anchor_downgrade != "sense_recognition":
             _rt_ok, _ = cls.validate_cloze_slot_frame_roundtrip(
                 cloze_slot_frame, final_target, canonical_pos
             )

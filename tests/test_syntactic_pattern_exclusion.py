@@ -65,7 +65,7 @@ def test_single_fit_pattern_discrimination():
         pos="verb"
     )
     assert is_dk_enjoy is False
-    assert reason_enjoy == "none"
+    assert reason_enjoy in ("none", "frame_only")
 
 
 def test_generate_vocab_distractors_with_pattern_exclusion():

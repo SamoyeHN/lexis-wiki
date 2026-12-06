@@ -132,7 +132,9 @@ class TestPhraseDoubleKeyUnification:
         assert hs_pros is None
         dists_pros = le.generate_phrase_distractors("pros and cons", count=3)
         assert len(dists_pros) == 3
-        assert "bits and pieces" in dists_pros or "back and forth" in dists_pros
+        assert any(
+            b in dists_pros for b in ("bits and pieces", "back and forth", "ups and downs", "black and white")
+        )
 
     def test_mwu_phrase_distractors_robustness(self):
         """

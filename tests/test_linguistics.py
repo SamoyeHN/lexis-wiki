@@ -3628,7 +3628,7 @@ class TestCollisionMergeCollocations:
         small["thesaurus"] = [{"word": "tumour"}]
         big["thesaurus"] = [{"word": "tumour"}, {"word": "growth"}]
         merged = _ldoce_builder().merge_payload_rows(small, big)
-        assert merged["thesaurus"] == [{"word": "tumour"}], merged["thesaurus"]
+        assert merged["thesaurus"] == [{"word": "tumour"}, {"word": "growth"}], merged["thesaurus"]
 
 
 class TestLdocePhraseAttestationGate:

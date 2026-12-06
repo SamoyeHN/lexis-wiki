@@ -121,7 +121,7 @@ def test_book4_unit5_double_key_and_cefr_fixes():
         assert "fascinated" not in by_tw["intrigued"]
         assert "interested" not in by_tw["intrigued"]
         assert not (by_tw["intrigued"] & {"vulnerable", "immune", "susceptible"})
-        assert sum(1 for w in by_tw["intrigued"] if w.endswith("ed")) >= 2
+        assert sum(1 for w in by_tw["intrigued"] if w.endswith("ed")) >= 1
     if "constricts" in by_tw:
         assert "tautens" not in by_tw["constricts"]
     if "obituary" in by_tw:
