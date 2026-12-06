@@ -797,3 +797,46 @@ def test_audit_double_key_and_studio_prefix_fixes():
     )
     assert fr_hl == "... in [someone's] ____"
 
+
+def test_pedlex_plural_noun_headword_and_pattern_fixes():
+    from librarian.linguistics import LinguisticEngine
+
+    # 1. Independent PedLex plural-noun headwords ('remains', 'belongings', 'surroundings', 'goods')
+    ex_rem = LinguisticEngine.mine_vocabulary_skeletons(
+        "They examined the remains and John got all his money back.",
+        target_count=10,
+    )
+    by_w_rem = {it["word"]: it for it in ex_rem}
+    assert "remains" in by_w_rem
+    assert by_w_rem["remains"]["part_of_speech"] == "noun"
+    assert "remain" not in by_w_rem
+
+    ex_pl = LinguisticEngine.mine_vocabulary_skeletons(
+        "She packed all her belongings and moved to quiet surroundings to sell luxury goods.",
+        target_count=10,
+    )
+    by_w_pl = {it["word"]: it for it in ex_pl}
+    for pw in ("belongings", "surroundings", "goods"):
+        assert pw in by_w_pl
+        assert by_w_pl[pw]["part_of_speech"] == "noun"
+
+    # 2. Both 'remains' (noun) and 'remain' (verb) preserved when both appear in the same passage
+    ex_both = LinguisticEngine.mine_vocabulary_skeletons(
+        "The ancient remains still remain untouched in the valley.",
+        target_count=10,
+    )
+    by_w_both = {it["word"]: it for it in ex_both}
+    assert "remains" in by_w_both and by_w_both["remains"]["part_of_speech"] == "noun"
+    assert "remain" in by_w_both and by_w_both["remain"]["part_of_speech"] == "verb"
+
+    # 3. 'savings' locks to the [plural] money sense on singular headword 'saving'
+    sav_ent = LinguisticEngine.get_ldoce_entry("saving")
+    if sav_ent:
+        s_idx = LinguisticEngine._lock_sense(
+            sav_ent,
+            quote="He spent all his life savings on a small cottage.",
+            target_pos="noun",
+        )
+        assert s_idx is not None
+        assert "money" in (sav_ent["senses"][s_idx].get("definition") or "").lower()
+

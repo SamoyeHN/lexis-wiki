@@ -797,6 +797,8 @@ class SyllabusAndMarkdownMixin:
                     if fval:
                         if category == "grammar" and fname == "pattern_formula":
                             fval = self.normalize_grammar_formula(str(fval))
+                        elif fname.lower() == "pattern" and " — " in str(fval):
+                            fval = str(fval).split(" — ", 1)[0].strip()
                         elif fname.lower() in ("quote", "quoted_sentence"):
                             fval_str = str(fval).strip()
                             # Deterministically snap to authentic sentence in sentence pool if available

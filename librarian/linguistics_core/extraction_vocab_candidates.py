@@ -216,6 +216,23 @@ class ExtractionVocabCandidatesMixin:
                     surf_entry = cls.get_ldoce_entry(surf_low)
                     if surf_entry and surf_entry.get("kind") != "derived" and any("adj" in str(s.get("pos") or surf_entry.get("pos") or "").lower() for s in (surf_entry.get("senses") or [])):
                         lemma = surf_low
+                if (
+                    token.pos_ == "NOUN"
+                    and surf_low != lemma
+                    and surf_low.endswith("s")
+                    and not surf_low.endswith(("ss", "us", "is", "as"))
+                    and surf_low.isalpha()
+                ):
+                    surf_entry = cls.get_ldoce_entry(surf_low)
+                    if (
+                        surf_entry
+                        and surf_entry.get("kind") != "derived"
+                        and any(
+                            "noun" in str(p).lower()
+                            for p in (surf_entry.get("all_poses") or [surf_entry.get("pos") or ""])
+                        )
+                    ):
+                        lemma = surf_low
                 if len(lemma) < 3 or not lemma.isalpha() or lemma in WH_AND_PRONOUN_STOPS:
                     continue
                 if token.text and token.text[0].islower():
@@ -518,7 +535,17 @@ class ExtractionVocabCandidatesMixin:
 
         selected: List[Dict[str, Any]] = []
         selected_words: Set[str] = set()
+        selected_word_pos: Dict[str, str] = {}
         sid_counts: Dict[str, int] = {}
+
+        def _is_distinct_plural_noun_headword_pair(w1: str, p1: str, w2: str, p2: str) -> bool:
+            if not p1 or not p2 or p1 == p2:
+                return False
+            if not ((w1.endswith("s") and w1[:-1] == w2) or (w2.endswith("s") and w2[:-1] == w1)):
+                return False
+            e1 = cls.get_ldoce_entry(w1)
+            e2 = cls.get_ldoce_entry(w2)
+            return bool(e1 and e2 and e1.get("kind") != "derived" and e2.get("kind") != "derived")
 
         def _get_sid_index(sid_str: str) -> int:
             m = re.search(r'\d+', sid_str)
@@ -536,7 +563,12 @@ class ExtractionVocabCandidatesMixin:
 
             for item in candidates:
                 w = item["word"]
-                if w in selected_words or any(cls.are_same_word_family(w, sw) for sw in selected_words):
+                w_pos = str(item.get("part_of_speech") or "").lower()
+                if w in selected_words or any(
+                    cls.are_same_word_family(w, sw)
+                    and not _is_distinct_plural_noun_headword_pair(w, w_pos, sw, selected_word_pos.get(sw, ""))
+                    for sw in selected_words
+                ):
                     continue
                 occs = item.get("occurrences") or [(item["sid"], item["quote"], item["part_of_speech"])]
 
@@ -579,6 +611,7 @@ class ExtractionVocabCandidatesMixin:
                 **({"is_connective": True} if best_cand.get("is_connective") else {}),
             })
             selected_words.add(best_cand["word"])
+            selected_word_pos[best_cand["word"]] = str(chosen_pos or "").lower()
             sid_counts[chosen_sid] = sid_counts.get(chosen_sid, 0) + 1
 
         return selected[:target_count]
