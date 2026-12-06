@@ -294,4 +294,28 @@ def test_nce_textbook_five_grammar_upgrades(nlp, engine):
         assert matched is should_match, f"{pid} expected {should_match} on: {sent}"
 
 
+def test_causative_bare_infinitive_bbi_i_code(nlp, engine):
+    """BBI I-code perception/causative verbs should match bare infinitives and reject finite that-clauses."""
+    from librarian.linguistics import LinguisticEngine
+    if LinguisticEngine._is_ldoce_disabled():
+        pytest.skip("PedLex BBI valency disabled")
+    tp = [
+        ("One winter we watched the river creep up the lower meadows.", "watch"),
+        ("She heard the door slam behind her.", "hear"),
+        ("We saw the train leave the station.", "see"),
+    ]
+    for sent, expected_v in tp:
+        matches = [m for m in engine.match_sentence(nlp(sent)) if m["pattern_id"] == "causative_bare_infinitive"]
+        assert matches, f"Missed BBI I-code bare infinitive: {sent}"
+        assert expected_v in matches[0]["formula"]
+
+    tn = [
+        "She knew that it must be the baker.",
+        "He saw that the train would leave soon.",
+    ]
+    for sent in tn:
+        matches = [m for m in engine.match_sentence(nlp(sent)) if m["pattern_id"] == "causative_bare_infinitive"]
+        assert not matches, f"False positive on finite clause: {sent}"
+
+
 

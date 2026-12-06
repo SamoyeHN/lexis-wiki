@@ -462,7 +462,23 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
                     "DEP": {"IN": ["ccomp", "xcomp"]},
                     "TAG": "VB"
                 }},
-            ]
+            ],
+            [
+                {"RIGHT_ID": "causative_verb", "RIGHT_ATTRS": {"POS": "VERB"}},
+                {"LEFT_ID": "causative_verb", "REL_OP": ">", "RIGHT_ID": "inf_comp", "RIGHT_ATTRS": {
+                    "DEP": {"IN": ["ccomp", "xcomp"]},
+                    "TAG": "VB"
+                }},
+                {"LEFT_ID": "inf_comp", "REL_OP": ">", "RIGHT_ID": "obj_subj", "RIGHT_ATTRS": {"DEP": "nsubj"}},
+            ],
+            [
+                {"RIGHT_ID": "causative_verb", "RIGHT_ATTRS": {"POS": "VERB"}},
+                {"LEFT_ID": "causative_verb", "REL_OP": ">", "RIGHT_ID": "dobj", "RIGHT_ATTRS": {"DEP": "dobj"}},
+                {"LEFT_ID": "causative_verb", "REL_OP": ">", "RIGHT_ID": "inf_comp", "RIGHT_ATTRS": {
+                    "DEP": {"IN": ["ccomp", "xcomp"]},
+                    "TAG": "VB"
+                }},
+            ],
         ]
     },
     {
@@ -1306,11 +1322,22 @@ class GrammarPatternEngine:
                 caus_v = next((t for t in tokens_c if t.lemma_.lower() == "let"), None)
                 if caus_v and any(t.lower_ in ("us", "'s") for t in tokens_c if t != caus_v):
                     continue
-                caus_tok = next((t for t in tokens_c if t.lemma_.lower() in ("make", "let", "have")), None)
-                inf_tok = next((t for t in tokens_c if t != caus_tok and t.dep_ in ("ccomp", "xcomp") and t.tag_ == "VB"), None)
+                inf_tok = next((t for t in tokens_c if t.dep_ in ("ccomp", "xcomp") and t.tag_ == "VB"), None)
+                caus_tok = next((t for t in tokens_c if t != inf_tok and t.pos_ in ("VERB", "AUX")), None)
                 if not caus_tok or not inf_tok or inf_tok.i <= caus_tok.i:
                     continue
-                if any(c.lower_ == "to" and c.dep_ in ("aux", "mark") for c in inf_tok.children) or any(
+                c_lem = caus_tok.lemma_.lower()
+                if c_lem not in ("make", "let", "have"):
+                    if c_lem == "know":
+                        continue
+                    try:
+                        from .linguistics import LinguisticEngine
+                        bbi = LinguisticEngine.get_bbi_valency(c_lem, "verb")
+                        if not (bbi and "I" in (bbi.get("verb_codes") or [])):
+                            continue
+                    except Exception:
+                        continue
+                if any(c.dep_ in ("aux", "auxpass", "mark") for c in inf_tok.children) or any(
                     t.lower_ == "to" for t in doc[caus_tok.i + 1 : inf_tok.i]
                 ):
                     continue
@@ -1532,7 +1559,7 @@ class GrammarPatternEngine:
                 comp_slot = "[Noun/NP]" if comp and comp.pos_ in ("NOUN", "PROPN") else "[Adj]"
                 return f"[Subject] + {v_lemma} + [Object] + {comp_slot}"
             elif pattern_id == "causative_bare_infinitive":
-                caus = next((t for t in tokens if t.lemma_.lower() in ("make", "let", "have")), None)
+                caus = next((t for t in tokens if t.pos_ in ("VERB", "AUX") and t.dep_ not in ("ccomp", "xcomp")), None)
                 v_lemma = caus.lemma_.lower() if caus else "make"
                 return f"[Subject] + {v_lemma} + [Object] + [Bare Infinitive]"
             elif pattern_id == "non_restrictive_relative_clause":
