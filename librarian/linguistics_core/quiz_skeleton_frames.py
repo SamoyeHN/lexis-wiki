@@ -973,8 +973,31 @@ class QuizSkeletonFramesMixin:
                 nlp=nlp,
             )
             if pattern_projected_frame:
-                cloze_slot_frame = pattern_projected_frame
-                used_pattern_first = True
+                _vbn_has_copula_in_ex = bool(
+                    canonical_pos == "verb"
+                    and verb_form_tag == "VBN"
+                    and re.match(r"^\.\.\.\s*_{2,}\b", pattern_projected_frame.strip())
+                    and ldoce_pattern_example
+                    and re.search(
+                        rf"\b(?:is|are|was|were|be|been|feel|feels|felt|seem|seems|seemed|remain|remains|remained|get|gets|got)\s+{re.escape(final_target)}\b",
+                        ldoce_pattern_example,
+                        re.IGNORECASE,
+                    )
+                )
+                _vbg_has_governor_in_ex = bool(
+                    canonical_pos == "verb"
+                    and verb_form_tag == "VBG"
+                    and re.match(r"^\.\.\.\s*_{2,}\b", pattern_projected_frame.strip())
+                    and ldoce_pattern_example
+                    and re.search(
+                        rf"\b(?:keep|keeps|kept|stop|stops|stopped|avoid|avoids|avoided|enjoy|enjoys|enjoyed|finish|finishes|finished|continue|continues|continued|is|are|was|were|be|been|by|without|after|before|in|on|of|for|from|at|about)\s+{re.escape(final_target)}\b",
+                        ldoce_pattern_example,
+                        re.IGNORECASE,
+                    )
+                )
+                if not _vbn_has_copula_in_ex and not _vbg_has_governor_in_ex:
+                    cloze_slot_frame = pattern_projected_frame
+                    used_pattern_first = True
             elif _is_cxn_family or ("..." not in best_pattern and "…" not in best_pattern):
                 # Fallback for prepositional patterns where target headword is omitted (e.g. 'on behalf of')
                 p_clean = re.sub(r"\([^)]*\)", "", best_pattern).strip()
@@ -1369,7 +1392,7 @@ class QuizSkeletonFramesMixin:
         _frame_has_vbn_aux = bool(
             cloze_slot_frame
             and re.search(
-                r"\b(?:is|are|was|were|been|has|have|had|be|get|got|getting)\s+(?:[a-z]+\s+)?_{2,}",
+                r"\b(?:is|are|was|were|was/were|is/are|been|has|have|had|be|get|got|getting|feel|feels|felt|seem|seems|seemed|remain|remains|remained)\s+(?:[a-z]+\s+)?_{2,}",
                 cloze_slot_frame.lower(),
             )
         )
@@ -1398,7 +1421,7 @@ class QuizSkeletonFramesMixin:
         )
         non_base_verb_slot_hint = ""
         if canonical_pos in ("verb", "phrase") and not is_base_verb_slot and not is_be_led_phrase:
-            if verb_form_tag == "VBN":
+            if verb_form_tag == "VBN" and not _frame_has_vbn_aux:
                 non_base_verb_slot_hint = (
                     f" (Past participle verb slot required for '{final_target}': place 'has/have/had' or "
                     "passive 'is/are/was/were' immediately before '____')."
@@ -1462,7 +1485,10 @@ class QuizSkeletonFramesMixin:
                 cloze_slot_frame, final_target, canonical_pos
             )
             if not _rt_ok:
-                anchor_downgrade = "sense_recognition"
+                if canonical_pos in ("adv", "function_word") and anchor_type == "discourse":
+                    cloze_slot_frame = "____, ..."
+                else:
+                    anchor_downgrade = "sense_recognition"
 
         if anchor_downgrade == "sense_recognition":
             cloze_slot_frame = None

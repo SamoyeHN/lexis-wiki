@@ -245,7 +245,10 @@ class QuizFramesSlotSlicingMixin:
         if re.search(r"\(\s*=[^)]*\)", f_clean):
             reasons.append("editorial gloss parenthesis")
         f_no_brackets = re.sub(r"\[[^\]]*\]", " ", f_inner)
-        if re.search(r"[a-z]+/[a-z]+", f_no_brackets, re.IGNORECASE):
+        f_no_aux_slash = re.sub(
+            r"\b(?:is/are|was/were|has/have|do/does)\b", " ", f_no_brackets, flags=re.IGNORECASE
+        )
+        if re.search(r"[a-z]+/[a-z]+", f_no_aux_slash, re.IGNORECASE):
             reasons.append("unresolved slash enumeration")
         if re.match(r"^(?:\.\.\.\s*)?be\s+", f_low):
             reasons.append("bare uninflected 'be' copula")
@@ -286,7 +289,7 @@ class QuizFramesSlotSlicingMixin:
             if pos == "verb" and re.match(r"^(?:\.\.\.\s*)?to\s+_{2,}(?:\s*\.\.\.)?$", f_low):
                 reasons.append("bare 'to ____' verb frame (no lexical anchor)")
             ctx_words = re.findall(r"[a-z]+", re.sub(r"_{2,}", " ", f_low))
-            if not ctx_words and not (pos == "adv" and f_low == "____, ..."):
+            if not ctx_words and not (pos in ("adv", "function_word") and f_low == "____, ..."):
                 reasons.append("bare blank with no context words")
             elif ctx_words and all(
                 w in {
@@ -1593,6 +1596,8 @@ class QuizFramesSlotSlicingMixin:
                         _aux_norm = re.sub(r"\b(?:is|are)\b", "is/are", _aux_norm)
                         _aux_norm = re.sub(r"\b(?:has|have)\b", "has/have", _aux_norm)
                         return f"... {ctx.patient_ontology_slot} {_aux_norm}____{post_adv}".replace("  ", " ")
+                    if ctx.patient_ontology_slot and subj_c.text.lower() in ("it", "they", "this", "that"):
+                        return f"... {ctx.patient_ontology_slot} {_aux_exp}____{post_adv}".replace("  ", " ")
                     _pron_val = cls._extract_verb_gramexa_valency(ctx.locked_sense, ctx.bw_low)
                     if not _aux_exp:
                         for _bp in _pron_val["bound_preps"]:

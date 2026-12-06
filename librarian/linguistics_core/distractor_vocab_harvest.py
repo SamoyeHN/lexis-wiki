@@ -265,10 +265,20 @@ class DistractorVocabHarvestMixin:
                     r in it_reg for r in ("informal", "slang", "taboo", "old-fashioned", "old use", "biblical")
                 ):
                     continue
+                raw_cand_head = str(it.get("word", "")).strip().lower().split("/")[0].split()[0] if it.get("word") else ""
+                has_clash = False
+                if raw_cand_head:
+                    has_clash, _ = cls.evaluate_syntactic_slot_clash(
+                        clean_target, raw_cand_head,
+                        anchor=context_anchor, anchor_type=anchor_type, pos=pos, quote=quote
+                    )
+
                 # POS-frame guard on Language Activator clusters:
                 # Reject verb concept clusters ('to put something somewhere') when target is a noun/adjective,
                 # and reject noun concept clusters ('a layer of...') when target is a verb.
-                if wn_pos != "v" and (it_concept.startswith("to ") or it_dist.startswith("to ")):
+                # Allow zero-derived noun peers whose distinction begins with 'to ' when they have a verified slot clash
+                # (e.g. 'quick glance' vs 'gaze'/'stare'/'glare').
+                if wn_pos != "v" and (it_concept.startswith("to ") or (it_dist.startswith("to ") and not has_clash)):
                     continue
                 if wn_pos == "v" and it_concept and not it_concept.startswith("to ") and it_dist.startswith(("a ", "an ", "the ")):
                     continue
@@ -278,16 +288,8 @@ class DistractorVocabHarvestMixin:
                 t_text = (it.get("word", "") + " " + it_dist + " " + it_concept).lower()
                 t_toks = {w for w in re.findall(r"\b[a-zA-Z]{3,}\b", t_text) if w not in _thes_stopwords}
                 overlap_score = len(t_toks & d_words) * 3 + len(t_toks & q_words)
-
-                raw_cand_head = str(it.get("word", "")).strip().lower().split("/")[0].split()[0] if it.get("word") else ""
-                has_clash = False
-                if raw_cand_head:
-                    has_clash, _ = cls.evaluate_syntactic_slot_clash(
-                        clean_target, raw_cand_head,
-                        anchor=context_anchor, anchor_type=anchor_type, pos=pos, quote=quote
-                    )
-                    if has_clash:
-                        overlap_score += 15
+                if has_clash:
+                    overlap_score += 15
 
                 # If definition/quote provided, filter out Activator/Thesaurus clusters with zero content-word overlap against the target sense
                 # UNLESS the candidate has a verified syntactic slot clash or is a comparison peer

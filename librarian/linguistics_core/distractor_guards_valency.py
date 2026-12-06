@@ -332,11 +332,12 @@ class DistractorGuardsValencyMixin:
             for pat in all_pats:
                 if isinstance(pat, str) and post_re.search(pat):
                     return True
-        # 4. BBI 3rd Ed. (`pedlex_bbi_valency`)
-        bbi = cls.get_bbi_valency(w, pos or "noun")
-        if bbi and p in bbi["prep_patterns"]:
-            if bbi["pos"] != "verb" or ("D" in bbi["verb_codes"] or "d" in bbi["verb_codes"]):
-                return True
+        # 4. BBI 3rd Ed. (`pedlex_bbi_valency`) — verbs & adjectives only (noun prep_patterns include pre-nominal 'in a crisis')
+        if (pos or "").strip().lower() in ("verb", "v", "adjective", "adj"):
+            bbi = cls.get_bbi_valency(w, pos)
+            if bbi and p in bbi["prep_patterns"]:
+                if bbi["pos"] != "verb" or ("D" in bbi["verb_codes"] or "d" in bbi["verb_codes"]):
+                    return True
         return False
 
     @classmethod
@@ -1435,6 +1436,9 @@ def _cached_is_attested_pedlex_pos(cls: Any, w_low: str, p_low: str, pedlex_on: 
         has_any_entry = True
         ent_pos = str(ent.get("pos") or "").lower()
         if any(alias in ent_pos for alias in pos_aliases):
+            return True
+        all_poses = [str(p).lower() for p in (ent.get("all_poses") or [])]
+        if any(any(alias in ap for alias in pos_aliases) for ap in all_poses):
             return True
     if p_low in ("v", "verb"):
         return False
