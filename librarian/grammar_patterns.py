@@ -622,8 +622,8 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
         "formula": "The + [Comparative] ..., the + [Comparative] ...",
         "tree_patterns": [
             [
-                {"RIGHT_ID": "main_comp", "RIGHT_ATTRS": {"DEGREE": "CMPR", "POS": {"IN": ["ADJ", "ADV"]}}},
-                {"LEFT_ID": "main_comp", "REL_OP": ">", "RIGHT_ID": "det_the_1", "RIGHT_ATTRS": {"LOWER": "the", "DEP": "det"}},
+                {"RIGHT_ID": "main_comp", "RIGHT_ATTRS": {"TAG": {"IN": ["JJR", "RBR"]}}},
+                {"LEFT_ID": "main_comp", "REL_OP": ">", "RIGHT_ID": "det_the_1", "RIGHT_ATTRS": {"LOWER": "the", "DEP": {"IN": ["det", "advmod"]}}},
             ]
         ]
     },
@@ -1154,6 +1154,24 @@ class GrammarPatternEngine:
 
             # Topological & BBI validation for complex_transitive_adj_complement:
             # Core 6 verbs work unconditionally; extended verbs require BBI verb_codes N or M.
+            if string_id == "correlative_comparative_the_the":
+                _comp_the_idxs = [
+                    i for i in range(len(doc) - 1)
+                    if doc[i].lower_ == "the"
+                    and (
+                        doc[i + 1].tag_ in ("JJR", "RBR")
+                        or doc[i + 1].lower_ in (
+                            "more", "less", "further", "farther", "better", "worse",
+                            "sooner", "faster", "harder", "higher", "lower", "longer",
+                            "older", "bigger", "smaller", "closer", "easier", "greater",
+                        )
+                    )
+                ]
+                if len(_comp_the_idxs) < 2 or not any(
+                    t.text == "," for t in doc[_comp_the_idxs[0] + 1 : _comp_the_idxs[-1]]
+                ):
+                    continue
+
             if string_id == "preparatory_object_it_clause":
                 tokens = [doc[i] for i in token_indices]
                 main_v = tokens[0]

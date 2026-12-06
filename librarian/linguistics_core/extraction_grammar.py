@@ -92,7 +92,7 @@ class ExtractionGrammarMixin:
             if token.text.lower() == "it" and token.dep_ in ("expl", "nsubj"):
                 # Check copula verb
                 head = token.head
-                if head.lemma_ in ("be", "seem"):
+                if head.lemma_ == "be":
                     if any(c.dep_ == "attr" and c.lemma_.lower() == "time" for c in head.children):
                         continue
                     # 1. Relcl under focal constituent with relative pronoun
@@ -128,7 +128,12 @@ class ExtractionGrammarMixin:
                                     or (c.dep_ == "attr" and c.lemma_.lower() in _EXTRAPOSITION_NOUNS)
                                     for c in head.children
                                 )
-                                if not has_eval_adj:
+                                has_focal = any(
+                                    c.dep_ in ("attr", "prep", "npadvmod")
+                                    or (c.dep_ == "advmod" and c.lower_ not in ("not", "never", "also", "even", "only", "still", "just", "merely"))
+                                    for c in head.children
+                                )
+                                if has_focal and not has_eval_adj:
                                     return "Rhetoric & Emphasis"
 
         # Antithesis / Correlative Parallelism check (not... but..., not only... but also, neither... nor)
@@ -406,12 +411,19 @@ class ExtractionGrammarMixin:
                 "point", "time", "question", "matter"
             }
             for token in doc:
-                if token.text.lower() == "it" and token.dep_ in ("expl", "nsubj") and token.head.lemma_ in ("be", "seem"):
+                if token.text.lower() == "it" and token.dep_ in ("expl", "nsubj") and token.head.lemma_ == "be":
                     if any(
                         (c.dep_ == "acomp" and c.pos_ == "ADJ")
                         or (c.dep_ == "attr" and c.lemma_.lower() in _EXTRAPOSITION_NOUNS)
                         for c in token.head.children
                     ):
+                        continue
+                    has_focal = any(
+                        c.dep_ in ("attr", "prep", "npadvmod")
+                        or (c.dep_ == "advmod" and c.lower_ not in ("not", "never", "also", "even", "only", "still", "just", "merely"))
+                        for c in token.head.children
+                    )
+                    if not has_focal:
                         continue
                     # Check relcl
                     has_relcl = any(

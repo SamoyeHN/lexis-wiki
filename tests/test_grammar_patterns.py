@@ -343,4 +343,26 @@ def test_match_preparatory_object_it_clause(nlp, engine):
         assert not matches, f"False positive on referential it: {sent}"
 
 
+def test_cleft_rejects_it_seems_and_matches_the_the_comparative(nlp, engine):
+    """It seems that... must never be misclassified as cleft, and The ..., the ... proportional comparatives match."""
+    from librarian.linguistics import LinguisticEngine as LE
+
+    sent_nce09 = "It seems that the further cats fall, the less they are likely to injure themselves."
+    matches = engine.match_sentence(nlp(sent_nce09))
+    pids = {m["pattern_id"] for m in matches}
+    assert "cleft_it_be_relcl" not in pids
+    assert "correlative_comparative_the_the" in pids
+    assert LE.generate_cobuild_formula(sent_nce09, category="Rhetoric & Emphasis") != "It + [be] + [Focal Element] + that/who + [Clause]"
+    assert LE.classify_grammar_dependency("It seems that he was right.") != "Rhetoric & Emphasis"
+
+    assert any(
+        m["pattern_id"] == "correlative_comparative_the_the"
+        for m in engine.match_sentence(nlp("The more you practice, the better you become."))
+    )
+    assert not any(
+        m["pattern_id"] == "correlative_comparative_the_the"
+        for m in engine.match_sentence(nlp("The more expensive kind of antique shop is usually quiet."))
+    )
+
+
 
