@@ -318,4 +318,29 @@ def test_causative_bare_infinitive_bbi_i_code(nlp, engine):
         assert not matches, f"False positive on finite clause: {sent}"
 
 
+def test_match_preparatory_object_it_clause(nlp, engine):
+    """Verify preparatory object 'it' extraposition (see to it that, take it for granted, owe it, appreciate it)."""
+    tp = [
+        ("Please see to it that the doors are locked before you leave.", "see to it + that"),
+        ("You can rely on it that he will keep his promise.", "rely on it + that"),
+        ("We take it for granted that clean water is always available.", "take it for granted + that"),
+        ("I owe it to my teacher that I passed the exam.", "owe it to [sb] + that"),
+        ("I would appreciate it if you could reply promptly.", "appreciate it + if"),
+        ("She hates it when people interrupt her.", "hate it + when"),
+    ]
+    for sent, expected_frag in tp:
+        matches = [m for m in engine.match_sentence(nlp(sent)) if m["pattern_id"] == "preparatory_object_it_clause"]
+        assert matches, f"Missed preparatory_object_it_clause: {sent}"
+        assert matches[0]["category"] == "Information Packaging"
+        assert expected_frag in matches[0]["formula"]
+
+    tn = [
+        "He bought it when he visited Paris.",
+        "They fixed it so that it would work.",
+    ]
+    for sent in tn:
+        matches = [m for m in engine.match_sentence(nlp(sent)) if m["pattern_id"] == "preparatory_object_it_clause"]
+        assert not matches, f"False positive on referential it: {sent}"
+
+
 

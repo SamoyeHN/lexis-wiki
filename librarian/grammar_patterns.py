@@ -396,6 +396,41 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
         ]
     },
     {
+        "id": "preparatory_object_it_clause",
+        "category": "Information Packaging",
+        "priority": 86,
+        "name": "Preparatory Object 'It' Extraposition (see to it / take it for granted / appreciate it)",
+        "formula": "[Subject] + [Verb] + (Prep) + it + that/if/when + [Clause]",
+        "tree_patterns": [
+            [
+                {"RIGHT_ID": "main_verb", "RIGHT_ATTRS": {"POS": "VERB"}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "prep_tok", "RIGHT_ATTRS": {"DEP": "prep"}},
+                {"LEFT_ID": "prep_tok", "REL_OP": ">", "RIGHT_ID": "prep_it", "RIGHT_ATTRS": {"LOWER": "it", "DEP": "pobj"}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "ext_clause", "RIGHT_ATTRS": {"DEP": {"IN": ["ccomp", "advcl"]}}},
+                {"LEFT_ID": "ext_clause", "REL_OP": ">", "RIGHT_ID": "that_mark", "RIGHT_ATTRS": {"LOWER": "that", "DEP": "mark"}},
+            ],
+            [
+                {"RIGHT_ID": "main_verb", "RIGHT_ATTRS": {"LEMMA": "take", "POS": "VERB"}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "dobj_it", "RIGHT_ATTRS": {"LOWER": "it", "DEP": "dobj"}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "for_prep", "RIGHT_ATTRS": {"LOWER": "for", "DEP": "prep"}},
+                {"LEFT_ID": "for_prep", "REL_OP": ">", "RIGHT_ID": "granted_tok", "RIGHT_ATTRS": {"LOWER": "granted"}},
+            ],
+            [
+                {"RIGHT_ID": "main_verb", "RIGHT_ATTRS": {"LEMMA": "owe", "POS": "VERB"}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "dobj_it", "RIGHT_ATTRS": {"LOWER": "it", "DEP": "dobj"}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "to_prep", "RIGHT_ATTRS": {"LOWER": "to", "DEP": "prep"}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "ext_clause", "RIGHT_ATTRS": {"DEP": {"IN": ["ccomp", "advcl"]}}},
+                {"LEFT_ID": "ext_clause", "REL_OP": ">", "RIGHT_ID": "that_mark", "RIGHT_ATTRS": {"LOWER": "that", "DEP": "mark"}},
+            ],
+            [
+                {"RIGHT_ID": "main_verb", "RIGHT_ATTRS": {"POS": "VERB"}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "dobj_it", "RIGHT_ATTRS": {"LOWER": "it", "DEP": "dobj"}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "ext_clause", "RIGHT_ATTRS": {"DEP": "advcl"}},
+                {"LEFT_ID": "ext_clause", "REL_OP": ">", "RIGHT_ID": "clause_mark", "RIGHT_ATTRS": {"LOWER": {"IN": ["if", "when"]}, "DEP": {"IN": ["mark", "advmod"]}}},
+            ],
+        ]
+    },
+    {
         "id": "complex_transitive_adj_complement",
         "category": "Information Packaging",
         "priority": 80,
@@ -1119,6 +1154,39 @@ class GrammarPatternEngine:
 
             # Topological & BBI validation for complex_transitive_adj_complement:
             # Core 6 verbs work unconditionally; extended verbs require BBI verb_codes N or M.
+            if string_id == "preparatory_object_it_clause":
+                tokens = [doc[i] for i in token_indices]
+                main_v = tokens[0]
+                it_tok = next((t for t in tokens if t.lower_ == "it"), None)
+                prep_tok = next((t for t in tokens if t.dep_ == "prep"), None)
+                that_tok = next((t for t in tokens if t.lower_ == "that" and t.dep_ == "mark"), None)
+                granted_tok = next((t for t in tokens if t.lower_ == "granted"), None)
+                clause_mark = next((t for t in tokens if t.lower_ in ("if", "when")), None)
+                if not it_tok:
+                    continue
+                if granted_tok:
+                    if not (
+                        main_v.i < it_tok.i < granted_tok.i
+                        and granted_tok.i + 1 < len(doc)
+                        and doc[granted_tok.i + 1].lower_ == "that"
+                    ):
+                        continue
+                elif main_v.lemma_.lower() == "owe" and that_tok:
+                    if not (main_v.i < it_tok.i < that_tok.i):
+                        continue
+                elif prep_tok and that_tok:
+                    if not (main_v.i < prep_tok.i < it_tok.i and it_tok.i + 1 == that_tok.i):
+                        continue
+                elif clause_mark:
+                    _AFF_IT_VERBS = {"appreciate", "hate", "love", "like", "dislike", "prefer", "resent", "enjoy"}
+                    if not (
+                        it_tok.i + 1 == clause_mark.i
+                        and (main_v.lemma_.lower() in _AFF_IT_VERBS or main_v.text.lower().startswith("hate"))
+                    ):
+                        continue
+                else:
+                    continue
+
             if string_id == "complex_transitive_adj_complement":
                 tokens = [doc[i] for i in token_indices]
                 verb_tok = next((t for t in tokens if t.pos_ in ("VERB", "AUX")), None)
@@ -1552,6 +1620,20 @@ class GrammarPatternEngine:
                     return f"The + {noun_tok.lemma_.lower()} + that + [Subject] + {aux_slot}"
                 v_lem = verb_tok.lemma_.lower() if verb_tok else "suggest"
                 return f"[Subject] + {v_lem} + that + [Subject] + {aux_slot}"
+            elif pattern_id == "preparatory_object_it_clause":
+                main_v = tokens[0]
+                prep_tok = next((t for t in tokens if t.dep_ == "prep"), None)
+                clause_mark = next((t for t in tokens if t.lower_ in ("if", "when")), None)
+                if any(t.lower_ == "granted" for t in tokens):
+                    return "[Subject] + take it for granted + that + [Clause]"
+                if main_v.lemma_.lower() == "owe":
+                    return "[Subject] + owe it to [sb] + that + [Clause]"
+                if prep_tok:
+                    return f"[Subject] + {main_v.lemma_.lower()} {prep_tok.lower_} it + that + [Clause]"
+                if clause_mark:
+                    v_lem = "hate" if main_v.text.lower().startswith("hate") else main_v.lemma_.lower()
+                    return f"[Subject] + {v_lem} it + {clause_mark.lower_} + [Clause]"
+                return base_formula
             elif pattern_id == "complex_transitive_adj_complement":
                 caus = next((t for t in tokens if t.pos_ in ("VERB", "AUX")), None)
                 v_lemma = caus.lemma_.lower() if caus else "make"
