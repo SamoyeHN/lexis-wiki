@@ -242,6 +242,31 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
             ]
         ]
     },
+    {
+        "id": "mandative_subjunctive",
+        "category": "Logic & Stance",
+        "priority": 90,
+        "name": "Mandative Subjunctive Clause",
+        "formula": "[Mandative Trigger] + that + [Subject] + (should) + [Base Verb]",
+        "tree_patterns": [
+            [
+                {"RIGHT_ID": "trigger_verb", "RIGHT_ATTRS": {"POS": "VERB"}},
+                {"LEFT_ID": "trigger_verb", "REL_OP": ">", "RIGHT_ID": "subj_clause", "RIGHT_ATTRS": {"DEP": "ccomp"}},
+                {"LEFT_ID": "subj_clause", "REL_OP": ">", "RIGHT_ID": "that_mark", "RIGHT_ATTRS": {"LOWER": "that", "DEP": "mark"}},
+            ],
+            [
+                {"RIGHT_ID": "trigger_noun", "RIGHT_ATTRS": {"POS": "NOUN"}},
+                {"LEFT_ID": "trigger_noun", "REL_OP": ">", "RIGHT_ID": "subj_clause", "RIGHT_ATTRS": {"DEP": {"IN": ["acl", "ccomp", "appos"]}}},
+                {"LEFT_ID": "subj_clause", "REL_OP": ">", "RIGHT_ID": "that_mark", "RIGHT_ATTRS": {"LOWER": "that", "DEP": "mark"}},
+            ],
+            [
+                {"RIGHT_ID": "copula", "RIGHT_ATTRS": {"LEMMA": {"IN": ["be", "remain", "seem", "become"]}}},
+                {"LEFT_ID": "copula", "REL_OP": ">", "RIGHT_ID": "trigger_adj", "RIGHT_ATTRS": {"POS": "ADJ", "DEP": "acomp"}},
+                {"LEFT_ID": "copula", "REL_OP": ">", "RIGHT_ID": "subj_clause", "RIGHT_ATTRS": {"DEP": "ccomp"}},
+                {"LEFT_ID": "subj_clause", "REL_OP": ">", "RIGHT_ID": "that_mark", "RIGHT_ATTRS": {"LOWER": "that", "DEP": "mark"}},
+            ],
+        ]
+    },
 
     # =========================================================================
     # C. Cohesion & Framing
@@ -836,6 +861,108 @@ class GrammarPatternEngine:
                             }
                             base_formula = "[V-ing / Gerund Phrase] + [Predicate Verb] + [Complement/Object]"
 
+            # Topological & BBI validation for mandative_subjunctive:
+            # Verify mandative trigger via BBI L_subj/that_subj (with offline core fallback)
+            # and strictly require subjunctive morphology (should + VB, bare be, or bare active VB).
+            if string_id == "mandative_subjunctive":
+                tokens = [doc[i] for i in token_indices]
+                that_tok = next((t for t in tokens if t.lower_ == "that" and t.dep_ == "mark"), None)
+                clause_tok = that_tok.head if that_tok else None
+                if not clause_tok:
+                    continue
+                subj_tok = next(
+                    (c for c in clause_tok.children if c.dep_ in ("nsubj", "nsubjpass", "expl", "csubj")),
+                    None,
+                )
+                if not subj_tok:
+                    continue
+
+                adj_trig = next((t for t in tokens if t.pos_ == "ADJ" and t.dep_ == "acomp"), None)
+                noun_trig = next((t for t in tokens if t.pos_ == "NOUN" and t != clause_tok), None)
+                verb_trig = next((t for t in tokens if t.pos_ == "VERB" and t != clause_tok), None)
+
+                _CORE_SUBJ_VERBS = {
+                    "insist", "suggest", "demand", "recommend", "require", "propose",
+                    "order", "urge", "advise", "request", "command", "mandate",
+                }
+                _CORE_SUBJ_NOUNS = {
+                    "requirement", "demand", "suggestion", "recommendation", "proposal",
+                    "insistence", "order", "request", "command", "directive", "motion", "resolution",
+                }
+                _CORE_SUBJ_ADJS = {
+                    "essential", "vital", "crucial", "imperative", "important",
+                    "necessary", "urgent", "advisable", "desirable", "preferable",
+                }
+
+                trigger_ok = False
+                try:
+                    from .linguistics import LinguisticEngine
+                    pedlex_off = LinguisticEngine._is_ldoce_disabled()
+                except Exception:
+                    pedlex_off = True
+
+                if adj_trig:
+                    t_lem = adj_trig.lemma_.lower()
+                    if pedlex_off:
+                        trigger_ok = t_lem in _CORE_SUBJ_ADJS
+                    else:
+                        bbi = LinguisticEngine.get_bbi_valency(t_lem, "adjective")
+                        trigger_ok = bool(bbi and "that_subj" in (bbi.get("comp_patterns") or []))
+                elif noun_trig:
+                    t_lem = noun_trig.lemma_.lower()
+                    if pedlex_off:
+                        trigger_ok = t_lem in _CORE_SUBJ_NOUNS
+                    else:
+                        bbi = LinguisticEngine.get_bbi_valency(t_lem, "noun")
+                        trigger_ok = bool(bbi and "that_subj" in (bbi.get("comp_patterns") or []))
+                elif verb_trig:
+                    t_lem = verb_trig.lemma_.lower()
+                    if pedlex_off:
+                        trigger_ok = t_lem in _CORE_SUBJ_VERBS
+                    else:
+                        bbi = LinguisticEngine.get_bbi_valency(t_lem, "verb")
+                        trigger_ok = bool(bbi and "L_subj" in (bbi.get("verb_codes") or []))
+
+                if not trigger_ok:
+                    continue
+
+                aux_children = [c for c in clause_tok.children if c.dep_ in ("aux", "auxpass")]
+                other_modals = any(
+                    c.tag_ == "MD" and c.lower_ != "should" for c in aux_children
+                )
+                if other_modals:
+                    continue
+
+                is_should_subj = any(c.lower_ == "should" and c.dep_ == "aux" for c in aux_children)
+                is_bare_be_subj = (
+                    (clause_tok.lower_ == "be" and clause_tok.tag_ == "VB")
+                    or any(c.lower_ == "be" and c.tag_ == "VB" and c.dep_ in ("auxpass", "aux") for c in aux_children)
+                )
+                is_bare_active_subj = False
+                if not aux_children:
+                    if clause_tok.tag_ == "VB":
+                        is_bare_active_subj = True
+                    elif (
+                        clause_tok.tag_ == "VBP"
+                        and clause_tok.text.lower() == clause_tok.lemma_.lower()
+                        and (
+                            subj_tok.tag_ in ("NN", "NNP")
+                            or subj_tok.lower_ in (
+                                "he", "she", "it", "everyone", "everybody",
+                                "someone", "anyone", "nobody", "each", "one",
+                            )
+                        )
+                    ):
+                        is_bare_active_subj = True
+                    elif (
+                        any(c.lower_ == "not" and c.dep_ == "neg" for c in clause_tok.children)
+                        and clause_tok.tag_ in ("VB", "VBP")
+                    ):
+                        is_bare_active_subj = True
+
+                if not (is_should_subj or is_bare_be_subj or is_bare_active_subj):
+                    continue
+
             # Topological & BBI validation for complex_transitive_adj_complement:
             # Core 6 verbs work unconditionally; extended verbs require BBI verb_codes N or M.
             if string_id == "complex_transitive_adj_complement":
@@ -1193,6 +1320,22 @@ class GrammarPatternEngine:
                 if focal_tok and any(c.lower_ == "that" and c.dep_ == "mark" for c in focal_tok.children):
                     return "What + [Clause] + is/was + that + [Clause]"
                 return "What + [Clause] + is/was + [Focal Element]"
+            elif pattern_id == "mandative_subjunctive":
+                that_tok = next((t for t in tokens if t.lower_ == "that" and t.dep_ == "mark"), None)
+                clause_tok = that_tok.head if that_tok else None
+                has_should = bool(
+                    clause_tok and any(c.lower_ == "should" and c.dep_ == "aux" for c in clause_tok.children)
+                )
+                aux_slot = "should + [Base Verb]" if has_should else "[Base Verb]"
+                adj_tok = next((t for t in tokens if t.pos_ == "ADJ" and t.dep_ == "acomp"), None)
+                noun_tok = next((t for t in tokens if t.pos_ == "NOUN" and t != clause_tok), None)
+                verb_tok = next((t for t in tokens if t.pos_ == "VERB" and t != clause_tok), None)
+                if adj_tok:
+                    return f"It + [be] + {adj_tok.lemma_.lower()} + that + [Subject] + {aux_slot}"
+                if noun_tok:
+                    return f"The + {noun_tok.lemma_.lower()} + that + [Subject] + {aux_slot}"
+                v_lem = verb_tok.lemma_.lower() if verb_tok else "suggest"
+                return f"[Subject] + {v_lem} + that + [Subject] + {aux_slot}"
             elif pattern_id == "complex_transitive_adj_complement":
                 caus = next((t for t in tokens if t.pos_ in ("VERB", "AUX")), None)
                 v_lemma = caus.lemma_.lower() if caus else "make"

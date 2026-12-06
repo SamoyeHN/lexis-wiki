@@ -209,6 +209,31 @@ def test_shell_noun_complement_precision_and_recall(nlp, engine):
         assert not any(m["pattern_id"] == "shell_noun_complement" for m in matches)
 
 
+def test_match_mandative_subjunctive(nlp, engine):
+    """Test BBI-backed mandative subjunctive detection across verb/noun/adj triggers and indicative rejection."""
+    true_positives = [
+        "He may gently reprimand an official or even suggest to parliament that a law be altered.",
+        "He always insisted that it should be written out in full.",
+        "The committee demanded that the director resign immediately.",
+        "The committee demanded that the report not be released.",
+        "There is a requirement that every candidate submit two references.",
+        "It is essential that the patient be monitored closely.",
+    ]
+    for sent in true_positives:
+        matches = engine.match_sentence(nlp(sent))
+        assert any(m["pattern_id"] == "mandative_subjunctive" for m in matches), f"Missed subjunctive: {sent}"
+
+    true_negatives = [
+        "The evidence suggests that the reform is taking effect.",
+        "She insisted that she was completely innocent.",
+        "Studies suggest that people eat too much sugar.",
+        "He insisted that he would attend the meeting.",
+    ]
+    for sent in true_negatives:
+        matches = engine.match_sentence(nlp(sent))
+        assert not any(m["pattern_id"] == "mandative_subjunctive" for m in matches), f"False positive: {sent}"
+
+
 def test_complex_transitive_bbi_nm_recall(nlp, engine):
     """BBI N/M verbs beyond the core 6 should match complex_transitive_adj_complement when PedLex is enabled."""
     from librarian.linguistics import LinguisticEngine
