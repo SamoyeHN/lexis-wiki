@@ -1389,9 +1389,10 @@ def _cached_is_stative_participle(cls: Any, wf_low: str, lem_low: str, pedlex_on
     if wn:
         for s in wn.synsets(wf_low):
             if s.pos in ("a", "s"):
-                for l_obj in s.lemmas():
-                    if l_obj.antonyms() or s.similar_tos():
-                        return True
+                if s.get_related("similar") or any(
+                    se.get_related("antonym") for se in s.senses()
+                ):
+                    return True
     return False
 
 

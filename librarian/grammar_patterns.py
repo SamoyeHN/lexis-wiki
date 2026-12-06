@@ -330,7 +330,15 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
                     "POS": {"IN": ["ADJ", "NOUN", "PROPN"]}
                 }},
                 {"LEFT_ID": "adj_comp", "REL_OP": ">", "RIGHT_ID": "obj_subj", "RIGHT_ATTRS": {"DEP": {"IN": ["nsubj", "nsubjpass", "dobj"]}}},
-            ]
+            ],
+            [
+                {"RIGHT_ID": "causative_verb", "RIGHT_ATTRS": {"POS": "VERB"}},
+                {"LEFT_ID": "causative_verb", "REL_OP": ">", "RIGHT_ID": "dobj", "RIGHT_ATTRS": {"DEP": "dobj"}},
+                {"LEFT_ID": "causative_verb", "REL_OP": ">", "RIGHT_ID": "adj_comp", "RIGHT_ATTRS": {
+                    "DEP": "oprd",
+                    "POS": {"IN": ["ADJ", "NOUN", "PROPN"]}
+                }},
+            ],
         ]
     },
     {
@@ -828,8 +836,26 @@ class GrammarPatternEngine:
                             }
                             base_formula = "[V-ing / Gerund Phrase] + [Predicate Verb] + [Complement/Object]"
 
+            # Topological & BBI validation for complex_transitive_adj_complement:
+            # Core 6 verbs work unconditionally; extended verbs require BBI verb_codes N or M.
+            if string_id == "complex_transitive_adj_complement":
+                tokens = [doc[i] for i in token_indices]
+                verb_tok = next((t for t in tokens if t.pos_ in ("VERB", "AUX")), None)
+                if not verb_tok:
+                    continue
+                v_lemma = verb_tok.lemma_.lower()
+                if v_lemma not in {"make", "find", "render", "keep", "leave", "consider"}:
+                    try:
+                        from .linguistics import LinguisticEngine
+                        bbi = LinguisticEngine.get_bbi_valency(v_lemma, "verb")
+                        v_codes = set((bbi or {}).get("verb_codes") or [])
+                        if not (v_codes & {"N", "M"}):
+                            continue
+                    except Exception:
+                        continue
+
             # Topological validation for shell_noun_complement:
-            # Verify syntactically (and via PedLex [that] attestation when spaCy mislabels 'that' as dobj)
+            # Verify syntactically (and via BBI that_clause / strict PedLex [that] attestation)
             # that the clause is an appositive complement rather than a relative, temporal/manner, or resultative clause.
             if string_id == "shell_noun_complement":
                 tokens = [doc[i] for i in token_indices]
@@ -839,12 +865,18 @@ class GrammarPatternEngine:
                     continue
                 if any(c.lower_ in ("such", "so") for c in shell_tok.children):
                     continue
+                sh_lemma = shell_tok.lemma_.lower()
+                # Exclude fixed subordinating conjunction ("in order that") and it-cleft ("by chance that")
+                if (sh_lemma == "order" and shell_tok.head.lower_ == "in") or (
+                    sh_lemma == "chance" and shell_tok.head.lower_ == "by"
+                ):
+                    continue
                 _NON_SHELL_RELADV_NOUNS = {
                     "time", "day", "year", "month", "week", "hour", "moment", "minute", "second",
                     "night", "morning", "evening", "afternoon", "way", "manner", "place", "point",
                     "extent", "degree", "case", "instance", "spot", "area", "region", "period",
                 }
-                if shell_tok.lemma_.lower() in _NON_SHELL_RELADV_NOUNS:
+                if sh_lemma in _NON_SHELL_RELADV_NOUNS:
                     continue
                 _CONCRETE_PHYSICAL_LEXFILES = {
                     "noun.artifact", "noun.object", "noun.substance", "noun.body",
@@ -854,13 +886,20 @@ class GrammarPatternEngine:
                     from .linguistics import LinguisticEngine
                     wn = LinguisticEngine.get_wordnet()
                     if wn:
-                        _sh_syns = wn.synsets(shell_tok.lemma_.lower(), pos="n")
+                        _sh_syns = wn.synsets(sh_lemma, pos="n")
                         if _sh_syns and getattr(_sh_syns[0], "lexfile", lambda: "")() in _CONCRETE_PHYSICAL_LEXFILES:
                             continue
                 except Exception:
                     pass
+                # Reject relative clauses whose subject is a relative pronoun (e.g. "things that fascinate...")
+                if any(
+                    c.dep_ in ("nsubj", "nsubjpass") and c.lower_ in ("that", "which", "who", "whom")
+                    for c in comp_tok.children
+                ):
+                    continue
                 has_comp_subj = any(
                     c.dep_ in ("nsubj", "nsubjpass", "expl", "csubj")
+                    and c.lower_ not in ("that", "which", "who", "whom")
                     for c in comp_tok.children
                 )
                 of_prep = next((c for c in shell_tok.children if c.dep_ == "prep" and c.lower_ == "of"), None)
@@ -884,32 +923,41 @@ class GrammarPatternEngine:
                         for c in comp_tok.children
                     )
                 )
-                has_pedlex_that_attestation = False
-                if not has_mark and not has_saturated_obj and any(
-                    c.lower_ == "that" for c in comp_tok.children
-                ):
-                    try:
-                        from .linguistics import LinguisticEngine
-                        ent = LinguisticEngine.get_ldoce_entry(shell_tok.lemma_.lower()) or {}
-                        for s_item in (ent.get("senses") or []):
-                            gram_s = str(s_item.get("grammar") or "").lower()
-                            if "that" in gram_s:
-                                has_pedlex_that_attestation = True
-                                break
-                            for p_item in (s_item.get("patterns") or []) + (s_item.get("gramexa") or []):
-                                p_str = (
-                                    str(p_item.get("pattern") if isinstance(p_item, dict) else p_item).lower()
-                                )
-                                if "that" in p_str:
-                                    has_pedlex_that_attestation = True
-                                    break
-                            if has_pedlex_that_attestation:
-                                break
-                    except Exception:
-                        pass
 
-                if not (has_mark or has_saturated_obj or has_pedlex_that_attestation or has_of_gerund):
-                    continue
+                is_attested_shell_noun = False
+                pedlex_disabled = False
+                try:
+                    from .linguistics import LinguisticEngine
+                    pedlex_disabled = LinguisticEngine._is_ldoce_disabled()
+                    if not pedlex_disabled:
+                        bbi = LinguisticEngine.get_bbi_valency(sh_lemma, "noun")
+                        if bbi and (set(bbi.get("comp_patterns") or []) & {"that_clause", "that_subj"}):
+                            is_attested_shell_noun = True
+                        else:
+                            ent = LinguisticEngine.get_ldoce_entry(sh_lemma) or {}
+                            _n_that_re = re.compile(rf"\b{re.escape(sh_lemma)}\s+that\b")
+                            for s_item in (ent.get("senses") or []):
+                                gram_s = str(s_item.get("grammar") or "").lower()
+                                if "that" in gram_s:
+                                    is_attested_shell_noun = True
+                                    break
+                                for p_item in (s_item.get("patterns") or []) + (s_item.get("gramexa") or []):
+                                    p_str = (
+                                        str(p_item.get("pattern") if isinstance(p_item, dict) else p_item).lower()
+                                    )
+                                    if _n_that_re.search(p_str):
+                                        is_attested_shell_noun = True
+                                        break
+                                if is_attested_shell_noun:
+                                    break
+                except Exception:
+                    pedlex_disabled = True
+
+                if not has_of_gerund:
+                    if not (has_mark or has_saturated_obj or (is_attested_shell_noun and any(c.lower_ == "that" for c in comp_tok.children))):
+                        continue
+                    if not pedlex_disabled and not is_attested_shell_noun and sh_lemma != "difference":
+                        continue
 
             # Topological validation for absolute construction:
             # The independent participial construction must NOT be introduced by subordinating conjunctions (mark)

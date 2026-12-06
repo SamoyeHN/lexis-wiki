@@ -179,3 +179,51 @@ def test_match_parataxis_verb_stacking(nlp, engine):
     assert match["category"] == "Information Packaging"
 
 
+def test_shell_noun_complement_precision_and_recall(nlp, engine):
+    """Shell noun complements must accept true appositive clauses and reject relative/cleft/conjunction FPs."""
+    true_positives = [
+        "The idea that modern art can only be seen in museums is mistaken.",
+        "Acting on the contention that facts are sacred, reporters publish details.",
+        "There is no doubt that she would have won.",
+    ]
+    for sent in true_positives:
+        matches = engine.match_sentence(nlp(sent))
+        assert any(m["pattern_id"] == "shell_noun_complement" for m in matches), f"Missed TP: {sent}"
+
+    true_negatives = [
+        "One of the things that fascinates us most about cats is sleep.",
+        "From this the captain was able to piece together all the information that had come to light.",
+        "The sorry-looking, blackened figure that emerged admitted everything.",
+        "An unexpected discovery that lures people down to the earth.",
+        "Modern industry is based on low cost, in order that an individual may profit.",
+        "It is only by chance that we met.",
+    ]
+    for sent in true_negatives:
+        matches = engine.match_sentence(nlp(sent))
+        assert not any(m["pattern_id"] == "shell_noun_complement" for m in matches), f"False positive: {sent}"
+
+    from librarian.linguistics import LinguisticEngine
+    if not LinguisticEngine._is_ldoce_disabled():
+        pedlex_only_neg = "The captain learnt from the letter that the name of the lost ship was the Karen."
+        matches = engine.match_sentence(nlp(pedlex_only_neg))
+        assert not any(m["pattern_id"] == "shell_noun_complement" for m in matches)
+
+
+def test_complex_transitive_bbi_nm_recall(nlp, engine):
+    """BBI N/M verbs beyond the core 6 should match complex_transitive_adj_complement when PedLex is enabled."""
+    from librarian.linguistics import LinguisticEngine
+    if LinguisticEngine._is_ldoce_disabled():
+        pytest.skip("PedLex BBI valency disabled")
+    bbi_sentences = [
+        ("We deemed it necessary to make sure all children share the knowledge.", "deem"),
+        ("As soon as he does so, a porpoise knocks him flat.", "knock"),
+        ("They named it Angouleme.", "name"),
+    ]
+    for sent, expected_verb in bbi_sentences:
+        matches = engine.match_sentence(nlp(sent))
+        ct = [m for m in matches if m["pattern_id"] == "complex_transitive_adj_complement"]
+        assert ct, f"Missed BBI N/M complex transitive: {sent}"
+        assert expected_verb in ct[0]["formula"]
+
+
+
