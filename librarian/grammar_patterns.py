@@ -1107,8 +1107,14 @@ class GrammarPatternEngine:
                 return f"{m_str} + [Clause], [Subject] + [VP]"
             elif pattern_id == "conditional_clausal":
                 doc_text_low = doc.text.lower()
+                if "so long as" in doc_text_low:
+                    return "So long as + [Clause], [Subject] + [VP]"
                 if "as long as" in doc_text_low:
                     return "As long as + [Clause], [Subject] + [VP]"
+                if "provided that" in doc_text_low:
+                    return "Provided that + [Clause], [Subject] + [VP]"
+                if "on condition that" in doc_text_low:
+                    return "On condition that + [Clause], [Subject] + [VP]"
                 marker = next((t for t in tokens if t.dep_ == "mark"), tokens[0])
                 prev_tok = doc[marker.i - 1].lower_ if marker.i > 0 else ""
                 if prev_tok == "even" and marker.lower_ == "if":

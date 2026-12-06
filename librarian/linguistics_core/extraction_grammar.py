@@ -1208,7 +1208,7 @@ class ExtractionGrammarMixin:
             return _resolve_profile("explanatory_causal_clause")
 
         # 16. Comparative Manner & Analogy Clauses (just as / as if / as though)
-        if any(w in f_lower for w in ("just as", "as if", "as though", "as + [clause]")):
+        if any(w in f_lower for w in ("just as", "as if", "as though")) or f_lower.startswith("as + [clause]"):
             return _resolve_profile("manner_similarity_clause")
 
         # 17. Epistemic Stance & Hedging (suggest / indicate / show / argue that)
@@ -1220,7 +1220,7 @@ class ExtractionGrammarMixin:
             return _resolve_profile("passive_voice_agentless")
 
         # 19. Conditional clauses (if / as long as / unless / once)
-        if "as long as" in f_lower or "as long as" in q_lower or "provided that" in f_lower or "on condition that" in f_lower or "so long as" in f_lower:
+        if "as long as" in f_lower or "as long as" in q_lower or "so long as" in q_lower or "provided that" in f_lower or "on condition that" in f_lower or "so long as" in f_lower:
             return _resolve_profile("conditional_clause_as_long_as")
         if f_lower.startswith("if +") or f_lower.startswith("once +") or f_lower.startswith("unless +") or "if/unless" in f_lower or (q_lower.startswith("if ") or ", if " in q_lower or "so, if " in q_lower or "similarly, if " in q_lower):
             return _resolve_profile("conditional_clause_if")

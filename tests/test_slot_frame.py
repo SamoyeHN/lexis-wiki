@@ -840,3 +840,12 @@ def test_pedlex_plural_noun_headword_and_pattern_fixes():
         assert s_idx is not None
         assert "money" in (sav_ent["senses"][s_idx].get("definition") or "").lower()
 
+    # 4. 'So long as' conditional clause must NOT be misclassified as Comparative Manner ('As + [Clause]')
+    g_so_long = LinguisticEngine.extract_deterministic_grammar(
+        "'So long as there's something to identify, we will give people their money back,' said a spokeswoman for the Bank."
+    )
+    assert g_so_long
+    assert g_so_long[0]["category"] == "Logic & Stance"
+    assert "so long as" in g_so_long[0]["pattern_formula"].lower()
+    assert "Comparative Manner" not in g_so_long[0].get("syntax_topic", "")
+
