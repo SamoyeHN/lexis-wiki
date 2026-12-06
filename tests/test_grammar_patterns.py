@@ -251,4 +251,26 @@ def test_complex_transitive_bbi_nm_recall(nlp, engine):
         assert expected_verb in ct[0]["formula"]
 
 
+def test_grammar_four_precision_fixes(nlp, engine):
+    """Verify precision fixes for causative_bare_infinitive, as_as, inanimate_subject_packaging, and absolute."""
+    cases = [
+        ("causative_bare_infinitive", "They let the current carry them to the other side.", True),
+        ("causative_bare_infinitive", "This deeply shocks them and makes them resolve to change.", True),
+        ("causative_bare_infinitive", "The lorry driver had to sweep up hundreds of broken bottles.", False),
+        ("causative_bare_infinitive", "For once, Harry had to admit defeat.", False),
+        ("causative_bare_infinitive", "Young men who have reason to fear that they will be killed may feel bitter.", False),
+        ("correlative_comparative_as_as", "Some of them were as big as marbles.", True),
+        ("correlative_comparative_as_as", "Moreover, as soon as new knowledge is acquired, it is turned to practical account.", False),
+        ("inanimate_subject_packaging", "Other experiments showed that her knees had a similar sensitivity.", True),
+        ("inanimate_subject_packaging", "The contents of the chest proved them wrong.", False),
+        ("inanimate_subject_packaging", "This result merely confirms earlier studies.", False),
+        ("absolute_construction", "Apart from an interesting-looking carved dagger, the box was full of crockery, much of it broken.", True),
+        ("absolute_construction", "Small boats loaded with wares sped to the great liner.", False),
+    ]
+    for pid, sent, should_match in cases:
+        matches = engine.match_sentence(nlp(sent))
+        matched = any(m["pattern_id"] == pid for m in matches)
+        assert matched is should_match, f"{pid} expected {should_match} on: {sent}"
+
+
 

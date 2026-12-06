@@ -1098,6 +1098,12 @@ class GrammarPatternEngine:
                 has_aux = any(child.dep_ in ("aux", "auxpass") and child.lower_ not in ("having", "being") for child in abs_v.children)
                 if has_subordinator or has_aux:
                     continue
+                main_v = next((t for t in tokens if t != abs_v and t.pos_ in ("VERB", "AUX")), None)
+                abs_subj = next((t for t in tokens if t != abs_v and t != main_v and t.dep_ in ("nsubj", "nsubjpass")), None)
+                if not main_v or not abs_subj:
+                    continue
+                if not any(c.dep_ in ("nsubj", "nsubjpass", "expl", "csubj") and c != abs_subj for c in main_v.children):
+                    continue
 
             if string_id == "correlative_not_only_but_also":
                 tokens = [doc[i] for i in token_indices]
@@ -1162,6 +1168,19 @@ class GrammarPatternEngine:
                 caus_v = next((t for t in tokens_c if t.lemma_.lower() == "let"), None)
                 if caus_v and any(t.lower_ in ("us", "'s") for t in tokens_c if t != caus_v):
                     continue
+                caus_tok = next((t for t in tokens_c if t.lemma_.lower() in ("make", "let", "have")), None)
+                inf_tok = next((t for t in tokens_c if t != caus_tok and t.dep_ in ("ccomp", "xcomp") and t.tag_ == "VB"), None)
+                if not caus_tok or not inf_tok or inf_tok.i <= caus_tok.i:
+                    continue
+                if any(c.lower_ == "to" and c.dep_ in ("aux", "mark") for c in inf_tok.children) or any(
+                    t.lower_ == "to" for t in doc[caus_tok.i + 1 : inf_tok.i]
+                ):
+                    continue
+                if not any(
+                    (t.dep_ == "dobj" and t.head == caus_tok) or (t.dep_ in ("nsubj", "nsubjpass") and t.head == inf_tok)
+                    for t in doc[caus_tok.i + 1 : inf_tok.i]
+                ):
+                    continue
 
             if string_id == "complex_transitive_adj_complement":
                 tokens = [doc[i] for i in token_indices]
@@ -1186,6 +1205,14 @@ class GrammarPatternEngine:
                     s_lem = subj_tok.lemma_.lower()
                     if subj_tok.ent_type_ == "PERSON" or LinguisticEngine.is_human_noun(s_lem, include_groups=True):
                         continue
+                if string_id == "inanimate_subject_packaging":
+                    ccomp_tok = next((t for t in tokens if t.dep_ == "ccomp"), None)
+                    if (
+                        not ccomp_tok
+                        or ccomp_tok.pos_ not in ("VERB", "AUX")
+                        or not any(c.lower_ == "that" and c.dep_ == "mark" for c in ccomp_tok.children)
+                    ):
+                        continue
 
             if string_id == "correlative_comparative_as_as":
                 tokens = [doc[i] for i in token_indices]
@@ -1196,7 +1223,7 @@ class GrammarPatternEngine:
                 as_left, as_right = as_toks[0], as_toks[-1]
                 if not (as_left.i < head_mod.i < as_right.i) or (as_right.i - as_left.i) > 4:
                     continue
-                if head_mod.lower_ in ("long", "well", "far"):
+                if head_mod.lower_ in ("long", "well", "far", "soon"):
                     continue
 
             if string_id == "passive_voice_agentless":
