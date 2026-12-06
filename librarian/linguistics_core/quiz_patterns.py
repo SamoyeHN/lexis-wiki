@@ -959,14 +959,23 @@ class QuizPatternsMixin:
         if current_example and (" " in ft_low or not is_poly or _passes_sense_isolation(current_example)):
             raw_candidates.append((current_example, best_pattern, "sense_example" if " " in ft_low else "collocation_anchor"))
         corpus_candidates: List[Tuple[str, Optional[str], str]] = []
-        _sense_ex_pat_blob = " ".join([
+        _sense_ex_pat_parts: List[str] = [
             " ".join(str(x) for x in ((locked_sense or {}).get("examples") or [])),
             " ".join(str(x) for x in ((locked_sense or {}).get("patterns") or [])),
-        ]).lower()
-        _sense_ex_pat_kws = {
-            w for w in re.findall(r"[a-z]{4,}", _sense_ex_pat_blob)
-            if w not in (ft_low, bw_low) and w not in cls._ANCHOR_STOPWORDS
-        }
+        ]
+        if locked_sense:
+            for _spb in cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=quote or ""):
+                if _spb.get("example"):
+                    _sense_ex_pat_parts.append(str(_spb["example"]))
+                if _spb.get("pattern"):
+                    _sense_ex_pat_parts.append(str(_spb["pattern"]))
+        _sense_ex_pat_blob = " ".join(_sense_ex_pat_parts).lower()
+        _sense_ex_pat_kws: Set[str] = set()
+        for _sw in re.findall(r"[a-z]{4,}", _sense_ex_pat_blob):
+            if _sw not in (ft_low, bw_low) and _sw not in cls._ANCHOR_STOPWORDS:
+                _sense_ex_pat_kws.add(_sw)
+                _sense_ex_pat_kws.add(cls.lemma_of(_sw))
+        _ex_colloc_word: Dict[str, str] = {}
         if target_entry:
             for c_list in ((target_entry.get("collocations") or {}).values()):
                 for c_it in (c_list or []):
@@ -1002,6 +1011,16 @@ class QuizPatternsMixin:
                             )
                             else None
                         )
+                        _c_ex_norm = re.sub(r"\s+", " ", str(c_it["example"])).strip().lower()
+                        _c_primary = next(
+                            (
+                                w for w in re.findall(r"[a-z]{3,}", c_colloc_str.lower())
+                                if w not in (ft_low, bw_low) and w not in cls._ANCHOR_STOPWORDS
+                            ),
+                            "",
+                        )
+                        if _c_primary and _c_ex_norm not in _ex_colloc_word:
+                            _ex_colloc_word[_c_ex_norm] = _c_primary
                         if c_src == "corpus":
                             corpus_candidates.append((str(c_it["example"]), None, "collocations_corpus"))
                         else:
@@ -1027,6 +1046,16 @@ class QuizPatternsMixin:
                             )
                             else None
                         )
+                        _cc_ex_norm = re.sub(r"\s+", " ", str(cc_ex)).strip().lower()
+                        _cc_primary = next(
+                            (
+                                w for w in re.findall(r"[a-z]{3,}", cc_colloc_str.lower())
+                                if w not in (ft_low, bw_low) and w not in cls._ANCHOR_STOPWORDS
+                            ),
+                            "",
+                        )
+                        if _cc_primary and _cc_ex_norm not in _ex_colloc_word:
+                            _ex_colloc_word[_cc_ex_norm] = _cc_primary
                         raw_candidates.append((str(cc_ex), cc_pat_hint, "cross_collocations"))
 
         # Only fall back to unedited BNC corpus collocation dumps if no curated dictionary compartment
@@ -1696,6 +1725,39 @@ class QuizPatternsMixin:
                     if w not in (ft_low, bw_low) and w not in cls._ANCHOR_STOPWORDS
                 }
                 sc += min(24, len(_ex_kws & s_kws) * 8)
+
+            # 3-Signal Collocate Preference (Sense-Example Bridge + CEFR/Core3000 + Anti-Generic Guard)
+            _c_head = _ex_colloc_word.get(ex_norm)
+            if tier in ("collocations_corpus", "collocations_entry", "cross_collocations") and _c_head:
+                _c_lem = cls.lemma_of(_c_head)
+                if _c_head in _sense_ex_pat_kws or _c_lem in _sense_ex_pat_kws:
+                    sc += 35 if not _has_curated_sense_sent else 10
+                _GENERIC_LOW_INFO_COLLOCATES = {
+                    "time", "thing", "way", "part", "man", "woman", "people", "person", "place",
+                    "case", "point", "day", "year", "life", "world", "work", "material", "stuff",
+                    "kind", "sort", "type", "make", "get", "have", "take", "give", "do", "put",
+                    "go", "come", "be", "good", "bad", "big", "small", "great", "new", "old",
+                    "high", "low", "long", "short",
+                }
+                if _c_lem in _GENERIC_LOW_INFO_COLLOCATES or _c_head in _GENERIC_LOW_INFO_COLLOCATES:
+                    sc -= 6
+                else:
+                    _c_cefr = cls.get_word_cefr(_c_lem) or cls.get_word_cefr(_c_head) or ""
+                    _c_ent = cls.get_ldoce_entry(_c_lem) or cls.get_ldoce_entry(_c_head) or {}
+                    _c_core = int(_c_ent.get("core_level") or 0)
+                    if _c_core >= 2:
+                        sc += 6
+                    elif _c_core == 1:
+                        sc += 3
+                    _c_rank = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}.get(_c_cefr, 0)
+                    if _c_rank in (2, 3):
+                        sc += 6
+                    elif _c_rank == 4:
+                        sc += 3
+                    elif _c_rank == 5:
+                        sc -= 10
+                    elif _c_rank >= 6:
+                        sc -= 18
 
             scored_exs.append((sc, ex_clean, pat_hint, tier))
 

@@ -133,7 +133,7 @@ def test_grammar_gerund_subject_vs_fronted_participle_and_so_that():
     sent_ger = "That is why being on wheels also means having a tiny kitchen and very little storage space."
     doc_ger = nlp(sent_ger)
     matches_ger = g_engine.match_sentence(doc_ger)
-    ids_ger = [m["id"] for m in matches_ger]
+    ids_ger = [m["pattern_id"] for m in matches_ger]
     assert "nonfinite_participial_adjunct" not in ids_ger
     prof_ger = LE.match_cobuild_grammar_profile(
         LE.generate_cobuild_formula(sent_ger, category="Information Packaging"),
@@ -145,7 +145,7 @@ def test_grammar_gerund_subject_vs_fronted_participle_and_so_that():
     # 2. Purpose 'so that' ('... so that he could ...') is not matched as resultative 'so ... that'
     doc_purp = nlp("He spoke very slowly and clearly so that everyone in the hall could understand him.")
     matches_purp = g_engine.match_sentence(doc_purp)
-    ids_purp = [m["id"] for m in matches_purp]
+    ids_purp = [m["pattern_id"] for m in matches_purp]
     assert "resultative_so_such_that" not in ids_purp
 
 
@@ -957,6 +957,24 @@ def test_preposition_and_function_word_invariants():
         passage_level="B1",
     )[0]
     assert des_sk["cloze_slot_frame"] == "... ____ [noun phrase]"
+
+
+def test_sense_example_collocation_bridge_parliamentary_democracy():
+    """Verify 3-signal collocate preference bridges sense fragment ('parliamentary democracy') to full corpus sentence."""
+    if LE._is_ldoce_disabled():
+        return
+    sk = LE.build_precomputed_target_skeletons(
+        [{
+            "word": "parliamentary",
+            "pos": "adj",
+            "definition": "relating to or governed by a parliament",
+            "quote": "He may gently reprimand an official or even suggest to parliament that a law be altered.",
+        }],
+        passage_level="B1",
+    )[0]
+    assert "democracy" in str(sk.get("cloze_slot_frame") or "").lower()
+    assert "constituency" not in str(sk.get("cloze_slot_frame") or "").lower()
+    assert "democracy" in str(sk.get("authentic_example") or "").lower()
 
 
 
