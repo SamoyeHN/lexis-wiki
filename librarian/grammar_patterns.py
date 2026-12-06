@@ -84,7 +84,17 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
                     "LEMMA": {"IN": ["hardly", "scarcely", "seldom", "never", "rarely", "barely", "only", "not", "no"]},
                     "DEP": {"IN": ["advmod", "neg"]}
                 }},
-            ]
+            ],
+            [
+                {"RIGHT_ID": "root_verb", "RIGHT_ATTRS": {"POS": {"IN": ["VERB", "AUX"]}}},
+                {"LEFT_ID": "root_verb", "REL_OP": ">", "RIGHT_ID": "aux_verb", "RIGHT_ATTRS": {"DEP": {"IN": ["aux", "auxpass"]}}},
+                {"LEFT_ID": "root_verb", "REL_OP": ">", "RIGHT_ID": "subject", "RIGHT_ATTRS": {"DEP": {"IN": ["nsubj", "nsubjpass"]}}},
+                {"LEFT_ID": "root_verb", "REL_OP": ">>", "RIGHT_ID": "only_adv", "RIGHT_ATTRS": {"LOWER": "only", "DEP": "advmod"}},
+            ],
+            [
+                {"RIGHT_ID": "root_verb", "RIGHT_ATTRS": {"POS": {"IN": ["VERB", "AUX"]}}},
+                {"LEFT_ID": "root_verb", "REL_OP": ">", "RIGHT_ID": "neg_conj", "RIGHT_ATTRS": {"LOWER": {"IN": ["neither", "nor"]}}},
+            ],
         ]
     },
     {
@@ -175,6 +185,21 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
             ],
         ]
     },
+    {
+        "id": "degree_result_too_to",
+        "category": "Rhetoric & Emphasis",
+        "priority": 84,
+        "name": "Excessive Degree Result Infinitive (Too ... to ...)",
+        "formula": "too + [Adj/Adv] + (for sb) + to + [VP]",
+        "tree_patterns": [
+            [
+                {"RIGHT_ID": "head_mod", "RIGHT_ATTRS": {"POS": {"IN": ["ADJ", "ADV"]}}},
+                {"LEFT_ID": "head_mod", "REL_OP": ">", "RIGHT_ID": "too_tok", "RIGHT_ATTRS": {"LOWER": "too", "DEP": "advmod"}},
+                {"LEFT_ID": "head_mod", "REL_OP": ">", "RIGHT_ID": "inf_v", "RIGHT_ATTRS": {"DEP": {"IN": ["xcomp", "advcl"]}, "TAG": "VB"}},
+                {"LEFT_ID": "inf_v", "REL_OP": ">", "RIGHT_ID": "to_tok", "RIGHT_ATTRS": {"LOWER": "to", "DEP": "aux"}},
+            ]
+        ]
+    },
 
     # =========================================================================
     # B. Logic & Stance
@@ -193,7 +218,13 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
                     "LEMMA": {"IN": ["although", "though", "while", "whereas"]},
                     "DEP": {"IN": ["mark", "advmod"]}
                 }},
-            ]
+            ],
+            [
+                {"RIGHT_ID": "main_verb", "RIGHT_ATTRS": {"POS": {"IN": ["VERB", "AUX"]}}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "matter_tok", "RIGHT_ATTRS": {"LOWER": "matter"}},
+                {"LEFT_ID": "matter_tok", "REL_OP": ">", "RIGHT_ID": "no_tok", "RIGHT_ATTRS": {"LOWER": "no"}},
+                {"LEFT_ID": "matter_tok", "REL_OP": ">", "RIGHT_ID": "wh_clause", "RIGHT_ATTRS": {"DEP": {"IN": ["ccomp", "advcl", "acl"]}}},
+            ],
         ]
     },
     {
@@ -265,6 +296,43 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
                 {"LEFT_ID": "copula", "REL_OP": ">", "RIGHT_ID": "subj_clause", "RIGHT_ATTRS": {"DEP": "ccomp"}},
                 {"LEFT_ID": "subj_clause", "REL_OP": ">", "RIGHT_ID": "that_mark", "RIGHT_ATTRS": {"LOWER": "that", "DEP": "mark"}},
             ],
+        ]
+    },
+    {
+        "id": "purpose_clausal",
+        "category": "Logic & Stance",
+        "priority": 86,
+        "name": "Purpose Adverbial Clause (So that / In order that)",
+        "formula": "[Main Clause] + so that / in order that + [Purpose Clause]",
+        "tree_patterns": [
+            [
+                {"RIGHT_ID": "main_verb", "RIGHT_ATTRS": {"POS": {"IN": ["VERB", "AUX"]}}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "purp_v", "RIGHT_ATTRS": {"DEP": "advcl"}},
+                {"LEFT_ID": "purp_v", "REL_OP": ">", "RIGHT_ID": "so_tok", "RIGHT_ATTRS": {"LOWER": "so", "DEP": "mark"}},
+                {"LEFT_ID": "purp_v", "REL_OP": ">", "RIGHT_ID": "that_tok", "RIGHT_ATTRS": {"LOWER": "that", "DEP": "mark"}},
+            ],
+            [
+                {"RIGHT_ID": "main_verb", "RIGHT_ATTRS": {"POS": {"IN": ["VERB", "AUX"]}}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "in_prep", "RIGHT_ATTRS": {"LOWER": "in", "DEP": "prep"}},
+                {"LEFT_ID": "in_prep", "REL_OP": ">", "RIGHT_ID": "order_n", "RIGHT_ATTRS": {"LOWER": "order", "DEP": "pobj"}},
+                {"LEFT_ID": "order_n", "REL_OP": ">", "RIGHT_ID": "purp_v", "RIGHT_ATTRS": {"DEP": {"IN": ["acl", "ccomp"]}}},
+                {"LEFT_ID": "purp_v", "REL_OP": ">", "RIGHT_ID": "that_tok", "RIGHT_ATTRS": {"LOWER": "that", "DEP": "mark"}},
+            ],
+        ]
+    },
+    {
+        "id": "manner_analogy_as_if",
+        "category": "Logic & Stance",
+        "priority": 86,
+        "name": "Comparative Manner & Subjunctive Analogy (As if / As though)",
+        "formula": "[Subject] + [VP] + as if/as though + [Clause]",
+        "tree_patterns": [
+            [
+                {"RIGHT_ID": "main_verb", "RIGHT_ATTRS": {"POS": {"IN": ["VERB", "AUX"]}}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "sub_v", "RIGHT_ATTRS": {"DEP": {"IN": ["advcl", "ccomp"]}}},
+                {"LEFT_ID": "sub_v", "REL_OP": ">", "RIGHT_ID": "as_tok", "RIGHT_ATTRS": {"LOWER": "as", "DEP": "mark"}},
+                {"LEFT_ID": "sub_v", "REL_OP": ">", "RIGHT_ID": "if_tok", "RIGHT_ATTRS": {"LOWER": {"IN": ["if", "though"]}, "DEP": "mark"}},
+            ]
         ]
     },
 
@@ -653,16 +721,37 @@ class GrammarPatternEngine:
             # Semantic/topological validation for inversion:
             # In genuine fronted inversion, the negative adverbial must appear BEFORE the subject and aux
             if string_id == "fronted_negative_inversion":
+                if len(doc) and doc[-1].text == "?":
+                    continue
                 tokens = [doc[i] for i in token_indices]
-                neg_adv = next((t for t in tokens if t.dep_ in ("advmod", "neg") and t.lower_ in ("hardly", "scarcely", "seldom", "never", "rarely", "barely", "only", "not", "no")), None)
-                subj = next((t for t in tokens if t.dep_ in ("nsubj", "nsubjpass")), None)
-                aux = next((t for t in tokens if t.dep_ in ("aux", "auxpass")), None)
-                if neg_adv and subj and aux:
-                    # Inverted order: NegAdv must be before Aux, and Aux before Subj (e.g. Never had he...)
-                    if not (neg_adv.i < aux.i < subj.i):
+                neg_conj = next((t for t in tokens if t.lower_ in ("neither", "nor")), None)
+                if neg_conj:
+                    _INV_AUX = {
+                        "is", "are", "was", "were", "do", "does", "did",
+                        "can", "could", "will", "would", "have", "has", "had",
+                        "should", "may", "might", "must",
+                    }
+                    if not (
+                        neg_conj.i + 2 < len(doc)
+                        and doc[neg_conj.i + 1].lower_ in _INV_AUX
+                        and doc[neg_conj.i + 2].pos_ in ("PRON", "PROPN", "NOUN", "DET")
+                    ):
                         continue
                 else:
-                    continue
+                    neg_adv = next((t for t in tokens if t.dep_ in ("advmod", "neg") and t.lower_ in ("hardly", "scarcely", "seldom", "never", "rarely", "barely", "only", "not", "no")), None)
+                    subj = next((t for t in tokens if t.dep_ in ("nsubj", "nsubjpass")), None)
+                    aux = next((t for t in tokens if t.dep_ in ("aux", "auxpass")), None)
+                    root_v = next((t for t in tokens if t not in (neg_adv, subj, aux) and t.pos_ in ("VERB", "AUX")), None)
+                    if neg_adv and subj and aux:
+                        if not (neg_adv.i < aux.i < subj.i):
+                            continue
+                        if neg_adv.lower_ == "only":
+                            if not (root_v and subj.i < root_v.i):
+                                continue
+                            if not (neg_adv.i == 0 or doc[neg_adv.i - 1].text.lower() in (",", ";", "—", "-", "and", "but", "that", ":")):
+                                continue
+                    else:
+                        continue
 
             # Topological validation for inverted conditional subjunctive:
             # The auxiliary verb (Had / Were / Should) must strictly precede the subject (aux.i < subj.i)
@@ -796,6 +885,55 @@ class GrammarPatternEngine:
                     preceded_by_comma = (mark_tok.i > 0 and doc[mark_tok.i - 1].text in (",", ";", "—", "-"))
                     if main_v and mark_tok.i > main_v.i and has_be_aux and not preceded_by_comma:
                         continue
+                if string_id == "concession_clausal":
+                    no_tok = next((t for t in tokens if t.lower_ == "no"), None)
+                    matter_tok = next((t for t in tokens if t.lower_ == "matter"), None)
+                    if no_tok and matter_tok:
+                        if not (
+                            no_tok.i + 1 == matter_tok.i
+                            and matter_tok.i + 1 < len(doc)
+                            and doc[matter_tok.i + 1].lower_ in ("how", "what", "where", "when", "who", "which")
+                        ):
+                            continue
+
+            if string_id == "purpose_clausal":
+                tokens = [doc[i] for i in token_indices]
+                that_tok = next((t for t in tokens if t.lower_ == "that" and t.dep_ == "mark"), None)
+                purp_v = that_tok.head if that_tok else None
+                so_tok = next((t for t in tokens if t.lower_ == "so" and t.dep_ == "mark"), None)
+                in_prep = next((t for t in tokens if t.lower_ == "in" and t.dep_ == "prep"), None)
+                order_n = next((t for t in tokens if t.lower_ == "order" and t.dep_ == "pobj"), None)
+                if not purp_v or not any(c.dep_ in ("nsubj", "nsubjpass", "expl", "csubj") for c in purp_v.children):
+                    continue
+                if so_tok:
+                    if not (that_tok and so_tok.i + 1 == that_tok.i):
+                        continue
+                elif in_prep and order_n:
+                    if not (that_tok and in_prep.i + 1 == order_n.i and order_n.i + 1 == that_tok.i):
+                        continue
+                else:
+                    continue
+
+            if string_id == "manner_analogy_as_if":
+                tokens = [doc[i] for i in token_indices]
+                as_tok = next((t for t in tokens if t.lower_ == "as" and t.dep_ == "mark"), None)
+                if_tok = next((t for t in tokens if t.lower_ in ("if", "though") and t.dep_ == "mark"), None)
+                if not (as_tok and if_tok and as_tok.i + 1 == if_tok.i):
+                    continue
+
+            if string_id == "degree_result_too_to":
+                tokens = [doc[i] for i in token_indices]
+                too_tok = next((t for t in tokens if t.lower_ == "too" and t.dep_ == "advmod"), None)
+                head_mod = next((t for t in tokens if t != too_tok and t.pos_ in ("ADJ", "ADV")), None)
+                to_tok = next((t for t in tokens if t.lower_ == "to" and t.dep_ == "aux"), None)
+                inf_v = to_tok.head if to_tok else None
+                if not (
+                    too_tok and head_mod and to_tok and inf_v
+                    and too_tok.i < head_mod.i < to_tok.i < inf_v.i
+                    and (head_mod.i - too_tok.i) <= 2
+                    and (to_tok.i - head_mod.i) <= 5
+                ):
+                    continue
 
             # Semantic validation for nonfinite participial adjunct and parataxis verb stacking:
             # Must NOT be introduced by interrogative/subordinating adverbs/marks like 'why', 'how', 'when', 'if', 'because'
@@ -1283,8 +1421,27 @@ class GrammarPatternEngine:
         try:
             tokens = [doc[i] for i in token_indices]
             if pattern_id == "fronted_negative_inversion":
+                if any(t.lower_ == "only" for t in tokens):
+                    return "Only + [Adverbial] + [Aux] + [Subject] + [VP]"
+                neg_conj = next((t for t in tokens if t.lower_ in ("neither", "nor")), None)
+                if neg_conj:
+                    return f"{neg_conj.text.capitalize()} + [Aux/be] + [Subject] + [VP]"
                 neg_adv = next((t for t in tokens if t.dep_ in ("advmod", "neg")), tokens[0])
                 return f"{neg_adv.text.capitalize()} + [aux/be] + [Subject] + [VP]"
+            elif pattern_id == "degree_result_too_to":
+                head_mod = next((t for t in tokens if t.pos_ in ("ADJ", "ADV") and t.lower_ != "too"), None)
+                to_tok = next((t for t in tokens if t.lower_ == "to" and t.dep_ == "aux"), None)
+                if head_mod and to_tok and any(t.lower_ == "for" for t in doc[head_mod.i + 1 : to_tok.i]):
+                    return "too + [Adj/Adv] + for [sb] + to + [VP]"
+                return "too + [Adj/Adv] + to + [VP]"
+            elif pattern_id == "purpose_clausal":
+                if any(t.lower_ == "order" for t in tokens):
+                    return "[Main Clause] + in order that + [Purpose Clause]"
+                return "[Main Clause] + so that + [Purpose Clause]"
+            elif pattern_id == "manner_analogy_as_if":
+                if_tok = next((t for t in tokens if t.lower_ in ("if", "though") and t.dep_ == "mark"), None)
+                kw = if_tok.lower_ if if_tok else "if"
+                return f"[Subject] + [VP] + as {kw} + [Clause]"
             elif pattern_id == "resultative_so_such_that":
                 has_such = any(t.lower_ == "such" for t in tokens)
                 if has_such:
@@ -1293,6 +1450,11 @@ class GrammarPatternEngine:
                     return "such + [NP] + that + [Result Clause]"
                 return "so + [Adj/Adv] + that + [Result Clause]"
             elif pattern_id == "concession_clausal":
+                no_tok = next((t for t in tokens if t.lower_ == "no"), None)
+                matter_tok = next((t for t in tokens if t.lower_ == "matter"), None)
+                if no_tok and matter_tok and matter_tok.i + 1 < len(doc):
+                    wh_w = doc[matter_tok.i + 1].lower_
+                    return f"No matter {wh_w} + [Clause], [Subject] + [VP]"
                 marker = next((t for t in tokens if t.dep_ in ("mark", "advmod")), tokens[0])
                 sub_v = next((t for t in tokens if t != marker and t.dep_ == "advcl"), None)
                 main_v = next((t for t in tokens if t != marker and t != sub_v), None)

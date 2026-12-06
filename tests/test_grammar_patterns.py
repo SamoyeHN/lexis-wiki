@@ -273,4 +273,25 @@ def test_grammar_four_precision_fixes(nlp, engine):
         assert matched is should_match, f"{pid} expected {should_match} on: {sent}"
 
 
+def test_nce_textbook_five_grammar_upgrades(nlp, engine):
+    """Verify Only/Neither inversions, No matter concession, purpose_clausal, manner_analogy_as_if, and too...to."""
+    cases = [
+        ("fronted_negative_inversion", "Only when he saw the policeman did he realize they had gone.", True),
+        ("fronted_negative_inversion", "Neither was I surprised when the train stopped at Widley.", True),
+        ("fronted_negative_inversion", "Neither John nor Mary attended the meeting.", False),
+        ("concession_clausal", "No matter how hard I tried, it was impossible to fill this pen.", True),
+        ("purpose_clausal", "It had been purchased by a local authority so that a pie could be baked.", True),
+        ("purpose_clausal", "Modern industry is based on low cost, in order that an individual may profit.", True),
+        ("manner_analogy_as_if", "It looked as if there would be an exciting race across the Channel.", True),
+        ("manner_analogy_as_if", "He acted as though nothing had happened.", True),
+        ("degree_result_too_to", "Alf was too embarrassed to say anything to his wife.", True),
+        ("degree_result_too_to", "The box was too heavy for him to lift.", True),
+        ("degree_result_too_to", "Too many people arrived at the station.", False),
+    ]
+    for pid, sent, should_match in cases:
+        matches = engine.match_sentence(nlp(sent))
+        matched = any(m["pattern_id"] == pid for m in matches)
+        assert matched is should_match, f"{pid} expected {should_match} on: {sent}"
+
+
 
