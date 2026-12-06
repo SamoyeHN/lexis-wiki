@@ -161,6 +161,26 @@ class QuizIntegrityGatesMixin:
                             f"Item #{idx + 1} ('{target}'): Infinitive 'to ____' precedes past-tense '-ed' options."
                         )
 
+                # Pure-Adjective in Bare-NP Slot Gate (0-token L1 invariant):
+                # Catches stems where a strictly adjectival target (e.g. 'parliamentary', 'judicial')
+                # is placed in a headless determiner slot ("by the ____ before...", "his ____.").
+                if (
+                    target
+                    and " " not in target
+                    and LinguisticEngine.is_attested_pedlex_pos(target, "adj")
+                    and not LinguisticEngine.is_attested_pedlex_pos(target, "noun")
+                    and re.search(
+                        r"\b(?:the|a|an|a\(n\)|this|that|these|those|my|your|his|her|its|our|their)\s+_{2,}"
+                        r"(?:\s*(?:[.,;:!?]|$)|\s+(?:before|after|when|while|because|since|until|unless|although|though|if|that|which|who|whom|whose|of|in|on|at|to|for|from|with|by|about|into|was|were|is|are|has|have|had|will|would|can|could|must|should|and|or|but)\b)",
+                        stem,
+                        flags=re.IGNORECASE,
+                    )
+                ):
+                    flagged_indices.add(idx)
+                    defect_messages.append(
+                        f"Item #{idx + 1} ('{target}'): Pure adjective placed in bare noun-phrase slot (determiner + '____' without head noun)."
+                    )
+
                 blank_matches = re.findall(r'_{2,}', stem)
                 if len(blank_matches) > 1:
                     flagged_indices.add(idx)

@@ -1287,6 +1287,49 @@ class TestRequiredStemFrameOrderGate(unittest.TestCase):
         score_good, _ = _score_pedagogy(good_items, "quiz", user_prompt=user_prompt)
         self.assertEqual(score_good, W_PEDAGOGY)
 
+    def test_pure_adjective_in_bare_np_slot_flagged(self):
+        from librarian.linguistics import LinguisticEngine
+        from librarian.processor import WikiProcessor
+
+        bad_quiz = {
+            "questions": [{
+                "target_word": "parliamentary",
+                "question": "The new bill must be debated and voted upon by the ____ before it can become law.",
+                "options": ["judicial", "executive", "parliamentary", "municipal"],
+                "correct_answer_index": 2,
+            }]
+        }
+        flagged_bad, msgs_bad = WikiProcessor.audit_quiz_integrity(bad_quiz)
+        if not LinguisticEngine._is_ldoce_disabled():
+            self.assertIn(0, flagged_bad, msgs_bad)
+        else:
+            self.assertEqual(flagged_bad, [])
+
+        good_quiz = {
+            "questions": [
+                {
+                    "target_word": "parliamentary",
+                    "question": "The ____ committee debated the new bill before voting.",
+                    "options": ["judicial", "executive", "parliamentary", "municipal"],
+                    "correct_answer_index": 2,
+                },
+                {
+                    "target_word": "subject",
+                    "question": "Every outdoor event is ____ to cancellation.",
+                    "options": ["untouched", "aware", "subject", "conscious"],
+                    "correct_answer_index": 2,
+                },
+                {
+                    "target_word": "accusation",
+                    "question": "The famous athlete denied a(n) ____ of using banned substances.",
+                    "options": ["view", "interest", "accusation", "conversation"],
+                    "correct_answer_index": 2,
+                },
+            ]
+        }
+        flagged_good, msgs_good = WikiProcessor.audit_quiz_integrity(good_quiz)
+        self.assertEqual(flagged_good, [], msgs_good)
+
 
 if __name__ == "__main__":
     unittest.main()
