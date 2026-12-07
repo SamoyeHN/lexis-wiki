@@ -2096,6 +2096,15 @@ class DistractorVocabHarvestMixin:
                                 valency_candidates.append(a)
                 # Prioritize curated LDOCE/Oxford peers and distinct-preposition valency peers before WordNet satellites
                 candidates = tier0_combined + antonym_candidates + valency_candidates + tier2_satellites + tier3_attributes + tier1_synonyms
+            if clean_target.endswith("ed") and not _is_ed_psych:
+                tier0_orthographic_confusables = [
+                    c for c in tier0_orthographic_confusables
+                    if not (c.endswith("ed") and cls._psych_verb_lemma_from_ed_adj(c))
+                ]
+                candidates = [
+                    c for c in candidates
+                    if not (c.endswith("ed") and cls._psych_verb_lemma_from_ed_adj(c))
+                ]
         elif wn_pos == "n":
             extra_noun_ants = [
                 a for a in sense_antonyms[1:]

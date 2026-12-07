@@ -5739,6 +5739,11 @@ def test_psych_verb_and_adj_distractor_quality_and_double_key_guards():
     assert "fashionable" not in sk_ed["prescribed_options"], sk_ed["prescribed_options"]
     assert "hurted" not in sk_ed["prescribed_options"], sk_ed["prescribed_options"]
 
+    # Non-psych -ed adjectives must not receive animate-experiencer psych -ed giveaways
+    assert "amazed" not in LinguisticEngine.generate_vocab_distractors("damaged", pos="adj", target_count=3, passage_level="B2")
+    assert "surprised" not in LinguisticEngine.generate_vocab_distractors("suited", pos="adj", target_count=3, passage_level="B2")
+    assert "thrilled" not in LinguisticEngine.generate_vocab_distractors("authorized", pos="adj", target_count=3, passage_level="B2")
+
 
 def test_pedlex_verb_collocation_syntax_role_filtering():
     v_collocs = LinguisticEngine.get_pedlex_collocations("fascinate", pos="verb")
