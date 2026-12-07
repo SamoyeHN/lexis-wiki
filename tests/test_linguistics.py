@@ -5694,6 +5694,40 @@ def test_object_experiencer_psych_verb_detection_and_direct_notes():
     assert "... was ____ by" in skels[1]["cloze_slot_frame"]
 
 
+def test_pedlex_verb_collocation_syntax_role_filtering():
+    v_collocs = LinguisticEngine.get_pedlex_collocations("fascinate", pos="verb")
+    assert "child" not in v_collocs.get("colloc_nouns", [])
+    assert "idea" not in v_collocs.get("colloc_nouns", [])
+    assert "become" not in v_collocs.get("verb_before", [])
+    assert "continue" in v_collocs.get("verb_before", [])
+
+
+def test_oald_ed_adj_table_supplies_clean_impressed_examples():
+    oald_ent = LinguisticEngine.get_oald_ed_adj_entry("impressed")
+    assert oald_ent is not None
+    exs = oald_ent.get("examples") or []
+    assert any("impressed by" in ex.lower() for ex in exs), exs
+    assert all(not any("\u4e00" <= ch <= "\u9fff" for ch in ex) for ex in exs), exs
+
+    skels = LinguisticEngine.build_precomputed_target_skeletons(
+        [
+            {
+                "word": "impressed",
+                "part_of_speech": "adj",
+                "definition": "feeling admiration and respect",
+            }
+        ],
+        passage_level="B1",
+    )
+    assert len(skels) == 1
+    sk = skels[0]
+    assert sk["part_of_speech"] == "adj"
+    assert "sports car" not in (sk.get("authentic_example") or "").lower()
+    assert "Experiencer '-ed' slot:" in sk["micro_task"]
+
+
+
+
 
 
 

@@ -154,8 +154,14 @@ class CollocationExtractorMixin:
                 if has_p and p not in res["prep"]:
                     res["prep"].append(p)
 
-        # 2. Collocation boxes in PedLex (with strict POS / homograph isolation)
+        # 2. Collocation boxes in PedLex (with strict POS / homograph & syntax_role isolation)
         def _colloc_pos_matches(item: Dict[str, Any]) -> bool:
+            if norm_pos == "verb":
+                s_role = item.get("syntax_role")
+                if s_role in ("ed_adj", "ing_adj", "other_pos"):
+                    return False
+                if item.get("source") == "corpus" and s_role == "passive_vbn":
+                    return False
             if not norm_pos:
                 return True
             it_p = str(item.get("pos") or "").strip().lower()

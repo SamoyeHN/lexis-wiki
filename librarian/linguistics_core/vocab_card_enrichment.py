@@ -408,6 +408,8 @@ class VocabCardEnrichmentMixin:
                     for it_c in (raw_collocs.get(cat_k) or []):
                         if not isinstance(it_c, dict) or it_c.get("source") == "corpus":
                             continue
+                        if p_code == "v" and it_c.get("syntax_role") in ("ed_adj", "ing_adj", "other_pos"):
+                            continue
                         it_p_code = cls._pos_code(str(it_c.get("pos") or ""))
                         if p_code and it_p_code in ("n", "v", "adj", "adv"):
                             if it_p_code != p_code:

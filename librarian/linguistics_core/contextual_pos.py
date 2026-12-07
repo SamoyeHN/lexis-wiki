@@ -1416,6 +1416,8 @@ class ContextualPosMixin:
         ld_poses = []
         if ld_entry:
             ld_poses = [p.lower() for p in ld_entry.get("all_poses", [ld_entry.get("pos", "")])]
+        if w_clean.endswith("ed") and cls.get_oald_ed_adj_entry(w_clean) and not any("adj" in p for p in ld_poses):
+            ld_poses.append("adjective")
 
         # 2b. Lexicon POS Hard Gate:
         # If the headword in PedLex has entries and strictly NO verb entry (e.g. 'emblem', 'climate', 'table'),

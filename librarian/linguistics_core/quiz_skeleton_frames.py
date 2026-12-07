@@ -33,6 +33,7 @@ class QuizSkeletonFramesMixin:
         has_ed_adj = (
             ed_ent.get("pos") == "adjective"
             or any((s.get("pos") or "").startswith("adj") for s in (ed_ent.get("senses") or []))
+            or bool(cls.get_oald_ed_adj_entry(ed_form))
         )
         if has_ed_adj:
             return True

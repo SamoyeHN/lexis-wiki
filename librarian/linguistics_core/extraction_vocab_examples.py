@@ -255,6 +255,11 @@ class ExtractionVocabExamplesMixin:
                         for _cc in _c_list:
                             if not isinstance(_cc, dict) or not _cc.get("example"):
                                 continue
+                            if cls._pos_code(pos_low) == "v" and (
+                                _cc.get("syntax_role") in ("ed_adj", "ing_adj", "other_pos")
+                                or (_cc.get("source") == "corpus" and _cc.get("syntax_role") == "passive_vbn")
+                            ):
+                                continue
                             _cc_s_idxs = _cc.get("sense_indices")
                             _cc_word = str(_cc.get("collocation") or "").strip().lower()
                             if (isinstance(_cc_s_idxs, list) and _locked_idx >= 0 and _locked_idx in _cc_s_idxs) or (
@@ -424,6 +429,11 @@ class ExtractionVocabExamplesMixin:
                     if isinstance(_c_list, list):
                         for cc in _c_list:
                             if isinstance(cc, dict) and cc.get("example"):
+                                if cls._pos_code(pos_low) == "v" and (
+                                    cc.get("syntax_role") in ("ed_adj", "ing_adj", "other_pos")
+                                    or (cc.get("source") == "corpus" and cc.get("syntax_role") == "passive_vbn")
+                                ):
+                                    continue
                                 cand_pool.append(str(cc["example"]).strip())
 
         # 3. For multiword units, check _unit_phrase_rows and _unit_blocks when not polysemously conflicting

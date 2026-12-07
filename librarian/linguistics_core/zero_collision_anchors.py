@@ -779,7 +779,9 @@ class ZeroCollisionAnchorsMixin:
                     nlp = None
                 colloc_nouns = [
                     it for it in entry["collocations"]["nouns"]
-                    if not it.get("pos") or cls._pos_code(it.get("pos")) == "v"
+                    if (not it.get("pos") or cls._pos_code(it.get("pos")) == "v")
+                    and it.get("syntax_role") not in ("ed_adj", "ing_adj", "other_pos")
+                    and not (it.get("source") == "corpus" and it.get("syntax_role") == "passive_vbn")
                 ]
                 if sense_lemmas and nlp is not None:
                     if is_polysemous:

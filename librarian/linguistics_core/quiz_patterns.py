@@ -29,6 +29,40 @@ class QuizPatternsMixin:
     _MAX_EXAMPLE_WORDS = 45
 
     @classmethod
+    def get_oald_ed_adj_entry(cls, word: str) -> Optional[Dict[str, Any]]:
+        """Read-only 0ms lookup for standalone OALD 10 `-ed` adjectives missing from LDOCE."""
+        w = (word or "").strip().lower()
+        if not w or " " in w or not w.endswith("ed"):
+            return None
+        cache = getattr(cls, "_oald_ed_adj_cache", None)
+        if cache is None:
+            cache = {}
+            cls._oald_ed_adj_cache = cache
+        if w in cache:
+            return cache[w]
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        res: Optional[Dict[str, Any]] = None
+        if cls._ldoce_conn and cls._ldoce_table_exists("pedlex_oald_ed_adj"):
+            try:
+                cur = cls._ldoce_conn.cursor()
+                cur.execute(
+                    "SELECT definition, grammar, examples_json FROM pedlex_oald_ed_adj WHERE word = ? LIMIT 1",
+                    (w,),
+                )
+                row = cur.fetchone()
+                if row:
+                    res = {
+                        "definition": str(row[0] or ""),
+                        "grammar": str(row[1] or ""),
+                        "examples": json.loads(row[2] or "[]"),
+                    }
+            except Exception:
+                res = None
+        cache[w] = res
+        return res
+
+    @classmethod
     def _is_dirty_example(cls, text: Optional[str]) -> bool:
         """
         Universal corpus-hygiene gate for candidate examples drawn from any PedLex compartment
@@ -822,12 +856,38 @@ class QuizPatternsMixin:
         is_poly = len(senses_all) > 1 and locked_sense is not None
         clean_current = current_example if (current_example and not cls._is_dirty_example(current_example)) else None
 
+        # Supplemental OALD 10 `-ed` adjective pool when LDOCE lacks a standalone adjective entry (e.g. `impressed`)
+        oald_ed_candidates: List[Tuple[str, Optional[str], str]] = []
+        if canonical_pos == "adj" and (ft_low.endswith("ed") or bw_low.endswith("ed")):
+            _has_ldoce_adj_sense = False
+            if target_entry:
+                _t_epos = str(target_entry.get("pos") or "").lower()
+                if "adjective" in _t_epos:
+                    _has_ldoce_adj_sense = True
+                else:
+                    for _s in (target_entry.get("senses") or []):
+                        if isinstance(_s, dict) and str(_s.get("pos") or _t_epos).lower().startswith("adj"):
+                            _has_ldoce_adj_sense = True
+                            break
+            if not _has_ldoce_adj_sense:
+                oald_ed = cls.get_oald_ed_adj_entry(ft_low) or cls.get_oald_ed_adj_entry(bw_low)
+                if oald_ed:
+                    for _oex in (oald_ed.get("examples") or []):
+                        if _oex:
+                            oald_ed_candidates.append((str(_oex), None, "oald_ed_adj"))
+
         # Gate 2 Sense-Isolation Invariant (宁缺勿滥): a polysemous single-word target whose sense could not be
         # locked must never harvest examples from any compartment, because no sense isolation is possible.
-        # Only the upstream-verified `current_example` may pass through; otherwise return none so the
-        # evidence-completeness gate can drop the item.
-        if len(senses_all) > 1 and locked_sense is None and " " not in ft_low:
+        # Only the upstream-verified `current_example` (or standalone OALD 10 `-ed` adjective pool) may pass through.
+        if len(senses_all) > 1 and locked_sense is None and " " not in ft_low and not oald_ed_candidates:
             return clean_current, best_pattern, "none"
+        if oald_ed_candidates:
+            # Avoid harvesting active-verb examples from a mismatched LDOCE verb entry (e.g. `impress`)
+            current_example = None
+            target_entry = None
+            locked_sense = None
+            t_s_idx = None
+            is_poly = False
 
         # Precompute sense-isolation keyword sets (`locked_def_kws` vs `other_sense_kws`)
         s_kws: Set[str] = set()
@@ -958,6 +1018,7 @@ class QuizPatternsMixin:
         # from raw corpus dumps (`source == "corpus"`).
         if current_example and (" " in ft_low or not is_poly or _passes_sense_isolation(current_example)):
             raw_candidates.append((current_example, best_pattern, "sense_example" if " " in ft_low else "collocation_anchor"))
+        raw_candidates.extend(oald_ed_candidates)
         corpus_candidates: List[Tuple[str, Optional[str], str]] = []
         _sense_ex_pat_parts: List[str] = [
             " ".join(str(x) for x in ((locked_sense or {}).get("examples") or [])),
@@ -982,6 +1043,8 @@ class QuizPatternsMixin:
                     if not isinstance(c_it, dict) or not c_it.get("example"):
                         continue
                     if c_it.get("pos") and canonical_pos in ("noun", "verb", "adj", "adv") and cls._pos_code(c_it["pos"]) != cls._pos_code(canonical_pos):
+                        continue
+                    if canonical_pos == "verb" and c_it.get("syntax_role") in ("ed_adj", "ing_adj", "other_pos"):
                         continue
                     c_src = str(c_it.get("source") or "entry").strip().lower()
                     c_colloc_str = str(c_it.get("collocation") or "").strip()
@@ -1153,6 +1216,7 @@ class QuizPatternsMixin:
 
         tier_bonuses = {
             "pattern_bundle_gramexa": 40,
+            "oald_ed_adj": 38,
             "grammar_boxes": 36,
             "sense_example": 36,
             "collocations_entry": 24,
@@ -1198,6 +1262,8 @@ class QuizPatternsMixin:
                     and canonical_pos in ("noun", "verb", "adj", "adv")
                     and cls._pos_code(_cit["pos"]) != cls._pos_code(canonical_pos)
                 ):
+                    continue
+                if canonical_pos == "verb" and _cit.get("syntax_role") in ("ed_adj", "ing_adj", "other_pos"):
                     continue
                 _c_str = str(_cit.get("collocation") or "").strip().lower()
                 for _cw in re.findall(r"[a-z]{4,}", _c_str):
