@@ -756,6 +756,30 @@ class TestAnchoredTranslation(unittest.TestCase):
         sim = LinguisticEngine.calculate_minimal_pair_similarity(idiomatic, flawed)
         self.assertGreaterEqual(sim, 0.85)
 
+    def test_grambox_rule_trap_fascinate_progressive_activated(self):
+        """GRAMBOX_RULE_TRAP full-sentence bad_example must not be filtered out by phrase-length check."""
+        from librarian.linguistics import LinguisticEngine
+
+        bps = LinguisticEngine.build_translation_micro_task_blueprints(
+            vocab_content=[
+                {
+                    "word": "fascinate",
+                    "part_of_speech": "verb",
+                    "definition": "if someone or something fascinates you, you are attracted to them and think they are extremely interesting",
+                    "example": "The idea of travelling through time fascinated him.",
+                    "quote": "One of the things that fascinates us most about cats is the popular belief that they have nine lives.",
+                }
+            ],
+            grammar_content=None,
+            target_count=2,
+            cefr_level="B1",
+        )
+        lex_bps = [b for b in bps if b.get("focus_type") == "lexical" and b.get("target_keyword") == "fascinate"]
+        self.assertTrue(lex_bps, f"Expected lexical blueprint for fascinate, got: {bps}")
+        bp = lex_bps[0]
+        self.assertIn("Dolphins are fascinating me.", bp["flaw_type"])
+        self.assertIn("progressive", bp["micro_task_block"])
+
 
 if __name__ == "__main__":
     import dataclasses

@@ -417,19 +417,28 @@ class QuizTranslationMixin:
                 }
                 def _is_invalid_prep_or_dialogic_trap(t_obj: Dict[str, Any]) -> bool:
                     t_type = str(t_obj.get("trap_type") or "")
+                    _is_authentic_sentence_trap = t_type in (
+                        "GRAM_BOX_DONTSAY",
+                        "GRAMBOX_BADEXA",
+                        "GRAMBOX_RULE_TRAP",
+                        "COMMON_ERROR_CORPUS",
+                    )
                     cf = str(t_obj.get("correct_frame") or "").strip()
                     cf_low = cf.lower()
                     wf_low = str(t_obj.get("wrong_frame") or "").strip().lower()
                     ge_low = str(t_obj.get("good_example") or "").strip().lower()
-                    if _dialogic_deictic_re.search(cf) or _dialogic_deictic_re.search(wf_low) or _dialogic_deictic_re.search(ge_low):
-                        return True
+                    if not _is_authentic_sentence_trap:
+                        if _dialogic_deictic_re.search(cf) or _dialogic_deictic_re.search(wf_low) or _dialogic_deictic_re.search(ge_low):
+                            return True
                     if "?" in ge_low or "?" in wf_low:
                         return True
                     if "wrong preposition/complement" in wf_low or len(cf.split()) > 6:
                         return True
                     # Reject traps where wrong_frame is an entire sentence or clause (> 6 words or contains punctuation)
-                    # to prevent LLM prompts from being polluted with spliced unrelated dictionary examples
-                    if len(wf_low.split()) > 6 or any(p in wf_low for p in (".", "!", "?", ";")):
+                    # for phrase-frame traps, while preserving authentic full-sentence Don't-say / error-corpus traps.
+                    if not _is_authentic_sentence_trap and (
+                        len(wf_low.split()) > 6 or any(p in wf_low for p in (".", "!", "?", ";"))
+                    ):
                         return True
                     # For COMMON_ERROR_CORPUS, target word must be present in good_example (the correct target usage),
                     # not merely present as the erroneous token in bad_example!
@@ -528,9 +537,19 @@ class QuizTranslationMixin:
                 lex_flaw_label = f"Subcategorization Complement Trap (`{c_frame}` vs `{w_frame}`)"
                 lex_corruption_step = f"replacing the required complement frame `{c_frame}` with `{w_frame}`"
             elif t_type in ("GRAM_BOX_DONTSAY", "GRAMBOX_BADEXA", "GRAMBOX_RULE_TRAP", "COMMON_ERROR_CORPUS"):
+                _forb = str(best_trap.get("forbidden_frame") or "").strip()
+                _rnote = str(best_trap.get("rule_note") or "").strip()
                 bad_ex = f" (Do NOT say: {dont_say})" if dont_say else f" (`{w_frame}`)"
                 lex_flaw_label = f"Lexical Collocation / Usage Trap on `{w_clean}`{bad_ex}"
-                lex_corruption_step = f"introducing the authentic learner error `{w_frame or dont_say}` instead of `{c_frame}`"
+                if _forb:
+                    lex_corruption_step = (
+                        f"using the forbidden `{_forb}` pattern on `{w_clean}` "
+                        f"(e.g. `{w_frame or dont_say}` instead of `{best_trap.get('good_example') or c_frame}`)"
+                    )
+                else:
+                    lex_corruption_step = f"introducing the authentic learner error `{w_frame or dont_say}` instead of `{c_frame}`"
+                if _rnote and _rnote not in lex_flaw_label:
+                    lex_flaw_label += f" — {_rnote}"
             elif t_type == "LEXICAL_VALENCY_FRAME":
                 lex_flaw_label = f"Lexical Valency / Subcategorization Frame Trap (`{c_frame}` vs `{w_frame}`)"
                 lex_corruption_step = f"violating the required valency frame `{c_frame}` by using `{w_frame}`"
