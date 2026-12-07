@@ -861,14 +861,16 @@ class QuizPatternsMixin:
         if canonical_pos == "adj" and (ft_low.endswith("ed") or bw_low.endswith("ed")):
             _has_ldoce_adj_sense = False
             if target_entry:
-                _t_epos = str(target_entry.get("pos") or "").lower()
-                if "adjective" in _t_epos:
-                    _has_ldoce_adj_sense = True
-                else:
-                    for _s in (target_entry.get("senses") or []):
-                        if isinstance(_s, dict) and str(_s.get("pos") or _t_epos).lower().startswith("adj"):
-                            _has_ldoce_adj_sense = True
-                            break
+                _te_word = str(target_entry.get("word") or "").strip().lower()
+                if _te_word in (ft_low, bw_low) and _te_word.endswith("ed"):
+                    _t_epos = str(target_entry.get("pos") or "").lower()
+                    if "adjective" in _t_epos:
+                        _has_ldoce_adj_sense = True
+                    else:
+                        for _s in (target_entry.get("senses") or []):
+                            if isinstance(_s, dict) and str(_s.get("pos") or _t_epos).lower().startswith("adj"):
+                                _has_ldoce_adj_sense = True
+                                break
             if not _has_ldoce_adj_sense:
                 oald_ed = cls.get_oald_ed_adj_entry(ft_low) or cls.get_oald_ed_adj_entry(bw_low)
                 if oald_ed:

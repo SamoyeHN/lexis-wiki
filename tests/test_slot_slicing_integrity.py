@@ -332,5 +332,14 @@ def test_pronoun_object_psych_verb_preserves_stimulus_subject():
     )
     assert f_ast == "... her reply ____ [person/group]"
 
+    f_puz = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "He was puzzled by the reactions to his remark.",
+        "puzzled",
+        "puzzle",
+        "verb",
+        verb_form_tag="VBN",
+    )
+    assert f_puz == "... was ____ by the reactions"
+
 
 

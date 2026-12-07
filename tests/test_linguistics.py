@@ -5665,9 +5665,9 @@ def test_verb_semantic_field_overlap_blocks_fascinate_vs_impress():
 
 
 def test_object_experiencer_psych_verb_detection_and_direct_notes():
-    for w in ("fascinate", "astonish", "terrify", "impress"):
+    for w in ("fascinate", "astonish", "terrify", "impress", "puzzle", "surprise", "annoy"):
         assert LinguisticEngine.is_object_experiencer_psych_verb(w) is True, w
-    for w in ("help", "meet", "invite", "admire", "praise"):
+    for w in ("help", "meet", "invite", "admire", "praise", "abandon", "associate"):
         assert LinguisticEngine.is_object_experiencer_psych_verb(w) is False, w
 
     skels = LinguisticEngine.build_precomputed_target_skeletons(
@@ -5684,14 +5684,31 @@ def test_object_experiencer_psych_verb_detection_and_direct_notes():
                 "definition": "extremely interested by something or someone",
                 "example": "I was fascinated by her voice.",
             },
+            {
+                "word": "surprise",
+                "part_of_speech": "verb",
+                "definition": "to make someone feel surprised",
+                "example": "It had surprised me to find how fussy he was about some things.",
+            },
+            {
+                "word": "associated",
+                "part_of_speech": "adj",
+                "definition": "connected with something else",
+            },
         ],
         passage_level="B1",
     )
-    assert len(skels) == 2
+    assert len(skels) == 4
     assert "Causative psych-verb:" in skels[0]["micro_task"]
     assert "... the idea ____" in skels[0]["cloze_slot_frame"]
     assert "Experiencer '-ed' slot:" in skels[1]["micro_task"]
     assert "... was ____ by" in skels[1]["cloze_slot_frame"]
+    # Active perfect 'It had surprised me...' must get Causative psych-verb, not Experiencer '-ed' slot
+    assert "Causative psych-verb:" in skels[2]["micro_task"]
+    assert "Experiencer '-ed' slot:" not in skels[2]["micro_task"]
+    # 'associated' (adj) must use OALD10 pedlex_oald_ed_adj rather than 'associate membership'
+    assert "associated with" in (skels[3].get("authentic_example") or "").lower()
+    assert "Experiencer '-ed' slot:" not in skels[3]["micro_task"]
 
 
 def test_pedlex_verb_collocation_syntax_role_filtering():

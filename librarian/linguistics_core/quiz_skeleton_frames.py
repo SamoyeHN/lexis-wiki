@@ -35,19 +35,37 @@ class QuizSkeletonFramesMixin:
             or any((s.get("pos") or "").startswith("adj") for s in (ed_ent.get("senses") or []))
             or bool(cls.get_oald_ed_adj_entry(ed_form))
         )
-        if has_ed_adj:
-            return True
-
         v_ent = cls.get_ldoce_entry(w) or {}
         v_epos = str(v_ent.get("pos") or "").lower()
+        v_defs: List[str] = []
         for s in v_ent.get("senses") or []:
             s_pos = str(s.get("pos") or v_epos).lower()
             if not s_pos.startswith("v"):
                 continue
             defn = str(s.get("definition") or "").lower()
-            if re.search(r"\bmake someone feel\b|\bif (?:someone or )?something \w+s? you\b", defn):
-                return True
-        return False
+            if defn:
+                v_defs.append(defn)
+            if len(v_defs) >= 2:
+                break
+
+        _psych_def_re = re.compile(
+            r"\b(?:make someone (?:feel|want|laugh|smile|believe|think)|"
+            r"if (?:someone or )?something \w+s? you|"
+            r"feel|feeling|afraid|angry|annoyed|happy|unhappy|surprise|surprised|"
+            r"interest|interested|confuse|confused|embarrass|ashamed|anxious|"
+            r"attracted|upset|excited|bored|admiration|amused|frightened|shocked|laugh|smile)\b",
+            re.IGNORECASE,
+        )
+        if not any(_psych_def_re.search(d) for d in v_defs):
+            return False
+
+        if has_ed_adj:
+            return True
+
+        return any(
+            re.search(r"\bmake someone feel\b|\bif (?:someone or )?something \w+s? you\b", d)
+            for d in v_defs
+        )
 
     @classmethod
     def _psych_verb_lemma_from_ed_adj(cls, adj_word: str) -> Optional[str]:
@@ -1763,23 +1781,23 @@ class QuizSkeletonFramesMixin:
                             stem_core += f" (Do NOT use root cognates like '{_base_lem}' or '{_stripped_base}' anywhere in the stem)."
                     break
 
-        if (
-            canonical_pos == "verb"
-            and cls.is_object_experiencer_psych_verb(w_lower)
-            and verb_form_tag != "VBN"
-            and not re.search(
-                r"\b(?:is|are|was|were|be|been|become|became|seem|seemed)\s+_{2,}",
+        _is_passive_or_copular_frame = bool(
+            re.search(
+                r"\b(?:is|are|was|were|be|been|become|became|seem|seemed|look|looked|feel|felt|get|got)\s+_{2,}",
                 (cloze_slot_frame or "").lower(),
             )
-        ):
-            stem_core += (
-                " (Causative psych-verb: the subject — a thing, idea, or event — "
-                "causes the feeling in the person object.)"
-            )
-        elif (
-            (canonical_pos == "adj" and w_lower.endswith("ed") and cls._psych_verb_lemma_from_ed_adj(w_lower))
-            or (canonical_pos == "verb" and verb_form_tag == "VBN" and cls.is_object_experiencer_psych_verb(w_lower))
-        ):
+        )
+        if canonical_pos == "verb" and cls.is_object_experiencer_psych_verb(w_lower):
+            if _is_passive_or_copular_frame:
+                stem_core += (
+                    " (Experiencer '-ed' slot: the person subject feels the emotion, e.g. 'be ____ by/with'.)"
+                )
+            else:
+                stem_core += (
+                    " (Causative psych-verb: the subject — a thing, idea, or event — "
+                    "causes the feeling in the person object.)"
+                )
+        elif canonical_pos == "adj" and w_lower.endswith("ed") and cls._psych_verb_lemma_from_ed_adj(w_lower):
             stem_core += (
                 " (Experiencer '-ed' slot: the person subject feels the emotion, e.g. 'be ____ by/with'.)"
             )
