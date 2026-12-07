@@ -57,9 +57,7 @@ class _SlotSlicingContext:
                 return "[someone's]"
             if self.is_plural_noun:
                 if d_l in ("a", "an", "each", "every", "one"):
-                    return "several" if self.has_uncountable_contrast_foil else ""
-                if self.has_uncountable_contrast_foil and d_l in ("the", "some", "any"):
-                    return "several"
+                    return ""
             elif self.has_mixed_vc_initials and d_l in ("a", "an"):
                 return "a(n)"
         elif self.canonical_pos == "adj":
@@ -1430,12 +1428,60 @@ class QuizFramesSlotSlicingMixin:
                 if _dobj_of is not None:
                     trail_prt_or_prep = " of"
             if dobj_c.pos_ == "PRON" or dobj_c.ent_type_ == "PERSON" or ctx.is_forbidden(dobj_c.lemma_.lower()):
-                if ctx.patient_ontology_slot and not partitive_of_tail:
-                    return f"... {left_aux}____ {ctx.patient_ontology_slot}{trail_prt_or_prep}"
-                anim = cls._resolve_object_animacy_from_example(ctx.ex_clean, ctx.ft_low, default_tag="[sb/sth]")
+                subj_prefix = ""
+                if not left_aux:
+                    subj_tok = next(
+                        (c for c in ctx.t_tok.children if c.dep_ in ("nsubj", "nsubjpass") and c.i < ctx.t_tok.i),
+                        None,
+                    )
+                    _skip_subj_for_vb = (
+                        ctx.verb_form_tag in (None, "VB")
+                        and subj_tok is not None
+                        and subj_tok.tag_ in ("NN", "NNP", "VBG")
+                    )
+                    if (
+                        subj_tok is not None
+                        and not _skip_subj_for_vb
+                        and subj_tok.pos_ == "NOUN"
+                        and subj_tok.ent_type_ != "PERSON"
+                        and not ctx.is_forbidden(subj_tok.lemma_.lower())
+                        and subj_tok.lemma_.lower() not in {
+                            "thing", "things", "way", "time", "fact", "case", "part", "point",
+                            "person", "people", "one",
+                        }
+                    ):
+                        det_c = next(
+                            (
+                                c for c in subj_tok.children
+                                if c.dep_ in ("det", "poss") and c.i < subj_tok.i and not ctx.is_forbidden(c.lemma_.lower())
+                            ),
+                            None,
+                        )
+                        if det_c is None:
+                            s_det = ""
+                        elif det_c.dep_ == "poss" and det_c.pos_ in ("NOUN", "PROPN"):
+                            s_det = "" if (subj_tok.tag_ in ("NNS", "NNPS") or cls._is_primarily_uncountable_noun(subj_tok.lemma_.lower())) else "the"
+                        elif det_c.text.lower() in ("my", "your", "our"):
+                            s_det = "their"
+                        else:
+                            s_det = det_c.text.lower()
+                        s_str = f"{s_det} {subj_tok.text.lower()}".strip()
+                        if s_str:
+                            subj_prefix = f"{s_str} "
+                _is_person_obj = (
+                    dobj_c.text.lower() in ("him", "her", "me", "us", "them", "someone", "somebody", "anyone", "everyone")
+                    or dobj_c.ent_type_ == "PERSON"
+                )
+                if (
+                    ctx.patient_ontology_slot
+                    and not partitive_of_tail
+                    and (not _is_person_obj or "person" in ctx.patient_ontology_slot.lower())
+                ):
+                    return f"... {subj_prefix}{left_aux}____ {ctx.patient_ontology_slot}{trail_prt_or_prep}"
+                anim = "[person/group]" if _is_person_obj else cls._resolve_object_animacy_from_example(ctx.ex_clean, ctx.ft_low, default_tag="[sb/sth]")
                 if anim == "someone":
                     anim = "[person/group]"
-                return f"... {left_aux}____ {anim}{trail_prt_or_prep}"
+                return f"... {subj_prefix}{left_aux}____ {anim}{trail_prt_or_prep}"
             if dobj_c.pos_ in ("NOUN", "PROPN"):
                 # Collect determiners/quantifiers/numbers between `ctx.t_tok` and `dobj_c`
                 raw_span = list(ctx.doc[ctx.t_tok.i + 1 : dobj_c.i + 1])
@@ -1767,11 +1813,12 @@ class QuizFramesSlotSlicingMixin:
                 and ctx.t_tok.head == _pre_amod_p
             ):
                 left_prep_tok = _pre_amod_p
-        default_noun_det = (
-            ("several" if ctx.is_plural_noun else ("the" if (ctx.has_mixed_vc_initials and ctx.is_singular_only_noun) else ("a(n)" if ctx.has_mixed_vc_initials else "a")))
-            if ctx.has_uncountable_contrast_foil
-            else ("a" if ctx.is_target_strictly_countable and not ctx.is_plural_noun and not ctx.has_mixed_vc_initials else ("the" if not ctx.is_pure_uncountable_target else ""))
-        )
+        if ctx.is_plural_noun or ctx.is_pure_uncountable_target:
+            default_noun_det = ""
+        elif ctx.is_target_strictly_countable or ctx.has_uncountable_contrast_foil:
+            default_noun_det = "a(n)" if ctx.has_mixed_vc_initials else "a"
+        else:
+            default_noun_det = ""
         det_str = ctx.normalize_det(
             det_tok.text if det_tok else default_noun_det,
             det_tok_obj=det_tok,
@@ -1784,7 +1831,7 @@ class QuizFramesSlotSlicingMixin:
                     det_for_amod = "their"
                 elif raw_d in ("a", "an"):
                     if ctx.is_pure_uncountable_target or ctx.is_plural_noun:
-                        det_for_amod = ("several" if ctx.has_uncountable_contrast_foil else "the") if ctx.is_plural_noun else ""
+                        det_for_amod = ""
                     else:
                         det_for_amod = "an" if amod_txt[0].lower() in "aeiou" else "a"
                 else:
@@ -1824,7 +1871,11 @@ class QuizFramesSlotSlicingMixin:
             and ctx.doc[ctx.t_tok.i + 1].text.lower() == "to"
             and (ctx.doc[ctx.t_tok.i + 1].tag_ == "TO" or ctx.doc[ctx.t_tok.i + 2].pos_ in ("VERB", "AUX"))
         ):
-            d_shell = det_str or ("a" if not ctx.is_pure_uncountable_target and not ctx.is_plural_noun and not ctx.has_mixed_vc_initials else "the")
+            d_shell = det_str or (
+                ""
+                if (ctx.is_pure_uncountable_target or ctx.is_plural_noun)
+                else ("a(n)" if ctx.has_mixed_vc_initials else "a")
+            )
             v_inf_tok = ctx.doc[ctx.t_tok.i + 2]
             v_inf_lem = v_inf_tok.lemma_.lower()
             inf_tail = f"to {v_inf_tok.text.lower()}" if (ctx.anchor_type != "shell_to_do" and v_inf_lem not in cls._DELEXICAL_VERBS and not ctx.is_forbidden(v_inf_lem)) else "to [verb]"
@@ -1936,10 +1987,14 @@ class QuizFramesSlotSlicingMixin:
                     if not has_compound_mod and not adj_hyphen and not num_clash:
                         s_det = next((c.text.lower() for c in subj_tok.children if c.dep_ in ("det", "poss") and c.i < subj_tok.i), "")
                         s_str = f"{s_det} {ctx.tok_surface(subj_tok)} ".strip() + " "
-            d_str = f"{det_str} " if det_str else ""
+            if amod_txt:
+                np_mid_str = f"{det_for_amod} {amod_txt}".strip()
+                np_mid = f"{np_mid_str} " if np_mid_str else ""
+            else:
+                np_mid = f"{det_str} " if det_str else ""
             if prep_tail:
-                return f"... {s_str}{cop_txt} {d_str}____{prep_tail}"
-            return f"... {s_str}{cop_txt} {d_str}____".strip()
+                return f"... {s_str}{cop_txt} {np_mid}____{prep_tail}"
+            return f"... {s_str}{cop_txt} {np_mid}____".strip()
 
         # 4b. Pre-nominal adjective modifier + noun (+ optional prep) (`a personal ____ for`, `an economic ____`)
         if amod_tok is not None and amod_txt:
@@ -2010,8 +2065,11 @@ class QuizFramesSlotSlicingMixin:
                     and v_head.i + 1 < len(ctx.doc)
                     and ctx.doc[v_head.i + 1].text.lower() == "that"
                 ):
-                    d_cap = (det_str or "the").capitalize()
-                    return f"{d_cap} ____ {v_head.text.lower()} that ..."
+                    if det_str:
+                        return f"{det_str.capitalize()} ____ {v_head.text.lower()} that ..."
+                    if ctx.is_plural_noun or ctx.is_pure_uncountable_target:
+                        return f"____ {v_head.text.lower()} that ..."
+                    return f"The ____ {v_head.text.lower()} that ..."
                 if v_head.lemma_.lower() == "be":
                     _be_comp = next(
                         (
@@ -2044,7 +2102,7 @@ class QuizFramesSlotSlicingMixin:
                 elif is_plural or ctx.is_pure_uncountable_target:
                     d_pref = ""
                 else:
-                    d_pref = det_str or "the"
+                    d_pref = det_str or ""
 
                 # Collect auxiliary / modal / adverb chain between subject and verb
                 aux_mid = ""
@@ -2176,7 +2234,7 @@ class QuizFramesSlotSlicingMixin:
         elif is_plural or ctx.is_pure_uncountable_target:
             d_pref = ""
         else:
-            d_pref = det_str or "the"
+            d_pref = det_str or ""
 
         _acl_v = next(
             (

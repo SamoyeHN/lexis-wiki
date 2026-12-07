@@ -5336,7 +5336,7 @@ class TestEightConstructionFamiliesBlueprint:
         ], target_count=1)
         assert skels, "Expected skeleton for staff"
         s0 = skels[0]
-        assert "Collective noun slot required" in s0["micro_task"], s0["micro_task"]
+        assert "Collective noun slot" in s0["micro_task"], s0["micro_task"]
         assert "member of ____" not in s0["micro_task"] and "'... on ____'" not in s0["micro_task"], s0["micro_task"]
         assert not ({"personnel", "workforce", "room", "suite"} & set(s0["prescribed_options"])), s0["prescribed_options"]
 
@@ -5439,7 +5439,7 @@ class TestEightConstructionFamiliesBlueprint:
         # The uncountable contrast distractor ('equipment'/'hardware'/'machinery') stays uninflected!
         assert any(u in sp0["prescribed_options"] for u in ("equipment", "hardware", "machinery")), sp0["prescribed_options"]
         assert "equipments" not in sp0["prescribed_options"], sp0["prescribed_options"]
-        assert "Countability contrast active against uncountable distractor" in sp0["micro_task"], sp0["micro_task"]
+        assert "Countability contrast:" in sp0["micro_task"], sp0["micro_task"]
 
         # 4. Gate 3 single-word pedagogical priority ranking
         candidates = [
@@ -5656,6 +5656,44 @@ class TestSlaDistractorFamiliarityAndPlusOneLock:
         cluster = ("choir", "chorus", "orchestra", "band")
         ranked = sorted(cluster, key=lambda w: LinguisticEngine.distractor_familiarity_key(w, "staff", "A2"))
         assert ranked[0] == "band"
+
+
+def test_verb_semantic_field_overlap_blocks_fascinate_vs_impress():
+    is_dk, kind = LinguisticEngine.double_key_collision("fascinate", "impress", pos="verb")
+    assert is_dk is True
+    assert kind == "double_key_slot"
+
+
+def test_object_experiencer_psych_verb_detection_and_direct_notes():
+    for w in ("fascinate", "astonish", "terrify", "impress"):
+        assert LinguisticEngine.is_object_experiencer_psych_verb(w) is True, w
+    for w in ("help", "meet", "invite", "admire", "praise"):
+        assert LinguisticEngine.is_object_experiencer_psych_verb(w) is False, w
+
+    skels = LinguisticEngine.build_precomputed_target_skeletons(
+        [
+            {
+                "word": "fascinate",
+                "pos": "verb",
+                "definition": "if someone or something fascinates you, you are attracted to them and think they are extremely interesting",
+                "example": "The idea of travelling through time fascinated him.",
+            },
+            {
+                "word": "fascinated",
+                "pos": "adj",
+                "definition": "extremely interested by something or someone",
+                "example": "I was fascinated by her voice.",
+            },
+        ],
+        passage_level="B1",
+    )
+    assert len(skels) == 2
+    assert "Causative psych-verb:" in skels[0]["micro_task"]
+    assert "... the idea ____" in skels[0]["cloze_slot_frame"]
+    assert "Experiencer '-ed' slot:" in skels[1]["micro_task"]
+    assert "... was ____ by" in skels[1]["cloze_slot_frame"]
+
+
 
 
 

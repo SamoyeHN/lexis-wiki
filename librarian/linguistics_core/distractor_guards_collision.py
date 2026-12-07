@@ -354,6 +354,47 @@ class DistractorGuardsCollisionMixin:
                 near.add(d)
                 near.add(d_lem)
 
+        # Verb Semantic-Field Overlap Gate:
+        # Non-antonym verbs sharing >= 3 non-generic single-word synonyms and a core experiential/
+        # cognitive/communicative WordNet lexfile (e.g., fascinate vs impress sharing attract/appeal/grab
+        # under verb.emotion) collide in active transitive slots and must not co-occur as distractors.
+        if (
+            pos
+            and str(pos).lower().startswith("v")
+            and " " not in t_lem
+            and " " not in d_lem
+            and d not in antonyms
+            and d_lem not in antonyms
+            and d not in near
+            and d_lem not in near
+        ):
+            _generic_v_overlap = {
+                "be", "have", "do", "make", "get", "go", "come", "take", "give", "put",
+                "set", "keep", "hold", "turn", "run", "move", "work", "use", "find",
+                "see", "look", "feel", "seem", "become", "stay", "remain", "start",
+                "stop", "begin", "end", "try", "let", "allow", "cause", "show",
+                "tell", "say", "ask", "call", "think", "know", "want", "need", "like",
+            }
+            _t_v_syns = {
+                w for w in cls.semantic_fields(t_lem, pos="verb")[0]
+                if " " not in w and w not in _generic_v_overlap
+            }
+            _d_v_syns = {
+                w for w in cls.semantic_fields(d_lem, pos="verb")[0]
+                if " " not in w and w not in _generic_v_overlap
+            }
+            if len(_t_v_syns & _d_v_syns) >= 3:
+                _shared_v_lfs = {
+                    "verb.emotion", "verb.cognition", "verb.perception",
+                    "verb.communication", "verb.social", "verb.change",
+                }
+                wn = cls.get_wordnet()
+                _t_lfs = {s.lexfile() for s in wn.synsets(t_lem, "v") if s.lexfile()} if wn else set()
+                _d_lfs = {s.lexfile() for s in wn.synsets(d_lem, "v") if s.lexfile()} if wn else set()
+                if (_t_lfs & _d_lfs & _shared_v_lfs):
+                    near.add(d)
+                    near.add(d_lem)
+
         # Collective / Group Noun Double-Key Gate:
         # If both target and distractor denote collections or groups of people/staff
         # and frame is partitive/of-complement ('a ____ of experts'), any other group noun is a double key!

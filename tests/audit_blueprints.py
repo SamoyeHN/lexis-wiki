@@ -184,7 +184,7 @@ def audit_single_blueprint(skel: Dict[str, Any]) -> List[Tuple[str, str]]:
                     findings.append(("INFO", f"NON_PRIMARY_SENSE_LOW_CUE: locked!='{s0_def[:40]}...', frame={frame!r}"))
 
     # 9. Countability contrast frame mismatch
-    if "Countability contrast active" in micro and frame:
+    if "Countability contrast:" in micro and frame:
         if re.search(r"\b(?:the|a|an)\s+____\b", frame, re.IGNORECASE) and not re.search(r"\b(?:several|many|two|three|few|fewer|these|those|multiple)\s+____", frame, re.IGNORECASE):
             findings.append(("WARN", f"COUNTABILITY_FRAME_NEEDS_PLURAL_CUE: frame={frame!r}"))
 

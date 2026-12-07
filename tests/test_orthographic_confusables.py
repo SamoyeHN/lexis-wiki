@@ -122,7 +122,7 @@ def test_freedom_definitional_genus_blocks_ability_and_frame_retains_pobj():
         anchor="of",
         anchor_type="prep",
     )
-    assert frame in ("... have more ____ of choice", "... have the ____ of choice")
+    assert frame in ("... have more ____ of choice", "... have ____ of choice")
 
     # 3. facility_place ontology gate blocks 'kingdom' from non-place abstract noun 'freedom'
     assert LinguisticEngine.is_noun_ontology_compatible("freedom", "kingdom") is False

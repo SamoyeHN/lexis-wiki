@@ -155,3 +155,21 @@ Prefer direct deterministic projection from `locked_sense` native `pattern_bundl
   1. **Tier 1**: `locked_sense` native Pattern (`gramexa` / `colloinexa` / `collo`) — zero `spaCy` parse error.
   2. **Tier 2**: `locked_sense` complete finite main-entry sentence (`sense.examples`) — strictly outranks `language_activator` (`impatient` selects `"We are growing impatient with the lack of results."` over LLA's longer queue sentence).
   3. **Tier 3**: `language_activator` / `thesaurus` strictly as gap-fillers when the main entry has no complete sentence (`intersection`, `innovation` `sense 0`), guarded by 3A (`PROPN` exclusion in `pobj_phrase`, truncated compound-subject exclusion in 4a2, vague pronominal `one`/`thing` exclusion in 4d) and 3B (`NNS + is/was` number-clash rejection).
+
+---
+
+### 4.6 Frame Fidelity + Minimal Direct Noun Notes (2026-12-07 Spec)
+
+> **Guiding Principle**: **Frame 彻底保真 + Note 极简 Direct + Guard 拦真双解** — Deterministic code must not attempt to enumerate infinite natural-language combinations or patch bare slots with synthetic determiners.
+
+- **Root Cause (`NCE_Book_3_Lesson_09` `beings`)**:
+  - Source example `"Are there intelligent beings on other planets?"` entered `4a2` (`quiz_frames_slot_slicing.py`), where `default_noun_det` injected a fallback `"the"` for bare plural nouns and `4a2` dropped `amod_txt` (`intelligent`), emitting the ungrammatical existential frame `"... there are the ____ on other planets"` (violating the Definiteness Restriction).
+- **Structural Fixes**:
+  1. **Zero Synthetic Determiner Injection**: Removed synthetic `"the"` and `"several"` fallbacks/rewrites across `quiz_frames_slot_slicing.py` (`normalize_det`, `default_noun_det`, `det_for_amod`, `d_shell`, `4d` subject & fallback branches) and `quiz_skeleton_frames.py` (removed legacy `is_fixed_singular_idiom` `a/an/each -> the` rewrite). Bare plurals and pure uncountables preserve zero-article syntax verbatim; `4a2` preserves `amod_txt` alongside `det_for_amod` (yielding `"... there are intelligent ____ on other planets"` with zero `there be` special-casing).
+  2. **Minimal Direct 3+1 Noun `Slot / Grammar Note` Contract**:
+     - **Ordinary singular countable**: silent (0 words).
+     - **Plural** (covers both regular plurals and inherent plurals like `surroundings`/`scissors`): `Plural noun slot ('{target}'): keep natural plural grammar.`
+     - **Pure uncountable**: `Uncountable noun slot ('{target}'): keep natural uncountable/singular grammar.`
+     - **Non-individual collective**: `Collective noun slot ('{target}'): treat as a group, not a single countable individual.`
+     - **Countability contrast (`has_uncountable_contrast_foil`)**: single goal-directed cue (`Countability contrast: include an explicit plural cue — plural verb or plural determiner — so the uncountable option is grammatically excluded.` for plurals; `Countability contrast: use a singular countable cue such as 'a(n) ____' so the uncountable option is grammatically excluded.` for singulars when the frame does not already lock `the ____`).
+  3. **Verb Synonym-Field Overlap Double-Key Guard**: Added a general non-antonym verb semantic-field overlap check ($\ge 3$ shared non-generic verbs in `semantic_fields` + shared WordNet emotion/cognition/perception/communication/social/change lexfile) in `distractor_guards_collision.py`, blocking pairs like `fascinate` vs `impress`.

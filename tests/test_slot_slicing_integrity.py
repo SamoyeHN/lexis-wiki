@@ -286,3 +286,51 @@ def test_authentic_indefinite_article_preserved_for_uncountable_sense():
     )
     assert frame == "... the show is a ____ of new young talent"
 
+
+def test_bare_plural_existential_and_countability_preserve_zero_article():
+    # Existential 'there are' + pre-nominal adjective must preserve 'intelligent' and never inject 'the'
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Are there intelligent beings on other planets?",
+        "beings",
+        "being",
+        "noun",
+        is_plural_noun=True,
+    )
+    assert frame == "... there are intelligent ____ on other planets"
+    assert "the ____" not in frame
+
+    # Bare plural with uncountable contrast foil must NOT inject synthetic 'several' or 'the'
+    frame_contrast = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "She offered useful suggestions for the report.",
+        "suggestions",
+        "suggestion",
+        "noun",
+        is_plural_noun=True,
+        has_uncountable_contrast_foil=True,
+    )
+    assert frame_contrast == "... offered useful ____ for the report"
+    assert "several" not in frame_contrast
+    assert "the ____" not in frame_contrast
+
+
+def test_pronoun_object_psych_verb_preserves_stimulus_subject():
+    f_fasc = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The idea of travelling through time fascinated him.",
+        "fascinated",
+        "fascinate",
+        "verb",
+        verb_form_tag="VBD",
+    )
+    assert f_fasc == "... the idea ____ [person/group]"
+
+    f_ast = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Her reply astonished me.",
+        "astonished",
+        "astonish",
+        "verb",
+        verb_form_tag="VBD",
+    )
+    assert f_ast == "... her reply ____ [person/group]"
+
+
+

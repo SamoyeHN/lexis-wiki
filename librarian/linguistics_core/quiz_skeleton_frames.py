@@ -11,6 +11,58 @@ from .quiz_skeleton_context import CXN_ANCHOR_TYPES, SkeletonContext
 
 class QuizSkeletonFramesMixin:
     @classmethod
+    def is_object_experiencer_psych_verb(cls, lemma: str) -> bool:
+        """Detect Object-Experiencer Psych-Verbs via LDOCE + WordNet dual signals (zero wordlists)."""
+        w = (lemma or "").strip().lower()
+        if not w or " " in w:
+            return False
+        wn = cls.get_wordnet()
+        if not wn:
+            return False
+        v_syns = wn.synsets(w, "v")
+        if not any(s.lexfile() in {"verb.emotion", "verb.cognition"} for s in v_syns if s.lexfile()):
+            return False
+
+        if w.endswith("e"):
+            ed_form = w + "d"
+        elif w.endswith("y") and len(w) > 2 and w[-2] not in "aeiou":
+            ed_form = w[:-1] + "ied"
+        else:
+            ed_form = w + "ed"
+        ed_ent = cls.get_ldoce_entry(ed_form) or {}
+        has_ed_adj = (
+            ed_ent.get("pos") == "adjective"
+            or any((s.get("pos") or "").startswith("adj") for s in (ed_ent.get("senses") or []))
+        )
+        if has_ed_adj:
+            return True
+
+        v_ent = cls.get_ldoce_entry(w) or {}
+        v_epos = str(v_ent.get("pos") or "").lower()
+        for s in v_ent.get("senses") or []:
+            s_pos = str(s.get("pos") or v_epos).lower()
+            if not s_pos.startswith("v"):
+                continue
+            defn = str(s.get("definition") or "").lower()
+            if re.search(r"\bmake someone feel\b|\bif (?:someone or )?something \w+s? you\b", defn):
+                return True
+        return False
+
+    @classmethod
+    def _psych_verb_lemma_from_ed_adj(cls, adj_word: str) -> Optional[str]:
+        """Map an '-ed' participial adjective back to its Object-Experiencer Psych-Verb lemma."""
+        w = (adj_word or "").strip().lower()
+        if not w or " " in w or not w.endswith("ed") or len(w) < 5:
+            return None
+        cands = [w[:-1], w[:-2]]
+        if w.endswith("ied") and len(w) > 4:
+            cands.append(w[:-3] + "y")
+        for cand in cands:
+            if cand and cls.is_object_experiencer_psych_verb(cand):
+                return cand
+        return None
+
+    @classmethod
     def _project_dictionary_pattern_to_frame(
         cls,
         raw_pattern: str,
@@ -1451,19 +1503,8 @@ class QuizSkeletonFramesMixin:
                 cloze_slot_frame,
                 flags=re.IGNORECASE,
             ).strip()
-        elif has_mixed_vc_initials and cloze_slot_frame:
-            is_fixed_singular_idiom = (
-                "[singular]" in t_noun_gram_str
-                or bool(re.search(r"\b(?:have|has|had|hold|holds|held|gain|gained|take|took|make|made)\s+(?:a|an|each)\s+_{2,}\b", cloze_slot_frame, flags=re.IGNORECASE))
-            )
-            if has_uncountable_contrast_foil and not is_plural_noun and not is_fixed_singular_idiom:
-                cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "a(n) ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
-            elif is_fixed_singular_idiom and re.search(r"\b(?:a|an|each)\s+_{2,}\b", cloze_slot_frame, flags=re.IGNORECASE):
-                cloze_slot_frame = re.sub(r"\b(?:a|an|each)\s+_{2,}\b", "the ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
-            elif canonical_pos in ("adj", "noun"):
-                cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "a(n) ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
-            else:
-                cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "a(n) ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
+        elif has_mixed_vc_initials and cloze_slot_frame and not is_plural_noun:
+            cloze_slot_frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "a(n) ____", cloze_slot_frame, flags=re.IGNORECASE).strip()
 
         is_bound_phrase_slot = (
             not half_slice_target
@@ -1557,8 +1598,7 @@ class QuizSkeletonFramesMixin:
                     )
                 )
                 plural_noun_slot_hint = (
-                    f" (Plural noun slot (e.g. '{final_target}'): use bare plural '____', or precede '____' "
-                    "with a subject-matching possessive ('his/her/their') or plural quantifier ('many/several').)"
+                    f" (Plural noun slot ('{final_target}'): keep natural plural grammar.)"
                 )
                 if is_quantifier_frame and quant_head_noun:
                     stem_core += f" (Quantifier head noun slot: blank only '{quant_head_noun}' inside '{w_lower}')."
@@ -1593,9 +1633,8 @@ class QuizSkeletonFramesMixin:
             stem_core = "Fit into the Required Stem Frame above."
             if is_plural_noun:
                 stem_core += (
-                f" (Plural noun slot (e.g. '{final_target}'): use bare plural '____', or precede '____' "
-                "with a subject-matching possessive ('his/her/their') or plural quantifier ('many/several').)"
-            )
+                    f" (Plural noun slot ('{final_target}'): keep natural plural grammar.)"
+                )
             elif is_copula_adj:
                 stem_core += " (Complete predicate required: stem MUST include the linking verb; NEVER place before a noun)."
             elif is_attributive_only_adj:
@@ -1610,9 +1649,8 @@ class QuizSkeletonFramesMixin:
             stem_core = "Write a natural sentence containing '____' that matches the Definition above."
             if is_plural_noun:
                 stem_core += (
-                f" (Plural noun slot (e.g. '{final_target}'): use bare plural '____', or precede '____' "
-                "with a subject-matching possessive ('his/her/their') or plural quantifier ('many/several').)"
-            )
+                    f" (Plural noun slot ('{final_target}'): keep natural plural grammar.)"
+                )
             elif is_copula_adj:
                 stem_core += " (Complete predicate required: stem MUST include a linking/copular verb; NEVER place before a noun)."
             elif is_attributive_only_adj:
@@ -1670,21 +1708,18 @@ class QuizSkeletonFramesMixin:
         )
         if is_non_individual_collective and not _blank_after_bare_prep:
             stem_core += (
-                " (Collective noun slot required: precede '____' with 'the', a possessive like 'their/our', "
-                "or 'the entire ____' — NEVER use singular individual determiners 'a', 'an', 'one', 'each', "
-                "or 'every' before '____')."
+                f" (Collective noun slot ('{final_target}'): treat as a group, not a single countable individual.)"
             )
         elif has_uncountable_contrast_foil and not _blank_after_prep:
             if is_plural_noun:
                 stem_core += (
-                    " (Countability contrast active against uncountable distractor: precede '____' with an explicit plural quantifier/numeral "
-                    "like 'several / many / two / three / fewer / these ____' or pair '____' with a plural verb 'are/were/have' "
-                    "— NEVER use 'the / some / any / various' alone without explicit plural agreement)."
+                    " (Countability contrast: include an explicit plural cue — plural verb or plural determiner — "
+                    "so the uncountable option is grammatically excluded.)"
                 )
-            else:
+            elif not re.search(r"\bthe\s+_{2,}", (cloze_slot_frame or "").lower()):
                 stem_core += (
-                    " (Countability contrast active against uncountable distractor: precede '____' with a singular countable determiner "
-                    "like 'a(n) ____' or 'a single ____' — NEVER use 'the', 'some', 'any', or a bare noun before '____')."
+                    " (Countability contrast: use a singular countable cue such as 'a(n) ____' "
+                    "so the uncountable option is grammatically excluded.)"
                 )
         elif (
             is_pure_uncountable_target
@@ -1692,8 +1727,7 @@ class QuizSkeletonFramesMixin:
             and not re.search(r"\b(?:a|an|a\(n\))\s+_{2,}", (cloze_slot_frame or "").lower())
         ):
             stem_core += (
-                " (Uncountable noun slot required: precede '____' with 'the', a possessive like 'their/its', "
-                "or use bare uncountable '____' — NEVER use 'a', 'an', 'each', or 'every' before '____')."
+                f" (Uncountable noun slot ('{final_target}'): keep natural uncountable/singular grammar.)"
             )
 
         if (
@@ -1727,6 +1761,27 @@ class QuizSkeletonFramesMixin:
                         else:
                             stem_core += f" (Do NOT use root cognates like '{_base_lem}' or '{_stripped_base}' anywhere in the stem)."
                     break
+
+        if (
+            canonical_pos == "verb"
+            and cls.is_object_experiencer_psych_verb(w_lower)
+            and verb_form_tag != "VBN"
+            and not re.search(
+                r"\b(?:is|are|was|were|be|been|become|became|seem|seemed)\s+_{2,}",
+                (cloze_slot_frame or "").lower(),
+            )
+        ):
+            stem_core += (
+                " (Causative psych-verb: the subject — a thing, idea, or event — "
+                "causes the feeling in the person object.)"
+            )
+        elif (
+            (canonical_pos == "adj" and w_lower.endswith("ed") and cls._psych_verb_lemma_from_ed_adj(w_lower))
+            or (canonical_pos == "verb" and verb_form_tag == "VBN" and cls.is_object_experiencer_psych_verb(w_lower))
+        ):
+            stem_core += (
+                " (Experiencer '-ed' slot: the person subject feels the emotion, e.g. 'be ____ by/with'.)"
+            )
 
         task_parts = [stem_core]
 
