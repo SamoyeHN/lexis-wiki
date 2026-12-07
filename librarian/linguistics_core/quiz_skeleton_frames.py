@@ -82,6 +82,97 @@ class QuizSkeletonFramesMixin:
         return None
 
     @classmethod
+    def _psych_verb_lemma_from_ing_adj(cls, adj_word: str) -> Optional[str]:
+        """Map an '-ing' participial adjective back to its Object-Experiencer Psych-Verb lemma."""
+        w = (adj_word or "").strip().lower()
+        if not w or " " in w or not w.endswith("ing") or len(w) < 6:
+            return None
+        stem = w[:-3]
+        cands = [stem, stem + "e"]
+        if len(stem) >= 2 and stem[-1] == stem[-2]:
+            cands.append(stem[:-1])
+        for cand in cands:
+            if cand and cls.is_object_experiencer_psych_verb(cand):
+                return cand
+        return None
+
+    @classmethod
+    def _get_psych_domain_pools(cls) -> Dict[str, List[str]]:
+        """Build cached domain pools of Object-Experiencer Psych-Verbs and their -ed/-ing adjectives from PedLex."""
+        cached = getattr(cls, "_psych_domain_pools_cache", None)
+        if cached is not None:
+            return cached
+        pools: Dict[str, List[str]] = {"verb": [], "ed_adj": [], "ing_adj": []}
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        if not cls._ldoce_conn:
+            cls._psych_domain_pools_cache = pools
+            return pools
+        try:
+            cur = cls._ldoce_conn.cursor()
+            if cls._ldoce_table_exists("pedlex_oald_pos_cefr"):
+                cur.execute(
+                    "SELECT word FROM pedlex_oald_pos_cefr WHERE pos = 'verb' AND min_cefr IN ('A1', 'A2', 'B1', 'B2', 'C1')"
+                )
+            else:
+                cur.execute("SELECT word FROM ldoce WHERE pos_all LIKE '%verb%'")
+            cand_verbs = [r[0].strip().lower() for r in cur.fetchall() if r[0] and r[0].isalpha()]
+        except Exception:
+            cand_verbs = []
+
+        wn_pool = cls.get_wordnet()
+        _causative_psych_re = re.compile(
+            r"\b(?:make someone (?:feel|laugh|smile|extremely afraid|very angry)|"
+            r"if (?:someone or )?something \w+s? you|"
+            r"cause someone to feel|"
+            r"give someone (?:great )?(?:satisfaction|enjoyment|pleasure)|"
+            r"surprise someone|confuse someone|frighten)\b",
+            re.IGNORECASE,
+        )
+
+        def _is_emotion_psych_verb(v: str) -> bool:
+            if v == "affect" or not cls.is_object_experiencer_psych_verb(v):
+                return False
+            if wn_pool and not any(s.lexfile() == "verb.emotion" for s in wn_pool.synsets(v, "v") if s.lexfile()):
+                return False
+            v_ent = cls.get_ldoce_entry(v) or {}
+            v_epos = str(v_ent.get("pos") or "").lower()
+            for s in v_ent.get("senses") or []:
+                s_pos = str(s.get("pos") or v_epos).lower()
+                if s_pos.startswith("v"):
+                    return bool(_causative_psych_re.search(str(s.get("definition") or "")))
+            return False
+
+        psych_verbs = sorted({v for v in cand_verbs if _is_emotion_psych_verb(v)})
+        ed_adjs: List[str] = []
+        ing_adjs: List[str] = []
+        for v in psych_verbs:
+            ed_f = v + "d" if v.endswith("e") else (v[:-1] + "ied" if v.endswith("y") and len(v) > 2 and v[-2] not in "aeiou" else v + "ed")
+            ed_ent = cls.get_ldoce_entry(ed_f) or {}
+            ed_exact = str(ed_ent.get("word") or "").strip().lower() == ed_f
+            if (
+                ed_exact and (
+                    ed_ent.get("pos") == "adjective"
+                    or any((s.get("pos") or "").startswith("adj") for s in (ed_ent.get("senses") or []))
+                )
+            ) or bool(cls.get_oald_ed_adj_entry(ed_f)):
+                ed_adjs.append(ed_f)
+
+            ing_f = (v[:-1] + "ing") if (v.endswith("e") and not v.endswith("ee")) else (v + "ing")
+            ing_ent = cls.get_ldoce_entry(ing_f) or {}
+            ing_exact = str(ing_ent.get("word") or "").strip().lower() == ing_f
+            if ing_exact and (ing_ent.get("pos") == "adjective" or any((s.get("pos") or "").startswith("adj") for s in (ing_ent.get("senses") or []))):
+                ing_adjs.append(ing_f)
+
+        pools = {
+            "verb": psych_verbs,
+            "ed_adj": sorted(set(ed_adjs)),
+            "ing_adj": sorted(set(ing_adjs)),
+        }
+        cls._psych_domain_pools_cache = pools
+        return pools
+
+    @classmethod
     def _project_dictionary_pattern_to_frame(
         cls,
         raw_pattern: str,
@@ -132,6 +223,16 @@ class QuizSkeletonFramesMixin:
         p_clean = re.sub(r"\((?!should\))[^)]*\)", "", p_clean)
         p_clean = re.sub(r"\s+\betc\.?(?=\s|$)", "", p_clean, flags=re.IGNORECASE)
         p_clean = re.sub(r"\s{2,}", " ", p_clean).strip()
+        if "/" in p_clean:
+            _slash_parts = [sp.strip() for sp in p_clean.split("/") if sp.strip()]
+            bw_l = (base_word or final_target or "").strip().lower()
+            if (
+                len(_slash_parts) >= 2
+                and len(_slash_parts[0].split()) >= 2
+                and bw_l
+                and re.search(rf"\b{re.escape(bw_l)}\b", _slash_parts[1].lower())
+            ):
+                p_clean = _slash_parts[0]
         if not p_clean or len(p_clean.split()) < 2:
             return None
 
@@ -1875,8 +1976,20 @@ class QuizSkeletonFramesMixin:
                         if _fgv_lem != str(anchor or "").lower():
                             _frame_gov_verb = _fgv_lem
 
+            _is_passive_vbn_frame = (
+                canonical_pos == "verb"
+                and verb_form_tag == "VBN"
+                and bool(re.search(r"\b(?:is|are|was|were|be|been)\s+_{2,}(?:\s+by)?\b", (cloze_slot_frame or "").lower()))
+            )
             _colliding_dk = []
             for d in dist_list:
+                if _is_passive_vbn_frame:
+                    _sc_pass, _ = cls.evaluate_syntactic_slot_clash(
+                        w_lower, d.lower(), pos=canonical_pos, quote=(cloze_slot_frame or "").replace("____", w_lower)
+                    )
+                    if _sc_pass:
+                        _colliding_dk.append(d)
+                        continue
                 if (dist_meta or {}).get(d) in ("antonym", "countability_contrast_uncountable"):
                     continue
                 _dk1, _dk1_kind = cls.double_key_collision(

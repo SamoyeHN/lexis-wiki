@@ -5711,6 +5711,35 @@ def test_object_experiencer_psych_verb_detection_and_direct_notes():
     assert "Experiencer '-ed' slot:" not in skels[3]["micro_task"]
 
 
+def test_psych_verb_and_adj_distractor_quality_and_double_key_guards():
+    assert LinguisticEngine.double_key_collision("annoy", "affect", pos="verb")[0] is True
+    assert LinguisticEngine.double_key_collision("astonish", "dazzle", pos="verb")[0] is True
+    assert LinguisticEngine.double_key_collision("shocked", "upset", pos="adj")[0] is True
+
+    # Multi-word slash pattern must not glue both branches
+    proj = LinguisticEngine._project_dictionary_pattern_to_frame(
+        "frighten somebody to death/frighten the life out of somebody",
+        "frighten",
+        "frighten",
+        "verb",
+    )
+    assert proj == "... ____ [someone] to death", proj
+
+    # Psych-verbs and -ed/-ing adjectives draw real psych-domain distractors (no ate / fashionable / hurted)
+    sk_v = LinguisticEngine.build_precomputed_target_skeletons(
+        [{"word": "terrify", "part_of_speech": "verb", "definition": "to make someone extremely afraid"}],
+        passage_level="B2",
+    )[0]
+    assert "ate" not in sk_v["prescribed_options"], sk_v["prescribed_options"]
+
+    sk_ed = LinguisticEngine.build_precomputed_target_skeletons(
+        [{"word": "fascinated", "part_of_speech": "adj", "definition": "extremely interested by something or someone"}],
+        passage_level="B2",
+    )[0]
+    assert "fashionable" not in sk_ed["prescribed_options"], sk_ed["prescribed_options"]
+    assert "hurted" not in sk_ed["prescribed_options"], sk_ed["prescribed_options"]
+
+
 def test_pedlex_verb_collocation_syntax_role_filtering():
     v_collocs = LinguisticEngine.get_pedlex_collocations("fascinate", pos="verb")
     assert "child" not in v_collocs.get("colloc_nouns", [])

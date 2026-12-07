@@ -2026,7 +2026,27 @@ class DistractorVocabHarvestMixin:
                 and not cls.is_morphological_negation_pair(clean_target, ant)
                 and cls.is_cefr_compliant_distractor(ant, clean_target)
             ]
-            candidates = tier0_combined + tier2_hyponyms + tier3_coordinates + antonym_candidates
+            if cls.is_object_experiencer_psych_verb(clean_target):
+                _raw_pv = [
+                    pv for pv in cls._get_psych_domain_pools().get("verb", [])
+                    if pv != clean_target
+                    and pv not in exclude_words
+                    and cls.is_cefr_compliant_distractor(pv, clean_target)
+                ]
+                _pv_off = (zlib.crc32(clean_target.encode("utf-8")) % len(_raw_pv)) if _raw_pv else 0
+                tier0_psych_verbs = _raw_pv[_pv_off:] + _raw_pv[:_pv_off]
+                candidates = (
+                    tier0_phrase_slot_peers
+                    + antonym_candidates
+                    + tier0_psych_verbs
+                    + tier0_ldoce_thesaurus
+                    + tier0_oxford_topics
+                    + tier2_hyponyms
+                    + tier3_coordinates
+                    + tier0_orthographic_confusables[:1]
+                )
+            else:
+                candidates = tier0_combined + tier2_hyponyms + tier3_coordinates + antonym_candidates
         elif wn_pos == "a":
             # For adjectives: retain satellite_synonyms first to satisfy existing fine-grained satellite tests,
             # then inject PedLex thesaurus peers, compliant antonyms, followed by attribute coordinates.
@@ -2036,14 +2056,37 @@ class DistractorVocabHarvestMixin:
                 and not cls.is_morphological_negation_pair(clean_target, ant)
                 and cls.is_cefr_compliant_distractor(ant, clean_target)
             ]
-            if len(tier0_compound_adj_peers) >= target_count:
+            _is_ed_psych = bool(clean_target.endswith("ed") and cls._psych_verb_lemma_from_ed_adj(clean_target))
+            _is_ing_psych = bool(clean_target.endswith("ing") and cls._psych_verb_lemma_from_ing_adj(clean_target))
+            if _is_ed_psych or _is_ing_psych:
+                _pool_key = "ed_adj" if _is_ed_psych else "ing_adj"
+                _raw_pa = [
+                    pa for pa in cls._get_psych_domain_pools().get(_pool_key, [])
+                    if pa != clean_target
+                    and pa not in exclude_words
+                    and cls.is_cefr_compliant_distractor(pa, clean_target)
+                ]
+                _pa_off = (zlib.crc32(clean_target.encode("utf-8")) % len(_raw_pa)) if _raw_pa else 0
+                tier0_psych_adjs = _raw_pa[_pa_off:] + _raw_pa[:_pa_off]
+                candidates = (
+                    tier0_phrase_slot_peers
+                    + antonym_candidates
+                    + tier0_psych_adjs
+                    + tier0_ldoce_thesaurus
+                    + tier0_oxford_topics
+                    + tier2_satellites
+                    + tier3_attributes
+                    + tier1_synonyms
+                    + tier0_orthographic_confusables[:1]
+                )
+            elif len(tier0_compound_adj_peers) >= target_count:
                 candidates = tier0_compound_adj_peers + tier2_satellites + tier0_combined + antonym_candidates + tier3_attributes + tier1_synonyms
             else:
                 candidates = tier0_compound_adj_peers + tier2_satellites + tier0_combined + antonym_candidates + tier3_attributes + tier1_synonyms
             # Preposition valency cloze (): prioritize academic adjectives governing DIFFERENT prepositions
             if anchor_type == "prep" and context_anchor and not (
                 clean_target.endswith("ed") and context_anchor.strip().lower() in ("by", "with")
-            ):
+            ) and not (_is_ed_psych or _is_ing_psych):
                 clean_anchor = context_anchor.strip().lower()
                 valency_candidates = []
                 for p, adjs in cls._ADJ_PREP_VALENCY_MAP.items():

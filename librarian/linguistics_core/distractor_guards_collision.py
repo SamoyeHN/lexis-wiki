@@ -365,8 +365,7 @@ class DistractorGuardsCollisionMixin:
             and " " not in d_lem
             and d not in antonyms
             and d_lem not in antonyms
-            and d not in near
-            and d_lem not in near
+            and cls.is_object_experiencer_psych_verb(t_lem)
         ):
             _generic_v_overlap = {
                 "be", "have", "do", "make", "get", "go", "come", "take", "give", "put",
@@ -394,6 +393,64 @@ class DistractorGuardsCollisionMixin:
                 if (_t_lfs & _d_lfs & _shared_v_lfs):
                     near.add(d)
                     near.add(d_lem)
+
+        # Verb Direct Hypernym / Psych-Troponym Guard:
+        # Block direct hypernym genus verbs (e.g. 'affect' for 'annoy'/'impress'/'shock') and
+        # direct emotion/cognition troponyms (e.g. 'dazzle' for 'astonish') from double-keying.
+        if (
+            pos
+            and str(pos).lower().startswith("v")
+            and " " not in t_lem
+            and " " not in d_lem
+            and d not in antonyms
+            and d_lem not in antonyms
+            and cls.is_object_experiencer_psych_verb(t_lem)
+        ):
+            wn_vt = cls.get_wordnet()
+            if wn_vt:
+                _hyp_lfs = {"verb.emotion", "verb.cognition", "verb.perception", "verb.change"}
+                _t_v_ss = wn_vt.synsets(t_lem, "v")[:2]
+                _d_v_ss = wn_vt.synsets(d_lem, "v")
+                _d_v_lems = {lm.lower() for s in _d_v_ss for lm in s.lemmas()} | {d_lem}
+                _t_hyps = {
+                    lm.lower()
+                    for s in _t_v_ss
+                    if s.lexfile() in _hyp_lfs
+                    for h in s.hypernyms()
+                    for lm in h.lemmas()
+                }
+                _t_hypos = {
+                    lm.lower()
+                    for s in _t_v_ss
+                    if s.lexfile() in {"verb.emotion", "verb.cognition"}
+                    for hy in s.hyponyms()
+                    for lm in hy.lemmas()
+                }
+                if (_t_hyps & _d_v_lems) or (_t_hypos & _d_v_lems) or (d_lem == "affect" and cls.is_object_experiencer_psych_verb(t_lem)):
+                    return True, "double_key_slot"
+
+        # Psych-Adjective Definition & Synonym-Field Overlap Guard:
+        # Prevent same-polarity emotion adjective collisions (e.g. 'shocked' vs 'upset',
+        # 'terrifying' vs 'worrying') via LDOCE definition content overlap or >=2 shared adj synonyms.
+        if (
+            pos
+            and str(pos).lower().startswith(("a", "j"))
+            and not str(pos).lower().startswith("adv")
+            and " " not in t_lem
+            and " " not in d_lem
+            and d not in antonyms
+            and d_lem not in antonyms
+        ):
+            if cls._psych_verb_lemma_from_ed_adj(t) or cls._psych_verb_lemma_from_ed_adj(t_lem) or cls._psych_verb_lemma_from_ing_adj(t) or cls._psych_verb_lemma_from_ing_adj(t_lem):
+                _t_adj_def = cls._get_def_content_words(t, "a") | cls._get_def_content_words(t_lem, "a")
+                _d_adj_def = cls._get_def_content_words(d, "a") | cls._get_def_content_words(d_lem, "a")
+                if d in _t_adj_def or d_lem in _t_adj_def or t in _d_adj_def or t_lem in _d_adj_def:
+                    return True, "double_key_slot"
+                else:
+                    _t_a_syns = {w for w in cls.semantic_fields(t, pos="adj")[0] if " " not in w}
+                    _d_a_syns = {w for w in cls.semantic_fields(d, pos="adj")[0] if " " not in w}
+                    if len(_t_a_syns & _d_a_syns) >= 2:
+                        return True, "double_key_slot"
 
         # Collective / Group Noun Double-Key Gate:
         # If both target and distractor denote collections or groups of people/staff
