@@ -423,6 +423,9 @@ class QuizTranslationMixin:
                         "GRAMBOX_RULE_TRAP",
                         "COMMON_ERROR_CORPUS",
                     )
+                    if _is_authentic_sentence_trap and "translation_ready" in t_obj:
+                        return not bool(t_obj.get("translation_ready"))
+
                     cf = str(t_obj.get("correct_frame") or "").strip()
                     cf_low = cf.lower()
                     wf_low = str(t_obj.get("wrong_frame") or "").strip().lower()
@@ -434,14 +437,10 @@ class QuizTranslationMixin:
                         return True
                     if "wrong preposition/complement" in wf_low or len(cf.split()) > 6:
                         return True
-                    # Reject traps where wrong_frame is an entire sentence or clause (> 6 words or contains punctuation)
-                    # for phrase-frame traps, while preserving authentic full-sentence Don't-say / error-corpus traps.
                     if not _is_authentic_sentence_trap and (
                         len(wf_low.split()) > 6 or any(p in wf_low for p in (".", "!", "?", ";"))
                     ):
                         return True
-                    # For COMMON_ERROR_CORPUS, target word must be present in good_example (the correct target usage),
-                    # not merely present as the erroneous token in bad_example!
                     if t_type == "COMMON_ERROR_CORPUS":
                         good_ex = str(t_obj.get("good_example") or "").lower()
                         if w_clean not in good_ex:
@@ -539,15 +538,17 @@ class QuizTranslationMixin:
             elif t_type in ("GRAM_BOX_DONTSAY", "GRAMBOX_BADEXA", "GRAMBOX_RULE_TRAP", "COMMON_ERROR_CORPUS"):
                 _forb = str(best_trap.get("forbidden_frame") or "").strip()
                 _rnote = str(best_trap.get("rule_note") or "").strip()
+                _diff_p = str(best_trap.get("diff_pair") or "").strip()
                 bad_ex = f" (Do NOT say: {dont_say})" if dont_say else f" (`{w_frame}`)"
                 lex_flaw_label = f"Lexical Collocation / Usage Trap on `{w_clean}`{bad_ex}"
+                _diff_cue = f"minimal-pair error: `{_diff_p}` — " if _diff_p else ""
                 if _forb:
                     lex_corruption_step = (
-                        f"using the forbidden `{_forb}` pattern on `{w_clean}` "
+                        f"{_diff_cue}using the forbidden `{_forb}` pattern on `{w_clean}` "
                         f"(e.g. `{w_frame or dont_say}` instead of `{best_trap.get('good_example') or c_frame}`)"
                     )
                 else:
-                    lex_corruption_step = f"introducing the authentic learner error `{w_frame or dont_say}` instead of `{c_frame}`"
+                    lex_corruption_step = f"{_diff_cue}introducing the authentic learner error `{w_frame or dont_say}` instead of `{c_frame}`"
                 if _rnote and _rnote not in lex_flaw_label:
                     lex_flaw_label += f" — {_rnote}"
             elif t_type == "LEXICAL_VALENCY_FRAME":

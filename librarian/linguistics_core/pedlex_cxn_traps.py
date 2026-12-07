@@ -274,16 +274,26 @@ class PedlexCxnTrapsMixin:
         var_alt_re = re.compile(r"\b(?:" + "|".join(re.escape(v) for v in q_vars) + r")\b", re.IGNORECASE)
         if cls._ldoce_table_exists("pedlex_error_traps"):
             try:
+                has_clean_cols = getattr(cls, "_has_error_trap_clean_cols", None)
+                if has_clean_cols is None:
+                    _et_cols = {c[1] for c in cls._ldoce_conn.execute("PRAGMA table_info(pedlex_error_traps)").fetchall()}
+                    has_clean_cols = "diff_pair" in _et_cols and "translation_ready" in _et_cols
+                    cls._has_error_trap_clean_cols = has_clean_cols
+                sel_cols = (
+                    "word, pos, sense_idx, trap_type, forbidden_frame, bad_example, good_example, rule_note, diff_pair, translation_ready"
+                    if has_clean_cols
+                    else "word, pos, sense_idx, trap_type, forbidden_frame, bad_example, good_example, rule_note"
+                )
                 for qv in q_vars:
                     if p_low:
                         rows = cls._ldoce_conn.execute(
-                            "SELECT word, pos, sense_idx, trap_type, forbidden_frame, bad_example, good_example, rule_note "
+                            f"SELECT {sel_cols} "
                             "FROM pedlex_error_traps WHERE word = ? AND (pos = ? OR pos = '' OR pos = 'other')",
                             (qv, p_low),
                         ).fetchall()
                     else:
                         rows = cls._ldoce_conn.execute(
-                            "SELECT word, pos, sense_idx, trap_type, forbidden_frame, bad_example, good_example, rule_note "
+                            f"SELECT {sel_cols} "
                             "FROM pedlex_error_traps WHERE word = ?",
                             (qv,),
                         ).fetchall()
@@ -319,7 +329,7 @@ class PedlexCxnTrapsMixin:
                             c_frame = f"{w_clean} [intransitive]"
                         else:
                             c_frame = w_clean
-                        out.append({
+                        trap_dict: Dict[str, Any] = {
                             "word": w_clean,
                             "pos": r_pos,
                             "sense_idx": r_sidx,
@@ -333,7 +343,11 @@ class PedlexCxnTrapsMixin:
                             "warning_note": norm_rule,
                             "authentic_example": r[6],
                             "model_example": r[6],
-                        })
+                        }
+                        if has_clean_cols:
+                            trap_dict["diff_pair"] = str(r[8] or "")
+                            trap_dict["translation_ready"] = int(r[9] or 0)
+                        out.append(trap_dict)
             except Exception:
                 pass
         # Supplement with deterministic <gram>, valency, and L1 negative-transfer traps when not in grambox table

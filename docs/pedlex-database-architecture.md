@@ -345,6 +345,7 @@ flowchart TD
 ```
 - **动词搭配句法角色标签 (`syntax_role`, 2026-12-07)**: 针对 LDOCE 语料库搭配（`source == "corpus"`）将 `-ed`/`-ing` 形容词混入动词词条的问题（如心理使役动词 `fascinate` 中混入 `becomes fascinated by`、`seemed fascinated with his children`），通过离线 `spaCy` 依存树分类脚本（`scripts/enrich_pedlex_colloc_syntax_role.py`）无损标注 `active_verb`（含主动完成时 `has fascinated him`）/ `passive_vbn` / `ed_adj` / `ing_adj` / `other_pos`。运行时 `collocation_extractor.py` 与 `quiz_patterns.py` 以 `0ms` 过滤 `ed_adj`/`ing_adj`/`other_pos`（及语料库 `passive_vbn` 搭配）。
 - **独立 OALD 10 `-ed` 形容词补充表 (`pedlex_oald_ed_adj`, 2026-12-07)**: 通过 `scripts/enrich_pedlex_oald_ed_adj.py` 从 OALD 10 提取 **206** 个在 LDOCE 中缺失独立形容词词条的 `-ed` 形容词（如 `impressed`、`absorbed`、`associated`、`attached`、`bathed`），存入只读表 `pedlex_oald_ed_adj (word, definition, grammar, examples_json)`；绝不覆写 `ldoce` 原义项。运行时由 `quiz_patterns.get_oald_ed_adj_entry()` 与 `contextual_pos.resolve_item_pos()` 以 `0ms` 读取。
+- **对比翻译错误陷阱离线清洗与反向索引 (`pedlex_error_traps`, 2026-12-07)**: 通过 `scripts/clean_pedlex_error_traps.py` 为 `pedlex_error_traps` 新增 `diff_pair`（词级最小对差异，如 `are fascinating -> fascinate`）与 `translation_ready`（0/1），过滤 `a↔an` 冠词琐碎错、`?` 疑问碎片与 `bad==good` 损坏项，并将 *Longman Dictionary of Common Errors* 中按错词建索引的条目（如 `abandon` 下的 `was abandoned -> was abolished`）反向索引至正确目标词头（`abolish`，`confused_with:abandon`），共产出 3,228 条 `translation_ready=1` 黄金陷阱。
 
 ---
 

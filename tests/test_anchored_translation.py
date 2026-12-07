@@ -778,7 +778,34 @@ class TestAnchoredTranslation(unittest.TestCase):
         self.assertTrue(lex_bps, f"Expected lexical blueprint for fascinate, got: {bps}")
         bp = lex_bps[0]
         self.assertIn("Dolphins are fascinating me.", bp["flaw_type"])
+        self.assertIn("are fascinating -> fascinate", bp["micro_task_block"])
         self.assertIn("progressive", bp["micro_task_block"])
+
+    def test_reverse_indexed_common_error_corpus_and_a_an_trivia_exclusion(self):
+        """Reverse-indexed COMMON_ERROR_CORPUS (abolish <- abandoned) must activate; a/an trivia must stay disabled."""
+        from librarian.linguistics import LinguisticEngine
+
+        # 'a' only has a/an trivia in COMMON_ERROR_CORPUS -> translation_ready == 0
+        a_traps = LinguisticEngine.get_word_error_traps("a", pos="determiner")
+        self.assertTrue(all(t.get("translation_ready", 0) == 0 for t in a_traps), a_traps)
+
+        # 'abolish' (rescued from 'abandon' wrong-word-indexed row) must activate cleanly
+        bps = LinguisticEngine.build_translation_micro_task_blueprints(
+            vocab_content=[
+                {
+                    "word": "abolish",
+                    "part_of_speech": "verb",
+                    "definition": "to officially end a law, system, or institution",
+                    "example": "Slavery was abolished in the US in 1865.",
+                }
+            ],
+            grammar_content=None,
+            target_count=2,
+            cefr_level="B2",
+        )
+        lex_bps = [b for b in bps if b.get("focus_type") == "lexical" and b.get("target_keyword") == "abolish"]
+        self.assertTrue(lex_bps, f"Expected lexical blueprint for abolish, got: {bps}")
+        self.assertIn("abandoned -> abolished", lex_bps[0]["micro_task_block"])
 
 
 if __name__ == "__main__":
