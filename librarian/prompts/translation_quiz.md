@@ -14,7 +14,7 @@ Create a {language}-to-English **Comparative Translation Appraisal** assessment 
    - Ensure diverse real-world scenarios and context domains across the quiz.
 
 2. **Minimal-Pair Comparative Translation Appraisal Architecture (`idiomatic_translation` vs `flawed_translation`)**:
-   - ❌ **STRICTLY PROHIBITED**: Copying sentences verbatim from the input text, reading passage, or dictionary model example.
+   - ❌ **STRICTLY PROHIBITED**: Copying or lightly adapting sentences from the input text, reading passage, grammar reference, or dictionary/blueprint model examples (e.g., `Model: "..."` or `e.g. ...`). Every item MUST use a brand-new real-world scenario.
    - **`translated_sentence`**: A natural, authentic {language} source sentence calibrated to CEFR {cefr_level}. Do NOT mix English words into the source sentence unless referring to standard international acronyms.
    - **`idiomatic_translation`**: A complete, pristine English translation of the entire source sentence that correctly executes the item's target (Grammar Pattern or Collocation) at CEFR {cefr_level}.
    - **`flawed_translation` (STRICT MINIMAL-PAIR CONTRACT — ≥85% Word Overlap)**:

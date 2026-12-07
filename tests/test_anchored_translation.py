@@ -807,6 +807,97 @@ class TestAnchoredTranslation(unittest.TestCase):
         self.assertTrue(lex_bps, f"Expected lexical blueprint for abolish, got: {bps}")
         self.assertIn("abandoned -> abolished", lex_bps[0]["micro_task_block"])
 
+    def test_interchangeable_traps_disabled_frame_reset_and_grammar_isolation(self):
+        """
+        1) Interchangeable confused_with traps (recently vs lately, behave vs act) must have translation_ready == 0.
+        2) _resolve_translation_lexical_frame must reset unrelated LDOCE patterns[0] ('More recently')
+           to 'recently' when a COMMON_ERROR_CORPUS trap's good_example does not contain 'More recently'.
+        3) _build_translation_context must not leak ✗/✓ grammar examples into kwargs['grammar_content']
+           while preserving unit_grammar_patterns for L2 audit.
+        """
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from librarian.linguistics import LinguisticEngine
+        from librarian.processor import WikiProcessor
+        from librarian.processor_core.quiz_prompt_context import QuizPromptContext, _build_translation_context
+
+        for w, forb in [("recently", "confused_with:lately"), ("behave", "confused_with:act")]:
+            traps = [t for t in LinguisticEngine.get_word_error_traps(w) if t.get("forbidden_frame") == forb]
+            self.assertTrue(traps, f"Expected {forb} row for {w}")
+            self.assertTrue(all(t.get("translation_ready", 0) == 0 for t in traps), traps)
+
+        mock_trap = [
+            {
+                "trap_type": "COMMON_ERROR_CORPUS",
+                "forbidden_frame": "learner_error",
+                "bad_example": "Lately someone told me the news.",
+                "good_example": "Recently someone told me the news.",
+                "rule_note": "Use recently for a point in time.",
+                "diff_pair": "Lately -> Recently",
+                "translation_ready": 1,
+                "correct_frame": "Recently someone told me the news.",
+                "wrong_frame": "Lately someone told me the news.",
+                "dont_say": "Lately someone told me the news.",
+            }
+        ]
+        with patch.object(LinguisticEngine, "get_word_error_traps", return_value=mock_trap):
+            bps = LinguisticEngine.build_translation_micro_task_blueprints(
+                vocab_content=[
+                    {
+                        "word": "recently",
+                        "part_of_speech": "adverb",
+                        "definition": "not long ago",
+                        "example": "Recently the New York Animal Medical Center made a study of 132 cats.",
+                    }
+                ],
+                grammar_content=None,
+                target_count=2,
+                cefr_level="B1",
+            )
+        rec_bps = [b for b in bps if b.get("focus_type") == "lexical" and b.get("target_keyword") == "recently"]
+        self.assertTrue(rec_bps, f"Expected lexical blueprint for recently, got: {bps}")
+        self.assertEqual(rec_bps[0]["required_lexical_frame"], "recently")
+        self.assertIn("using the collocation `recently`", rec_bps[0]["micro_task_block"])
+        self.assertNotIn("using the collocation `More recently`", rec_bps[0]["micro_task_block"])
+
+        dummy_proc = SimpleNamespace(
+            _sanitize_vocab_for_quiz=WikiProcessor._sanitize_vocab_for_quiz,
+            _sanitize_grammar_for_quiz=WikiProcessor._sanitize_grammar_for_quiz,
+            config={"target_language": "Chinese"},
+        )
+        ctx = QuizPromptContext()
+        _build_translation_context(
+            dummy_proc,
+            {
+                "vocab_list": [
+                    {
+                        "word": "fascinate",
+                        "part_of_speech": "verb",
+                        "definition": "if someone or something fascinates you, you are attracted to them",
+                    }
+                ],
+                "grammar_list": [
+                    {
+                        "syntax_topic": "Causal & Explanatory Subordinate Clauses (Because / Since / As)",
+                        "pattern_formula": "because/since/as + [Cause Clause], [Result Clause]",
+                        "pedagogical_function": "Explains the clear reason behind an action.",
+                        "common_mistakes": (
+                            "(Because ... So Redundancy) Learners frequently pair 'because' with 'so':\n"
+                            "    ✗ *Because the heavy rain, so the match was delayed*.\n"
+                            "    ✓ Because it rained heavily, the match was delayed."
+                        ),
+                    }
+                ],
+                "cefr_level": "B1",
+            },
+            count=2,
+            ctx=ctx,
+        )
+        self.assertNotIn("✗", ctx.kwargs["grammar_content"])
+        self.assertNotIn("✓", ctx.kwargs["grammar_content"])
+        self.assertNotIn("Because it rained heavily", ctx.kwargs["grammar_content"])
+        self.assertTrue(any("Because it rained heavily" in p for p in ctx.unit_grammar_patterns))
+
 
 if __name__ == "__main__":
     import dataclasses

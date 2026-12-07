@@ -284,7 +284,11 @@ def _build_translation_context(
         ctx.kwargs["vocabulary_content"] = "\n\n".join(
             bp["micro_task_block"] for bp in ctx.blueprint_specs if bp.get("micro_task_block")
         )
-        ctx.kwargs["grammar_content"] = sanitized_g or "Included in each Item Specification above."
+        ctx.kwargs["grammar_content"] = (
+            "All target grammar patterns, formulas, and error rules are fully specified in each "
+            "Item Specification above. Invent brand-new real-world scenarios; NEVER reuse or adapt "
+            "any reference or dictionary example sentences."
+        )
         logger.info(
             f"🎯 Built {len(ctx.blueprint_specs)} symbolic translation micro-task blueprints "
             f"(Decoupled Syntactic & Lexical L1 Negative Transfer Operators)."

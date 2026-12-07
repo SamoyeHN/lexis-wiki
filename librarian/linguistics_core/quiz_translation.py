@@ -474,6 +474,14 @@ class QuizTranslationMixin:
                     c_f = str(best_trap.get("correct_frame") or "").strip()
                     t_type_sel = str(best_trap.get("trap_type") or "")
                     if (
+                        t_type_sel in ("GRAM_BOX_DONTSAY", "GRAMBOX_BADEXA", "GRAMBOX_RULE_TRAP", "COMMON_ERROR_CORPUS")
+                        and required_frame != w_clean
+                    ):
+                        good_ex_low = str(best_trap.get("good_example") or "").lower()
+                        req_low = required_frame.lower()
+                        if req_low not in good_ex_low and req_low not in c_f.lower():
+                            required_frame = w_clean
+                    if (
                         c_f
                         and required_frame == w_clean
                         and t_type_sel in ("PREP_COLLOC_TRAP", "SYNTAX_COMP_TRAP")
