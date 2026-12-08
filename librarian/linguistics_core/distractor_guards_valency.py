@@ -1498,7 +1498,8 @@ def _cached_is_attested_pedlex_pos(cls: Any, w_low: str, p_low: str, pedlex_on: 
                     ):
                         continue
                 standalone_cnt += 1
-            if standalone_cnt >= 2:
+            min_needed = 2 if p_low in ("v", "verb") else 1
+            if standalone_cnt >= min_needed:
                 return True
     if p_low in ("v", "verb"):
         return False
