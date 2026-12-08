@@ -238,3 +238,38 @@ def test_attributed_modality_names_explicit_source():
     stem = mod_bps[0].question_stem_prompt
     assert ("Pew Research Center survey" in stem) or ("Eric Schmidt" in stem)
     assert "author's perspective" not in stem
+
+
+def test_true_but_irrelevant_prefers_non_adjacent_paragraphs():
+    from pathlib import Path
+
+    src_p = Path("wiki/Book_2_Unit_1_Section_A/sources/Book_2_Unit_1_Section_A.md")
+    text = src_p.read_text(encoding="utf-8")
+    graph = LinguisticEngine.extract_discourse_graph(text)
+    sent_to_para = {sid: sec_idx for sec_idx, sid, _sent in graph.sentence_pool}
+
+    bps = LinguisticEngine.build_discourse_blueprints(text, count=5, cefr_level="B1")
+    checked = 0
+    for bp in bps:
+        if bp.target_paragraph_index >= 1 and bp.skill_type != DiscourseRelationType.MACRO_GIST:
+            for d in bp.distractors:
+                if d.operator == DistractorFallacyOperator.TRUE_BUT_IRRELEVANT and d.source_reference:
+                    ref_para = sent_to_para.get(d.source_reference)
+                    assert ref_para is not None
+                    assert abs(ref_para - bp.target_paragraph_index) >= 2, (
+                        f"Expected non-adjacent ref (>=2 paras apart), got target={bp.target_paragraph_index}, "
+                        f"ref={ref_para} ({d.source_reference})"
+                    )
+                    checked += 1
+    assert checked >= 3
+
+
+def test_topic_np_skips_partitive_bulk_and_quantifier_little():
+    from pathlib import Path
+
+    src_p = Path("wiki/Book_2_Unit_1_Section_A/sources/Book_2_Unit_1_Section_A.md")
+    text = src_p.read_text(encoding="utf-8")
+    bps = LinguisticEngine.build_discourse_blueprints(text, count=5, cefr_level="B1")
+    stems = [bp.question_stem_prompt.lower() for bp in bps]
+    assert not any("the bulk" in s for s in stems), stems
+    assert not any("the little grammar" in s for s in stems), stems

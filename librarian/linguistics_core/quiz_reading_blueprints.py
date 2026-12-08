@@ -63,178 +63,13 @@ class QuizReadingBlueprintsMixin:
         passage_words = set(re.findall(r"\b[a-zA-Z]{3,}\b", text.lower()))
         blueprints: List[ReadingItemBlueprint] = []
 
-        # Helper: Extract anchor topic noun
-        def clean_topic_text(c_text: str) -> str:
-            t = re.sub(r"^[\s•\-*#>\d\.\(\)]+", "", c_text)
-            t = re.sub(r"\s*-\s*", "-", t)
-            t = re.sub(r"\s+'s\b", "'s", t)
-            t = re.sub(r"\s+", " ", t).strip()
-            t = re.sub(r"^(?:a|an|the|my|your|his|her|its|our|their|this|that|these|those)\s+", "", t, flags=re.I)
-            return t.strip()
-
+        # Helper: Keep paragraph-scoped stems topic-agnostic; let the LLM author natural
+        # subject phrasing around the Anchor Sentence (Direct-over-Instruct principle).
         def get_topic_noun(s_text: str) -> str:
-            stopwords = {
-                "this", "that", "these", "those", "their", "there", "which", "where", "about", "after",
-                "here", "very", "what", "when", "some", "more", "most", "also", "just", "such", "than",
-                "then", "from", "with", "into", "over", "under", "both", "each", "other", "have", "were",
-                "been", "would", "could", "should", "will", "shall", "does", "doing", "done", "make", "made",
-                "many", "much", "few", "several", "every", "all", "not", "no", "never", "neither", "nor",
-                "none", "nobody", "nothing", "and", "but", "or", "so", "as", "well", "if", "while", "even",
-                "only", "too", "quite", "really", "almost", "nearly", "up", "down", "out", "off", "on", "in",
-                "at", "by", "for", "to", "of", "i", "me", "my", "myself", "we", "us", "our", "ours", "you",
-                "your", "yours", "he", "him", "his", "she", "her", "hers", "it", "its", "they", "them",
-                "their", "theirs", "is", "am", "are", "was", "be", "has", "had", "having", "did", "can",
-                "may", "might", "must", "let", "today", "now", "yesterday", "tomorrow",
-            }
-            light_nouns = {
-                "thing", "things", "way", "ways", "fact", "facts", "case", "cases",
-                "point", "points", "part", "parts", "aspect", "aspects", "degree",
-                "degrees", "level", "levels", "extent", "extents", "type", "types",
-                "kind", "kinds", "sort", "sorts", "item", "items", "matter", "matters",
-                "idea", "ideas", "sense", "senses", "view", "views", "topic", "topics",
-                "reason", "reasons", "result", "results", "term", "terms", "manner",
-                "piece", "pieces", "lot", "lots", "number", "numbers", "amount", "amounts",
-                "person", "people", "one", "ones", "something", "anything", "nothing",
-                "end", "ends", "start", "starts", "beginning", "beginnings", "time", "times",
-                "year", "years", "day", "days", "week", "weeks", "month", "months",
-                "story", "stories", "example", "examples", "instance", "instances",
-                "passage", "paragraph", "author", "article", "text", "section", "detail",
-                "details", "question", "questions", "answer", "answers", "word", "words",
-                "life", "lives", "rest", "course", "bit", "bits", "side", "sides",
-                "problem", "problems", "issue", "issues",
-            }
-            nlp = cls.get_spacy() if hasattr(cls, "get_spacy") else None
-            if nlp:
-                try:
-                    doc = nlp(s_text)
-                    def _is_after_according_to(start_char: int) -> bool:
-                        return s_text[:start_char].lower().rstrip().endswith("according to")
-
-                    # 1. Prioritize salient named entities (ORG, PERSON, PRODUCT, GPE, etc.)
-                    for ent in doc.ents:
-                        if _is_after_according_to(ent.start_char):
-                            continue
-                        if ent.start == 0 and len(ent) == 1 and ent[0].pos_ == "NOUN":
-                            continue
-                        if ent.label_ in ("ORG", "GPE", "PRODUCT", "EVENT", "WORK_OF_ART", "LAW", "NORP", "PERSON"):
-                            if ent.label_ == "NORP" and ent.root.dep_ == "amod" and ent.root.head.pos_ == "NOUN":
-                                ent_text = clean_topic_text(f"{ent.text} {ent.root.head.text}")
-                            elif (
-                                ent.label_ in ("GPE", "ORG")
-                                and ent.start > 0
-                                and doc[ent.start - 1].pos_ == "ADJ"
-                                and doc[ent.start - 1].text.lower() not in stopwords
-                            ):
-                                ent_text = clean_topic_text(f"{doc[ent.start - 1].text} {ent.text}")
-                            else:
-                                ent_text = clean_topic_text(ent.text)
-                            if (
-                                len(ent_text) > 2
-                                and ent_text.lower() not in stopwords
-                                and ent_text.lower() not in light_nouns
-                                and not any(w in stopwords for w in ent_text.lower().split() if len(ent_text.split()) == 1)
-                            ):
-                                return ent_text
-
-                    # 2. Prioritize key noun chunks (multi-word concepts or specific nouns)
-                    for chunk in doc.noun_chunks:
-                        if _is_after_according_to(chunk.start_char):
-                            continue
-                        if chunk.root.pos_ not in ("NOUN", "PROPN"):
-                            continue
-                        if chunk.root.pos_ == "NUM" or chunk.root.like_num:
-                            continue
-                        if chunk.root.dep_ == "pobj" and chunk.root.head.pos_ == "ADP":
-                            pp_lower = f"{chunk.root.head.text} {chunk.text}".lower()
-                            if pp_lower in (
-                                "on the other hand", "on the one hand", "on the contrary",
-                                "on the whole", "in the first place", "in the long run",
-                            ):
-                                continue
-                            has_det = any(c.dep_ == "det" for c in chunk.root.children)
-                            has_trailing_prep = any(
-                                c.dep_ == "prep" and c.text.lower() in ("of", "to")
-                                for c in chunk.root.children
-                            )
-                            if not has_det and has_trailing_prep:
-                                continue
-                        root_lemma = chunk.root.lemma_.lower()
-                        root_text = chunk.root.text.lower()
-                        if root_lemma in ("hundred", "thousand", "million", "billion", "dozen", "score"):
-                            continue
-                        if (
-                            root_lemma in light_nouns
-                            or root_text in light_nouns
-                            or root_lemma in stopwords
-                            or root_text in stopwords
-                        ):
-                            continue
-
-                        raw_chunk_text = chunk.text
-                        if (
-                            cls.is_attested_pedlex_pos(root_lemma, "adj")
-                            and not cls.is_attested_pedlex_pos(root_lemma, "noun")
-                        ):
-                            if chunk.end < len(doc) and doc[chunk.end].pos_ in ("NOUN", "PROPN"):
-                                raw_chunk_text = f"{chunk.text} {doc[chunk.end].text}"
-                            else:
-                                continue
-
-                        c_text = clean_topic_text(raw_chunk_text)
-                        if not c_text or len(c_text) < 3:
-                            continue
-
-                        first_w = c_text.split()[0].lower()
-                        if first_w in ("not", "no", "never", "neither", "nor", "what", "which", "how", "why", "only", "even"):
-                            continue
-
-                        if c_text.lower() in light_nouns or c_text.lower() in stopwords:
-                            continue
-
-                        if (
-                            chunk.start == 0
-                            and chunk[0].pos_ != "PROPN"
-                            and c_text[0].isupper()
-                            and not c_text.split()[0].isupper()
-                        ):
-                            c_text = c_text[0].lower() + c_text[1:]
-
-                        return c_text
-                except Exception:
-                    pass
             return ""
 
         def format_topic_subject(raw_topic: str) -> str:
-            if not raw_topic:
-                return ""
-            t = raw_topic.strip()
-            if t.lower().startswith("any "):
-                t = t[4:].strip()
-                if not t:
-                    return ""
-            _NO_THE_PREFIXES = (
-                "the ", "a ", "an ", "this ", "these ", "that ", "those ",
-                "some ", "no ", "every ", "each ", "another ", "several ",
-                "many ", "most ", "all ", "such ", "both ", "few ",
-                "his ", "her ", "their ", "our ", "my ", "your ", "its ",
-                "nearly ", "almost ", "about ", "over ", "more than ",
-                "fewer than ", "less than ", "at least ", "up to ",
-            )
-            if t.lower().startswith(_NO_THE_PREFIXES):
-                if t[0].isupper():
-                    return t[0].lower() + t[1:]
-                return t
-            if t[0].isupper():
-                needs_the = t.startswith((
-                    "United ", "People's ", "State of ", "Republic of ",
-                    "University of ", "Department of ", "Ministry of ", "Institute of ",
-                )) or t.endswith((
-                    "States", "Kingdom", "Union", "Republic", "Group", "Force",
-                    "Station", "Program", "Administration", "Organization",
-                    "Association", "Department", "Ministry",
-                ))
-                return f"the {t}" if needs_the else t
-            return f"the {t}" if not t.endswith("s") else t
+            return raw_topic.strip() if raw_topic else ""
 
         def score_sentence(s_text: str) -> int:
             score = 10
@@ -448,20 +283,34 @@ class QuizReadingBlueprintsMixin:
             return graph.sentence_pool[0]
 
         def get_distant_ref(target_sec_idx: int) -> Tuple[str, str]:
-            # 1. Prefer sentences in a different section, not used as anchor, not yet used as distant ref, with reasonable length (>= 6 words)
+            # Prefer non-adjacent paragraphs (abs(para - target) >= 2) so adjacent
+            # dialogue/continuation paragraphs never create trivial paragraph-boundary double keys.
             cands = [
                 s for s in graph.sentence_pool
-                if s[0] != target_sec_idx and s[1] not in used_anchors and s[1] not in used_distant_refs and len(s[2].split()) >= 6
+                if abs(s[0] - target_sec_idx) >= 2
+                and s[1] not in used_anchors
+                and s[1] not in used_distant_refs
+                and len(s[2].split()) >= 6
             ]
             if not cands:
                 cands = [
                     s for s in graph.sentence_pool
-                    if s[0] != target_sec_idx and s[1] not in used_anchors and s[1] not in used_distant_refs
+                    if abs(s[0] - target_sec_idx) >= 2
+                    and s[1] not in used_anchors
+                    and s[1] not in used_distant_refs
                 ]
             if not cands:
                 cands = [
                     s for s in graph.sentence_pool
-                    if s[0] != target_sec_idx and s[1] not in used_distant_refs
+                    if abs(s[0] - target_sec_idx) >= 2
+                    and s[1] not in used_distant_refs
+                ]
+            if not cands:
+                cands = [s for s in graph.sentence_pool if abs(s[0] - target_sec_idx) >= 2]
+            if not cands:
+                cands = [
+                    s for s in graph.sentence_pool
+                    if s[0] != target_sec_idx and s[1] not in used_anchors and s[1] not in used_distant_refs and len(s[2].split()) >= 6
                 ]
             if not cands:
                 cands = [s for s in graph.sentence_pool if s[0] != target_sec_idx]
@@ -1670,7 +1519,7 @@ class QuizReadingBlueprintsMixin:
                 f"- **Discourse Skill**: `{task['skill_type']}` ({task['tier']} tier)\n"
                 f"- **Target Paragraph**: Paragraph {task['paragraph']}{sec_header}\n"
                 f"- **Anchor Sentence [{task['anchor_id']}]**: \"{task['anchor_text']}\"\n"
-                f"- **Mandatory Question Stem**: \"{task['question_stem']}\"\n"
+                f"- **Question Stem Guide (Adapt for Natural Phrasing)**: \"{task['question_stem']}\"\n"
                 f"- **Paraphrase Target**: {task['paraphrase_target']}\n"
                 f"- **Prescribed Distractor Operators**:\n"
                 f"{distractor_block}"
