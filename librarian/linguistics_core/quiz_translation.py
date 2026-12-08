@@ -723,8 +723,13 @@ class QuizTranslationMixin:
         ):
             return {
                 "flaw_label": "Correlative Parallelism Misplacement (`not only ... but also` unbalanced constituent slots)",
-                "corruption_step": "breaking parallel constituent structure after `not only` and `but also`",
-                "constraint_note": "place parallel grammatical constituents immediately after `not only` and `but also`",
+                "corruption_step": (
+                    "misplacing `not only` before the subject instead of the parallel verb phrase "
+                    "(e.g., `*Not only the policy improves efficiency, but also reduces costs.*` instead of "
+                    "`The policy not only improves efficiency, but also reduces costs.`). "
+                    "NEVER merely add or remove a comma before `but also`"
+                ),
+                "constraint_note": "place parallel grammatical constituents immediately after `not only` and `but also` (same syntactic category on both sides)",
                 "zh_cue": "不仅……，而且……",
             }
         if (
@@ -754,12 +759,29 @@ class QuizTranslationMixin:
                 "constraint_note": "use V-ing gerund phrase(s) as the grammatical subject with matching singular/compound verb agreement",
                 "zh_cue": "做某事是……（动名词作主语）",
             }
+        if "with" in name_form_low and ("absolute" in name_form_low or "with + [np]" in form_low):
+            return {
+                "flaw_label": "With-Absolute Finite-Verb / Participle Voice Trap (`with + [NP] + *finite verb*` instead of participle)",
+                "corruption_step": (
+                    "replacing the non-finite participle in the `with + [NP] + [Participle]` absolute phrase with a finite verb "
+                    "(e.g., `*With prices are rising rapidly, ...*` instead of `With prices rising rapidly, ...`, or "
+                    "`*With all the work finishing, ...*` instead of `With all the work finished, ...`). "
+                    "Do NOT merely insert `, and` or use awkward `were forced to be` phrasing"
+                ),
+                "constraint_note": "use `with + [NP] + [V-ing / V-ed]` (NEVER a finite verb like `is/are/was/were` inside the `with`-phrase)",
+                "zh_cue": "随着…… / 在……的情况下，……",
+            }
         if any(k in header_low for k in ("particip", "v-ing", "v-ed", "adjunct", "having +")):
             return {
-                "flaw_label": "Dangling Participle / Participle Voice Confusion",
-                "corruption_step": "misusing the participle voice (`-ing` vs `-ed`) or inserting a redundant conjunction (`and`/`so`) before the main clause",
-                "constraint_note": "align participle subject with main-clause subject without redundant conjunction",
-                "zh_cue": "伴随/分词状语...",
+                "flaw_label": "Non-Finite Participial Adjunct Trap (ungrammatical finite verb or passive-agent voice clash)",
+                "corruption_step": (
+                    "introducing an unmistakably ungrammatical error in the fronted participial clause: either using a bare finite verb "
+                    "(e.g., `*Face strong opposition, ...*` instead of `Facing strong opposition, ...`) or reversing `V-ing`/`V-ed` before an explicit `by`-agent "
+                    "(e.g., `*Encouraging by the results, ...*` instead of `Encouraged by the results, ...`). "
+                    "NEVER contrast two valid idiomatic options such as `Facing X` vs `Faced with X`"
+                ),
+                "constraint_note": "use a grammatically valid non-finite participle (`V-ing` or `V-ed`) aligned with the main-clause subject without redundant conjunctions",
+                "zh_cue": "面对/受到……，……",
             }
         if any(k in header_low for k in ("shell noun", "appositive")):
             return {
@@ -949,6 +971,16 @@ class QuizTranslationMixin:
         t2 = re.findall(r"[a-z0-9']+", fl_str.lower())
         if not t1 or not t2:
             return None
+
+        # 0. Punctuation-only contrast (identical words differing only by an optional comma)
+        if t1 == t2:
+            has_semicolon_diff = (";" in id_str) != (";" in fl_str)
+            has_sent_split_diff = len(re.findall(r"[.!?]", id_str)) != len(re.findall(r"[.!?]", fl_str))
+            if not has_semicolon_diff and not has_sent_split_diff:
+                return (
+                    "punctuation-only contrast (idiomatic_translation and flawed_translation have identical words "
+                    "and differ only by an optional comma, not a grammatical error)"
+                )
 
         # 1. Pure Tail Padding: flawed_translation starts with the exact tokens of idiomatic_translation
         #    and merely appends >= 2 trailing tokens (e.g. 'at the church'), or vice versa.

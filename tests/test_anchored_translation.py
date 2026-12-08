@@ -898,6 +898,56 @@ class TestAnchoredTranslation(unittest.TestCase):
         self.assertNotIn("Because it rained heavily", ctx.kwargs["grammar_content"])
         self.assertTrue(any("Because it rained heavily" in p for p in ctx.unit_grammar_patterns))
 
+    def test_c1_syntactic_traps_and_punctuation_only_guard(self):
+        """
+        1) detect_comparative_translation_defect rejects optional-comma-only contrasts
+           while allowing semicolon-vs-comma-splice contrasts.
+        2) _resolve_translation_syntactic_trap gives concrete anti-double-key operators
+           for Correlative Parallelism, With-Absolute, and Participial Adjuncts.
+        """
+        from librarian.linguistics import LinguisticEngine
+
+        comma_defect = LinguisticEngine.detect_comparative_translation_defect(
+            "The new policy not only improves productivity but also enhances morale.",
+            "The new policy not only improves productivity, but also enhances morale.",
+        )
+        self.assertIsNotNone(comma_defect)
+        self.assertIn("punctuation-only", comma_defect)
+
+        semi_defect = LinguisticEngine.detect_comparative_translation_defect(
+            "The current situation is severe; nevertheless, we must persist.",
+            "The current situation is severe, nevertheless, we must persist.",
+        )
+        self.assertIsNone(semi_defect)
+
+        corr = LinguisticEngine._resolve_translation_syntactic_trap(
+            {
+                "name": "Correlative Coordination Parallelism",
+                "formula": "[S] + not only + [VP], but also + [VP]",
+                "common_mistakes": "",
+            }
+        )
+        self.assertIn("Not only", corr["corruption_step"])
+        self.assertIn("comma", corr["corruption_step"])
+
+        with_abs = LinguisticEngine._resolve_translation_syntactic_trap(
+            {
+                "name": "Prepositional 'With' Absolute Construction",
+                "formula": "with + [NP] + [Participle]",
+                "common_mistakes": "",
+            }
+        )
+        self.assertIn("finite verb", with_abs["corruption_step"])
+
+        part = LinguisticEngine._resolve_translation_syntactic_trap(
+            {
+                "name": "Non-Finite Participial Adjuncts",
+                "formula": "[V-ing Phrase], [S] + [VP]",
+                "common_mistakes": "",
+            }
+        )
+        self.assertIn("Facing X", part["corruption_step"])
+
 
 if __name__ == "__main__":
     import dataclasses
