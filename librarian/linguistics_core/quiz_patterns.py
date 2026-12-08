@@ -1600,10 +1600,18 @@ class QuizPatternsMixin:
                             if anchor and anchor_type == "prep":
                                 anc_p = str(anchor).strip().lower()
                                 _bp_low = str(best_pattern or "").strip().lower()
+                                _bp_has_pre_prep = bool(
+                                    _bp_low
+                                    and re.search(
+                                        rf"\b{re.escape(anc_p)}\s+(?:(?:a|an|the|a\(n\)|his|her|their|our|my|your|its)\s+)?(?:{re.escape(ft_low)}|{re.escape(bw_low)})\b",
+                                        _bp_low,
+                                    )
+                                )
                                 _req_prep_dir = (
                                     "pre"
                                     if (
                                         _bp_low.startswith(anc_p + " ")
+                                        or _bp_has_pre_prep
                                         or (
                                             q_norm
                                             and re.search(rf"\b{re.escape(anc_p)}\s+(?:(?:a|an|the|his|her|their|our|my|your|its)\s+)?{re.escape(ft_low)}\b", q_norm)

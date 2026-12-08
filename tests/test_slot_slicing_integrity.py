@@ -445,6 +445,69 @@ def test_phrase_adj_and_4d_cleanup_regressions():
     assert f_vol is not None and "[someone, e.g. volunteers]" in f_vol, f_vol
 
 
+def test_possessive_sv_agreement_and_wh_object_anchor_guards():
+    # 1. Possessive 's in common-noun subject preserved verbatim; person PROPN possessive maps to [someone's]
+    f_und = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The president's speech repeatedly underscored the progress that has been made.",
+        "underscored",
+        "underscore",
+        "verb",
+        verb_form_tag="VBD",
+    )
+    assert f_und is not None
+    assert "president speech" not in f_und and "their speech" not in f_und
+    assert "the president's speech ____ the progress" in f_und, f_und
+
+    f_jim = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Jim's voice became aggressive.",
+        "aggressive",
+        "aggressive",
+        "adj",
+    )
+    assert f_jim == "... [someone's] voice became ____", f_jim
+
+    # 2. Singular target noun must not receive bare/plural verb frame ('... ____ happen');
+    #    V + prep + N pattern ('charged with burglary') detects pre-nominal prep direction and picks 'He was charged with burglary.'
+    for ex_b in ("Most burglaries happen at night.", "When does a burglary happen?"):
+        f_b = LinguisticEngine.derive_cloze_slot_frame_from_example(
+            ex_b, "burglary", "burglary", "noun", is_plural_noun=False
+        )
+        assert f_b is None or "happen" not in f_b, f"{ex_b} -> {f_b}"
+    ok_b, reasons_b = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+        "... ____ happen", "burglary", "noun"
+    )
+    assert ok_b is False
+    assert any("singular noun before plural/bare verb" in r for r in reasons_b)
+
+    md_burglary = """## [[burglary]] noun B2 `[countable, uncountable]`
+- **Definition**: the crime of getting into a building to steal things
+- **Quoted Sentence**: Thus, essentially, she committed the crime of burglary and grabbed a full serving of food belonging to an innocent child.
+- **Example Usage**: Burglaries have risen by 5%.
+- **Collocations**: charged with burglary
+- **Pattern**: *charged with burglary*
+"""
+    skels_b = LinguisticEngine.build_precomputed_target_skeletons(
+        md_burglary, target_count=1, multi_word_ratio=0.0, passage_level="B1"
+    )
+    assert skels_b and skels_b[0]["cloze_slot_frame"] == "... charged with ____", skels_b[0]["cloze_slot_frame"]
+
+    # 3. Wh-/function pronoun object anchor must not emit '... ____ what' for causative psych-verb 'annoy'
+    md_annoy = """## [[annoy]] verb A2 `[transitive]`
+- **Definition**: to make someone feel slightly angry and unhappy about something
+- **Quoted Sentence**: If the team had been a punctual one, it's likely that they would have been annoyed.
+- **Example Usage**: What annoyed him most was that he had received no apology.
+- **Collocations**: it annoys somebody when/how/that; got on his nerves
+- **Pattern**: *it annoys somebody when/how/that*
+"""
+    skels = LinguisticEngine.build_precomputed_target_skeletons(
+        md_annoy, target_count=1, multi_word_ratio=0.0, passage_level="A2"
+    )
+    assert skels
+    assert skels[0]["cloze_slot_frame"] != "... ____ what"
+    assert skels[0]["cloze_slot_frame"] in ("... ____ [person/group]", "... ____ [someone]", "... ____ someone"), skels[0]["cloze_slot_frame"]
+
+
+
 
 
 

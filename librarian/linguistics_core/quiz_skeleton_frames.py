@@ -1381,11 +1381,15 @@ class QuizSkeletonFramesMixin:
                 else:
                     cloze_slot_frame = "... the ____ one"
             elif canonical_pos == "verb":
+                _NON_LEXICAL_OBJ_ANCHORS = {
+                    "what", "which", "who", "whom", "whose", "that", "when", "where", "why", "how",
+                    "it", "them", "him", "her", "me", "us", "you", "this", "these", "those",
+                }
                 if anchor and anchor_type == "prep":
                     cloze_slot_frame = f"... ____ {anchor}"
                 elif _is_strictly_intransitive_sense:
                     cloze_slot_frame = "... ____"
-                elif anchor and anchor_type == "object":
+                elif anchor and anchor_type == "object" and anchor.strip().lower() not in _NON_LEXICAL_OBJ_ANCHORS:
                     cloze_slot_frame = f"... ____ {anchor}"
                 else:
                     cloze_slot_frame = f"... ____ {resolved_obj_anim}"

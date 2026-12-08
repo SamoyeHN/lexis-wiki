@@ -65,6 +65,31 @@ class _SlotSlicingContext:
                 return "a(n)"
         return d_l
 
+    def det_surface(self, tok, *, head_tok=None) -> str:
+        """Render a det/poss child token faithfully without dropping 's or injecting unsafe 'their'."""
+        if tok is None:
+            return ""
+        if tok.dep_ == "poss" and tok.pos_ == "NOUN" and not self.is_forbidden(tok.lemma_.lower()):
+            p_det = next(
+                (c.text.lower() for c in tok.children if c.dep_ == "det" and c.i < tok.i and not self.is_forbidden(c.lemma_.lower())),
+                "",
+            )
+            case_s = next((c.text for c in tok.children if c.dep_ == "case" and c.i > tok.i), "'s")
+            return f"{p_det} {tok.text.lower()}{case_s}".strip()
+        if tok.dep_ == "poss" and tok.pos_ in ("NOUN", "PROPN", "ADJ"):
+            if tok.ent_type_ == "PERSON":
+                return "[someone's]"
+            if head_tok is not None and (
+                head_tok.tag_ in ("NNS", "NNPS")
+                or self.engine_cls._is_primarily_uncountable_noun(head_tok.lemma_.lower())
+            ):
+                return ""
+            return "the"
+        t_l = tok.text.strip().lower()
+        if t_l.endswith(("'s", "’s")):
+            return "[someone's]" if tok.ent_type_ == "PERSON" else t_l
+        return t_l
+
     def tok_surface(self, t) -> str:
         """Preserve original casing for proper nouns and acronyms; lowercase common words."""
         if t is None:
@@ -491,6 +516,25 @@ class QuizFramesSlotSlicingMixin:
                 ):
                     reasons.append("plural noun directly before singular copula")
                     break
+            if pos == "noun" and " " not in tw and not cls.is_morphological_plural_noun(tw):
+                for idx_t, tok_t in enumerate(toks[:-1]):
+                    if tok_t.text.lower() == target_last:
+                        nxt_t = toks[idx_t + 1]
+                        prev_t = toks[idx_t - 1] if idx_t > 0 else None
+                        if (
+                            nxt_t.pos_ == "VERB"
+                            and nxt_t.tag_ in ("VBP", "VB")
+                            and nxt_t.dep_ in ("ROOT", "ccomp", "relcl", "advcl")
+                            and (
+                                prev_t is None
+                                or (
+                                    prev_t.pos_ not in ("AUX", "ADP")
+                                    and prev_t.lemma_.lower() not in ("let", "make", "have", "help", "see", "watch", "hear", "feel")
+                                )
+                            )
+                        ):
+                            reasons.append("singular noun before plural/bare verb")
+                            break
             if (
                 pos == "noun"
                 and len(toks) == 3
@@ -1072,7 +1116,7 @@ class QuizFramesSlotSlicingMixin:
                             )
                         if cop_subj is not None:
                             subj_det = next(
-                                (c.text.lower() for c in cop_subj.children if c.dep_ in ("det", "poss") and c.i < cop_subj.i and not ctx.is_forbidden(c.lemma_.lower())),
+                                (ctx.det_surface(c, head_tok=cop_subj) for c in cop_subj.children if c.dep_ in ("det", "poss") and c.i < cop_subj.i and not ctx.is_forbidden(c.lemma_.lower())),
                                 "",
                             )
                             subj_phrase = f"{subj_det} {cop_subj.text.lower()}".strip()
@@ -1190,7 +1234,7 @@ class QuizFramesSlotSlicingMixin:
                     subj_cand = next((c for c in eff_head.children if c.dep_ in ("nsubj", "nsubjpass") and c.i < ctx.t_start_i), None)
                 if subj_cand is not None:
                     if subj_cand.pos_ in ("NOUN", "PROPN") and not ctx.is_forbidden(subj_cand.lemma_.lower()):
-                        s_det = next((c.text.lower() for c in subj_cand.children if c.dep_ in ("det", "poss") and c.i < subj_cand.i), "")
+                        s_det = next((ctx.det_surface(c, head_tok=subj_cand) for c in subj_cand.children if c.dep_ in ("det", "poss") and c.i < subj_cand.i), "")
                         if not s_det and subj_cand.tag_ == "NN":
                             s_det = "the"
                         subj_prefix = f"{s_det} {subj_cand.text.lower()} ".strip() + " "
@@ -1655,7 +1699,7 @@ class QuizFramesSlotSlicingMixin:
                                 is_causal_inanimate = True
                         if is_short_obj_subj or is_causal_inanimate:
                             if subj_tok.pos_ in ("NOUN", "PROPN") or is_causal_inanimate:
-                                s_det = next((c.text.lower() for c in subj_tok.children if c.dep_ in ("det", "poss") and c.i < subj_tok.i and not ctx.is_forbidden(c.lemma_.lower())), "")
+                                s_det = next((ctx.det_surface(c, head_tok=subj_tok) for c in subj_tok.children if c.dep_ in ("det", "poss") and c.i < subj_tok.i and not ctx.is_forbidden(c.lemma_.lower())), "")
                                 s_surf = subj_tok.text.lower() if (subj_tok.pos_ in ("NOUN", "ADJ")) else ctx.tok_surface(subj_tok)
                                 s_str = f"{s_det} {s_surf}".strip()
                                 subj_prefix = f"{s_str} "
@@ -2129,7 +2173,7 @@ class QuizFramesSlotSlicingMixin:
                         )
                         num_clash = subj_tok.tag_ in ("NNS", "NNPS") and cop_txt in ("is", "was")
                         if not has_compound_mod and not adj_hyphen and not num_clash:
-                            s_det = next((c.text.lower() for c in subj_tok.children if c.dep_ in ("det", "poss") and c.i < subj_tok.i), "")
+                            s_det = next((ctx.det_surface(c, head_tok=subj_tok) for c in subj_tok.children if c.dep_ in ("det", "poss") and c.i < subj_tok.i), "")
                             s_str = f"{s_det} {ctx.tok_surface(subj_tok)} ".strip() + " "
                 if amod_txt:
                     np_mid_str = f"{det_for_amod} {amod_txt}".strip()
@@ -2276,22 +2320,30 @@ class QuizFramesSlotSlicingMixin:
                     ):
                         aux_mid = " ".join(t.text.lower() for t in mid_span) + " "
 
-                # Check for direct object / complement of v_head to avoid bleached frames like "... ____ paying"
-                tail_comp = ""
-                dobj = next((c for c in v_head.children if c.dep_ in ("dobj", "obj") and c.i > v_head.i), None)
-                if dobj is not None and dobj.is_alpha and not ctx.is_forbidden(dobj.lemma_.lower()):
-                    obj_mods = [
-                        ctx.tok_surface(c)
-                        for c in dobj.children
-                        if c.dep_ in ("det", "amod", "compound") and v_head.i < c.i < dobj.i
-                    ]
-                    obj_phrase = f"{' '.join(obj_mods)} {ctx.tok_surface(dobj)}".strip()
-                    tail_comp = f" {obj_phrase}"
-                elif prep_after_v := next((c for c in v_head.children if c.dep_ == "prep" and c.i == v_head.i + 1 and c.text.lower() in ("for", "to", "on", "in", "with", "from", "about", "against")), None):
-                    tail_comp = f" {prep_after_v.text.lower()}"
+                _sv_clash = (
+                    not aux_mid
+                    and (
+                        (not ctx.is_plural_noun and v_head.tag_ in ("VBP", "VB"))
+                        or (ctx.is_plural_noun and v_head.tag_ == "VBZ")
+                    )
+                )
+                if not _sv_clash:
+                    # Check for direct object / complement of v_head to avoid bleached frames like "... ____ paying"
+                    tail_comp = ""
+                    dobj = next((c for c in v_head.children if c.dep_ in ("dobj", "obj") and c.i > v_head.i), None)
+                    if dobj is not None and dobj.is_alpha and not ctx.is_forbidden(dobj.lemma_.lower()):
+                        obj_mods = [
+                            ctx.tok_surface(c)
+                            for c in dobj.children
+                            if c.dep_ in ("det", "amod", "compound") and v_head.i < c.i < dobj.i
+                        ]
+                        obj_phrase = f"{' '.join(obj_mods)} {ctx.tok_surface(dobj)}".strip()
+                        tail_comp = f" {obj_phrase}"
+                    elif prep_after_v := next((c for c in v_head.children if c.dep_ == "prep" and c.i == v_head.i + 1 and c.text.lower() in ("for", "to", "on", "in", "with", "from", "about", "against")), None):
+                        tail_comp = f" {prep_after_v.text.lower()}"
 
-                prefix_d = f"{d_pref} " if d_pref else ""
-                return f"... {prefix_d}____ {aux_mid}{v_head.text.lower()}{tail_comp}"
+                    prefix_d = f"{d_pref} " if d_pref else ""
+                    return f"... {prefix_d}____ {aux_mid}{v_head.text.lower()}{tail_comp}"
 
         # 4e. Object of a preposition or passive agent (`in ____`, `on the ____`, `approved by ____`)
         if left_prep_tok is not None:
@@ -2378,7 +2430,7 @@ class QuizFramesSlotSlicingMixin:
                     # Check for intervening direct object: verb + dobj + prep + ____ (e.g. raised £200 for charity)
                     dobj = next((c for c in _gov.children if c.dep_ in ("dobj", "obj") and _gov.i < c.i < left_prep_tok.i), None)
                     if dobj is not None and not ctx.is_forbidden(dobj.lemma_.lower()):
-                        obj_det = next((c.text.lower() for c in dobj.children if c.dep_ in ("det", "poss") and c.i < dobj.i), "")
+                        obj_det = next((ctx.det_surface(c, head_tok=dobj) for c in dobj.children if c.dep_ in ("det", "poss") and c.i < dobj.i), "")
                         obj_str = f"{obj_det} {ctx.tok_surface(dobj)}".strip()
                         return f"... {_gov.text.lower()} {obj_str} {p_left} {det_in_ex + ' ' if det_in_ex else ''}____"
             return f"... {p_left} {det_in_ex + ' ' if det_in_ex else ''}____"
