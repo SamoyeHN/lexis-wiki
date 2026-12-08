@@ -316,12 +316,12 @@ def get_gradability_rules() -> Dict[str, List[str]]:
             "exhausted", "freezing", "boiling", "ecstatic", "miserable", "impossible",
             "dead", "vital", "essential", "unique", "starving", "furious", "enormous",
             "tiny", "wonderful", "terrible", "fascinating", "astonished", "terrified",
-            "perfect", "empty", "full",
+            "perfect", "empty", "full", "identical", "extinct", "fatal", "unanimous", "infinite",
         ],
         "scalar_degree_adverbs": [
-            "very", "extremely", "fairly", "rather", "slightly", "somewhat", "moderately",
+            "very", "extremely", "highly", "fairly", "rather", "slightly", "somewhat", "moderately",
         ],
         "totality_degree_adverbs": [
-            "completely", "utterly", "absolutely", "totally", "entirely",
+            "completely", "utterly", "absolutely", "totally", "entirely", "virtually", "practically",
         ],
     }

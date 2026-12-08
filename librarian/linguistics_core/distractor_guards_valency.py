@@ -838,6 +838,8 @@ class DistractorGuardsValencyMixin:
         scalar_markers = {"very", "fairly", "slightly"}
         if advs & totality_advs and not (advs & scalar_markers):
             return "extreme"
+        if cls.get_word_gram_profile(a, pos="adj").get("non_gradable"):
+            return "extreme"
         return None
 
 
@@ -1174,10 +1176,10 @@ class DistractorGuardsValencyMixin:
                 t_grad = cls.classify_adj_gradability(t)
                 if deg_adv in totality_advs and t_grad == "extreme" and c_grad == "scalar":
                     return True, "scalar_adj_in_totality_adverb_slot"
-                if deg_adv in scalar_advs and t_grad == "scalar" and c_grad == "extreme":
-                    return True, "extreme_adj_in_scalar_adverb_slot"
                 if deg_adv in scalar_advs and c_prof.get("non_gradable") and not t_prof.get("non_gradable"):
                     return True, "non_gradable_adj_in_scalar_adverb_slot"
+                if deg_adv in scalar_advs and t_grad == "scalar" and c_grad == "extreme":
+                    return True, "extreme_adj_in_scalar_adverb_slot"
 
         # 6. Bound Prepositional Government Clash (e.g. insight into vs overview of / description of; allergic to vs aware of)
         gov_prep = None

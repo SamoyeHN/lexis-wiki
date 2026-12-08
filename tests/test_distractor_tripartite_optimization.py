@@ -96,6 +96,47 @@ def test_degree_adverb_arena_generation():
     assert any(meta.get(d) == "gradability_contrast" for d in dists)
 
 
+def test_virtually_highly_and_wa5_non_gradable_gradability():
+    """Verify virtually/practically vs very/extremely/highly mutual exclusion and Wa5 wiring."""
+    for sc in ("very", "extremely", "highly"):
+        clash, reason = LE.evaluate_syntactic_slot_clash(
+            "virtually",
+            sc,
+            anchor="impossible",
+            pos="adv",
+            quote="It is virtually impossible to predict the outcome.",
+        )
+        assert clash is True, f"Expected clash for virtually vs {sc}"
+        assert reason == "scalar_adverb_in_extreme_adj_slot"
+
+    for tot in ("virtually", "utterly"):
+        clash, reason = LE.evaluate_syntactic_slot_clash(
+            "highly",
+            tot,
+            anchor="difficult",
+            pos="adv",
+            quote="The exam was highly difficult.",
+        )
+        assert clash is True, f"Expected clash for highly vs {tot}"
+        assert reason == "totality_adverb_in_scalar_adj_slot"
+
+    dists, meta = LE.generate_vocab_distractors(
+        "virtually",
+        pos="adv",
+        context_anchor="impossible",
+        quote="It is virtually impossible to predict the outcome.",
+        target_count=3,
+        return_metadata=True,
+    )
+    assert len(dists) == 3
+    assert any(d in ("very", "extremely", "highly") for d in dists), (
+        f"Expected scalar foils for 'virtually impossible', got {dists} ({meta})"
+    )
+    assert any(meta.get(d) == "gradability_contrast" for d in dists)
+
+    assert LE.classify_adj_gradability("adjacent") == "extreme"
+
+
 def test_cefr_unlisted_and_zero_example_gates_across_b2_c1_c2():
     """Unlisted/zero-example obscure words and cefrpy pseudo-A1/A2 artifacts are gated across B2-C2."""
     assert LE.is_cefr_compliant_distractor("tauten", "constrict", passage_level="B2") is False

@@ -694,7 +694,10 @@ class DistractorVocabAssemblyMixin:
             elif (
                 _arena_pool
                 and "gradability_contrast" not in distractor_metadata.values()
-                and any(distractor_metadata.get(d) == "adv_semantic_contrast" for d in safe_distractors)
+                and any(
+                    distractor_metadata.get(d) in ("adv_semantic_contrast", "adv_derived_peer", "orthographic_paronym", "cefr_fallback", "antonym")
+                    for d in safe_distractors
+                )
             ):
                 for _ga in _arena_pool:
                     if (
@@ -707,7 +710,7 @@ class DistractorVocabAssemblyMixin:
                     ):
                         rep_idx = max(
                             idx for idx, d in enumerate(safe_distractors)
-                            if distractor_metadata.get(d) == "adv_semantic_contrast"
+                            if distractor_metadata.get(d) in ("adv_semantic_contrast", "adv_derived_peer", "orthographic_paronym", "cefr_fallback", "antonym")
                         )
                         popped = safe_distractors.pop(rep_idx)
                         distractor_metadata.pop(popped, None)
