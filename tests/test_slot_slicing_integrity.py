@@ -382,4 +382,41 @@ def test_transitive_dobj_not_skipped_before_prep_and_plural_noun_drops_singular_
     assert any("singular copula before plural noun" in r for r in reasons)
 
 
+def test_contiguous_span_slicing_eliminates_distance_and_synthetic_heuristics():
+    # 1. Branch 4e intervening object guard: must not skip 'it' to emit 'put in ____'
+    f_put = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "She put it in the drawer.", "drawer", "drawer", "noun"
+    )
+    assert f_put == "... in the ____", f_put
+    assert "put in" not in f_put
+
+    # 2. Branch 4e negation preservation: must not drop 'not' between copula and adj
+    f_neg = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Prices are not subject to change.", "change", "change", "noun"
+    )
+    assert f_neg == "... are not subject to ____", f_neg
+
+    # 3. Branch 4e no synthetic 'is ' when no copula exists
+    f_open = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Open to criticism, the director listened carefully.", "criticism", "criticism", "noun"
+    )
+    assert f_open == "... open to ____", f_open
+    assert "is open to" not in f_open
+
+    # 4. Verb amod must not fabricate synthetic 'the <noun> was ____'
+    f_amod = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The shattered vase lay on the floor.", "shattered", "shatter", "verb"
+    )
+    if f_amod is not None:
+        assert "vase was ____" not in f_amod
+
+    # 5. Adverb blind-neighbor elimination: parenthetical adverb must not grab cross-comma neighbors
+    f_adv = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "We left, sadly, before the end.", "sadly", "sadly", "adv"
+    )
+    if f_adv is not None:
+        assert "before" not in f_adv and "left" not in f_adv
+
+
+
 

@@ -73,6 +73,155 @@ class _SlotSlicingContext:
             return t.text
         return t.text.lower()
 
+    def has_intervening_blocker(
+        self,
+        left_tok,
+        right_tok,
+        *,
+        allow_neg: bool = False,
+    ) -> bool:
+        """Return True if tokens strictly between left_tok and right_tok block direct dependency projection."""
+        if left_tok is None or right_tok is None or right_tok.i <= left_tok.i:
+            return True
+        if any(
+            c.dep_ in ("dobj", "obj", "iobj") and left_tok.i < c.i < right_tok.i
+            for c in left_tok.children
+        ):
+            return True
+        for t in self.doc[left_tok.i + 1 : right_tok.i]:
+            if t.text in (",", ";", ":", "(", ")", "—", "–", '"', "'", ".", "!", "?"):
+                return True
+            if t.pos_ in ("VERB", "SCONJ", "CCONJ"):
+                return True
+            if t.head == left_tok and t.dep_ in (
+                "dobj", "obj", "iobj", "nsubj", "nsubjpass", "attr", "oprd"
+            ):
+                return True
+            if not allow_neg and (
+                t.dep_ == "neg" or t.text.lower() in ("not", "never", "n't")
+            ):
+                return True
+        return False
+
+    def render_contiguous_span(
+        self,
+        left_i: int,
+        right_i: int,
+        *,
+        leading_ellipsis: bool = True,
+        trailing_ellipsis: bool = False,
+        det_tok=None,
+    ) -> Optional[str]:
+        """Project an authentic contiguous span doc[left_i:right_i] with target replaced by ____."""
+        if (
+            self.t_start_i is None
+            or self.t_end_i is None
+            or not (0 <= left_i <= self.t_start_i < self.t_end_i <= right_i <= len(self.doc))
+        ):
+            return None
+        parts: List[str] = []
+        i = left_i
+        while i < right_i:
+            if i == self.t_start_i:
+                parts.append("____")
+                i = self.t_end_i
+                continue
+            t = self.doc[i]
+            if t.text in (".", "!", "?", ";") or self.is_forbidden(t.lemma_.lower()):
+                return None
+            if det_tok is not None and t.i == det_tok.i:
+                tok_str = self.normalize_det(t.text, det_tok_obj=t)
+                if not tok_str:
+                    i += 1
+                    continue
+            elif t.pos_ in ("NOUN", "PROPN"):
+                tok_str = self.tok_surface(t)
+            else:
+                tok_str = t.text.lower()
+            if parts and tok_str in (",", "'s", "’s", "n't"):
+                parts[-1] = f"{parts[-1]}{tok_str}"
+            else:
+                parts.append(tok_str)
+            i += 1
+        if not parts:
+            return None
+        if not leading_ellipsis and parts[0] != "____":
+            parts[0] = parts[0][:1].upper() + parts[0][1:]
+        body = " ".join(parts)
+        prefix = "... " if leading_ellipsis else ""
+        suffix = " ..." if trailing_ellipsis else ""
+        return f"{prefix}{body}{suffix}"
+
+    def extract_dep_aux_chain(self, v_tok=None) -> str:
+        """Extract left auxiliary/modal/prep chain governing v_tok via spaCy dependency tree."""
+        v_tok = self.t_tok if v_tok is None else v_tok
+        if v_tok is None:
+            return ""
+        _aux_src = (
+            v_tok.head
+            if v_tok.dep_ == "conj" and not any(c.dep_ in ("aux", "auxpass") for c in v_tok.children)
+            else v_tok
+        )
+        _allowed_auxs = (
+            "to", "will", "would", "could", "can", "might", "may", "should", "must",
+            "has", "have", "had", "is", "are", "was", "were", "be", "been", "being", "get", "got",
+        )
+        if self.verb_form_tag == "VBN":
+            auxs = [
+                c.text.lower()
+                for c in sorted(_aux_src.children, key=lambda x: x.i)
+                if c.i < v_tok.i
+                and c.dep_ in ("aux", "auxpass")
+                and c.text.lower() in _allowed_auxs
+            ]
+            return (" ".join(auxs) + " ") if auxs else ""
+        if self.verb_form_tag in ("VB", None):
+            mods = [
+                c.text.lower()
+                for c in sorted(_aux_src.children, key=lambda x: x.i)
+                if c.i < v_tok.i
+                and (c.tag_ == "MD" or (c.dep_ == "aux" and c.text.lower() == "to"))
+                and c.text.lower() in ("to", "will", "would", "could", "can", "might", "may", "should", "must")
+            ]
+            return (" ".join(mods) + " ") if mods else ""
+        if self.verb_form_tag == "VBG":
+            auxs = [
+                c.text.lower()
+                for c in sorted(_aux_src.children, key=lambda x: x.i)
+                if c.i < v_tok.i
+                and c.dep_ in ("aux", "auxpass")
+                and c.text.lower() in _allowed_auxs
+            ]
+            if auxs:
+                return " ".join(auxs) + " "
+            prep_h = v_tok.head
+            if (
+                prep_h is not None
+                and prep_h != v_tok
+                and prep_h.pos_ == "ADP"
+                and prep_h.i < v_tok.i
+                and not self.has_intervening_blocker(prep_h, v_tok)
+            ):
+                p_gov = prep_h.head
+                if (
+                    p_gov is not None
+                    and p_gov != prep_h
+                    and p_gov.i == prep_h.i - 1
+                    and p_gov.pos_ in ("VERB", "ADJ", "NOUN")
+                    and p_gov.is_alpha
+                    and not self.is_forbidden(p_gov.lemma_.lower())
+                ):
+                    return f"{p_gov.text.lower()} {prep_h.text.lower()} "
+                return f"{prep_h.text.lower()} "
+            if (
+                v_tok.dep_ == "xcomp"
+                and v_tok.head.pos_ == "VERB"
+                and v_tok.head.i == v_tok.i - 1
+                and not self.is_forbidden(v_tok.head.lemma_.lower())
+            ):
+                return f"{v_tok.head.text.lower()} "
+        return ""
+
     def pobj_phrase(self, prep_tok, max_words: int = 5) -> str:
         """Extract a concise, non-forbidden prepositional object NP to anchor bare prep frames."""
         if prep_tok is None:
@@ -1203,85 +1352,31 @@ class QuizFramesSlotSlicingMixin:
             if ctx.patient_ontology_slot:
                 return f"... ____ {ctx.patient_ontology_slot}"
             return "... ____"
-        left_aux = ""
-        if ctx.verb_form_tag == "VBN":
-            _vbn_aux_src = (
-                ctx.t_tok.head
-                if ctx.t_tok.dep_ == "conj" and not any(c.dep_ in ("aux", "auxpass") for c in ctx.t_tok.children)
-                else ctx.t_tok
-            )
-            _vbn_auxs = [
-                c for c in sorted(_vbn_aux_src.children, key=lambda x: x.i)
-                if c.i < ctx.t_tok.i
-                and c.dep_ in ("aux", "auxpass")
-                and c.text.lower() in (
-                    "to", "will", "would", "could", "can", "might", "may", "should", "must",
-                    "has", "have", "had", "is", "are", "was", "were", "be", "been", "being", "get", "got",
-                )
-            ]
-            if _vbn_auxs:
-                left_aux = " ".join(c.text.lower() for c in _vbn_auxs) + " "
-        _aux_link_verbs = (
-            "has", "have", "had", "is", "are", "was", "were", "been", "being", "be",
-            "get", "got", "seem", "seemed", "seems", "become", "became", "becomes",
-            "appear", "appeared", "appears", "feel", "felt", "look", "looked", "remain", "remained",
+        left_aux = ctx.extract_dep_aux_chain()
+        _link_verbs = (
+            "be", "get", "seem", "become", "appear", "feel", "look", "remain",
         )
         if not left_aux and ctx.t_tok.i > 0:
             prev_t = ctx.doc[ctx.t_tok.i - 1]
             if (
-                ctx.verb_form_tag in ("VBN", "VBG")
-                and (prev_t.pos_ in ("AUX", "ADP") or prev_t.text.lower() in _aux_link_verbs)
-            ) or (
-                ctx.verb_form_tag == "VBD"
-                and prev_t.text.lower() in _aux_link_verbs
-            ):
-                if prev_t.text.lower() in ("been", "being") and ctx.t_tok.i > 1 and ctx.doc[ctx.t_tok.i - 2].text.lower() in ("has", "have", "had", "is", "are", "was", "were"):
-                    left_aux = f"{ctx.doc[ctx.t_tok.i - 2].text.lower()} {prev_t.text.lower()} "
-                elif (
-                    ctx.verb_form_tag == "VBG"
-                    and prev_t.pos_ == "ADP"
-                    and ctx.t_tok.i > 1
-                    and ctx.doc[ctx.t_tok.i - 2].pos_ in ("VERB", "ADJ", "NOUN", "ADV")
-                    and ctx.doc[ctx.t_tok.i - 2].is_alpha
-                    and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i - 2].lemma_.lower())
-                ):
-                    left_aux = f"{ctx.doc[ctx.t_tok.i - 2].text.lower()} {prev_t.text.lower()} "
-                else:
-                    left_aux = prev_t.text.lower() + " "
-            elif (
-                ctx.verb_form_tag in ("VBN", "VBG")
-                and prev_t.pos_ == "ADV"
-                and ctx.t_tok.i > 1
-                and (ctx.doc[ctx.t_tok.i - 2].pos_ == "AUX" or ctx.doc[ctx.t_tok.i - 2].text.lower() in _aux_link_verbs)
-                and not ctx.is_forbidden(prev_t.lemma_.lower())
-            ):
-                left_aux = f"{ctx.doc[ctx.t_tok.i - 2].text.lower()} {prev_t.text.lower()} "
-            elif (
-                ctx.verb_form_tag in ("VB", None)
-                and prev_t.text.lower() in ("to", "will", "would", "could", "can", "might", "may", "should", "must")
+                ctx.verb_form_tag in ("VBN", "VBG", "VBD")
+                and prev_t == ctx.t_tok.head
+                and prev_t.lemma_.lower() in _link_verbs
             ):
                 left_aux = prev_t.text.lower() + " "
-        if not left_aux:
-            if ctx.verb_form_tag in ("VB", None):
-                _mod_c = next(
-                    (
-                        c for c in ctx.t_tok.children
-                        if c.i < ctx.t_tok.i
-                        and (c.tag_ == "MD" or (c.dep_ == "aux" and c.text.lower() == "to"))
-                        and c.text.lower() in ("to", "will", "would", "could", "can", "might", "may", "should", "must")
-                    ),
-                    None,
-                )
-                if _mod_c is not None:
-                    left_aux = _mod_c.text.lower() + " "
             elif (
-                ctx.verb_form_tag == "VBG"
-                and ctx.t_tok.dep_ == "xcomp"
-                and ctx.t_tok.head.pos_ == "VERB"
-                and ctx.t_tok.head.i == ctx.t_tok.i - 1
-                and not ctx.is_forbidden(ctx.t_tok.head.lemma_.lower())
+                ctx.verb_form_tag in ("VBN", "VBG")
+                and prev_t.head == ctx.t_tok
+                and prev_t.dep_ == "advmod"
+                and not ctx.is_forbidden(prev_t.lemma_.lower())
+                and ctx.t_tok.i > 1
+                and ctx.doc[ctx.t_tok.i - 2].head == ctx.t_tok
+                and (
+                    ctx.doc[ctx.t_tok.i - 2].dep_ in ("aux", "auxpass")
+                    or ctx.doc[ctx.t_tok.i - 2].lemma_.lower() in _link_verbs
+                )
             ):
-                left_aux = ctx.t_tok.head.text.lower() + " "
+                left_aux = f"{ctx.doc[ctx.t_tok.i - 2].text.lower()} {prev_t.text.lower()} "
 
         # Intransitive / Ergative Inchoative / Passive verb flag
         is_tok_passive = (
@@ -1717,6 +1812,8 @@ class QuizFramesSlotSlicingMixin:
             return f"... {left_aux}____ {prep_c.text.lower()}"
         if (
             ctx.t_tok.i + 1 < len(ctx.doc)
+            and ctx.doc[ctx.t_tok.i + 1].head == ctx.t_tok
+            and ctx.doc[ctx.t_tok.i + 1].dep_ in ("prt", "prep", "advmod")
             and ctx.doc[ctx.t_tok.i + 1].is_alpha
             and ctx.doc[ctx.t_tok.i + 1].pos_ in ("ADP", "PART", "ADV")
             and ctx.doc[ctx.t_tok.i + 1].text.lower() not in cls._INCIDENTAL_VERB_ADVS
@@ -1731,6 +1828,8 @@ class QuizFramesSlotSlicingMixin:
         if (
             ctx.t_tok.i > 0
             and not (ctx.t_tok.i >= 2 and ctx.doc[ctx.t_tok.i - 2].text in ("-", "–"))
+            and ctx.doc[ctx.t_tok.i - 1].head == ctx.t_tok
+            and ctx.doc[ctx.t_tok.i - 1].dep_ in ("aux", "auxpass", "advmod")
             and ctx.doc[ctx.t_tok.i - 1].is_alpha
             and ctx.doc[ctx.t_tok.i - 1].pos_ in ("AUX", "ADV", "PART")
             and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i - 1].lemma_.lower())
@@ -1740,15 +1839,27 @@ class QuizFramesSlotSlicingMixin:
             ctx.t_tok.dep_ == "amod"
             and ctx.t_tok.head.pos_ in ("NOUN", "PROPN")
             and ctx.t_tok.head.i > ctx.t_tok.i
+            and not ctx.has_intervening_blocker(ctx.t_tok, ctx.t_tok.head)
             and not ctx.is_forbidden(ctx.t_tok.head.lemma_.lower())
         ):
-            return f"... the {ctx.t_tok.head.text.lower()} was ____"
+            _amod_det = next(
+                (
+                    c for c in ctx.t_tok.head.children
+                    if c.dep_ in ("det", "poss") and c.i < ctx.t_tok.i
+                ),
+                None,
+            )
+            _amod_left = _amod_det.i if _amod_det is not None else ctx.t_start_i
+            _amod_span = ctx.render_contiguous_span(
+                _amod_left, ctx.t_tok.head.i + 1, det_tok=_amod_det
+            )
+            if _amod_span:
+                return _amod_span
         if left_aux:
             if ctx.patient_ontology_slot:
                 return f"... {left_aux}____ {ctx.patient_ontology_slot}"
             return f"... {left_aux}____".strip()
         return f"... ____ {ctx.patient_ontology_slot}" if ctx.patient_ontology_slot else None
-        return None
 
     @classmethod
     def _slice_noun_slot(cls, ctx: _SlotSlicingContext) -> Optional[str]:
@@ -2081,11 +2192,14 @@ class QuizFramesSlotSlicingMixin:
                     d_real = ctx.normalize_det(det_tok.text, det_tok_obj=det_tok)
                     p_str = f"{p_str} {d_real}"
                 p_gov = p_left.head if (p_left.head and p_left.head.pos_ in ("VERB", "AUX") and p_left.head.i < p_left.i and not ctx.is_forbidden(p_left.head.lemma_.lower())) else None
-                has_interv_obj = (
+                if (
                     p_gov is not None
-                    and any(c.dep_ in ("dobj", "obj", "iobj") and p_gov.i < c.i < p_left.i for c in p_gov.children)
-                )
-                if p_gov is not None and not has_interv_obj and p_left.i - p_gov.i <= 3:
+                    and not ctx.has_intervening_blocker(p_gov, p_left)
+                    and all(
+                        t.dep_ == "advmod" and t.head == p_left and t.text.lower() == adv_left
+                        for t in ctx.doc[p_gov.i + 1 : p_left.i]
+                    )
+                ):
                     gov_txt = p_gov.text.lower()
                     p_str = f"{gov_txt} {p_str}"
                 return f"... {p_str} ____{prep_tail}"
@@ -2208,32 +2322,50 @@ class QuizFramesSlotSlicingMixin:
                 and _gov.lemma_.lower() not in cls._ANCHOR_STOPWORDS
                 and not ctx.is_forbidden(_gov.lemma_.lower())
             ):
-                d_gov = left_prep_tok.i - _gov.i
-                if 0 < d_gov <= 2:
+                if (
+                    not ctx.has_intervening_blocker(_gov, left_prep_tok)
+                    and all(
+                        t.dep_ in ("advmod", "prt") and t.head in (_gov, left_prep_tok)
+                        for t in ctx.doc[_gov.i + 1 : left_prep_tok.i]
+                    )
+                ):
                     if _gov.pos_ == "ADJ":
                         _adj_head = _gov.head if (_gov.head and _gov.head != _gov) else None
-                        _cop_prefix = ""
-                        if _adj_head is not None and 0 < _gov.i - _adj_head.i <= 2 and _adj_head.pos_ in ("AUX", "VERB"):
-                            if _adj_head.tag_ == "VBN":
-                                _aux_pass = next(
-                                    (
-                                        c.text.lower()
-                                        for c in _adj_head.children
-                                        if c.dep_ in ("auxpass", "aux") and c.i < _adj_head.i
-                                    ),
-                                    "",
+                        span_left = _gov.i
+                        if (
+                            _adj_head is not None
+                            and _adj_head.pos_ in ("AUX", "VERB")
+                            and not ctx.has_intervening_blocker(_adj_head, _gov, allow_neg=True)
+                            and (
+                                _adj_head.tag_ == "VBN"
+                                or _adj_head.lemma_.lower() in (
+                                    "be", "seem", "remain", "become", "appear", "stay", "feel", "look"
                                 )
-                                _cop_prefix = f"{_aux_pass} {_adj_head.text.lower()} ".lstrip()
-                            elif _adj_head.lemma_.lower() in (
-                                "be", "seem", "remain", "become", "appear", "stay", "feel", "look"
-                            ):
-                                _cop_prefix = f"{_adj_head.text.lower()} "
-                        elif _gov.dep_ in ("acomp", "attr", "oprd") or _gov.text.lower() in (
-                            "subject", "prone", "immune", "open", "short", "aware", "capable"
+                            )
                         ):
-                            _cop_prefix = "is "
-                        return f"... {_cop_prefix}{_gov.text.lower()} {p_left} {det_in_ex + ' ' if det_in_ex else ''}____"
-                    return f"... {_gov.text.lower()} {p_left} {det_in_ex + ' ' if det_in_ex else ''}____"
+                            _aux_left = min(
+                                (
+                                    c.i
+                                    for c in _adj_head.children
+                                    if c.dep_ in ("auxpass", "aux")
+                                    and c.i < _adj_head.i
+                                    and not ctx.has_intervening_blocker(c, _adj_head, allow_neg=True)
+                                ),
+                                default=_adj_head.i,
+                            )
+                            span_left = _aux_left
+                        _span_4e = ctx.render_contiguous_span(
+                            span_left, ctx.t_end_i, det_tok=det_tok
+                        )
+                        if _span_4e:
+                            return _span_4e
+                    else:
+                        _span_4e = ctx.render_contiguous_span(
+                            _gov.i, ctx.t_end_i, det_tok=det_tok
+                        )
+                        if _span_4e:
+                            return _span_4e
+                d_gov = left_prep_tok.i - _gov.i
                 if 2 < d_gov <= 5 and _gov.pos_ == "VERB":
                     # Check for intervening direct object: verb + dobj + prep + ____ (e.g. raised £200 for charity)
                     dobj = next((c for c in _gov.children if c.dep_ in ("dobj", "obj") and _gov.i < c.i < left_prep_tok.i), None)
@@ -2292,7 +2424,6 @@ class QuizFramesSlotSlicingMixin:
             pref_str = f"{d_pref} " if d_pref else ""
             return f"... {pref_str}____ {rel_pref}{_acl_v.text.lower()}{acl_tail}"
         return None
-        return None
 
     @classmethod
     def _slice_adv_slot(cls, ctx: _SlotSlicingContext) -> Optional[str]:
@@ -2313,16 +2444,19 @@ class QuizFramesSlotSlicingMixin:
             and ctx.t_tok.i + 2 < len(ctx.doc)
             and ctx.doc[ctx.t_tok.i + 1].text.lower() in ("the", "his", "her", "their", "our", "its", "this", "that", "these", "those")
         ):
-            _det_t = ctx.doc[ctx.t_tok.i + 1].text.lower()
-            if ctx.doc[ctx.t_tok.i + 2].pos_ in ("NOUN", "PROPN") and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i + 2].lemma_.lower()):
-                return f"... ____ {_det_t} {ctx.doc[ctx.t_tok.i + 2].text.lower()}"
-            if (
+            _np_end = None
+            if ctx.doc[ctx.t_tok.i + 2].pos_ in ("NOUN", "PROPN"):
+                _np_end = ctx.t_tok.i + 3
+            elif (
                 ctx.t_tok.i + 3 < len(ctx.doc)
                 and ctx.doc[ctx.t_tok.i + 2].pos_ == "ADJ"
                 and ctx.doc[ctx.t_tok.i + 3].pos_ in ("NOUN", "PROPN")
-                and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i + 3].lemma_.lower())
             ):
-                return f"... ____ {_det_t} {ctx.doc[ctx.t_tok.i + 2].text.lower()} {ctx.doc[ctx.t_tok.i + 3].text.lower()}"
+                _np_end = ctx.t_tok.i + 4
+            if _np_end is not None:
+                _span_5b = ctx.render_contiguous_span(ctx.t_start_i, _np_end)
+                if _span_5b:
+                    return _span_5b
         # 5c. Immediately following adjective (`looked vaguely familiar` -> `... ____ familiar`) or adjacent modified head (`Adv + Adj/Verb` or `Verb + Adv`)
         if (
             ctx.t_tok.i + 1 < len(ctx.doc)
@@ -2364,6 +2498,10 @@ class QuizFramesSlotSlicingMixin:
             and ctx.t_tok.head.lemma_.lower() not in cls._ANCHOR_STOPWORDS
             and not ctx.is_forbidden(ctx.t_tok.head.lemma_.lower())
             and ctx.t_tok.i > ctx.t_tok.head.i
+            and not any(
+                t.text in (",", ";", ":", "(", ")", "—", "–") or t.pos_ in ("SCONJ", "CCONJ", "VERB")
+                for t in ctx.doc[ctx.t_tok.head.i + 1 : ctx.t_tok.i]
+            )
         ):
             _mid_obj = next(
                 (
@@ -2383,35 +2521,18 @@ class QuizFramesSlotSlicingMixin:
                 )
                 return f"... {ctx.t_tok.head.text.lower()} {_obj_slot} ____"
             return f"... {ctx.t_tok.head.text.lower()} ____"
-        # 5f. Adjective modifier immediately preceding adverb
+        # 5f. Dependency-verified head contiguous span fallback (no blind doc[i±1])
         if (
-            ctx.t_tok.i > 0
-            and ctx.doc[ctx.t_tok.i - 1].is_alpha
-            and ctx.doc[ctx.t_tok.i - 1].pos_ in ("ADV", "ADJ")
-            and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i - 1].lemma_.lower())
-            and ctx.doc[ctx.t_tok.i - 1].text.lower() not in ("not", "never", "also", "even", "just", "only")
+            ctx.t_tok.head is not None
+            and ctx.t_tok.head != ctx.t_tok
+            and ctx.t_tok.head.is_alpha
+            and ctx.t_tok.head.pos_ in ("VERB", "ADJ", "ADV")
+            and ctx.t_tok.head.lemma_.lower() not in cls._ANCHOR_STOPWORDS
+            and not ctx.is_forbidden(ctx.t_tok.head.lemma_.lower())
         ):
-            return f"... {ctx.doc[ctx.t_tok.i - 1].text.lower()} ____"
-        if (
-            ctx.t_tok.i + 1 < len(ctx.doc)
-            and ctx.doc[ctx.t_tok.i + 1].is_alpha
-            and ctx.doc[ctx.t_tok.i + 1].pos_ in ("VERB", "ADJ")
-            and ctx.doc[ctx.t_tok.i + 1].lemma_.lower() not in cls._ANCHOR_STOPWORDS
-            and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i + 1].lemma_.lower())
-        ):
-            return f"... ____ {ctx.doc[ctx.t_tok.i + 1].text.lower()}"
-        if (
-            ctx.t_tok.i > 0
-            and ctx.doc[ctx.t_tok.i - 1].is_alpha
-            and ctx.doc[ctx.t_tok.i - 1].pos_ in ("VERB", "ADJ")
-            and ctx.doc[ctx.t_tok.i - 1].lemma_.lower() not in cls._ANCHOR_STOPWORDS
-            and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i - 1].lemma_.lower())
-        ):
-            return f"... {ctx.doc[ctx.t_tok.i - 1].text.lower()} ____"
-        if ctx.t_tok.i + 1 < len(ctx.doc) and ctx.doc[ctx.t_tok.i + 1].is_alpha and ctx.doc[ctx.t_tok.i + 1].lemma_.lower() not in cls._ANCHOR_STOPWORDS and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i + 1].lemma_.lower()):
-            return f"... ____ {ctx.doc[ctx.t_tok.i + 1].text.lower()}"
-        if ctx.t_tok.i > 0 and ctx.doc[ctx.t_tok.i - 1].is_alpha and ctx.doc[ctx.t_tok.i - 1].lemma_.lower() not in cls._ANCHOR_STOPWORDS and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i - 1].lemma_.lower()):
-            return f"... {ctx.doc[ctx.t_tok.i - 1].text.lower()} ____"
+            if ctx.t_tok.i < ctx.t_tok.head.i and not ctx.has_intervening_blocker(ctx.t_tok, ctx.t_tok.head):
+                return ctx.render_contiguous_span(ctx.t_start_i, ctx.t_tok.head.i + 1)
+            if ctx.t_tok.head.i < ctx.t_tok.i and not ctx.has_intervening_blocker(ctx.t_tok.head, ctx.t_tok):
+                return ctx.render_contiguous_span(ctx.t_tok.head.i, ctx.t_end_i)
 
-        return None
         return None
