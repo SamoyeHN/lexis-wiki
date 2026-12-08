@@ -842,6 +842,67 @@ class DistractorVocabAssemblyMixin:
                                 break
                     break
 
+        # Preset Noun Distractor Rule Engine (Latin-root & concrete-sibling taxonomy clusters)
+        # Injects up to 2 high-discrimination declarative noun peers with full CEFR, ontology,
+        # countability, and double-key collision guards before generic paronym/fallback blending.
+        if wn_pos == "n":
+            preset_peers = cls.get_preset_noun_peers(clean_target)
+            if preset_peers:
+                _injected_preset = sum(
+                    1 for d in safe_distractors
+                    if distractor_metadata.get(d) in ("noun_latin_root", "noun_taxonomy_sibling")
+                )
+                _replaceable_noun_tags = (
+                    "oxford_topic", "wordnet_coordinate", "coordinate", "cefr_fallback", "orthographic_paronym",
+                )
+                for _p_word, _p_tag in preset_peers:
+                    if _injected_preset >= 2:
+                        break
+                    if (
+                        _p_word == clean_target
+                        or _p_word in exclude_words
+                        or _p_word in forbidden_words
+                        or _p_word in safe_distractors
+                        or cls.are_same_word_family(_p_word, clean_target)
+                        or any(cls.are_same_word_family(_p_word, s) for s in safe_distractors)
+                        or not cls.is_cefr_compliant_distractor(_p_word, clean_target)
+                    ):
+                        continue
+                    if _p_tag == "noun_taxonomy_sibling" and not cls.is_noun_ontology_compatible(
+                        clean_target, _p_word, target_synsets=target_synsets
+                    ):
+                        continue
+                    if target_strictly_uncountable and cls._is_primarily_countable_noun(_p_word):
+                        if sum(1 for s in safe_distractors if cls._is_primarily_countable_noun(s)) >= 1:
+                            continue
+                    elif target_strictly_countable and cls._is_primarily_uncountable_noun(_p_word):
+                        if sum(1 for s in safe_distractors if cls._is_primarily_uncountable_noun(s)) >= 1:
+                            continue
+                    if cls.double_key_collision(
+                        clean_target, _p_word, anchor=context_anchor, anchor_type=anchor_type, pos="noun", quote=quote
+                    )[0]:
+                        continue
+                    has_clash, clash_reason = cls.evaluate_syntactic_slot_clash(
+                        clean_target, _p_word, anchor=context_anchor, anchor_type=anchor_type, pos="noun", quote=quote
+                    )
+                    if has_clash and clash_reason in cls._LOW_LEVEL_GIVEAWAY_CLASHES:
+                        continue
+                    if len(safe_distractors) < target_count:
+                        safe_distractors.append(_p_word)
+                        distractor_metadata[_p_word] = _p_tag
+                        _injected_preset += 1
+                    else:
+                        rep_indices = [
+                            idx for idx, d in enumerate(safe_distractors)
+                            if distractor_metadata.get(d) in _replaceable_noun_tags
+                        ]
+                        if rep_indices:
+                            popped = safe_distractors.pop(rep_indices[-1])
+                            distractor_metadata.pop(popped, None)
+                            safe_distractors.append(_p_word)
+                            distractor_metadata[_p_word] = _p_tag
+                            _injected_preset += 1
+
         # Orthographic / Paronym Distractor Tier (with Cognate Near-Synonym Guard):
         # 1. If candidate pool is sparse (len(safe_distractors) < target_count), fill remaining slots with
         #    verified orthographic paronyms / orthogonal-domain root peers.

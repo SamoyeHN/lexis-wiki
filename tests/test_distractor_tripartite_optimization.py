@@ -137,6 +137,35 @@ def test_virtually_highly_and_wa5_non_gradable_gradability():
     assert LE.classify_adj_gradability("adjacent") == "extreme"
 
 
+def test_preset_noun_latin_root_and_concrete_sibling_clusters():
+    """Verify declarative Latin-root and concrete-sibling noun clusters replace noisy Oxford topic fillers."""
+    app_peers = dict(LE.get_preset_noun_peers("appliance"))
+    for p in ("utensil", "tool", "gadget", "apparatus"):
+        assert app_peers.get(p) == "noun_taxonomy_sibling"
+
+    cases = [
+        ("specimen", "The biologist examined the rare specimen under the microscope.", {"species", "spectacle", "spectator", "spectrum", "fossil", "artifact", "relic"}),
+        ("brochure", "Pick up a free brochure at the reception desk.", {"catalogue", "manual", "directory", "pamphlet"}),
+        ("statue", "A bronze statue stands in the center of the square.", {"stature", "statute", "status"}),
+        ("perspective", "Travel gives you a broader perspective on life.", {"prospect", "aspect", "respect"}),
+    ]
+    for target, quote, expected_pool in cases:
+        dists, meta = LE.generate_vocab_distractors(
+            target,
+            pos="noun",
+            quote=quote,
+            target_count=3,
+            return_metadata=True,
+        )
+        assert len(dists) == 3, f"Expected 3 distractors for {target}, got {dists}"
+        assert any(d in expected_pool for d in dists), (
+            f"Expected preset noun peer from {expected_pool} for {target}, got {dists} ({meta})"
+        )
+        assert any(meta.get(d) in ("noun_latin_root", "noun_taxonomy_sibling") for d in dists), (
+            f"Expected preset noun metadata for {target}, got {meta}"
+        )
+
+
 def test_cefr_unlisted_and_zero_example_gates_across_b2_c1_c2():
     """Unlisted/zero-example obscure words and cefrpy pseudo-A1/A2 artifacts are gated across B2-C2."""
     assert LE.is_cefr_compliant_distractor("tauten", "constrict", passage_level="B2") is False

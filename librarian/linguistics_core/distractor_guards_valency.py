@@ -728,6 +728,31 @@ class DistractorGuardsValencyMixin:
         return True
 
     @classmethod
+    def get_preset_noun_peers(cls, word: str) -> List[Tuple[str, str]]:
+        """Return declarative Latin-root and concrete-sibling noun peers for `word`."""
+        w_low = (word or "").strip().lower()
+        if not w_low:
+            return []
+        rules = get_noun_taxonomy_exclusion()
+        out: List[Tuple[str, str]] = []
+        seen: Set[str] = {w_low}
+        for cluster in rules.get("noun_latin_root_clusters", []):
+            low_cluster = [str(x).strip().lower() for x in cluster if str(x).strip()]
+            if w_low in low_cluster:
+                for p in low_cluster:
+                    if p not in seen:
+                        seen.add(p)
+                        out.append((p, "noun_latin_root"))
+        for cluster in rules.get("concrete_sibling_clusters", []):
+            low_cluster = [str(x).strip().lower() for x in cluster if str(x).strip()]
+            if w_low in low_cluster:
+                for p in low_cluster:
+                    if p not in seen:
+                        seen.add(p)
+                        out.append((p, "noun_taxonomy_sibling"))
+        return out
+
+    @classmethod
     def is_verb_ontology_compatible(
         cls,
         target: str,

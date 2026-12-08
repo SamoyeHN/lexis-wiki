@@ -163,7 +163,31 @@
       "crew": ["deck", "cabin", "vessel"],
       "faculty": ["facility", "hall", "building"],
       "applicant": ["application", "appliance"]
-    }
+    },
+    "noun_latin_root_clusters": [
+      ["specimen", "species", "spectacle", "spectator", "spectrum"],
+      ["statue", "stature", "statute", "status"],
+      ["perspective", "prospect", "aspect", "respect"],
+      ["compliment", "complement", "compliance", "component"],
+      ["prescription", "description", "subscription", "inscription"],
+      ["immigrant", "emigrant", "migrant"],
+      ["adaptation", "adoption", "option"],
+      ["perception", "reception", "conception", "exception"],
+      ["corps", "corpse", "corporation"],
+      ["altitude", "attitude", "aptitude", "latitude"],
+      ["precedent", "president", "resident"],
+      ["council", "counsel", "consul"]
+    ],
+    "concrete_sibling_clusters": [
+      ["appliance", "utensil", "tool", "gadget", "apparatus"],
+      ["souvenir", "trophy", "certificate", "medal", "badge"],
+      ["specimen", "species", "fossil", "artifact", "relic"],
+      ["ingredient", "component", "element", "substance", "material"],
+      ["symptom", "diagnosis", "prescription", "remedy", "therapy"],
+      ["salary", "pension", "allowance", "tuition", "fare"],
+      ["brochure", "catalogue", "manual", "directory", "pamphlet"],
+      ["itinerary", "schedule", "agenda", "timetable", "calendar"]
+    ]
   },
   "gradability_rules": {
     "gradable_scalar_adjectives": [
