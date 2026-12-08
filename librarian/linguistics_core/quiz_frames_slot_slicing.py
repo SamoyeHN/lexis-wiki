@@ -1304,10 +1304,27 @@ class QuizFramesSlotSlicingMixin:
                     c.dep_ == "prep"
                     or (
                         c.dep_ == "agent"
-                        and (ctx.anchor_type == "prep" or (is_tok_passive and ctx.verb_form_tag == "VBN" and c.i == ctx.t_tok.i + 1))
+                        and (
+                            ctx.anchor_type == "prep"
+                            or (
+                                is_tok_passive
+                                and ctx.verb_form_tag == "VBN"
+                                and c.i == ctx.t_tok.i + 1
+                                and not ctx.patient_ontology_slot
+                            )
+                        )
                     )
                 )
-                and not (is_tok_passive and c.text.lower() == "by" and ctx.anchor_type != "prep" and not (ctx.verb_form_tag == "VBN" and c.i == ctx.t_tok.i + 1))
+                and not (
+                    is_tok_passive
+                    and c.text.lower() == "by"
+                    and ctx.anchor_type != "prep"
+                    and not (
+                        ctx.verb_form_tag == "VBN"
+                        and c.i == ctx.t_tok.i + 1
+                        and not ctx.patient_ontology_slot
+                    )
+                )
                 and not any(ag.dep_ == "agent" and ctx.t_tok.i < ag.i < c.i for ag in ctx.t_tok.children)
                 and c.i > ctx.t_tok.i
                 and c.text.lower() in ("for", "with", "in", "into", "to", "from", "on", "of", "at", "about", "against", "over", "under", "between", "as", "upon", "towards", "by")

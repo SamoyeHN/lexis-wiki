@@ -1439,7 +1439,40 @@ def _cached_is_attested_pedlex_pos(cls: Any, w_low: str, p_low: str, pedlex_on: 
             return True
         all_poses = [str(p).lower() for p in (ent.get("all_poses") or [])]
         if any(any(alias in ap for alias in pos_aliases) for ap in all_poses):
-            return True
+            senses = ent.get("senses") or []
+            if not senses or not any(s.get("pos") for s in senses):
+                return True
+            sec_senses = [
+                s for s in senses
+                if any(alias in str(s.get("pos") or "").lower() for alias in pos_aliases)
+            ]
+            standalone_cnt = 0
+            for s in sec_senses:
+                if p_low in ("v", "verb"):
+                    if " " in str(s.get("lexical_unit") or "").strip():
+                        continue
+                    pats = [str(p).strip() for p in (s.get("patterns") or []) if str(p).strip()]
+                    if pats and all(
+                        "↔" in p
+                        or re.match(
+                            rf"^{re.escape(w_low)}\s+(?:in|out|up|down|off|on|over|away|back|around|about|through)\b",
+                            p.lower(),
+                        )
+                        for p in pats
+                    ):
+                        continue
+                elif p_low in ("n", "noun"):
+                    g_low = str(s.get("grammar") or "").lower()
+                    has_nom_gram = any(k in g_low for k in ("countable", "uncountable", "singular", "plural"))
+                    exs = [str(ex).strip().lower() for ex in (s.get("examples") or []) if str(ex).strip()]
+                    if not has_nom_gram and exs and all(
+                        re.search(rf"\b(?:on|in|at|of|for|to|by)\s+the\s+{re.escape(w_low)}\b", ex)
+                        for ex in exs
+                    ):
+                        continue
+                standalone_cnt += 1
+            if standalone_cnt >= 2:
+                return True
     if p_low in ("v", "verb"):
         return False
     return not has_any_entry

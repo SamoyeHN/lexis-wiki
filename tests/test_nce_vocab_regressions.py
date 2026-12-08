@@ -76,7 +76,7 @@ def test_nce_book3_lesson04_grammar_extraction_yields_five_genuine_patterns():
         "He will be earning only half as much as he used to, but he feels that his rise in status is well worth "
         "the loss of money."
     )
-    res = LinguisticEngine.extract_deterministic_grammar(passage, target_count=5)
+    res = LinguisticEngine.extract_deterministic_grammar(passage, target_count=5, cefr_band="B1_B2")
     assert len(res) == 5
 
     topics_by_quote = {item["quote"]: item["syntax_topic"] for item in res}
