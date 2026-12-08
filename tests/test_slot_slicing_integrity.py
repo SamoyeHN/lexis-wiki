@@ -371,10 +371,17 @@ def test_transitive_dobj_not_skipped_before_prep_and_plural_noun_drops_singular_
         assert f == "... at a(n) ____ of the original price", f"{ex} -> {f}"
         assert "got at" not in f
 
+    f_eat_sg = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "I'm not a big meat eater.", "eater", "eater", "noun"
+    )
+    assert f_eat_sg == "... a big meat ____", f_eat_sg
+    assert "am " not in f_eat_sg
+
     f_eat = LinguisticEngine.derive_cloze_slot_frame_from_example(
         "I'm not a big meat eater.", "eaters", "eater", "noun", is_plural_noun=True
     )
-    assert f_eat == "... are big meat ____", f_eat
+    assert f_eat == "... big meat ____", f_eat
+    assert "am " not in f_eat
     ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
         "... am big meat ____", "eaters", "noun"
     )
@@ -416,6 +423,27 @@ def test_contiguous_span_slicing_eliminates_distance_and_synthetic_heuristics():
     )
     if f_adv is not None:
         assert "before" not in f_adv and "left" not in f_adv
+
+
+def test_phrase_adj_and_4d_cleanup_regressions():
+    # 1. Branch 4d negation preservation via contiguous span rendering
+    f_rumor = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The rumor is not true.", "rumor", "rumor", "noun"
+    )
+    assert f_rumor == "... the ____ is not true", f_rumor
+
+    # 2. _slice_adj_slot must not emit synthetic '... the ____ [noun]' fallback
+    f_adj = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Happy, she smiled.", "happy", "happy", "adj"
+    )
+    assert f_adj != "... the ____ [noun]"
+
+    # 3. _slice_phrase_slot uses is_human_noun rather than hardcoded student/teacher list
+    f_vol = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The volunteers were equipped with radios.", "be equipped with", "be equipped with", "phrase"
+    )
+    assert f_vol is not None and "[someone, e.g. volunteers]" in f_vol, f_vol
+
 
 
 

@@ -91,7 +91,11 @@ class _SlotSlicingContext:
         for t in self.doc[left_tok.i + 1 : right_tok.i]:
             if t.text in (",", ";", ":", "(", ")", "—", "–", '"', "'", ".", "!", "?"):
                 return True
-            if t.pos_ in ("VERB", "SCONJ", "CCONJ"):
+            if (
+                t.pos_ == "SCONJ"
+                or (t.pos_ == "CCONJ" and not (t.dep_ == "cc" and t.head.dep_ == "amod"))
+                or (t.pos_ == "VERB" and t.dep_ != "amod")
+            ):
                 return True
             if t.head == left_tok and t.dep_ in (
                 "dobj", "obj", "iobj", "nsubj", "nsubjpass", "attr", "oprd"
@@ -762,7 +766,7 @@ class QuizFramesSlotSlicingMixin:
                         s_text = pass_subj.text.lower() if pass_subj else "something"
                         is_human = (
                             cls._resolve_object_animacy_from_example(ctx.ex_clean, base_v) == "someone"
-                            or s_text in ("students", "teachers", "people", "student", "teacher", "children", "workers")
+                            or (pass_subj is not None and cls.is_human_noun(pass_subj.lemma_.lower(), include_groups=True))
                         )
                         slot_label = f"[someone, e.g. {s_text}]" if is_human else f"[something, e.g. {s_text}]"
                         aux_toks = [c.text.lower() for c in v_tok.children if (c.dep_ in ("aux", "auxpass") or c.pos_ == "AUX") and c.i < v_tok.i]
@@ -781,7 +785,7 @@ class QuizFramesSlotSlicingMixin:
                         d_text = dobj.text.lower() if dobj else "someone"
                         is_human = (
                             cls._resolve_object_animacy_from_example(ctx.ex_clean, base_v) == "someone"
-                            or d_text in ("students", "teachers", "people", "student", "teacher", "children", "workers")
+                            or (dobj is not None and cls.is_human_noun(dobj.lemma_.lower(), include_groups=True))
                         )
                         slot_label = f"[someone, e.g. {d_text}]" if is_human else f"[something, e.g. {d_text}]"
                         aux_str = "will " if ft_toks[0] == "be" else "were "
@@ -829,8 +833,6 @@ class QuizFramesSlotSlicingMixin:
                         )
                     )
                 )
-                if ctx.verb_form_tag is None and is_verbal_phrase and not cls._is_base_verb_lemma(ft_toks[0]) and ctx.doc[start_i].tag_ in ("VBG", "VBN", "VBD", "VBZ", "VBP", "VB"):
-                    verb_form_tag = ctx.doc[start_i].tag_
                 left_aux = ""
                 if is_verbal_phrase and start_i > 0 and ctx.verb_form_tag not in ("VBD", "VBZ", "VBG", "VBN"):
                     prev_raw = ctx.doc[start_i - 1].text.lower()
@@ -937,6 +939,21 @@ class QuizFramesSlotSlicingMixin:
                         ),
                         None,
                     )
+                    def _format_subj_np(tok, *, default_nn_det: str = "a") -> str:
+                        s_low = tok.text.lower()
+                        det_cands = [
+                            d for d in tok.children
+                            if d.dep_ in ("det", "poss") and d.i < tok.i and d.is_alpha
+                        ]
+                        if det_cands:
+                            d_low = det_cands[-1].text.lower()
+                            if d_low in ("my", "your", "our"):
+                                d_low = default_nn_det if tok.tag_ == "NN" else "the"
+                            return f"{d_low} {s_low}"
+                        if tok.tag_ == "NN":
+                            return f"{default_nn_det} {s_low}"
+                        return s_low
+
                     # Passive-Preserving Frame for VBN verbal phrases ('The lid was firmly nailed down.', 'The elephants were chained up by their legs.'):
                     if is_pv_passive and ctx.verb_form_tag == "VBN":
                         aux_start = pv_pass_subj.i + 1 if pv_pass_subj is not None else max(0, start_i - 3)
@@ -954,32 +971,13 @@ class QuizFramesSlotSlicingMixin:
                             mid_pv_aux_norm = re.sub(r"\b(?:has|have)\b", "has/have", mid_pv_aux_norm)
                             return f"... {ctx.patient_ontology_slot} {mid_pv_aux_norm}____"
                         if pv_pass_subj is not None:
-                            s_low = pv_pass_subj.text.lower()
-                            det_cands = [d for d in pv_pass_subj.children if d.dep_ in ("det", "poss") and d.i < pv_pass_subj.i and d.is_alpha]
-                            if det_cands:
-                                d_low = det_cands[-1].text.lower()
-                                if d_low in ("my", "your", "our"):
-                                    d_low = "a" if pv_pass_subj.tag_ == "NN" else "the"
-                                return f"... {d_low} {s_low} {mid_pv_aux}____"
-                            if pv_pass_subj.tag_ == "NN":
-                                return f"... a {s_low} {mid_pv_aux}____"
-                            return f"... {s_low} {mid_pv_aux}____"
+                            return f"... {_format_subj_np(pv_pass_subj, default_nn_det='a')} {mid_pv_aux}____"
                     # Deep Passive Projection fallback when options are in base form ('nail down'):
                     if is_pv_passive and ctx.verb_form_tag not in ("VBD", "VBZ", "VBG", "VBN"):
                         if ctx.patient_ontology_slot:
                             return f"... {left_aux or 'to '}____ {ctx.patient_ontology_slot}"
                         if pv_pass_subj is not None:
-                            s_low = pv_pass_subj.text.lower()
-                            det_cands = [d for d in pv_pass_subj.children if d.dep_ in ("det", "poss") and d.i < pv_pass_subj.i and d.is_alpha]
-                            if det_cands:
-                                d_low = det_cands[-1].text.lower()
-                                if d_low in ("my", "your", "our"):
-                                    d_low = "a" if pv_pass_subj.tag_ == "NN" else "the"
-                                obj_np = f"{d_low} {s_low}"
-                            elif pv_pass_subj.tag_ == "NN":
-                                obj_np = f"the {s_low}"
-                            else:
-                                obj_np = s_low
+                            obj_np = _format_subj_np(pv_pass_subj, default_nn_det="the")
                             return f"... {left_aux or 'to '}____ {obj_np}"
                     if left_aux:
                         return f"... {left_aux}____"
@@ -996,7 +994,6 @@ class QuizFramesSlotSlicingMixin:
                             else None
                         )
                         if subj_tok and subj_tok.pos_ in ("NOUN", "PROPN") and not ctx.is_forbidden(subj_tok.lemma_.lower()):
-                            s_low = subj_tok.text.lower()
                             mid_pv_aux = ""
                             if ctx.verb_form_tag == "VBN" and subj_tok.i + 1 < start_i:
                                 aux_toks = [
@@ -1006,15 +1003,7 @@ class QuizFramesSlotSlicingMixin:
                                 ]
                                 if aux_toks:
                                     mid_pv_aux = " ".join(aux_toks) + " "
-                            det_cands = [d for d in subj_tok.children if d.dep_ == "det" and d.i < subj_tok.i and d.is_alpha]
-                            if det_cands:
-                                d_low = det_cands[-1].text.lower()
-                                if d_low in ("my", "your", "our"):
-                                    d_low = "a" if subj_tok.tag_ == "NN" else "the"
-                                return f"... {d_low} {s_low} {mid_pv_aux}____"
-                            if subj_tok.tag_ == "NN":
-                                return f"... a {s_low} {mid_pv_aux}____"
-                            return f"... {s_low} {mid_pv_aux}____"
+                            return f"... {_format_subj_np(subj_tok, default_nn_det='a')} {mid_pv_aux}____"
                         if subj_tok and subj_tok.pos_ == "PRON" and not ctx.is_forbidden(subj_tok.lemma_.lower()):
                             mid_pv_aux = ""
                             if ctx.verb_form_tag == "VBN" and subj_tok.i + 1 < start_i:
@@ -1116,7 +1105,6 @@ class QuizFramesSlotSlicingMixin:
                     for v_tok in ctx.doc[end_i : ]:
                         if v_tok.pos_ in ("VERB", "AUX") and v_tok.is_alpha and not ctx.is_forbidden(v_tok.lemma_.lower()):
                             return f"... ____ ... {v_tok.text.lower()}"
-        return None
         return None
 
     @classmethod
@@ -1234,7 +1222,7 @@ class QuizFramesSlotSlicingMixin:
             )
             if _pred_comp is None and ctx.t_end_i < len(ctx.doc) and ctx.doc[ctx.t_end_i].tag_ == "VBG" and not ctx.is_forbidden(ctx.doc[ctx.t_end_i].lemma_.lower()):
                 _pred_comp = ctx.doc[ctx.t_end_i]
-            if _pred_comp is not None:
+            if _pred_comp is not None and not ctx.has_intervening_blocker(ctx.t_tok, _pred_comp, allow_neg=True):
                 if _pred_comp.tag_ == "VBG" or _pred_comp.pos_ == "VERB":
                     inf_prefix = ""
                     if _pred_comp.tag_ != "VBG":
@@ -1263,6 +1251,17 @@ class QuizFramesSlotSlicingMixin:
                     return f"... {subj_prefix}{cop_word} {obj_slot}____ {_comp_det}{_pred_comp.text.lower()}".strip()
             return f"... {subj_prefix}{cop_word} {obj_slot}____".strip()
 
+        _QUANT_OF_HEADS = {
+            "lot", "lots", "plenty", "deal", "bit", "amount", "kind", "sort",
+            "type", "piece", "pair", "number", "couple", "bunch", "heap", "pile",
+        }
+        _is_quant_of_left = (
+            ctx.t_start_i >= 2
+            and ctx.doc[ctx.t_start_i - 1].pos_ == "ADP"
+            and ctx.doc[ctx.t_start_i - 1].text.lower() == "of"
+            and ctx.doc[ctx.t_start_i - 2].lemma_.lower() in _QUANT_OF_HEADS
+        )
+
         # Attributive pre-nominal `Adj + Noun` (`eff_head.dep_ == "amod"`)
         if eff_head.dep_ in ("amod", "compound") and eff_head.head and eff_head.head.pos_ in ("NOUN", "PROPN") and ctx.t_end_i <= eff_head.head.i:
             head_n = eff_head.head
@@ -1284,17 +1283,13 @@ class QuizFramesSlotSlicingMixin:
             v_pref = ""
             if head_prep is None and head_n.dep_ in ("dobj", "obj") and head_n.head and head_n.head.pos_ == "VERB" and head_n.head.i < ctx.t_start_i:
                 v_gov = head_n.head
-                if v_gov.lemma_.lower() not in cls._DELEXICAL_VERBS and not ctx.is_forbidden(v_gov.lemma_.lower()):
+                if (
+                    v_gov.lemma_.lower() not in cls._DELEXICAL_VERBS
+                    and not ctx.is_forbidden(v_gov.lemma_.lower())
+                    and not ctx.has_intervening_blocker(v_gov, ctx.t_tok)
+                ):
                     v_pref = f"{v_gov.text.lower()} "
 
-            _QUANT_OF_HEADS = {"lot", "lots", "plenty", "deal", "bit", "amount", "kind", "sort", "type", "piece", "pair", "number", "couple", "bunch", "heap", "pile"}
-            _is_quant_of_left = (
-                ctx.t_start_i > 0
-                and ctx.doc[ctx.t_start_i - 1].pos_ == "ADP"
-                and ctx.doc[ctx.t_start_i - 1].text.lower() == "of"
-                and ctx.t_start_i >= 2
-                and ctx.doc[ctx.t_start_i - 2].lemma_.lower() in _QUANT_OF_HEADS
-            )
             if det_str:
                 return f"... {v_pref}{det_str} ____ {head_txt}".strip()
             if ctx.t_start_i > 0 and ctx.doc[ctx.t_start_i - 1].pos_ == "ADP" and ctx.doc[ctx.t_start_i - 1].is_alpha and not _is_quant_of_left:
@@ -1307,28 +1302,25 @@ class QuizFramesSlotSlicingMixin:
             head_txt = "[noun]" if ctx.is_forbidden(nxt_n.lemma_.lower()) else nxt_n.text.lower()
             prev_det = ctx.doc[ctx.t_start_i - 1].text if (ctx.t_start_i > 0 and ctx.doc[ctx.t_start_i - 1].pos_ in ("DET", "PRON")) else ""
             det_str = ctx.normalize_det(prev_det)
-            _QUANT_OF_HEADS_FB = {"lot", "lots", "plenty", "deal", "bit", "amount", "kind", "sort", "type", "piece", "pair", "number", "couple", "bunch", "heap", "pile"}
-            _is_quant_of_left_fb = (
-                ctx.t_start_i > 0
-                and ctx.doc[ctx.t_start_i - 1].pos_ == "ADP"
-                and ctx.doc[ctx.t_start_i - 1].text.lower() == "of"
-                and ctx.t_start_i >= 2
-                and ctx.doc[ctx.t_start_i - 2].lemma_.lower() in _QUANT_OF_HEADS_FB
-            )
             if det_str:
                 return f"... {det_str} ____ {head_txt}"
-            if ctx.t_start_i > 0 and ctx.doc[ctx.t_start_i - 1].pos_ == "ADP" and ctx.doc[ctx.t_start_i - 1].is_alpha and not _is_quant_of_left_fb:
+            if ctx.t_start_i > 0 and ctx.doc[ctx.t_start_i - 1].pos_ == "ADP" and ctx.doc[ctx.t_start_i - 1].is_alpha and not _is_quant_of_left:
                 return f"... {ctx.doc[ctx.t_start_i - 1].text.lower()} ____ {head_txt}"
             return f"... ____ {head_txt}"
 
         if prep_child is not None:
             return f"... ____ {prep_child.text.lower()}"
         if ctx.t_start_i > 0 and ctx.doc[ctx.t_start_i - 1].is_alpha and ctx.doc[ctx.t_start_i - 1].pos_ not in ("NOUN", "PROPN"):
-            prev_w = cls._COP_CONTRACTION_MAP.get(ctx.doc[ctx.t_start_i - 1].text.lower(), ctx.doc[ctx.t_start_i - 1].text.lower())
-            if prev_w in ("and", "or") and eff_head.head and eff_head.head.pos_ in ("AUX", "VERB"):
-                prev_w = cls._COP_CONTRACTION_MAP.get(eff_head.head.text.lower(), eff_head.head.text.lower())
-            return f"... {prev_w} ____"
-        return "... the ____ [noun]"
+            prev_tok = ctx.doc[ctx.t_start_i - 1]
+            if (
+                prev_tok == eff_head.head
+                or prev_tok.head in (eff_head, ctx.t_tok)
+                or prev_tok.text.lower() in ("and", "or")
+            ):
+                prev_w = cls._COP_CONTRACTION_MAP.get(prev_tok.text.lower(), prev_tok.text.lower())
+                if prev_w in ("and", "or") and eff_head.head and eff_head.head.pos_ in ("AUX", "VERB"):
+                    prev_w = cls._COP_CONTRACTION_MAP.get(eff_head.head.text.lower(), eff_head.head.text.lower())
+                return f"... {prev_w} ____"
         return None
 
     @classmethod
@@ -2095,7 +2087,7 @@ class QuizFramesSlotSlicingMixin:
                 v_lem not in cls._DELEXICAL_VERBS
                 or v_lem in _SUPPORT_VERBS_NOUN
                 or (v_lem in ("have", "get") and (amod_txt or prep_after is not None))
-            ) and not ctx.is_forbidden(v_lem):
+            ) and not ctx.is_forbidden(v_lem) and not ctx.has_intervening_blocker(v_head, ctx.t_tok):
                 prt_tok = next((c.text.lower() for c in v_head.children if c.dep_ == "prt" and c.i < ctx.t_tok.i), "")
                 v_surface = v_head.text.lower() if v_head.tag_ in ("VBD", "VBN", "VB", "VBP") else v_lem
                 v_phrase = f"{v_surface} {prt_tok}".strip()
@@ -2115,32 +2107,38 @@ class QuizFramesSlotSlicingMixin:
             cop_txt = cls._COP_CONTRACTION_MAP.get(cop_txt, cop_txt)
             if ctx.is_plural_noun and cop_txt in ("am", "is", "was"):
                 cop_txt = "were" if cop_txt == "was" else "are"
-            subj_tok = next((c for c in v_head.children if c.dep_ in ("nsubj", "nsubjpass", "expl") and c.i < ctx.t_tok.i), None)
-            s_str = ""
-            if subj_tok is not None and not (ctx.is_plural_noun and subj_tok.tag_ in ("NN", "NNP", "PRP")):
-                if subj_tok.dep_ == "expl":
-                    s_str = "there "
-                elif subj_tok.pos_ == "NOUN" and not ctx.is_forbidden(subj_tok.lemma_.lower()):
-                    has_compound_mod = any(
-                        c.dep_ in ("compound", "amod") or c.text == "-"
-                        for c in subj_tok.children
-                    )
-                    adj_hyphen = (
-                        (subj_tok.i > 0 and ctx.doc[subj_tok.i - 1].text == "-")
-                        or (subj_tok.i + 1 < len(ctx.doc) and ctx.doc[subj_tok.i + 1].text == "-")
-                    )
-                    num_clash = subj_tok.tag_ in ("NNS", "NNPS") and cop_txt in ("is", "was")
-                    if not has_compound_mod and not adj_hyphen and not num_clash:
-                        s_det = next((c.text.lower() for c in subj_tok.children if c.dep_ in ("det", "poss") and c.i < subj_tok.i), "")
-                        s_str = f"{s_det} {ctx.tok_surface(subj_tok)} ".strip() + " "
-            if amod_txt:
-                np_mid_str = f"{det_for_amod} {amod_txt}".strip()
-                np_mid = f"{np_mid_str} " if np_mid_str else ""
-            else:
-                np_mid = f"{det_str} " if det_str else ""
-            if prep_tail:
-                return f"... {s_str}{cop_txt} {np_mid}____{prep_tail}"
-            return f"... {s_str}{cop_txt} {np_mid}____".strip()
+            _skip_cop = cop_txt == "am" or (
+                v_head.lemma_.lower() == "be"
+                and bool(amod_txt)
+                and any(c.dep_ == "neg" for c in v_head.children)
+            )
+            if not _skip_cop:
+                subj_tok = next((c for c in v_head.children if c.dep_ in ("nsubj", "nsubjpass", "expl") and c.i < ctx.t_tok.i), None)
+                s_str = ""
+                if subj_tok is not None and not (ctx.is_plural_noun and subj_tok.tag_ in ("NN", "NNP", "PRP")):
+                    if subj_tok.dep_ == "expl":
+                        s_str = "there "
+                    elif subj_tok.pos_ == "NOUN" and not ctx.is_forbidden(subj_tok.lemma_.lower()):
+                        has_compound_mod = any(
+                            c.dep_ in ("compound", "amod") or c.text == "-"
+                            for c in subj_tok.children
+                        )
+                        adj_hyphen = (
+                            (subj_tok.i > 0 and ctx.doc[subj_tok.i - 1].text == "-")
+                            or (subj_tok.i + 1 < len(ctx.doc) and ctx.doc[subj_tok.i + 1].text == "-")
+                        )
+                        num_clash = subj_tok.tag_ in ("NNS", "NNPS") and cop_txt in ("is", "was")
+                        if not has_compound_mod and not adj_hyphen and not num_clash:
+                            s_det = next((c.text.lower() for c in subj_tok.children if c.dep_ in ("det", "poss") and c.i < subj_tok.i), "")
+                            s_str = f"{s_det} {ctx.tok_surface(subj_tok)} ".strip() + " "
+                if amod_txt:
+                    np_mid_str = f"{det_for_amod} {amod_txt}".strip()
+                    np_mid = f"{np_mid_str} " if np_mid_str else ""
+                else:
+                    np_mid = f"{det_str} " if det_str else ""
+                if prep_tail:
+                    return f"... {s_str}{cop_txt} {np_mid}____{prep_tail}"
+                return f"... {s_str}{cop_txt} {np_mid}____".strip()
 
         # 4b. Pre-nominal adjective modifier + noun (+ optional prep) (`a personal ____ for`, `an economic ____`)
         if amod_tok is not None and amod_txt:
@@ -2155,7 +2153,11 @@ class QuizFramesSlotSlicingMixin:
             # If target noun is direct object of a verb, preserve governing verb (e.g. 'replaces plastic ____', 'boost retail ____')
             if ctx.t_tok.dep_ in ("dobj", "obj") and ctx.t_tok.head and ctx.t_tok.head.pos_ == "VERB" and ctx.t_tok.head.i < ctx.t_tok.i:
                 v_head = ctx.t_tok.head
-                if v_head.lemma_.lower() not in cls._DELEXICAL_VERBS and not ctx.is_forbidden(v_head.lemma_.lower()):
+                if (
+                    v_head.lemma_.lower() not in cls._DELEXICAL_VERBS
+                    and not ctx.is_forbidden(v_head.lemma_.lower())
+                    and not ctx.has_intervening_blocker(v_head, ctx.t_tok)
+                ):
                     v_str = v_head.text.lower()
                     return f"... {v_str} {np_mid} ____".strip()
             return f"... {np_mid} ____"
@@ -2209,6 +2211,13 @@ class QuizFramesSlotSlicingMixin:
         # 4d. Subject of a lexical verb (`the ____ unfolds`, `____ will soon be paying higher airfares`)
         if ctx.t_tok.dep_ in ("nsubj", "nsubjpass") and ctx.t_tok.head and ctx.t_tok.head.pos_ in ("VERB", "AUX") and ctx.t_tok.head.i > ctx.t_tok.i:
             v_head = ctx.t_tok.head
+            is_plural = ctx.is_plural_noun or ctx.t_tok.tag_ in ("NNS", "NNPS")
+            if det_tok is not None:
+                d_pref = ctx.normalize_det(det_tok.text, det_tok_obj=det_tok)
+            elif is_plural or ctx.is_pure_uncountable_target:
+                d_pref = ""
+            else:
+                d_pref = det_str or ""
             if v_head.pos_ == "AUX" or v_head.lemma_.lower() in ("be", "have", "do"):
                 # Sentence-initial existential/cataphoric 'The <noun> is that ...': preserve full clause-opener frame
                 # without leading '...' so the LLM never embeds it mid-clause (e.g. 'in the ____ is').
@@ -2239,27 +2248,26 @@ class QuizFramesSlotSlicingMixin:
                         ),
                         None,
                     )
-                    if _be_comp is not None:
-                        is_plural = ctx.is_plural_noun or ctx.t_tok.tag_ in ("NNS", "NNPS")
-                        if det_tok is not None:
-                            d_pref = ctx.normalize_det(det_tok.text, det_tok_obj=det_tok)
-                        elif is_plural or ctx.is_pure_uncountable_target:
-                            d_pref = ""
-                        else:
-                            d_pref = det_str or ""
-                        return f"... {d_pref + ' ' if d_pref else ''}____ {v_head.text.lower()} {_be_comp.text.lower()}"
+                    if _be_comp is not None and not ctx.has_intervening_blocker(v_head, _be_comp, allow_neg=True):
+                        _span_left = (
+                            det_tok.i
+                            if det_tok is not None and not ctx.has_intervening_blocker(det_tok, ctx.t_tok)
+                            else ctx.t_start_i
+                        )
+                        _span_4d = ctx.render_contiguous_span(
+                            _span_left, _be_comp.i + 1, det_tok=det_tok
+                        )
+                        if _span_4d:
+                            return _span_4d
+                        if not any(c.dep_ == "neg" for c in v_head.children):
+                            return f"... {d_pref + ' ' if d_pref else ''}____ {v_head.text.lower()} {_be_comp.text.lower()}"
             elif v_head.lemma_.lower() not in cls._DELEXICAL_VERBS and not ctx.is_forbidden(v_head.lemma_.lower()):
-                is_plural = ctx.is_plural_noun or ctx.t_tok.tag_ in ("NNS", "NNPS")
-                if det_tok is not None:
-                    d_pref = ctx.normalize_det(det_tok.text, det_tok_obj=det_tok)
-                elif is_plural or ctx.is_pure_uncountable_target:
-                    d_pref = ""
-                else:
-                    d_pref = det_str or ""
-
                 # Collect auxiliary / modal / adverb chain between subject and verb
                 aux_mid = ""
-                if ctx.t_tok.i + 1 < v_head.i and v_head.i - ctx.t_tok.i <= 5:
+                if (
+                    ctx.t_tok.i + 1 < v_head.i
+                    and not ctx.has_intervening_blocker(ctx.t_tok, v_head, allow_neg=True)
+                ):
                     mid_span = ctx.doc[ctx.t_tok.i + 1 : v_head.i]
                     if all(
                         t.pos_ in ("AUX", "PART", "ADV")
