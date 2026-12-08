@@ -73,7 +73,8 @@
       ["flock"],
       ["herd", "cattle", "livestock"],
       ["pack"],
-      ["swarm", "colony"],
+      ["swarm"],
+      ["colony"],
       ["shoal"],
       ["poultry", "brood"]
     ],

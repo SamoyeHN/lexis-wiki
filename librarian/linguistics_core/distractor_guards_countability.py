@@ -37,6 +37,13 @@ class DistractorGuardsCountabilityMixin:
         b = (w2 or "").strip().lower()
         if not a or not b or a == b:
             return False
+        all_coll = {w for sub_list in cls._COLLECTIVE_NOUN_ONTOLOGY.values() for grp in sub_list for w in grp}
+        if a not in all_coll:
+            a = (cls.lemma_of(a) or a).strip().lower()
+        if b not in all_coll:
+            b = (cls.lemma_of(b) or b).strip().lower()
+        if not a or not b or a == b:
+            return False
         for sub_list in cls._COLLECTIVE_NOUN_ONTOLOGY.values():
             grp_a = next((i for i, grp in enumerate(sub_list) if a in grp), None)
             grp_b = next((i for i, grp in enumerate(sub_list) if b in grp), None)

@@ -386,4 +386,31 @@ def test_post_frame_double_key_gate_blocks_compulsion_exert_malicious():
         assert bad_opt not in opts, f"Double-key distractor '{bad_opt}' leaked into {unit_name}::{target_w}: {opts}"
 
 
+def test_plural_collective_and_preset_noun_lemmatized_activation():
+    """Plural noun targets ('herds') must activate singular-keyed collective_noun_ontology
+    and preset_noun_peers rather than falling back to generic noun.group coordinates."""
+    dists = LE.generate_vocab_distractors(
+        "herds",
+        pos="noun",
+        definition="a group of animals of one kind that live and feed together",
+        exclude_words={"flock", "flocks"},
+        target_count=3,
+    )
+    dists_low = {d.lower() for d in dists}
+    assert len(dists) == 3, f"Expected 3 distractors for herds, got {dists}"
+    assert len(dists_low & {"pack", "swarm", "colony"}) >= 2, (
+        f"Animal collective peers did not activate for plural 'herds': {dists}"
+    )
+    assert not (dists_low & {"category", "institute", "household"}), (
+        f"Generic noun.group coordinates leaked for 'herds': {dists}"
+    )
+    assert LE._are_orthogonal_collective_nouns("herds", "packs") is True
+
+    # Verify plural preset noun resolves the same peers as its singular lemma
+    sing_peers = LE.get_preset_noun_peers("stove")
+    if sing_peers:
+        assert LE.get_preset_noun_peers("stoves") == sing_peers
+
+
+
 

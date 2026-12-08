@@ -1879,11 +1879,17 @@ class DistractorVocabHarvestMixin:
         if wn_pos == "n":
             _coll_macro: Optional[str] = None
             _coll_own_sub: Tuple[str, ...] = ()
-            for _m_cat, _sub_list in cls._COLLECTIVE_NOUN_ONTOLOGY.items():
-                for _s_grp in _sub_list:
-                    if clean_target in _s_grp:
-                        _coll_macro = _m_cat
-                        _coll_own_sub = _s_grp
+            _coll_key = clean_target
+            _coll_lem = (cls.lemma_of(clean_target) or clean_target).strip().lower()
+            for _cand_key in (clean_target, _coll_lem):
+                for _m_cat, _sub_list in cls._COLLECTIVE_NOUN_ONTOLOGY.items():
+                    for _s_grp in _sub_list:
+                        if _cand_key in _s_grp:
+                            _coll_macro = _m_cat
+                            _coll_own_sub = _s_grp
+                            _coll_key = _cand_key
+                            break
+                    if _coll_macro:
                         break
                 if _coll_macro:
                     break
@@ -1934,14 +1940,14 @@ class DistractorVocabHarvestMixin:
                             continue
                         _sorted_grp = sorted(
                             _other_grp,
-                            key=lambda _w: cls.distractor_familiarity_key(_w, clean_target)[0],
+                            key=lambda _w: cls.distractor_familiarity_key(_w, _coll_key)[0],
                         )
                         for _peer_w in _sorted_grp:
                             if (
-                                _peer_w != clean_target
+                                _peer_w not in (clean_target, _coll_key)
                                 and _peer_w not in global_synonyms
                                 and _peer_w not in exclude_words
-                                and cls.is_cefr_compliant_distractor(_peer_w, clean_target)
+                                and cls.is_cefr_compliant_distractor(_peer_w, _coll_key)
                             ):
                                 if _peer_w not in seen:
                                     seen.add(_peer_w)

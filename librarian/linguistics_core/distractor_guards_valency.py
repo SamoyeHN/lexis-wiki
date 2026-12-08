@@ -733,19 +733,21 @@ class DistractorGuardsValencyMixin:
         w_low = (word or "").strip().lower()
         if not w_low:
             return []
+        w_lem = (cls.lemma_of(w_low) or w_low).strip().lower()
+        lookup_keys = {w_low, w_lem}
         rules = get_noun_taxonomy_exclusion()
         out: List[Tuple[str, str]] = []
-        seen: Set[str] = {w_low}
+        seen: Set[str] = set(lookup_keys)
         for cluster in rules.get("noun_latin_root_clusters", []):
             low_cluster = [str(x).strip().lower() for x in cluster if str(x).strip()]
-            if w_low in low_cluster:
+            if any(k in low_cluster for k in lookup_keys):
                 for p in low_cluster:
                     if p not in seen:
                         seen.add(p)
                         out.append((p, "noun_latin_root"))
         for cluster in rules.get("concrete_sibling_clusters", []):
             low_cluster = [str(x).strip().lower() for x in cluster if str(x).strip()]
-            if w_low in low_cluster:
+            if any(k in low_cluster for k in lookup_keys):
                 for p in low_cluster:
                     if p not in seen:
                         seen.add(p)
