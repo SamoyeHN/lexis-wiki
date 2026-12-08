@@ -342,4 +342,22 @@ def test_pronoun_object_psych_verb_preserves_stimulus_subject():
     assert f_puz == "... was ____ by the reactions"
 
 
+def test_compound_passive_auxiliary_chain_preserved_for_vbn():
+    cases = [
+        ("Her body had been almost entirely devoured by the disease.", "devoured", "devour", "had been ____"),
+        ("The policy has been widely criticized by experts.", "criticized", "criticize", "has been ____"),
+        ("The bridge will be carefully inspected by engineers.", "inspected", "inspect", "will be ____"),
+        ("A new bridge is being actively built by the city.", "built", "build", "is being ____"),
+        ("The letters would have been completely destroyed by fire.", "destroyed", "destroy", "would have been ____"),
+        ("All equipment must be thoroughly checked before use.", "checked", "check", "must be ____"),
+        ("The building was damaged and eventually demolished by the storm.", "demolished", "demolish", "was ____"),
+        ("The report needs to be thoroughly reviewed before Friday.", "reviewed", "review", "to be ____"),
+    ]
+    for ex, tgt, base, expected_sub in cases:
+        f = LinguisticEngine.derive_cloze_slot_frame_from_example(
+            ex, tgt, base, "verb", verb_form_tag="VBN"
+        )
+        assert f is not None and expected_sub in f, f"{ex} -> {f} (expected {expected_sub})"
+
+
 

@@ -1202,12 +1202,29 @@ class QuizFramesSlotSlicingMixin:
                 return f"... ____ {ctx.patient_ontology_slot}"
             return "... ____"
         left_aux = ""
+        if ctx.verb_form_tag == "VBN":
+            _vbn_aux_src = (
+                ctx.t_tok.head
+                if ctx.t_tok.dep_ == "conj" and not any(c.dep_ in ("aux", "auxpass") for c in ctx.t_tok.children)
+                else ctx.t_tok
+            )
+            _vbn_auxs = [
+                c for c in sorted(_vbn_aux_src.children, key=lambda x: x.i)
+                if c.i < ctx.t_tok.i
+                and c.dep_ in ("aux", "auxpass")
+                and c.text.lower() in (
+                    "to", "will", "would", "could", "can", "might", "may", "should", "must",
+                    "has", "have", "had", "is", "are", "was", "were", "be", "been", "being", "get", "got",
+                )
+            ]
+            if _vbn_auxs:
+                left_aux = " ".join(c.text.lower() for c in _vbn_auxs) + " "
         _aux_link_verbs = (
             "has", "have", "had", "is", "are", "was", "were", "been", "being", "be",
             "get", "got", "seem", "seemed", "seems", "become", "became", "becomes",
             "appear", "appeared", "appears", "feel", "felt", "look", "looked", "remain", "remained",
         )
-        if ctx.t_tok.i > 0:
+        if not left_aux and ctx.t_tok.i > 0:
             prev_t = ctx.doc[ctx.t_tok.i - 1]
             if (
                 ctx.verb_form_tag in ("VBN", "VBG")
@@ -1255,18 +1272,6 @@ class QuizFramesSlotSlicingMixin:
                 )
                 if _mod_c is not None:
                     left_aux = _mod_c.text.lower() + " "
-            elif ctx.verb_form_tag == "VBN":
-                _vbn_aux_c = next(
-                    (
-                        c for c in ctx.t_tok.children
-                        if c.i < ctx.t_tok.i
-                        and c.dep_ in ("aux", "auxpass")
-                        and c.text.lower() in ("has", "have", "had", "is", "are", "was", "were", "be", "been", "get", "got")
-                    ),
-                    None,
-                )
-                if _vbn_aux_c is not None:
-                    left_aux = _vbn_aux_c.text.lower() + " "
             elif (
                 ctx.verb_form_tag == "VBG"
                 and ctx.t_tok.dep_ == "xcomp"
@@ -1281,6 +1286,7 @@ class QuizFramesSlotSlicingMixin:
             any(c.dep_ in ("auxpass", "nsubjpass") for c in ctx.t_tok.children)
             or (ctx.t_tok.tag_ == "VBN" and any(c.dep_ in ("aux", "auxpass") and c.lemma_.lower() in ("be", "get") for c in ctx.t_tok.children))
             or (ctx.verb_form_tag == "VBN" and any(c.dep_ in ("auxpass", "nsubjpass") or (c.dep_ == "aux" and c.lemma_.lower() in ("be", "get")) for c in ctx.t_tok.children))
+            or (ctx.t_tok.dep_ == "conj" and any(c.dep_ in ("auxpass", "nsubjpass") for c in ctx.t_tok.head.children))
         )
 
         # 3a. Infinitive complement (`to + V-base`)
