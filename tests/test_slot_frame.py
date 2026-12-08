@@ -849,3 +849,30 @@ def test_pedlex_plural_noun_headword_and_pattern_fixes():
     assert "so long as" in g_so_long[0]["pattern_formula"].lower()
     assert "Comparative Manner" not in g_so_long[0].get("syntax_topic", "")
 
+
+def test_regular_plural_nouns_and_amod_participle_exact_headword_guard():
+    from librarian.linguistics import LinguisticEngine
+
+    # Regular plural nouns whose PedLex lookup falls back to a singular headword
+    # must be lemmatized to singular rather than kept as plural surface forms.
+    ex_reg = LinguisticEngine.mine_vocabulary_skeletons(
+        "Unlike some other insect eaters, beasts, flocks, herds, and enemies cannot destroy our crops.",
+        target_count=12,
+    )
+    by_w_reg = {it["word"]: it for it in ex_reg}
+    for sing, plur in (("eater", "eaters"), ("beast", "beasts"), ("flock", "flocks"), ("herd", "herds"), ("enemy", "enemies")):
+        assert sing in by_w_reg, f"Expected singular lemma {sing!r}, got {sorted(by_w_reg)}"
+        assert plur not in by_w_reg, f"Unexpected plural surface {plur!r} in {sorted(by_w_reg)}"
+
+    # Participial amod whose PedLex lookup falls back to base verb/adj ('freed' -> 'free')
+    # must not be kept as 'freed', while true participial adjectives ('crowded', 'dried') remain intact.
+    ex_amod = LinguisticEngine.mine_vocabulary_skeletons(
+        "The freed prisoner walked through the crowded street past dried flowers.",
+        target_count=10,
+    )
+    by_w_amod = {it["word"]: it for it in ex_amod}
+    assert "freed" not in by_w_amod
+    assert "crowded" in by_w_amod
+    assert "dried" in by_w_amod
+
+

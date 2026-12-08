@@ -214,7 +214,12 @@ class ExtractionVocabCandidatesMixin:
                     continue
                 if token.dep_ == "amod" and surf_low.endswith(("ing", "ed")) and surf_low != lemma:
                     surf_entry = cls.get_ldoce_entry(surf_low)
-                    if surf_entry and surf_entry.get("kind") != "derived" and any("adj" in str(s.get("pos") or surf_entry.get("pos") or "").lower() for s in (surf_entry.get("senses") or [])):
+                    if (
+                        surf_entry
+                        and surf_entry.get("kind") != "derived"
+                        and str(surf_entry.get("word") or "").strip().lower() == surf_low
+                        and any("adj" in str(s.get("pos") or surf_entry.get("pos") or "").lower() for s in (surf_entry.get("senses") or []))
+                    ):
                         lemma = surf_low
                 if (
                     token.pos_ == "NOUN"
@@ -227,6 +232,7 @@ class ExtractionVocabCandidatesMixin:
                     if (
                         surf_entry
                         and surf_entry.get("kind") != "derived"
+                        and str(surf_entry.get("word") or "").strip().lower() == surf_low
                         and any(
                             "noun" in str(p).lower()
                             for p in (surf_entry.get("all_poses") or [surf_entry.get("pos") or ""])
@@ -545,7 +551,14 @@ class ExtractionVocabCandidatesMixin:
                 return False
             e1 = cls.get_ldoce_entry(w1)
             e2 = cls.get_ldoce_entry(w2)
-            return bool(e1 and e2 and e1.get("kind") != "derived" and e2.get("kind") != "derived")
+            return bool(
+                e1
+                and e2
+                and e1.get("kind") != "derived"
+                and e2.get("kind") != "derived"
+                and str(e1.get("word") or "").strip().lower() == w1
+                and str(e2.get("word") or "").strip().lower() == w2
+            )
 
         def _get_sid_index(sid_str: str) -> int:
             m = re.search(r'\d+', sid_str)
