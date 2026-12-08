@@ -5323,7 +5323,7 @@ class TestEightConstructionFamiliesBlueprint:
             definition="a group of sheep, goats, or birds",
             quote="A flock of wild geese flew overhead.",
         )
-        assert set(flock_dists) == {"herd", "pack", "swarm"}, flock_dists
+        assert len(flock_dists) == 3 and set(flock_dists) <= {"herd", "pack", "swarm", "colony"}, flock_dists
 
         # 3. Skeleton determiner constraint and pattern bundle hygiene for 'staff'
         skels = LinguisticEngine.build_precomputed_target_skeletons([

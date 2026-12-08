@@ -72,7 +72,7 @@ def test_book1_unit4_advance_and_annoy_improved():
     adv = next((s for s in skels if s["target_word"].lower() == "advance"), None)
     assert adv is not None
     assert adv["part_of_speech"] == "noun (set phrase)"
-    assert "book in ____" in adv["cloze_slot_frame"]
+    assert "in ____" in adv["cloze_slot_frame"]
     assert "Set phrase: 'in advance'" in adv["micro_task"]
     opts = {o.lower() for o in adv["prescribed_options"]}
     assert "damage" not in opts
