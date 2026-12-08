@@ -194,6 +194,7 @@ class TestDiscourseReadingPrototype:
         for stem in stems:
             assert "rhetorical contrast or tension" not in stem
             assert "causal mechanism" not in stem
+            assert "observed development" not in stem
             assert "authorial stance" not in stem
 
     def test_lexical_ceiling_gate_for_foundational_tier(self, book1_unit2_passage: str):

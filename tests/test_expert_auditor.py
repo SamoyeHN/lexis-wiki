@@ -831,6 +831,105 @@ class TestIntegrityGate(unittest.TestCase):
             self.assertFalse(report.get("pass_audit"))
             self.assertIn(2, report.get("flawed_item_indices"))
 
+    def _make_two_item_quiz(self):
+        return {
+            "title": "Retry Test Quiz",
+            "questions": [
+                {"question": "Q1 stem", "options": ["A1", "B1", "C1", "D1"], "correct_answer_index": 0},
+                {"question": "Q2 stem", "options": ["A2", "B2", "C2", "D2"], "correct_answer_index": 1},
+            ],
+        }
+
+    def _make_clean_two_item_report(self):
+        return {
+            "summary_verdict": "All good",
+            "questions": [
+                {
+                    "item_index": 1,
+                    "blind_solved_index": 0,
+                    "confidence": "Definite",
+                    "single_fit_valid": True,
+                    "distractors": [
+                        {"option_letter": "A", "trap_type": "None (Correct Answer)"},
+                        {"option_letter": "B", "trap_type": "Plausible Real-World Distractor"},
+                    ],
+                    "pedagogical_score": 92,
+                    "triage_action": "PASS",
+                    "cured_question": None,
+                },
+                {
+                    "item_index": 2,
+                    "blind_solved_index": 1,
+                    "confidence": "Definite",
+                    "single_fit_valid": True,
+                    "distractors": [
+                        {"option_letter": "A", "trap_type": "Plausible Real-World Distractor"},
+                        {"option_letter": "B", "trap_type": "None (Correct Answer)"},
+                    ],
+                    "pedagogical_score": 90,
+                    "triage_action": "PASS",
+                    "cured_question": None,
+                },
+            ],
+        }
+
+    def test_audit_retries_once_on_cardinality_deficit(self):
+        quiz_data = self._make_two_item_quiz()
+        clean_rep = self._make_clean_two_item_report()
+        truncated_rep = {
+            "summary_verdict": "Truncated",
+            "questions": [clean_rep["questions"][0]],
+        }
+        with patch("librarian.expert_auditor.LLMClient") as mock_llm:
+            mock_inst = MagicMock()
+            mock_inst.chat.side_effect = [truncated_rep, clean_rep]
+            mock_llm.return_value = mock_inst
+
+            report = ExpertAuditor.audit_quiz("Passage text", quiz_data)
+            self.assertEqual(mock_inst.chat.call_count, 2)
+            self.assertIsNotNone(report)
+            self.assertEqual(len(report.get("questions", [])), 2)
+            self.assertTrue(report.get("pass_audit"))
+
+    def test_audit_retries_once_on_contradictory_pass_triage(self):
+        quiz_data = self._make_two_item_quiz()
+        clean_rep = self._make_clean_two_item_report()
+        contradictory_rep = self._make_clean_two_item_report()
+        contradictory_rep["questions"][1] = {
+            "item_index": 2,
+            "blind_solved_index": -1,
+            "confidence": "Ambiguous",
+            "single_fit_valid": False,
+            "distractors": [
+                {"option_letter": "A", "trap_type": "Plausible Real-World Distractor"},
+                {"option_letter": "B", "trap_type": "None (Correct Answer)"},
+            ],
+            "pedagogical_score": 45,
+            "triage_action": "PASS",
+            "cured_question": None,
+        }
+        with patch("librarian.expert_auditor.LLMClient") as mock_llm:
+            mock_inst = MagicMock()
+            mock_inst.chat.side_effect = [contradictory_rep, clean_rep]
+            mock_llm.return_value = mock_inst
+
+            report = ExpertAuditor.audit_quiz("Passage text", quiz_data)
+            self.assertEqual(mock_inst.chat.call_count, 2)
+            self.assertIsNotNone(report)
+            self.assertTrue(report.get("pass_audit"))
+
+    def test_audit_does_not_retry_when_structurally_complete(self):
+        quiz_data = self._make_two_item_quiz()
+        clean_rep = self._make_clean_two_item_report()
+        with patch("librarian.expert_auditor.LLMClient") as mock_llm:
+            mock_inst = MagicMock()
+            mock_inst.chat.return_value = clean_rep
+            mock_llm.return_value = mock_inst
+
+            report = ExpertAuditor.audit_quiz("Passage text", quiz_data)
+            self.assertEqual(mock_inst.chat.call_count, 1)
+            self.assertTrue(report.get("pass_audit"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -259,23 +259,58 @@ class ExpertAuditor:
         logger.info(f"Initiating Level 2 Expert Quality Audit via judge model: {eval_model}...")
 
         try:
-            report_obj = llm.chat(
-                [
-                    {"role": "system", "content": system_content},
-                    {"role": "user", "content": user_content}
-                ],
-                schema=schema_cls,
-                task_name=audit_task_name,
-                _disable_qa_retry=True # Avoid infinite recursive audits
-            )
+            def _audit_structural_defect(rep_dict, expected_n: int):
+                a_qs = (rep_dict.get("questions") or []) if isinstance(rep_dict, dict) else []
+                if len(a_qs) < expected_n:
+                    return f"cardinality deficit ({len(a_qs)}/{expected_n} items)"
+                for qa in a_qs:
+                    if not isinstance(qa, dict):
+                        continue
+                    if (
+                        qa.get("single_fit_valid") is False
+                        and str(qa.get("triage_action") or "").strip().upper() == "PASS"
+                        and not qa.get("cured_question")
+                    ):
+                        return (
+                            f"contradictory triage on Item #{qa.get('item_index')} "
+                            f"(single_fit_valid=False with triage_action=PASS and cured_question=None)"
+                        )
+                return None
 
-            if not report_obj:
+            report_dict = None
+            best_defect = "empty"
+            for _attempt in range(2):
+                report_obj = llm.chat(
+                    [
+                        {"role": "system", "content": system_content},
+                        {"role": "user", "content": user_content}
+                    ],
+                    schema=schema_cls,
+                    task_name=audit_task_name,
+                    _disable_qa_retry=True # Avoid infinite recursive audits
+                )
+                if not report_obj:
+                    continue
+                cand_dict = dataclasses.asdict(report_obj) if dataclasses.is_dataclass(report_obj) else report_obj
+                if not isinstance(cand_dict, dict):
+                    continue
+                defect = _audit_structural_defect(cand_dict, len(questions))
+                if report_dict is None or defect is None or (
+                    best_defect is not None
+                    and len(cand_dict.get("questions", []) or []) > len(report_dict.get("questions", []) or [])
+                ):
+                    report_dict = cand_dict
+                    best_defect = defect
+                if defect is None:
+                    break
+                if _attempt == 0:
+                    logger.warning(f"[AUDIT RETRY] {defect}. Retrying Level 2 audit once...")
+
+            if not report_dict:
                 logger.error("Expert auditor returned empty report.")
                 return None
 
-            report_dict = dataclasses.asdict(report_obj) if dataclasses.is_dataclass(report_obj) else report_obj
-            if isinstance(report_dict, dict):
-                report_dict.setdefault("quiz_title", quiz_data.get("title") or "Assessment Audit")
+            report_dict.setdefault("quiz_title", quiz_data.get("title") or "Assessment Audit")
 
             # ------------------------------------------------------------------
             # Post-audit blind-solve cross-check.

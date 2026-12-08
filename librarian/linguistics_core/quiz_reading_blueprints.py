@@ -641,9 +641,9 @@ class QuizReadingBlueprintsMixin:
                     )
                 else:
                     causal_stem = (
-                        f'In the "{c_title}" section, what causal mechanism is directly responsible for the observed development?'
+                        f'In the "{c_title}" section, what reason or factor accounts for the behavior, attitude, or outcome described in the anchor sentence? (Name the specific subject from the anchor sentence in your stem.)'
                         if has_custom_c
-                        else f"According to Paragraph {causal_anchor[0]}, what causal mechanism is directly responsible for the observed development?"
+                        else f"According to Paragraph {causal_anchor[0]}, what reason or factor accounts for the behavior, attitude, or outcome described in the anchor sentence? (Name the specific subject from the anchor sentence in your stem.)"
                     )
                 causal_para_target = (
                     f"Reformulate the precise cause-and-effect chain in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
