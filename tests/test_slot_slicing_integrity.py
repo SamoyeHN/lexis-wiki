@@ -489,7 +489,12 @@ def test_possessive_sv_agreement_and_wh_object_anchor_guards():
     skels_b = LinguisticEngine.build_precomputed_target_skeletons(
         md_burglary, target_count=1, multi_word_ratio=0.0, passage_level="B1"
     )
-    assert skels_b and skels_b[0]["cloze_slot_frame"] == "... charged with ____", skels_b[0]["cloze_slot_frame"]
+    assert skels_b and skels_b[0]["cloze_slot_frame"] == "... was charged with ____", skels_b[0]["cloze_slot_frame"]
+
+    f_red = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The man charged with burglary denied everything.", "burglary", "burglary", "noun"
+    )
+    assert f_red == "... charged with ____", f_red
 
     # 3. Wh-/function pronoun object anchor must not emit '... ____ what' for causative psych-verb 'annoy'
     md_annoy = """## [[annoy]] verb A2 `[transitive]`

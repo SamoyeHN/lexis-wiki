@@ -456,7 +456,7 @@ class QuizFramesSlotSlicingMixin:
         if pos == "noun" and " " not in tw and cls.is_morphological_plural_noun(tw):
             if re.search(r"\b(?:a|an|a\(n\)|each|every|another|one)\s+_{2,}\b", f_low):
                 reasons.append("singular determiner before plural noun")
-            if re.search(r"\b(?:'m|am|is|was)\s+(?:[a-z]+\s+){0,3}_{2,}\b", f_low):
+            if re.search(r"\b(?:'m|am|is|was)\s+(?:(?!(?:in|on|at|by|for|with|from|to|of|into|over|under|about|against|as)\b)[a-z]+\s+){0,3}_{2,}\b", f_low):
                 reasons.append("singular copula before plural noun")
         if pos != "phrase" and " " not in tw:
             if re.match(
@@ -2420,8 +2420,25 @@ class QuizFramesSlotSlicingMixin:
                         if _span_4e:
                             return _span_4e
                     else:
+                        span_left = _gov.i
+                        if (
+                            _gov.pos_ == "VERB"
+                            and _gov.tag_ == "VBN"
+                            and left_prep_tok.text.lower() != "by"
+                            and any(c.dep_ == "auxpass" and c.i < _gov.i for c in _gov.children)
+                        ):
+                            span_left = min(
+                                (
+                                    c.i
+                                    for c in _gov.children
+                                    if c.dep_ in ("auxpass", "aux")
+                                    and c.i < _gov.i
+                                    and not ctx.has_intervening_blocker(c, _gov, allow_neg=True)
+                                ),
+                                default=_gov.i,
+                            )
                         _span_4e = ctx.render_contiguous_span(
-                            _gov.i, ctx.t_end_i, det_tok=det_tok
+                            span_left, ctx.t_end_i, det_tok=det_tok
                         )
                         if _span_4e:
                             return _span_4e
