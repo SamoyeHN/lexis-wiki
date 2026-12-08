@@ -290,6 +290,19 @@ class DistractorGuardsCollisionMixin:
                         sw_c = re.sub(r"\s*\([^)]*\)", "", str(sw)).strip().lower()
                         if sw_c and " " not in sw_c and sw_c not in (t, t_lem) and sw_c not in antonyms:
                             near.add(sw_c)
+        for q_d in ({d, d_lem}):
+            for ox_blk in cls.get_oxford_thesaurus_entries(q_d):
+                ox_p = str(ox_blk.get("pos") or "").strip().lower()
+                if _ox_norm_pos in {"verb", "noun", "adjective", "adverb"} and ox_p and ox_p != _ox_norm_pos:
+                    continue
+                for s_blk in (ox_blk.get("senses") or []):
+                    rev_syns = {
+                        re.sub(r"\s*\([^)]*\)", "", str(sw)).strip().lower()
+                        for sw in (s_blk.get("synonyms") or [])[:12]
+                    }
+                    if (t in rev_syns or t_lem in rev_syns) and d not in antonyms and d_lem not in antonyms:
+                        near.add(d)
+                        near.add(d_lem)
         # Also include PedLex thesaurus words and grammar_boxes comparison_peers in near semantic field
         for q_t in ({t, t_lem}):
             for item in cls.get_ldoce_thesaurus(q_t):

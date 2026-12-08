@@ -278,6 +278,8 @@ class QuizFramesSlotSlicingMixin:
         if pos == "noun" and " " not in tw and cls.is_morphological_plural_noun(tw):
             if re.search(r"\b(?:a|an|a\(n\)|each|every|another|one)\s+_{2,}\b", f_low):
                 reasons.append("singular determiner before plural noun")
+            if re.search(r"\b(?:'m|am|is|was)\s+(?:[a-z]+\s+){0,3}_{2,}\b", f_low):
+                reasons.append("singular copula before plural noun")
         if pos != "phrase" and " " not in tw:
             if re.match(
                 r"^(?:\.\.\.\s*)?_{2,}\s+\[(?:object|something|someone|person/group)\](?:\s*\.\.\.)?$",
@@ -1999,9 +2001,12 @@ class QuizFramesSlotSlicingMixin:
         if ctx.t_tok.dep_ in ("attr", "oprd") and ctx.t_tok.head and ctx.t_tok.head.pos_ in ("VERB", "AUX"):
             v_head = ctx.t_tok.head
             cop_txt = v_head.text.lower() if v_head.tag_ in ("VBD", "VBZ", "VBP", "VBN", "VB") else v_head.lemma_.lower()
+            cop_txt = cls._COP_CONTRACTION_MAP.get(cop_txt, cop_txt)
+            if ctx.is_plural_noun and cop_txt in ("am", "is", "was"):
+                cop_txt = "were" if cop_txt == "was" else "are"
             subj_tok = next((c for c in v_head.children if c.dep_ in ("nsubj", "nsubjpass", "expl") and c.i < ctx.t_tok.i), None)
             s_str = ""
-            if subj_tok is not None:
+            if subj_tok is not None and not (ctx.is_plural_noun and subj_tok.tag_ in ("NN", "NNP", "PRP")):
                 if subj_tok.dep_ == "expl":
                     s_str = "there "
                 elif subj_tok.pos_ == "NOUN" and not ctx.is_forbidden(subj_tok.lemma_.lower()):
@@ -2076,7 +2081,11 @@ class QuizFramesSlotSlicingMixin:
                     d_real = ctx.normalize_det(det_tok.text, det_tok_obj=det_tok)
                     p_str = f"{p_str} {d_real}"
                 p_gov = p_left.head if (p_left.head and p_left.head.pos_ in ("VERB", "AUX") and p_left.head.i < p_left.i and not ctx.is_forbidden(p_left.head.lemma_.lower())) else None
-                if p_gov is not None and p_left.i - p_gov.i <= 3:
+                has_interv_obj = (
+                    p_gov is not None
+                    and any(c.dep_ in ("dobj", "obj", "iobj") and p_gov.i < c.i < p_left.i for c in p_gov.children)
+                )
+                if p_gov is not None and not has_interv_obj and p_left.i - p_gov.i <= 3:
                     gov_txt = p_gov.text.lower()
                     p_str = f"{gov_txt} {p_str}"
                 return f"... {p_str} ____{prep_tail}"

@@ -360,4 +360,26 @@ def test_compound_passive_auxiliary_chain_preserved_for_vbn():
         assert f is not None and expected_sub in f, f"{ex} -> {f} (expected {expected_sub})"
 
 
+def test_transitive_dobj_not_skipped_before_prep_and_plural_noun_drops_singular_copula():
+    for ex in (
+        "I got it at a fraction of the original price.",
+        "I got these shoes at a fraction of the original price.",
+    ):
+        f = LinguisticEngine.derive_cloze_slot_frame_from_example(
+            ex, "fraction", "fraction", "noun", has_mixed_vc_initials=True
+        )
+        assert f == "... at a(n) ____ of the original price", f"{ex} -> {f}"
+        assert "got at" not in f
+
+    f_eat = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "I'm not a big meat eater.", "eaters", "eater", "noun", is_plural_noun=True
+    )
+    assert f_eat == "... are big meat ____", f_eat
+    ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+        "... am big meat ____", "eaters", "noun"
+    )
+    assert ok is False
+    assert any("singular copula before plural noun" in r for r in reasons)
+
+
 

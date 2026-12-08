@@ -166,6 +166,26 @@ def test_preset_noun_latin_root_and_concrete_sibling_clusters():
         )
 
 
+def test_reverse_oxford_thesaurus_blocks_census_survey_double_key():
+    """Asymmetric Oxford Thesaurus entries (survey -> census) must trigger double-key collision."""
+    is_dk, _ = LE.double_key_collision(
+        "census",
+        "survey",
+        anchor="traffic",
+        pos="noun",
+        quote="The local government decided to conduct a traffic census.",
+    )
+    assert is_dk is True
+    dists = LE.generate_vocab_distractors(
+        "census",
+        pos="noun",
+        context_anchor="traffic",
+        quote="The local government decided to conduct a traffic census.",
+        target_count=3,
+    )
+    assert "survey" not in dists
+
+
 def test_cefr_unlisted_and_zero_example_gates_across_b2_c1_c2():
     """Unlisted/zero-example obscure words and cefrpy pseudo-A1/A2 artifacts are gated across B2-C2."""
     assert LE.is_cefr_compliant_distractor("tauten", "constrict", passage_level="B2") is False
