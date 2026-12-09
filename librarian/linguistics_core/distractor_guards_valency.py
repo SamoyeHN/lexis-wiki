@@ -693,6 +693,8 @@ class DistractorGuardsValencyMixin:
                 _bio_lfs = {"noun.body", "noun.animal", "noun.plant"}
                 if not (t_lfs & _bio_lfs) and c0_lf in _bio_lfs and not (c_lfs & t_lfs):
                     return False
+                if "noun.time" not in t_lfs and c0_lf == "noun.time" and not (c_lfs & t_lfs):
+                    return False
 
         if not t_raw.endswith("s") and c_raw.endswith("s") and hasattr(cls, "get_ldoce_entry"):
             c_ent_n = cls.get_ldoce_entry(c_raw) or {}

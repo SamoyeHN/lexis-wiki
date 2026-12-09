@@ -568,3 +568,20 @@ def test_pronouns_never_indexed_or_selected_as_noun_distractors():
         passage_level="B1",
     )
     assert "none" not in [o.lower() for o in opts], opts
+
+
+def test_temporal_nouns_blocked_from_abstract_noun_collocation_peers():
+    """Temporal nouns like 'winter' must not leak into 'penalty' distractors via shared adjectives."""
+    assert LinguisticEngine.is_noun_ontology_compatible("penalty", "winter") is False
+
+    md_penalty = """## [[penalty]] noun B1 `[countable]`
+- **Definition**: a punishment for breaking a law, rule, or legal agreement
+- **Quoted Sentence**: Make sure you pay immediately or a further penalty will apply.
+- **Example Usage**: He could face the death penalty.
+"""
+    sks = LinguisticEngine.build_precomputed_target_skeletons(
+        md_penalty, target_count=1, multi_word_ratio=0.0, passage_level="B1"
+    )
+    assert sks
+    opts = [o.lower() for o in sks[0]["prescribed_options"]]
+    assert "winter" not in opts, opts
