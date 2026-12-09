@@ -88,10 +88,9 @@ class SlotFrame:
                         if ex.strip() and ex.strip().lower() not in ("someone", "somebody", "person", "people")
                     ]
                     if concrete_ex:
-                        ex_hint = " (avoid generic 'someone')"
-                        notes.append(f"Object slot requires a concrete person or group noun phrase{ex_hint}.")
+                        notes.append(f"Use a concrete person or group noun phrase (e.g. '{concrete_ex[0]}'; avoid generic 'someone').")
                         return concrete_ex[0]
-                    notes.append("Object slot requires a concrete person or group noun phrase (avoid generic 'someone').")
+                    notes.append("Replace '[someone]' with a concrete person or group noun phrase (avoid generic 'someone').")
                     return "[someone]"
                 prefix = "" if cat.lower().startswith("concrete") else "concrete "
                 notes.append(f"Use a {prefix}{cat} noun (e.g. '{first_ex}' or similar).")
@@ -230,7 +229,7 @@ class SlotFrame:
             )
             if not any("concrete person or group" in n for n in notes):
                 notes.append(
-                    "Object slot requires a concrete person or group noun phrase "
+                    "Replace '[someone]' with a concrete person or group noun phrase "
                     "(avoid generic 'someone')."
                 )
         surface = re.sub(
