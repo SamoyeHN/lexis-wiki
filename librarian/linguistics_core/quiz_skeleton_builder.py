@@ -62,6 +62,7 @@ class QuizSkeletonBuilderMixin:
         target_count: int = 10,
         multi_word_ratio: float = 0.0,
         passage_level: Optional[str] = None,
+        enable_llm_rerank: Optional[bool] = None,
     ) -> List[Dict[str, Any]]:
         """
         Track 2: Pre-Computed Generative Skeletons (Proficiency Testing / 语境迁移单选题)
@@ -197,6 +198,14 @@ class QuizSkeletonBuilderMixin:
 
         # Balance single-word headwords vs multi-word expressions (e.g. 100% single words by default)
         skeletons = cls._balance_single_and_multi_word(skeletons, target_count=target_count, multi_word_ratio=multi_word_ratio)
+
+        # Single-construct SEMANTIC_ANTONYM batched LLM distractor rerank (strict subset & anti-recycling locks)
+        cls._rerank_semantic_distractors_via_llm(
+            skeletons,
+            passage_level=eff_passage,
+            batch_target_words=batch_target_words,
+            enable_llm_rerank=enable_llm_rerank,
+        )
 
         # Balance Correct Answer Index Distribution evenly across 0, 1, 2, 3 (e.g. 3/3/2/2 for 10 items)
         if skeletons:

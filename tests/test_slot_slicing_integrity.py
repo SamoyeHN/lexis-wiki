@@ -686,6 +686,43 @@ def test_predicative_adj_masks_person_propn_subject():
     assert fr_rocks == "... the rocks are ____", fr_rocks
 
 
+def test_forbidden_dobj_returns_none_and_projects_same_sense_units_slash_alt():
+    """Forbidden lexical dobj must not graft synthetic patient onto original subject; use same-sense units alt."""
+    fr_raw = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "a 16-week premature baby who defied the odds and survived",
+        "defied",
+        "defy",
+        "verb",
+        verb_form_tag="VBD",
+        forbidden_words={"odds"},
+        patient_ontology_slot="[statement/opinion, e.g. the ban]",
+    )
+    assert fr_raw is None, fr_raw
+
+    items = [
+        {
+            "word": "odds",
+            "pos": "noun",
+            "definition": "if two statements, descriptions, actions etc are at odds with each other, they are different although they should be the same",
+            "quote": "The two messages are at odds with each other.",
+        },
+        {
+            "word": "defied",
+            "pos": "verb",
+            "definition": "to not happen according to the principles you would expect",
+            "quote": "I think that the messages we get from our environment seem to defy common sense.",
+        },
+    ]
+    skels = LinguisticEngine.build_precomputed_target_skeletons(
+        items, target_count=2, multi_word_ratio=0.0, passage_level="B1", enable_llm_rerank=False
+    )
+    by_w = {s["target_word"].lower(): s for s in skels}
+    assert "defied" in by_w
+    fr_def = by_w["defied"]["cloze_slot_frame"] or ""
+    assert fr_def == "... ____ logic", fr_def
+    assert "baby" not in fr_def.lower() and "ban" not in fr_def.lower() and "odds" not in fr_def.lower()
+
+
 
 
 

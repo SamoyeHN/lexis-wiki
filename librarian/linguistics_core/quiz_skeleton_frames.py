@@ -1354,6 +1354,45 @@ class QuizSkeletonFramesMixin:
                         if not _pat_rt_ok or (not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj):
                             cloze_slot_frame = sliced_frame
 
+        _is_generic_obj_frame = bool(
+            cloze_slot_frame
+            and re.match(
+                r"^\.\.\.\s*_{2,}\s+\[?(?:something|someone|sb|sth|sb/sth)\]?\s*$",
+                cloze_slot_frame.strip(),
+                re.I,
+            )
+        )
+        if (not cloze_slot_frame or _is_generic_obj_frame) and isinstance(locked_sense, dict):
+            _su_prefixes = [
+                p for p in dict.fromkeys([
+                    w_lower,
+                    str(ctx.entry_base or "").strip().lower(),
+                    str(cls.lemma_of(w_lower) or "").strip().lower(),
+                ]) if p
+            ]
+            _sense_units = list(locked_sense.get("units") or []) + list(locked_sense.get("patterns") or [])
+            for _su in _sense_units:
+                _su_clean = re.sub(r"\([^)]*\)", "", str(_su or "")).strip()
+                if "/" not in _su_clean:
+                    continue
+                _su_prefix = next((p for p in _su_prefixes if _su_clean.lower().startswith(f"{p} ")), None)
+                if not _su_prefix:
+                    continue
+                _su_tail = re.sub(r"\s+\betc\.?$", "", _su_clean[len(_su_prefix) :].strip(), flags=re.I).strip()
+                for _alt in _su_tail.split("/"):
+                    _alt_clean = _alt.strip().lower()
+                    if not _alt_clean:
+                        continue
+                    _alt_toks = re.findall(r"[a-z]+", _alt_clean)
+                    if not _alt_toks or any(cls._in_forbidden_word_set(tk, batch_target_words) for tk in _alt_toks):
+                        continue
+                    _cand_su = f"... ____ {_alt_clean}"
+                    if cls.validate_cloze_slot_frame_roundtrip(_cand_su, final_target, canonical_pos)[0]:
+                        cloze_slot_frame = _cand_su
+                        break
+                if cloze_slot_frame:
+                    break
+
         # Semi-open paired-slot frame projection for LDOCE `V something/someone <prep> something/someone`
         # patterns (e.g. `sacrifice something for something` -> `... to ____ [something] for [something]`,
         # `replace something with something` -> `... ____ [something] with [something]`), freeing the LLM

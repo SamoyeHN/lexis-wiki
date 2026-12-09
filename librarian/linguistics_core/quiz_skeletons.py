@@ -22,6 +22,7 @@ from .quiz_reading import (
     QuizReadingMixin,
 )
 from .quiz_cloze import QuizClozeMixin
+from .quiz_distractor_rerank import QuizDistractorRerankMixin
 
 
 class QuizSkeletonsMixin(
@@ -32,6 +33,7 @@ class QuizSkeletonsMixin(
     QuizListeningMixin,
     QuizReadingMixin,
     QuizClozeMixin,
+    QuizDistractorRerankMixin,
 ):
     """
     Unified Quiz Skeletons Mixin facade.

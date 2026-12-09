@@ -1710,7 +1710,9 @@ class QuizFramesSlotSlicingMixin:
                 )
                 if _dobj_of is not None:
                     trail_prt_or_prep = f" of{ctx.pobj_phrase(_dobj_of, max_words=3)}"
-            if dobj_c.pos_ == "PRON" or dobj_c.ent_type_ == "PERSON" or ctx.is_forbidden(dobj_c.lemma_.lower()):
+            if ctx.is_forbidden(dobj_c.lemma_.lower()):
+                return None
+            if dobj_c.pos_ == "PRON" or dobj_c.ent_type_ == "PERSON":
                 subj_prefix = ""
                 if not left_aux:
                     subj_tok = next(
