@@ -404,7 +404,7 @@ class DistractorVocabAssemblyMixin:
                 elif cand in tier0_oxford_topics:
                     distractor_metadata[cand] = "oxford_topic"
                 elif cand in tier0_orthographic_confusables:
-                    if wn_pos == "r" and sum(1 for s in safe_distractors if distractor_metadata.get(s) == "orthographic_confusable") >= 1:
+                    if sum(1 for s in safe_distractors if distractor_metadata.get(s) == "orthographic_confusable") >= 1:
                         safe_distractors.pop()
                         continue
                     distractor_metadata[cand] = "orthographic_confusable"

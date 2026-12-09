@@ -140,3 +140,32 @@ def test_freedom_definitional_genus_blocks_ability_and_frame_retains_pobj():
     assert "kingdom" not in dists
     assert "freedom" not in dists
     assert len(dists) == 3
+
+
+def test_orthographic_confusables_reject_noisy_suffix_and_length_mismatches():
+    """Tight similarity & length-diff bounds must block noisy hits like refreshment/solar/graded/money."""
+    assert "refreshment" not in LinguisticEngine.get_orthographic_confusables("equipment", pos="noun", limit=8)
+    assert "solar" not in LinguisticEngine.get_orthographic_confusables("solitary", pos="adj", limit=8)
+    grave_confs = LinguisticEngine.get_orthographic_confusables("grave", pos="adj", limit=8)
+    assert "graceful" not in grave_confs
+    assert "money" not in LinguisticEngine.get_orthographic_confusables("tone", pos="noun", limit=8)
+
+    grave_dists, grave_meta = LinguisticEngine.generate_vocab_distractors(
+        "grave",
+        pos="adj",
+        definition="grave problems, situations, or worries are very great or bad",
+        passage_level="B1",
+        return_metadata=True,
+    )
+    assert "graded" not in grave_dists and "graceful" not in grave_dists
+    assert sum(1 for v in grave_meta.values() if v == "orthographic_confusable") <= 1
+
+    eq_dists, eq_meta = LinguisticEngine.generate_vocab_distractors(
+        "equipment",
+        pos="noun",
+        definition="the tools, machines, clothes etc that you need to do a particular job or activity",
+        passage_level="B1",
+        return_metadata=True,
+    )
+    assert "refreshment" not in eq_dists
+    assert sum(1 for v in eq_meta.values() if v == "orthographic_confusable") <= 1

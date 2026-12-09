@@ -836,6 +836,8 @@ class DistractorVocabHarvestMixin:
                     continue
                 if wn_pos == "n" and _is_primarily_adj_or_verb(peer):
                     continue
+                if wn_pos == "n" and not cls.is_noun_ontology_compatible(clean_target, peer, target_synsets=target_synsets):
+                    continue
                 if not _is_adv_class_compatible(peer):
                     continue
                 if cls.double_key_collision(
@@ -2024,7 +2026,7 @@ class DistractorVocabHarvestMixin:
             # Bound-phrase slot items (e.g. `in ____` for `in advance`) must not bleed free-word
             # LDOCE thesaurus peers from unrelated senses (e.g. `discovery`/`research`).
             tier0_ldoce_thesaurus = []
-        tier0_combined = tier0_phrase_slot_peers + tier0_ldoce_thesaurus + tier0_oxford_topics + tier0_orthographic_confusables
+        tier0_combined = tier0_phrase_slot_peers + tier0_ldoce_thesaurus + tier0_oxford_topics
         if wn_pos == "v":
             antonym_candidates = [
                 ant for ant in sense_antonyms
@@ -2052,7 +2054,7 @@ class DistractorVocabHarvestMixin:
                     + tier0_orthographic_confusables[:1]
                 )
             else:
-                candidates = tier0_combined + tier2_hyponyms + tier3_coordinates + antonym_candidates
+                candidates = tier0_combined + tier2_hyponyms + tier3_coordinates + antonym_candidates + tier0_orthographic_confusables[:1]
         elif wn_pos == "a":
             # For adjectives: retain satellite_synonyms first to satisfy existing fine-grained satellite tests,
             # then inject PedLex thesaurus peers, compliant antonyms, followed by attribute coordinates.
@@ -2086,9 +2088,9 @@ class DistractorVocabHarvestMixin:
                     + tier0_orthographic_confusables[:1]
                 )
             elif len(tier0_compound_adj_peers) >= target_count:
-                candidates = tier0_compound_adj_peers + tier2_satellites + tier0_combined + antonym_candidates + tier3_attributes + tier1_synonyms
+                candidates = tier0_compound_adj_peers + tier2_satellites + tier0_combined + antonym_candidates + tier3_attributes + tier1_synonyms + tier0_orthographic_confusables[:1]
             else:
-                candidates = tier0_compound_adj_peers + tier2_satellites + tier0_combined + antonym_candidates + tier3_attributes + tier1_synonyms
+                candidates = tier0_compound_adj_peers + tier2_satellites + tier0_combined + antonym_candidates + tier3_attributes + tier1_synonyms + tier0_orthographic_confusables[:1]
             # Preposition valency cloze (): prioritize academic adjectives governing DIFFERENT prepositions
             if anchor_type == "prep" and context_anchor and not (
                 clean_target.endswith("ed") and context_anchor.strip().lower() in ("by", "with")
@@ -2101,7 +2103,7 @@ class DistractorVocabHarvestMixin:
                             if a != clean_target and a not in exclude_words and cls.is_cefr_compliant_distractor(a, clean_target):
                                 valency_candidates.append(a)
                 # Prioritize curated LDOCE/Oxford peers and distinct-preposition valency peers before WordNet satellites
-                candidates = tier0_combined + antonym_candidates + valency_candidates + tier2_satellites + tier3_attributes + tier1_synonyms
+                candidates = tier0_combined + antonym_candidates + valency_candidates + tier2_satellites + tier3_attributes + tier1_synonyms + tier0_orthographic_confusables[:1]
             if clean_target.endswith("ed") and not _is_ed_psych:
                 tier0_orthographic_confusables = [
                     c for c in tier0_orthographic_confusables
@@ -2136,7 +2138,7 @@ class DistractorVocabHarvestMixin:
                 + tier0_orthographic_confusables[:1]
             )
         else:
-            candidates = tier0_combined + tier1_synonyms + tier2_hyponyms + tier3_coordinates
+            candidates = tier0_combined + tier1_synonyms + tier2_hyponyms + tier3_coordinates + tier0_orthographic_confusables[:1]
 
         return {
             "tier0_phrase_slot_peers": tier0_phrase_slot_peers,

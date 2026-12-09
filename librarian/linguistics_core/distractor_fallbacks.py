@@ -471,12 +471,20 @@ class DistractorFallbacksMixin:
 
         scored: List[Tuple[float, str]] = []
         for cand in raw_pool:
-            if cand == t or cand in excl:
+            if cand == t or cand in excl or abs(len(cand) - len(t)) > 2:
                 continue
             same_suf = bool(t_suf and cand.endswith(t_suf))
             same_pre = cand.startswith(t_pre)
             sim = SequenceMatcher(None, t, cand).ratio()
-            if not (same_suf or same_pre or sim >= 0.62):
+            if len(t) <= 4:
+                min_sim = 0.75
+            elif same_suf:
+                min_sim = 0.52 if len(t_suf) >= 4 else 0.42
+            elif same_pre:
+                min_sim = 0.57
+            else:
+                min_sim = 0.65
+            if sim < min_sim:
                 continue
             sc = sim + (0.25 if same_suf else 0.0) + (0.20 if same_pre else 0.0)
             scored.append((sc, cand))
