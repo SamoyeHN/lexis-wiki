@@ -562,15 +562,15 @@ class QuizReadingBlueprintsMixin:
                 skill_type_2 = DiscourseRelationType.CAUSAL_CHAIN
                 if c_topic:
                     causal_stem = (
-                        f'In the "{c_title}" section, what was the main reason or result mentioned regarding {c_topic}?'
+                        f'In the "{c_title}" section, why does the main event or outcome regarding {c_topic} happen?'
                         if has_custom_c
-                        else f"According to Paragraph {causal_anchor[0]}, what was the main reason or result mentioned regarding {c_topic}?"
+                        else f"According to Paragraph {causal_anchor[0]}, why does the main event or outcome regarding {c_topic} happen?"
                     )
                 else:
                     causal_stem = (
-                        f'In the "{c_title}" section, what was the main reason or result mentioned?'
+                        f'In the "{c_title}" section, why does the specific action or outcome in the anchor sentence happen? (Name the specific subject/action from the anchor sentence in your stem.)'
                         if has_custom_c
-                        else f"According to Paragraph {causal_anchor[0]}, what was the main reason or result mentioned?"
+                        else f"According to Paragraph {causal_anchor[0]}, why does the specific action or outcome in the anchor sentence happen? (Name the specific subject/action from the anchor sentence in your stem.)"
                     )
                 causal_para_target = (
                     f"Simply explain the reason or result stated in anchor [{causal_anchor[1]}]: '{causal_anchor[2]}' "
@@ -598,15 +598,15 @@ class QuizReadingBlueprintsMixin:
             elif is_intermediate:
                 if c_topic:
                     causal_stem = (
-                        f'Based on the "{c_title}" section, what is the primary consequence or cause discussed regarding {c_topic}?'
+                        f'Based on the "{c_title}" section, what specific reason or outcome is explained regarding {c_topic}? (Ask for either the cause OR the result, not both.)'
                         if has_custom_c
-                        else f"Based on Paragraph {causal_anchor[0]}, what is the primary consequence or cause discussed regarding {c_topic}?"
+                        else f"Based on Paragraph {causal_anchor[0]}, what specific reason or outcome is explained regarding {c_topic}? (Ask for either the cause OR the result, not both.)"
                     )
                 else:
                     causal_stem = (
-                        f'Based on the "{c_title}" section, what is the primary consequence or cause discussed?'
+                        f'Based on the "{c_title}" section, what specific reason or outcome is explained in the anchor sentence? (Name the specific subject/behavior from the anchor sentence in your stem and ask for either the cause OR the result, not both.)'
                         if has_custom_c
-                        else f"Based on Paragraph {causal_anchor[0]}, what is the primary consequence or cause discussed?"
+                        else f"Based on Paragraph {causal_anchor[0]}, what specific reason or outcome is explained in the anchor sentence? (Name the specific subject/behavior from the anchor sentence in your stem and ask for either the cause OR the result, not both.)"
                     )
                 causal_para_target = (
                     f"Accurately paraphrase the cause-and-effect relationship in [{causal_anchor[1]}]: '{causal_anchor[2]}' "

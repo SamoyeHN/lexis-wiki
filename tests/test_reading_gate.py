@@ -217,6 +217,26 @@ class TestReadingGateCEFRAdaptation(unittest.TestCase):
             self.assertNotEqual(opt.strip().lower(), "n/a.")
             self.assertNotEqual(opt.strip().lower(), "n/a")
 
+    def test_causal_stems_anchor_subject_across_all_cefr_tiers(self):
+        from librarian.linguistics import LinguisticEngine as LE
+
+        passage = (
+            "Many students struggle to manage their money during university.\n\n"
+            "Because credit card companies send tempting offers every week, young borrowers often spend beyond their budgets and fall into debt.\n\n"
+            "However, setting a clear monthly budget helps students avoid financial stress. "
+            "Schools and parents also encourage learners to track every expense carefully."
+        )
+        for lvl in ("A2", "B1", "B2"):
+            bps = LE.build_discourse_blueprints(passage, count=5, cefr_level=lvl)
+            stems = [bp.question_stem_prompt or "" for bp in bps]
+            for st in stems:
+                self.assertNotIn("primary consequence or cause", st.lower())
+                self.assertNotIn("main reason or result", st.lower())
+            causal_bps = [bp for bp in bps if "CAUSAL" in str(bp.skill_type)]
+            self.assertTrue(causal_bps, f"Expected causal blueprint at {lvl}")
+            for cbp in causal_bps:
+                self.assertIn("anchor sentence", (cbp.question_stem_prompt or "").lower())
+
 
 if __name__ == "__main__":
     unittest.main()
