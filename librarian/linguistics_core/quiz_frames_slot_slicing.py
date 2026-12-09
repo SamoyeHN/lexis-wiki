@@ -47,7 +47,7 @@ class _SlotSlicingContext:
 
     def normalize_det(self, det_str: str, det_tok_obj=None) -> str:
         if det_tok_obj is not None and det_tok_obj.dep_ == "poss" and det_tok_obj.pos_ in ("NOUN", "PROPN", "ADJ"):
-            return "their"
+            return self.det_surface(det_tok_obj, head_tok=self.t_tok)
         d_l = (det_str or "").strip().lower()
         if not d_l:
             return ""
@@ -159,7 +159,7 @@ class _SlotSlicingContext:
             t = self.doc[i]
             if t.text in (".", "!", "?", ";") or self.is_forbidden(t.lemma_.lower()):
                 return None
-            if det_tok is not None and t.i == det_tok.i:
+            if det_tok is not None and t.i == det_tok.i and not (det_tok.dep_ == "poss" and det_tok.pos_ in ("NOUN", "PROPN")):
                 tok_str = self.normalize_det(t.text, det_tok_obj=t)
                 if not tok_str:
                     i += 1
@@ -168,7 +168,7 @@ class _SlotSlicingContext:
                 tok_str = self.tok_surface(t)
             else:
                 tok_str = t.text.lower()
-            if parts and tok_str in (",", "'s", "’s", "n't"):
+            if parts and (tok_str in (",", "'s", "’s", "n't") or parts[-1] in ("£", "$", "€", "¥")):
                 parts[-1] = f"{parts[-1]}{tok_str}"
             else:
                 parts.append(tok_str)

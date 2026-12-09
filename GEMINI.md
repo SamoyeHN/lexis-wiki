@@ -11,6 +11,13 @@
 3. **Pedagogical Prompting (`librarian/prompts/*.md`)**: Executes pre-computed `🎯 Micro-Task for LLM` blueprints (or discourse synthesis), focusing strictly on SLA naturalness without inventing distractors.
 4. **Schema Enforcement (`schemas.py`)**: Strict `snake_case` JSON via Prompt-Guided JSON Mode (`format: "json"`).
 
+### Neuro vs. Symbolic Limits & Division of Labor (Empirical Lessons)
+
+- **Wild Passages vs. Canonical Dictionary Examples**: On authentic passages (metaphor, ellipsis, free collocations like `good sport`), `spaCy` is error-prone for semantics — restrict it to candidate recall and hard syntactic frame vetoes, delegating final sense/idiom resolution to dictionary sense pools + 1-token LLM arbitration. On canonical dictionary examples (short, single-core syntax), `spaCy` dependency trees are reliable for valency, auxiliary chains, and contiguous span projection.
+- **Symbolic Limitation — No Heuristic "Minimal-Chunk" Rewriting**: Natural language cannot be safely reduced to minimal templates by swapping determiners (`a`/`the`/`several`/possessives) or stripping heads (`played`, `was/were`) and tails (`power`, `in sight`). Anchor frames to dictionary `pattern`s + contiguous dependency spans (`render_contiguous_span`), preserving authentic syntax verbatim.
+- **Neuro Limitation — No Ungrounded Lexicographic Truth**: LLMs excel at 1-token pragmatic arbitration and natural SLA sentence generation, but drift on sense boundaries, CEFR ceilings, and double-key distractors. Keep lexical truth, valency, distractors, and physical invariants strictly symbolic.
+- **Judge Isolation**: Level 2 audit requires an independent, reachable `judge_model` (never fall back to the active generation model; auto-skip L2 when unavailable or identical).
+
 ---
 
 ## 2. Core Engineering & Linguistic Principles (6 Non-Negotiable Invariants)

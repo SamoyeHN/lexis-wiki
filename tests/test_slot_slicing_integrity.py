@@ -638,6 +638,27 @@ def test_station3_pioneering_v_gov_keeps_trailing_prep_compact():
     assert fr == "... played a(n) ____ role in", fr
 
 
+def test_currency_symbol_glues_to_amount_and_possessive_noun_preserved():
+    """Currency symbols must glue without space (£200) and noun possessives must stay verbatim."""
+    fr_charity = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "They raised £200 for charity.",
+        "charity",
+        "charity",
+        "noun",
+    )
+    assert fr_charity == "... raised £200 for ____", fr_charity
+
+    fr_speech = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The president's speech was broadcast live on television.",
+        "speech",
+        "speech",
+        "noun",
+    )
+    assert fr_speech is not None
+    assert "the president's ____" in fr_speech.lower(), fr_speech
+    assert "their ____" not in fr_speech.lower(), fr_speech
+
+
 
 
 
