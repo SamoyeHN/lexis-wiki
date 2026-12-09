@@ -1,0 +1,134 @@
+"""Regression tests for Stage 1 symbolic frame-consistency veto and Stage 2 1-token idiom arbitration."""
+
+from unittest.mock import patch
+
+from librarian.linguistics import LinguisticEngine as LE
+from librarian.linguistics_core.extraction_phrase_frame_veto import (
+    has_determiner_sibling,
+    vet_sense_unit_frame,
+)
+
+
+def _find_wt_span(sent: str, key: str):
+    nlp = LE.get_spacy()
+    doc = nlp(sent)
+    wt = [t for t in doc if not t.is_punct and not t.is_space]
+    low = [t.lower_ for t in wt]
+    kt = key.split()
+    for i in range(len(low) - len(kt) + 1):
+        if all(
+            low[i + j] == kt[j]
+            or wt[i + j].lemma_.lower() == kt[j]
+            or (kt[j] == "be" and wt[i + j].lemma_.lower() == "be")
+            for j in range(len(kt))
+        ):
+            return wt, i
+    return wt, None
+
+
+def test_stage1_vetoes_known_misanchors_deterministically():
+    assert LE._ensure_in_memory_phrase_index()
+    by_key = LE._phrase_by_key_cache
+
+    misanchors = [
+        (
+            "good sport",
+            "Modern alpinists try to climb mountains by a route which will give them good sport.",
+            "sport",
+            3,
+        ),
+        (
+            "as good as",
+            "Thirteen is not as good as one, but it's better than nothing.",
+            "good",
+            23,
+        ),
+        (
+            "be used to",
+            "Ships like the Cutty Sark were used to carry tea from China and wool from Australia.",
+            "used",
+            0,
+        ),
+        (
+            "for a change",
+            "She's been campaigning for a change in the law to ban smoking and vaping.",
+            "change",
+            22,
+        ),
+        (
+            "be made up",
+            "The 10-foot tall dyno is made up of 53 bones and is very special.",
+            "made",
+            7,
+        ),
+    ]
+    for key, sent, host, s_idx in misanchors:
+        wt, start = _find_wt_span(sent, key)
+        assert start is not None, f"Span {key!r} not found in {sent!r}"
+        hard, _ = vet_sense_unit_frame(LE, key, wt, start, host, s_idx, by_key)
+        assert hard, f"Expected Stage 1 hard veto for {key!r} in {sent!r}"
+
+
+def test_stage1_preserves_valid_idioms_and_phrase_frames():
+    assert LE._ensure_in_memory_phrase_index()
+    by_key = LE._phrase_by_key_cache
+
+    positives = [
+        ("a good sport", "He is a good sport and never complains when he loses.", "sport", 4),
+        ("for a change", "Let's eat out tonight for a change.", "change", 22),
+        ("at a glance", "One can tell the difference almost at a glance.", "glance", 1),
+        ("be used to", "She is used to working late at night.", "used", 0),
+        ("as good as", "The project is as good as finished.", "good", 23),
+    ]
+    for key, sent, host, s_idx in positives:
+        wt, start = _find_wt_span(sent, key)
+        assert start is not None, f"Span {key!r} not found in {sent!r}"
+        hard, _ = vet_sense_unit_frame(LE, key, wt, start, host, s_idx, by_key)
+        assert not hard, f"Unexpected Stage 1 hard veto for {key!r} in {sent!r}: {hard}"
+
+
+def test_end_to_end_mine_expression_skeletons_blocks_good_sport_and_upgrades_be_made_up_of():
+    sent_sport = "Modern alpinists try to climb mountains by a route which will give them good sport."
+    ex_sport = LE.mine_expression_skeletons(sent_sport, target_count=5)
+    phrases_sport = {it["phrase"].lower() for it in ex_sport}
+    assert "good sport" not in phrases_sport, phrases_sport
+
+    sent_made = "The skeleton is made up of 53 bones."
+    ex_made = LE.mine_expression_skeletons(sent_made, target_count=5)
+    phrases_made = {it["phrase"].lower() for it in ex_made}
+    assert "be made up of" in phrases_made, phrases_made
+    assert "be made up" not in phrases_made, phrases_made
+
+
+def test_stage2_1token_arbitration_resolves_isomorphic_literal_vs_idiom():
+    assert LE._ensure_in_memory_phrase_index()
+    by_key = LE._phrase_by_key_cache
+    assert has_determiner_sibling("a good sport", by_key) is True
+    assert has_determiner_sibling("good sport", by_key) is True
+
+    text_literal = "Football is a good sport for kids."
+    skels = LE.mine_expression_skeletons(text_literal, target_count=5)
+    sport_cands = [c for c in skels if c["phrase"].lower() == "a good sport"]
+    assert sport_cands and sport_cands[0].get("needs_idiom_arbitration") is True, sport_cands
+
+    # Mock 1-token LLM picking the appended 'literal' option -> dropped
+    def _pick_literal(_formula, _quote, cand_pool, **_kwargs):
+        return len(cand_pool) - 1
+
+    with patch.object(LE, "disambiguate_via_llm", side_effect=_pick_literal) as mock_arb:
+        items_dropped = LE.extract_deterministic_expressions(
+            text_literal, target_count=5, enable_llm_disambiguation=True
+        )
+        assert mock_arb.called
+        _, _, pool_arg = mock_arb.call_args[0][:3]
+        assert len(pool_arg) >= 2 and pool_arg[-1]["pos"] == "literal"
+        assert not any(str(it.get("word") or "").lower() == "a good sport" for it in items_dropped)
+
+    # Mock 1-token LLM returning 0 (idiomatic fixed sense) -> kept
+    text_idiom = "He is a good sport and never complains."
+    with patch.object(LE, "disambiguate_via_llm", return_value=0) as mock_arb_keep:
+        items_kept = LE.extract_deterministic_expressions(
+            text_idiom, target_count=5, enable_llm_disambiguation=True
+        )
+        assert mock_arb_keep.called
+        assert any(str(it.get("word") or "").lower() == "a good sport" for it in items_kept)

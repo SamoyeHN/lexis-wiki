@@ -1907,6 +1907,16 @@ class QuizPatternsMixin:
                 if prep_w != last_t and not cls._example_attests_prep_valency(ex_str, last_t, prep_w, prep_dir="post"):
                     return False
             # 4. Content words in `pat_str` (respecting slash alternatives like `importance/significance`) must appear in `ex_str`
+            _REFLEXIVE_PRONOUNS = frozenset({
+                "myself", "yourself", "himself", "herself", "itself",
+                "ourselves", "yourselves", "themselves", "oneself",
+            })
+
+            def _pw_matches(pw: str) -> bool:
+                if pw in _REFLEXIVE_PRONOUNS:
+                    return any(re.search(rf"\b{rf}\b", ex_l) for rf in _REFLEXIVE_PRONOUNS)
+                return bool(re.search(rf"\b{re.escape(pw)}\w*\b", ex_l) or cls.text_contains_form(ex_str, pw))
+
             branches = (cls.clean_and_expand_pattern_slashes(p_c) if "/" in p_c else [p_c]) or [p_c]
             for br in branches:
                 p_words = [
@@ -1915,10 +1925,7 @@ class QuizPatternsMixin:
                     and w not in t_forms
                     and w not in set(ft_low.split())
                 ]
-                if not p_words or all(
-                    re.search(rf"\b{re.escape(pw)}\w*\b", ex_l) or cls.text_contains_form(ex_str, pw)
-                    for pw in p_words
-                ):
+                if not p_words or all(_pw_matches(pw) for pw in p_words):
                     return True
             return False
 

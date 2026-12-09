@@ -151,10 +151,25 @@ class ExtractionExpressionsExtractorMixin:
                             })
                     pool = pool[:6]
                     if pool:
+                        if (
+                            enable_llm_disambiguation
+                            and s.get("needs_idiom_arbitration")
+                            and not any(c.get("pos") == "literal" for c in pool)
+                        ):
+                            pool = pool[:5] + [{
+                                "definition": "Literal compositional meaning of the individual words (NOT this fixed set phrase or idiom)",
+                                "pos": "literal",
+                                "examples": [],
+                            }]
                         chosen = None
                         if len(pool) > 1 and enable_llm_disambiguation:
                             chosen_idx = cls.disambiguate_via_llm(formula, quote, pool, discourse_context=discourse_ctx)
                             if 0 <= chosen_idx < len(pool):
+                                if pool[chosen_idx].get("pos") == "literal":
+                                    logger.info(
+                                        f"  [DROP_WSD_LITERAL] Expression '{formula}' rejected as literal compositional phrasing in [{sid}]."
+                                    )
+                                    continue
                                 chosen = pool[chosen_idx]
                             else:
                                 logger.info(

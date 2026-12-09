@@ -5,6 +5,11 @@ Deterministic multi-word expression and collocation skeleton mining (ACL + spaCy
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from .extraction_phrase_frame_veto import (
+    has_determiner_sibling,
+    vet_sense_unit_frame,
+)
+
 
 class ExtractionExpressionsSkeletonsMixin:
     # -------------------------------------------------------------------------
@@ -205,27 +210,35 @@ class ExtractionExpressionsSkeletonsMixin:
                             # Avoid matching bare 'turn a blind eye to' when 'turn a blind eye' is the core idiom
                             if n_len == 5 and base_toks[-1] == "to" and by_key.get(" ".join(base_toks[:-1])):
                                 continue
-                            # Guard B: 'for a change' is only the discourse idiom when 'change' is NOT followed by a post-nominal PP ('in'/'of'/'to')
-                            if l_key == "for a change" and start_i + n_len < len(w_toks) and w_toks[start_i + n_len].text.lower() in ("in", "of", "to"):
-                                continue
                             # Guard A: 'be made up' followed by 'of' is the compositional phrasal verb 'be made up of', not '[spoken informal] be made up'
                             extra_cov_indices = []
+                            upgraded_to_pv = False
                             if l_key == "be made up" and start_i + n_len < len(w_toks) and w_toks[start_i + n_len].text.lower() == "of":
                                 p_name = "be made up of"
                                 p_formula = "be made up of [sth]"
                                 extra_cov_indices = [start_i + n_len]
-                            # Guard C: 'be used to' + bare infinitive ('was used to carry tea') is passive purpose, not 'be used to [doing sth]'
-                            if l_key == "be used to" and start_i + n_len < len(w_toks):
-                                next_t = w_toks[start_i + n_len]
-                                if next_t.pos_ == "VERB" and next_t.tag_ == "VB":
+                                upgraded_to_pv = True
+                            needs_idiom_arb = False
+                            if not upgraded_to_pv:
+                                vetted = [
+                                    (
+                                        r,
+                                        *vet_sense_unit_frame(
+                                            cls, l_key, w_toks, start_i, r[0], r[1], by_key
+                                        ),
+                                    )
+                                    if isinstance(r[1], int)
+                                    else (r, [], [])
+                                    for r in su_rows
+                                ]
+                                surviving_su = [(r, s) for r, h, s in vetted if not h]
+                                if not surviving_su:
                                     continue
-                            # Guard D: 'as good as' in literal negation/comparison ('is not as good as one') is not the idiom 'as good as (=almost)'
-                            if l_key == "as good as":
-                                prev_ctx = {w_toks[k].text.lower() for k in range(max(0, start_i - 2), start_i)}
-                                if prev_ctx & {"not", "n't", "never", "hardly", "no"}:
-                                    continue
-                                if start_i + n_len < len(w_toks) and w_toks[start_i + n_len].pos_ in ("NUM", "PRON"):
-                                    continue
+                                needs_idiom_arb = bool(
+                                    any(s for _, s in surviving_su)
+                                    or has_determiner_sibling(l_key, by_key)
+                                    or len(surviving_su) > 1
+                                )
                             if p_name in existing_phrases_in_sent:
                                 covered_indices.update(span_indices)
                                 covered_indices.update(extra_cov_indices)
@@ -271,6 +284,7 @@ class ExtractionExpressionsSkeletonsMixin:
                                 "pobj": None,
                                 "pobj_proper": False,
                                 "score": su_score,
+                                "needs_idiom_arbitration": needs_idiom_arb,
                             })
                             existing_phrases_in_sent.add(p_name)
                             covered_indices.update(span_indices)
@@ -1070,6 +1084,7 @@ class ExtractionExpressionsSkeletonsMixin:
                         "phrase": item["phrase"],
                         "type": item["type"],
                         "pattern_formula": item["pattern_formula"],
+                        **({"needs_idiom_arbitration": True} if item.get("needs_idiom_arbitration") else {}),
                     })
                     seen_phrases.add(p_clean)
                     seen_quotes.add(item["quote"])
@@ -1087,6 +1102,7 @@ class ExtractionExpressionsSkeletonsMixin:
                             "phrase": item["phrase"],
                             "type": item["type"],
                             "pattern_formula": item["pattern_formula"],
+                            **({"needs_idiom_arbitration": True} if item.get("needs_idiom_arbitration") else {}),
                         })
                         seen_phrases.add(p_clean)
                     if len(selected) >= target_count:
@@ -1121,6 +1137,7 @@ class ExtractionExpressionsSkeletonsMixin:
                         "phrase": item["phrase"],
                         "type": item["type"],
                         "pattern_formula": item["pattern_formula"],
+                        **({"needs_idiom_arbitration": True} if item.get("needs_idiom_arbitration") else {}),
                     })
                     seen_phrases.add(p_clean)
                     seen_quotes.add(item["quote"])
@@ -1141,6 +1158,7 @@ class ExtractionExpressionsSkeletonsMixin:
                             "phrase": item["phrase"],
                             "type": item["type"],
                             "pattern_formula": item["pattern_formula"],
+                            **({"needs_idiom_arbitration": True} if item.get("needs_idiom_arbitration") else {}),
                         })
                         seen_phrases.add(p_clean)
                     if len(selected) >= target_count:

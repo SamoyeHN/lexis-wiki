@@ -602,7 +602,10 @@ class QuizSkeletonFramesMixin:
             if opt_ex:
                 ldoce_pattern_example = opt_ex
             if not cxn_override_pat and anchor_type not in _cxn_anchor_types:
-                best_pattern = opt_pat
+                if opt_pat:
+                    best_pattern = opt_pat
+                elif opt_ex:
+                    best_pattern = None
             elif opt_pat and not best_pattern:
                 best_pattern = opt_pat
 
@@ -1132,7 +1135,7 @@ class QuizSkeletonFramesMixin:
             cloze_slot_frame = half_slice_frame
         elif cxn_override_frame:
             cloze_slot_frame = cxn_override_frame
-        elif best_pattern:
+        elif best_pattern and canonical_pos != "function_word":
             pattern_projected_frame = cls._project_dictionary_pattern_to_frame(
                 raw_pattern=best_pattern,
                 final_target=final_target,
@@ -1167,7 +1170,22 @@ class QuizSkeletonFramesMixin:
                         re.IGNORECASE,
                     )
                 )
-                if not _vbn_has_copula_in_ex and not _vbg_has_governor_in_ex:
+                _is_structural_pat = bool(
+                    canonical_pos == "verb"
+                    and (
+                        re.search(
+                            r"\[(?:someone|something|someone's|something/someone|sb|sth|doing sth)\]|to do \[sth\]|\b(?:oneself|myself|yourself|himself|herself|itself|ourselves|themselves)\b",
+                            pattern_projected_frame,
+                            re.I,
+                        )
+                        or re.search(
+                            r"_{2,}\s+(?:to|with|from|on|for|in|into|of|against|at|upon|towards|toward|over|under|about|by|as)\b",
+                            pattern_projected_frame,
+                            re.I,
+                        )
+                    )
+                )
+                if _is_structural_pat or (not _vbn_has_copula_in_ex and not _vbg_has_governor_in_ex):
                     cloze_slot_frame = pattern_projected_frame
                     used_pattern_first = True
             elif _is_cxn_family or ("..." not in best_pattern and "…" not in best_pattern):
@@ -1252,6 +1270,7 @@ class QuizSkeletonFramesMixin:
                     forbidden_words=batch_target_words,
                     patient_ontology_slot=patient_ontology_slot,
                     locked_sense=locked_sense,
+                    best_pattern=best_pattern,
                 )
             if sliced_frame:
                 _strong_pattern_first = bool(
@@ -1277,13 +1296,38 @@ class QuizSkeletonFramesMixin:
                     )
                 )
                 if _strong_pattern_first:
-                    if (
-                        canonical_pos == "verb"
-                        and verb_form_tag in (None, "VB")
-                        and sliced_frame.strip().lower().startswith("... to ____")
-                        and cloze_slot_frame.strip().startswith("... ____ ")
-                    ):
-                        cloze_slot_frame = "... to " + cloze_slot_frame.strip()[4:].lstrip()
+                    if canonical_pos == "verb" and cloze_slot_frame.strip().startswith("... ____ "):
+                        m_pref = re.match(
+                            r"^\.\.\.\s+([a-z'/]+(?:\s+[a-z'/]+){0,2})\s+_{2,}\b",
+                            sliced_frame.strip(),
+                            re.I,
+                        )
+                        if m_pref:
+                            _pref_raw = m_pref.group(1).strip()
+                            _pref_toks = _pref_raw.lower().split()
+                            _vbn_aux_ok = {
+                                "is", "are", "was", "were", "was/were", "is/are",
+                                "be", "been", "has", "have", "had", "has/have",
+                                "get", "got", "feel", "felt", "seem", "seemed",
+                                "remain", "remained",
+                            }
+                            _vbg_gov_ok = {
+                                "is", "are", "was", "were", "was/were", "is/are",
+                                "be", "been", "by", "without", "after", "before",
+                                "in", "on", "of", "for", "from", "at", "about",
+                                "keep", "keeps", "kept", "stop", "stops", "stopped",
+                                "avoid", "avoids", "avoided", "enjoy", "enjoys", "enjoyed",
+                                "finish", "finishes", "finished", "continue", "continues", "continued",
+                            }
+                            _allow_pref = (
+                                (verb_form_tag in (None, "VB") and _pref_toks == ["to"])
+                                or (verb_form_tag == "VBN" and all(t in _vbn_aux_ok for t in _pref_toks))
+                                or (verb_form_tag == "VBG" and all(t in _vbg_gov_ok for t in _pref_toks))
+                            )
+                            if _allow_pref:
+                                _cand_pref_frame = f"... {_pref_raw.lower()} " + cloze_slot_frame.strip()[4:].lstrip()
+                                if cls.validate_cloze_slot_frame_roundtrip(_cand_pref_frame, final_target, canonical_pos)[0]:
+                                    cloze_slot_frame = _cand_pref_frame
                 else:
                     _sliced_is_bare = bool(
                         re.match(

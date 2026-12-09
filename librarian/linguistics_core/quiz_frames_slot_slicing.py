@@ -35,6 +35,7 @@ class _SlotSlicingContext:
     forbidden_words: Optional[Set[str]]
     patient_ontology_slot: Optional[str]
     locked_sense: Optional[Dict[str, Any]] = None
+    best_pattern: Optional[str] = None
     t_start_i: Optional[int] = None
     t_end_i: Optional[int] = None
     t_tok: Any = None
@@ -180,6 +181,49 @@ class _SlotSlicingContext:
         prefix = "... " if leading_ellipsis else ""
         suffix = " ..." if trailing_ellipsis else ""
         return f"{prefix}{body}{suffix}"
+
+    def pattern_anchor_bounds(self) -> Tuple[Optional[int], Optional[int]]:
+        """Return (left_i, right_i) bounds covering lexical/prep tokens of best_pattern near t_tok."""
+        if not self.best_pattern or self.t_start_i is None or self.t_end_i is None:
+            return None, None
+        p_clean = re.sub(r"\([^)]*\)", " ", str(self.best_pattern))
+        _ignore = {
+            "sb", "sth", "somebody", "something", "someone", "oneself",
+            "myself", "yourself", "himself", "herself", "itself", "ourselves", "themselves",
+            "do", "doing", "be", "a", "an", "the", "or",
+        }
+        pat_toks = [
+            w for w in re.findall(r"[a-z]+", p_clean.lower())
+            if w not in _ignore and w not in self.t_forms and w not in (self.ft_low, self.bw_low)
+        ]
+        if not pat_toks:
+            return None, None
+        pat_set = set(pat_toks)
+        win_l = max(0, self.t_start_i - 4)
+        win_r = min(len(self.doc), self.t_end_i + 5)
+        min_l = self.t_start_i
+        max_r = self.t_end_i
+        matched_any = False
+        for t in self.doc[win_l:win_r]:
+            if self.t_start_i <= t.i < self.t_end_i:
+                continue
+            if not t.is_alpha or self.is_forbidden(t.lemma_.lower()):
+                continue
+            if t.lemma_.lower() not in pat_set and t.text.lower() not in pat_set:
+                continue
+            lo, hi = (t.i, self.t_start_i) if t.i < self.t_start_i else (self.t_end_i, t.i + 1)
+            if any(
+                mid.text in (",", ";", ":", "(", ")", "—", "–", ".", "!", "?")
+                or mid.pos_ in ("SCONJ", "CCONJ")
+                for mid in self.doc[lo:hi]
+            ):
+                continue
+            matched_any = True
+            if t.i < min_l:
+                min_l = t.i
+            if t.i + 1 > max_r:
+                max_r = t.i + 1
+        return (min_l, max_r) if matched_any else (None, None)
 
     def extract_dep_aux_chain(self, v_tok=None) -> str:
         """Extract left auxiliary/modal/prep chain governing v_tok via spaCy dependency tree."""
@@ -648,6 +692,7 @@ class QuizFramesSlotSlicingMixin:
         forbidden_words: Optional[Set[str]] = None,
         patient_ontology_slot: Optional[str] = None,
         locked_sense: Optional[Dict[str, Any]] = None,
+        best_pattern: Optional[str] = None,
     ) -> Optional[str]:
         """
         Slices a compact, authentic 2-to-5-word `cloze_slot_frame` directly from the winning example's
@@ -672,6 +717,7 @@ class QuizFramesSlotSlicingMixin:
             forbidden_words=forbidden_words,
             patient_ontology_slot=patient_ontology_slot,
             locked_sense=locked_sense,
+            best_pattern=best_pattern,
         )
         if not raw_frame:
             return None
@@ -699,6 +745,7 @@ class QuizFramesSlotSlicingMixin:
         forbidden_words: Optional[Set[str]] = None,
         patient_ontology_slot: Optional[str] = None,
         locked_sense: Optional[Dict[str, Any]] = None,
+        best_pattern: Optional[str] = None,
     ) -> Optional[str]:
         """
         Slices a compact, authentic 2-to-5-word `cloze_slot_frame` directly from the winning example's
@@ -745,6 +792,7 @@ class QuizFramesSlotSlicingMixin:
             forbidden_words=forbidden_words,
             patient_ontology_slot=patient_ontology_slot,
             locked_sense=locked_sense,
+            best_pattern=best_pattern,
         )
 
         if " " in ctx.ft_low or ctx.canonical_pos == "phrase":
@@ -768,7 +816,46 @@ class QuizFramesSlotSlicingMixin:
             "noun": cls._slice_noun_slot,
             "adv": cls._slice_adv_slot,
         }.get(ctx.canonical_pos)
-        return handler(ctx) if handler is not None else None
+        result = handler(ctx) if handler is not None else None
+        if result and ctx.best_pattern:
+            pat_left, pat_right = ctx.pattern_anchor_bounds()
+            if pat_left is not None and pat_right is not None and (pat_left < ctx.t_start_i or pat_right > ctx.t_end_i):
+                res_low = result.lower()
+                missing_anchor = any(
+                    not (
+                        re.search(rf"\b{re.escape(doc[k].text.lower())}\b", res_low)
+                        or re.search(rf"\b{re.escape(doc[k].lemma_.lower())}\b", res_low)
+                    )
+                    for k in range(pat_left, pat_right)
+                    if not (ctx.t_start_i <= k < ctx.t_end_i) and doc[k].is_alpha and doc[k].pos_ not in ("DET",)
+                )
+                if missing_anchor:
+                    res_no_ph = re.sub(r"\[[^\]]*\]", " ", res_low)
+                    res_words = [w for w in re.findall(r"[a-z]+", res_no_ph) if w not in ("a", "an", "the")]
+                    ext_left, ext_right = pat_left, pat_right
+                    for k in range(max(0, ctx.t_start_i - 5), min(len(doc), ctx.t_end_i + 6)):
+                        if doc[k].is_alpha and doc[k].text.lower() in res_words:
+                            lo, hi = (k, ctx.t_start_i) if k < ctx.t_start_i else (ctx.t_end_i, k + 1)
+                            if not any(
+                                mid.text in (",", ";", ":", "(", ")", "—", "–", ".", "!", "?")
+                                or mid.pos_ in ("SCONJ", "CCONJ")
+                                for mid in doc[lo:hi]
+                            ):
+                                ext_left = min(ext_left, k)
+                                ext_right = max(ext_right, k + 1)
+                    adj_det = (
+                        doc[ext_left]
+                        if ext_left == ctx.t_start_i - 1 and doc[ext_left].dep_ in ("det", "poss")
+                        else None
+                    )
+                    widened = ctx.render_contiguous_span(ext_left, ext_right, det_tok=adj_det)
+                    if (
+                        widened
+                        and all(re.search(rf"\b{re.escape(w)}\b", widened.lower()) for w in res_words)
+                        and cls.validate_cloze_slot_frame_roundtrip(widened, final_target, canonical_pos)[0]
+                    ):
+                        return widened
+        return result
 
     @classmethod
     def _slice_phrase_slot(cls, ctx: _SlotSlicingContext) -> Optional[str]:
@@ -1309,31 +1396,49 @@ class QuizFramesSlotSlicingMixin:
         # Attributive pre-nominal `Adj + Noun` (`eff_head.dep_ == "amod"`)
         if eff_head.dep_ in ("amod", "compound") and eff_head.head and eff_head.head.pos_ in ("NOUN", "PROPN") and ctx.t_end_i <= eff_head.head.i:
             head_n = eff_head.head
-            head_txt = head_n.text.lower()
-            if ctx.is_forbidden(head_n.lemma_.lower()):
-                head_txt = "[noun]"
-            # Secondary dependency 1: Trailing preposition after head noun (e.g. 'the overall cost of', 'a leading expert in')
-            head_prep = next((c for c in head_n.children if c.dep_ == "prep" and c.i == head_n.i + 1 and c.text.lower() in ("of", "for", "in", "to", "on", "with", "against", "about", "towards", "from", "into")), None)
-            if head_prep is not None:
-                head_txt = f"{head_txt} {head_prep.text.lower()}"
+            head_prep = next(
+                (
+                    c for c in head_n.children
+                    if c.dep_ == "prep"
+                    and c.i == head_n.i + 1
+                    and c.text.lower() in ("of", "for", "in", "to", "on", "with", "against", "about", "towards", "from", "into")
+                ),
+                None,
+            )
+            prep_tail = f" {head_prep.text.lower()}{ctx.pobj_phrase(head_prep, max_words=3)}" if head_prep is not None else ""
 
             det_tok = next(
                 (c for c in head_n.children if c.dep_ in ("det", "poss") and c.i < ctx.t_start_i),
                 None,
             )
-            det_str = ctx.normalize_det(det_tok.text if det_tok else "", det_tok_obj=det_tok)
-
-            # Secondary dependency 2: Governing verb if head noun is direct object and frame lacks prep (e.g. 'reduce the overall cost')
-            v_pref = ""
-            if head_prep is None and head_n.dep_ in ("dobj", "obj") and head_n.head and head_n.head.pos_ == "VERB" and head_n.head.i < ctx.t_start_i:
-                v_gov = head_n.head
+            v_gov = None
+            if head_n.dep_ in ("dobj", "obj") and head_n.head and head_n.head.pos_ == "VERB" and head_n.head.i < ctx.t_start_i:
+                cand_v = head_n.head
                 if (
-                    v_gov.lemma_.lower() not in cls._DELEXICAL_VERBS
-                    and not ctx.is_forbidden(v_gov.lemma_.lower())
-                    and not ctx.has_intervening_blocker(v_gov, ctx.t_tok)
+                    cand_v.lemma_.lower() not in cls._DELEXICAL_VERBS
+                    and not ctx.is_forbidden(cand_v.lemma_.lower())
+                    and not ctx.has_intervening_blocker(cand_v, ctx.t_tok)
                 ):
-                    v_pref = f"{v_gov.text.lower()} "
+                    v_gov = cand_v
 
+            if v_gov is not None:
+                left_i = v_gov.i
+            elif det_tok is not None and not ctx.has_intervening_blocker(det_tok, ctx.t_tok):
+                left_i = det_tok.i
+            elif ctx.t_start_i > 0 and ctx.doc[ctx.t_start_i - 1].pos_ == "ADP" and ctx.doc[ctx.t_start_i - 1].is_alpha and not _is_quant_of_left:
+                left_i = ctx.t_start_i - 1
+            else:
+                left_i = ctx.t_start_i
+
+            adj_det_tok = det_tok if (det_tok is not None and det_tok.i == ctx.t_start_i - 1) else None
+            span_frame = ctx.render_contiguous_span(left_i, head_n.i + 1, det_tok=adj_det_tok)
+            if span_frame:
+                return f"{span_frame}{prep_tail}".strip()
+
+            head_txt = "[noun]" if ctx.is_forbidden(head_n.lemma_.lower()) else head_n.text.lower()
+            head_txt = f"{head_txt}{prep_tail}"
+            det_str = ctx.normalize_det(det_tok.text if det_tok else "", det_tok_obj=det_tok)
+            v_pref = f"{v_gov.text.lower()} " if v_gov is not None else ""
             if det_str:
                 return f"... {v_pref}{det_str} ____ {head_txt}".strip()
             if ctx.t_start_i > 0 and ctx.doc[ctx.t_start_i - 1].pos_ == "ADP" and ctx.doc[ctx.t_start_i - 1].is_alpha and not _is_quant_of_left:
@@ -1489,10 +1594,10 @@ class QuizFramesSlotSlicingMixin:
                 _q_mid = cls._abstract_quant_np(mid_dobj)
                 if _q_mid:
                     _mid_slot = _q_mid
-                elif ctx.patient_ontology_slot:
-                    _mid_slot = ctx.patient_ontology_slot
                 elif _md_low.endswith(("self", "selves")):
                     _mid_slot = "oneself"
+                elif ctx.patient_ontology_slot:
+                    _mid_slot = ctx.patient_ontology_slot
                 elif _md_low in ("me", "you", "him", "her", "us", "whom", "someone", "somebody", "everyone", "anyone", "nobody") or mid_dobj.ent_type_ == "PERSON":
                     _mid_slot = "[person/group]"
                 else:
@@ -1589,7 +1694,7 @@ class QuizFramesSlotSlicingMixin:
                     None,
                 )
                 if _dobj_of is not None:
-                    trail_prt_or_prep = " of"
+                    trail_prt_or_prep = f" of{ctx.pobj_phrase(_dobj_of, max_words=3)}"
             if dobj_c.pos_ == "PRON" or dobj_c.ent_type_ == "PERSON" or ctx.is_forbidden(dobj_c.lemma_.lower()):
                 subj_prefix = ""
                 if not left_aux:
@@ -1620,14 +1725,7 @@ class QuizFramesSlotSlicingMixin:
                             ),
                             None,
                         )
-                        if det_c is None:
-                            s_det = ""
-                        elif det_c.dep_ == "poss" and det_c.pos_ in ("NOUN", "PROPN"):
-                            s_det = "" if (subj_tok.tag_ in ("NNS", "NNPS") or cls._is_primarily_uncountable_noun(subj_tok.lemma_.lower())) else "the"
-                        elif det_c.text.lower() in ("my", "your", "our"):
-                            s_det = "their"
-                        else:
-                            s_det = det_c.text.lower()
+                        s_det = ctx.det_surface(det_c, head_tok=subj_tok) if det_c is not None else ""
                         s_str = f"{s_det} {subj_tok.text.lower()}".strip()
                         if s_str:
                             subj_prefix = f"{s_str} "
@@ -1650,15 +1748,18 @@ class QuizFramesSlotSlicingMixin:
                 raw_span = list(ctx.doc[ctx.t_tok.i + 1 : dobj_c.i + 1])
                 poss_idx = next((idx for idx, t in enumerate(raw_span[:-1]) if t.dep_ == "poss" and t.pos_ in ("NOUN", "PROPN")), None)
                 if poss_idx is not None:
-                    after_poss = [ctx.tok_surface(t) for t in raw_span[poss_idx + 1 :] if (t.is_alpha or t.like_num) and not ctx.is_forbidden(t.lemma_.lower())]
-                    if after_poss and (
-                        cls._is_body_part_noun(dobj_c.lemma_.lower())
-                        or dobj_c.tag_ in ("NNS", "NNPS")
-                        or cls._is_primarily_uncountable_noun(dobj_c.lemma_.lower())
-                    ):
-                        span_toks = after_poss
+                    poss_surf = ctx.det_surface(raw_span[poss_idx], head_tok=dobj_c)
+                    after_poss = [
+                        ctx.tok_surface(t)
+                        for t in raw_span[poss_idx + 1 :]
+                        if (t.is_alpha or t.like_num)
+                        and not (t.dep_ == "case" and t.text in ("'s", "’s"))
+                        and not ctx.is_forbidden(t.lemma_.lower())
+                    ]
+                    if after_poss:
+                        span_toks = ([poss_surf] if poss_surf else []) + after_poss
                     else:
-                        span_toks = ["the"] + after_poss if after_poss else [ctx.tok_surface(dobj_c)]
+                        span_toks = [ctx.tok_surface(dobj_c)]
                 else:
                     span_toks = [
                         ctx.tok_surface(t)
@@ -2446,10 +2547,22 @@ class QuizFramesSlotSlicingMixin:
                 if 2 < d_gov <= 5 and _gov.pos_ == "VERB":
                     # Check for intervening direct object: verb + dobj + prep + ____ (e.g. raised £200 for charity)
                     dobj = next((c for c in _gov.children if c.dep_ in ("dobj", "obj") and _gov.i < c.i < left_prep_tok.i), None)
-                    if dobj is not None and not ctx.is_forbidden(dobj.lemma_.lower()):
-                        obj_det = next((ctx.det_surface(c, head_tok=dobj) for c in dobj.children if c.dep_ in ("det", "poss") and c.i < dobj.i), "")
-                        obj_str = f"{obj_det} {ctx.tok_surface(dobj)}".strip()
-                        return f"... {_gov.text.lower()} {obj_str} {p_left} {det_in_ex + ' ' if det_in_ex else ''}____"
+                    if (
+                        dobj is not None
+                        and not ctx.is_forbidden(dobj.lemma_.lower())
+                        and not any(
+                            t.text in (",", ";", ":", "(", ")", "—", "–", '"', "'", ".", "!", "?")
+                            or t.pos_ in ("SCONJ", "CCONJ", "VERB")
+                            for t in ctx.doc[_gov.i + 1 : ctx.t_tok.i]
+                        )
+                    ):
+                        _span_4e_far = ctx.render_contiguous_span(
+                            _gov.i,
+                            ctx.t_end_i,
+                            det_tok=(det_tok if det_tok is not None and det_tok.i == ctx.t_start_i - 1 else None),
+                        )
+                        if _span_4e_far:
+                            return _span_4e_far
             return f"... {p_left} {det_in_ex + ' ' if det_in_ex else ''}____"
 
         # 4f. Compound-modifier noun (`crowdfunding services` -> `... ____ services`)

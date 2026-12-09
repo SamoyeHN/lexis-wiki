@@ -1,5 +1,7 @@
 """Regression tests for syntactic slot-slicing integrity in derive_cloze_slot_frame_from_example."""
 
+import re
+
 from librarian.linguistics import LinguisticEngine
 
 
@@ -496,6 +498,43 @@ def test_possessive_sv_agreement_and_wh_object_anchor_guards():
     )
     assert f_red == "... charged with ____", f_red
 
+
+def test_reflexive_pattern_preserved_across_person_inflection():
+    entry = LinguisticEngine.get_ldoce_entry("accustom")
+    assert entry is not None
+    s0 = entry["senses"][0]
+    win_ex, synced_pat, _ = LinguisticEngine.select_optimal_five_source_example(
+        target_entry=entry,
+        locked_sense=s0,
+        t_s_idx=0,
+        final_target="accustom",
+        base_word="accustom",
+        canonical_pos="verb",
+        definition=s0.get("definition"),
+        quote="It took a while to accustom myself to all the new rules.",
+        anchor="to",
+        anchor_type="prep",
+        best_pattern="accustom yourself to something",
+        current_example="It took a while to accustom myself to all the new rules.",
+    )
+    assert synced_pat == "accustom yourself to something", (win_ex, synced_pat)
+
+    md_accustom = """## [[accustom]] verb B2 `[transitive]`
+- **Definition**: to make yourself or someone else become used to a situation or place
+- **Quoted Sentence**: He soon accustomed himself to the cold weather.
+- **Example Usage**: It took a while to accustom myself to all the new rules.
+- **Collocations**: accustom yourself to something
+- **Pattern**: *accustom yourself to something*
+"""
+    skels = LinguisticEngine.build_precomputed_target_skeletons(
+        md_accustom, target_count=1, multi_word_ratio=0.0, passage_level="B1"
+    )
+    assert skels
+    fr = skels[0]["cloze_slot_frame"]
+    assert ("yourself" in fr or "oneself" in fr), fr
+    assert "the situation" not in fr, fr
+
+
     # 3. Wh-/function pronoun object anchor must not emit '... ____ what' for causative psych-verb 'annoy'
     md_annoy = """## [[annoy]] verb A2 `[transitive]`
 - **Definition**: to make someone feel slightly angry and unhappy about something
@@ -510,6 +549,82 @@ def test_possessive_sv_agreement_and_wh_object_anchor_guards():
     assert skels
     assert skels[0]["cloze_slot_frame"] != "... ____ what"
     assert skels[0]["cloze_slot_frame"] in ("... ____ [person/group]", "... ____ [someone]", "... ____ someone"), skels[0]["cloze_slot_frame"]
+
+
+def test_station3_dobj_of_preserves_pobj_power():
+    """Verb 3c `_dobj_of` must preserve its prepositional object (`positions of power`)."""
+    fr = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Women are occupying more positions of power.",
+        "occupying",
+        "occupy",
+        "verb",
+        verb_form_tag="VBG",
+    )
+    assert fr is not None
+    assert "positions of power" in fr, fr
+    assert not fr.rstrip().endswith(" of"), fr
+
+
+def test_station3_adj_amod_preserves_intervening_single_and_in_sight():
+    """Adj `amod` must keep intervening `single` and trailing `in sight` without `a(n)` corruption."""
+    fr = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "There was not a single solitary figure in sight.",
+        "solitary",
+        "solitary",
+        "adj",
+        has_mixed_vc_initials=True,
+    )
+    assert fr is not None
+    assert "a single ____ figure in sight" in fr, fr
+    assert "a(n)" not in fr, fr
+
+
+def test_station3_adj_amod_preserves_governing_verb_with_trailing_prep():
+    """Adj `amod` must keep governing verb `played` even when `head_n` has trailing `in ...`."""
+    fr = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "She played a pioneering role in the development of the vaccine.",
+        "pioneering",
+        "pioneering",
+        "adj",
+    )
+    assert fr is not None
+    assert "played a ____ role in" in fr, fr
+
+
+def test_station3_verb3b_reflexive_beats_patient_ontology_slot():
+    """Verb 3b `_mid_slot` must prioritize reflexive pronouns over `patient_ontology_slot`."""
+    fr = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "It took a while to accustom myself to all the new rules.",
+        "accustom",
+        "accustom",
+        "verb",
+        anchor="to",
+        anchor_type="prep",
+        verb_form_tag="VB",
+        patient_ontology_slot="[situation/event, e.g. the situation]",
+    )
+    assert fr is not None
+    assert "oneself" in fr, fr
+    assert "the situation" not in fr, fr
+
+
+def test_station3_structural_pattern_borrows_vbn_passive_auxiliary():
+    """Structural valency pattern for VBN passive must keep both left passive aux and right valency."""
+    md_accustom_vbn = """## [[accustomed]] verb B2 `[transitive]`
+- **Definition**: to make yourself or someone else become used to a situation or place
+- **Quoted Sentence**: He was accustomed to working late at night.
+- **Example Usage**: You will soon get accustomed to the job.
+- **Collocations**: accustom yourself to something
+- **Pattern**: *accustom yourself to something*
+"""
+    skels = LinguisticEngine.build_precomputed_target_skeletons(
+        md_accustom_vbn, target_count=1, multi_word_ratio=0.0, passage_level="B2"
+    )
+    assert skels
+    fr = skels[0]["cloze_slot_frame"]
+    assert "to [something]" in fr, fr
+    assert re.search(r"\b(?:get|was|were|is|are|be|been)\s+____\b", fr), fr
+
 
 
 
