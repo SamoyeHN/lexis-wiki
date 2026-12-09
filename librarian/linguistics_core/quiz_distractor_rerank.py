@@ -259,6 +259,11 @@ class QuizDistractorRerankMixin:
             final_dists = [cand_map[w] for w in final_lows]
             sk["prescribed_options"] = [tw] + final_dists
             sk["correct_answer_index"] = 0
+            old_mechs = sk.get("distractor_mechanisms") or {}
+            sk["distractor_mechanisms"] = {
+                d: old_mechs.get(d, "semantic_rerank")
+                for d in final_dists
+            }
 
             # Lock 3: Sync `a(n)` in cloze_slot_frame if newly mixed vowel/consonant initials
             frame = str(sk.get("cloze_slot_frame") or "")

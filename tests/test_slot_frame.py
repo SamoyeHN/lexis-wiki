@@ -144,20 +144,20 @@ def test_slot_frame_to_llm_surface_open_person_object():
     f1 = SlotFrame.from_symbolic_str("... ____ [person/group, e.g. someone] as")
     surf1, notes1 = f1.to_llm_surface()
     assert surf1 == "... ____ [someone] as"
-    assert any("concrete person or group noun phrase" in n for n in notes1)
+    assert not any("concrete person or group noun phrase" in n for n in notes1)
 
     # 2. Bare [person/group] without exemplars
     f2 = SlotFrame.from_symbolic_str("... ____ [person/group] into")
     surf2, notes2 = f2.to_llm_surface()
     assert surf2 == "... ____ [someone] into"
     assert "[person/group]" not in surf2
-    assert any("concrete person or group noun phrase" in n for n in notes2)
+    assert not any("concrete person or group noun phrase" in n for n in notes2)
 
     # 3. Trailing [person/group] at clause end
     f3 = SlotFrame.from_symbolic_str("... ____ [person/group]")
     surf3, notes3 = f3.to_llm_surface()
     assert surf3 == "... ____ [someone]"
-    assert any("concrete person or group noun phrase" in n for n in notes3)
+    assert not any("concrete person or group noun phrase" in n for n in notes3)
 
     # 4. Paired open-slot frame must never inject example_txt nouns (e.g. 'the labour')
     f4 = SlotFrame.from_symbolic_str("... to ____ [something] for [something]")
@@ -770,7 +770,7 @@ def test_audit_double_key_and_studio_prefix_fixes():
             )
             assert not (win_ex or "").lower().startswith("read in studio")
 
-    # 3. Polarity Guard (upstairs vs downstairs), Sense Guard (raid sense 2), and oxford_topic verb transitivity (scrambled into)
+    # 3. Clean non-redundant notes: Sense Guard (raid sense 2), oxford_topic verb transitivity (scrambled into), and no stale Polarity/Semantic Guard boilerplate
     v_p = Path("wiki/NCE_Book_3_Lesson_06/extractions/NCE_Book_3_Lesson_06_vocabulary.md")
     if v_p.exists():
         skels = LinguisticEngine.build_precomputed_target_skeletons(
@@ -778,15 +778,16 @@ def test_audit_double_key_and_studio_prefix_fixes():
         )
         by_t = {s.get("target_word"): s for s in skels}
         if "upstairs" in by_t:
-            assert "Polarity Guard" in (by_t["upstairs"].get("micro_task") or "")
-            assert "downstairs" in (by_t["upstairs"].get("micro_task") or "")
+            mt_up = by_t["upstairs"].get("micro_task") or ""
+            assert "Polarity Guard" not in mt_up
+            assert "downstairs" in (by_t["upstairs"].get("prescribed_options") or [])
         if "raid" in by_t:
             assert "Sense Guard" in (by_t["raid"].get("micro_task") or "")
         if "scrambled" in by_t:
             opts = set(by_t["scrambled"].get("prescribed_options") or [])
             assert not (opts & {"chopped", "grilled", "flavoured"})
         if "busily" in by_t:
-            assert "Semantic Exclusion Guard" in (by_t["busily"].get("micro_task") or "")
+            assert "Semantic Exclusion Guard" not in (by_t["busily"].get("micro_task") or "")
 
     # 4. 1st/2nd-person possessives ('my'/'your'/'our') generalized to '[someone's]' in single-noun frames
     fr_hl = LinguisticEngine.derive_cloze_slot_frame_from_example(

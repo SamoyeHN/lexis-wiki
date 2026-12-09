@@ -220,7 +220,13 @@ class QuizSkeletonFramesMixin:
             p_clean,
             flags=re.IGNORECASE,
         )
-        p_clean = re.sub(r"\((?!should\))[^)]*\)", "", p_clean)
+        p_clean = re.sub(
+            r"\(\s*doing\s*\)\s+(?:something|\[sth\]|sth)\b",
+            "[(doing) something]",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(r"\((?!should\)|doing\))[^)]*\)", "", p_clean)
         p_clean = re.sub(r"\s+\betc\.?(?=\s|$)", "", p_clean, flags=re.IGNORECASE)
         p_clean = re.sub(r"\s{2,}", " ", p_clean).strip()
         if "/" in p_clean:
@@ -278,7 +284,7 @@ class QuizSkeletonFramesMixin:
             flags=re.IGNORECASE,
         )
         p_clean = re.sub(
-            r"\[(?!(?:sb|sth|someone|something|someone's|something/someone|doing sth|V-base|verb|noun|adj|close|great|special)\]).*?\]",
+            r"\[(?!(?:sb|sth|someone|something|someone's|something/someone|\(doing\) something|doing sth|V-base|verb|noun|adj|close|great|special)\]).*?\]",
             "",
             p_clean,
             flags=re.IGNORECASE,
@@ -1450,18 +1456,26 @@ class QuizSkeletonFramesMixin:
             and not half_slice_frame
             and best_pattern
         ):
-            _p_pair_clean = re.sub(r"\([^)]*\)", "", str(best_pattern)).strip()
+            _p_pair_clean = re.sub(
+                r"\(\s*doing\s*\)\s+(?:something|\[sth\]|sth)\b",
+                "[(doing) something]",
+                str(best_pattern),
+                flags=re.IGNORECASE,
+            )
+            _p_pair_clean = re.sub(r"\((?!doing\))[^)]*\)", "", _p_pair_clean).strip()
             _m_pair = re.match(
                 r"^(?:to\s+)?[a-z]+(?:-[a-z]+)*\s+"
                 r"(something|somebody|someone|sth|sb|\[something\]|\[someone\]|\[sb/sth\]|\[sb\]|\[sth\])\s+"
                 r"(for|with|from|into|to|against|by|in|on|of|over|as)\s+"
-                r"(something|somebody|someone|sth|sb|\[something\]|\[someone\]|\[sb/sth\]|\[sb\]|\[sth\])\b",
+                r"(\[\(doing\)\s+something\]|something|somebody|someone|sth|sb|\[something\]|\[someone\]|\[sb/sth\]|\[sb\]|\[sth\])(?=\s|$)",
                 _p_pair_clean,
                 re.IGNORECASE,
             )
             if _m_pair:
                 def _norm_paired_slot(raw_s: str) -> str:
                     s_low = raw_s.strip().lower()
+                    if s_low == "[(doing) something]":
+                        return "[(doing) something]"
                     if s_low in ("somebody", "someone", "sb", "[someone]", "[sb]"):
                         return "[someone]"
                     return "[something]"
@@ -2185,32 +2199,6 @@ class QuizSkeletonFramesMixin:
             filtered_disc = re.sub(r"\s*Grammar Box:.*$", "", filtered_disc).strip()
             if filtered_disc:
                 task_parts.append(filtered_disc)
-
-        _ant_distractors = [
-            d_w for d_w in dist_base_list
-            if dist_base_meta.get(d_w) == "antonym"
-        ]
-        if _ant_distractors:
-            _ant_str = ", ".join(f"'{a}'" for a in _ant_distractors[:2])
-            task_parts.append(
-                f"(Polarity Guard: include a clear directional, situational, or logical contrast clue that rules out antonym {_ant_str})."
-            )
-
-        _is_pure_semantic_track = (
-            canonical_pos in ("adv", "adj", "noun", "verb")
-            and anchor_type not in ("prep", "to_inf", "that_clause", "sb_to_do", "gerund", "shell_to_do")
-            and not any(
-                str(m).startswith(("countability_contrast", "valency_clash", "inversion"))
-                for m in dist_base_meta.values()
-            )
-        )
-        if _is_pure_semantic_track:
-            _sem_distractors = [d_w for d_w in dist_base_list if d_w and d_w not in _ant_distractors]
-            if _sem_distractors:
-                _sem_str = ", ".join(f"'{d}'" for d in _sem_distractors[:3])
-                task_parts.append(
-                    f"(Semantic Exclusion Guard: embed an explicit situational, physical, or logical clue in the stem to decisively rule out each distractor: {_sem_str})."
-                )
 
         micro_task = " ".join(task_parts)
 

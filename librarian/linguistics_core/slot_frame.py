@@ -90,7 +90,6 @@ class SlotFrame:
                     if concrete_ex:
                         notes.append(f"Use a concrete person or group noun phrase (e.g. '{concrete_ex[0]}'; avoid generic 'someone').")
                         return concrete_ex[0]
-                    notes.append("Replace '[someone]' with a concrete person or group noun phrase (avoid generic 'someone').")
                     return "[someone]"
                 prefix = "" if cat.lower().startswith("concrete") else "concrete "
                 notes.append(f"Use a {prefix}{cat} noun (e.g. '{first_ex}' or similar).")
@@ -227,11 +226,6 @@ class SlotFrame:
                 surface,
                 flags=re.IGNORECASE,
             )
-            if not any("concrete person or group" in n for n in notes):
-                notes.append(
-                    "Replace '[someone]' with a concrete person or group noun phrase "
-                    "(avoid generic 'someone')."
-                )
         surface = re.sub(
             r"\[(?:sth|something|object)\]|(?<![\[/])\bsomething\b(?![\]/])",
             "[something]",

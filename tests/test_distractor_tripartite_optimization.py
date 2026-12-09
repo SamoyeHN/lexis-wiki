@@ -237,7 +237,7 @@ def test_inanimate_causal_subject_preserved_in_verb_frame():
 
 
 def test_antonym_polarity_lock_injected_in_prompt_context(monkeypatch):
-    """Prompt context injects a Polarity Lock note when options contain an antonym distractor."""
+    """Prompt context preserves prescribed antonym options without duplicate per-item Polarity Lock boilerplate."""
     from types import SimpleNamespace
     from librarian.processor_core.quiz_prompt_context import QuizPromptContext, _build_vocabulary_context
 
@@ -264,7 +264,8 @@ def test_antonym_polarity_lock_injected_in_prompt_context(monkeypatch):
     )
     _build_vocabulary_context(stub_processor, {"content": "## [[constrict]]", "cefr_level": "B2"}, 1, ctx)
     vocab_content = ctx.kwargs["vocabulary_content"]
-    assert "Polarity Lock: options include antonym 'expands'" in vocab_content
+    assert "Prescribed Options: [expands, constricts, assists, passes]" in vocab_content
+    assert "Polarity Lock:" not in vocab_content
 
 
 def test_cross_attested_everyday_collocation_and_sense_lock():

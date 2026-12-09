@@ -622,7 +622,7 @@ def test_station3_structural_pattern_borrows_vbn_passive_auxiliary():
     )
     assert skels
     fr = skels[0]["cloze_slot_frame"]
-    assert "to [something]" in fr, fr
+    assert "to [something]" in fr or "to [(doing) something]" in fr, fr
     assert re.search(r"\b(?:get|was|were|is|are|be|been)\s+____\b", fr), fr
 
 
@@ -750,21 +750,34 @@ def test_best_pattern_frame_clears_batch_target_leakage_and_uses_units_alt():
     assert fr_def == "... ____ logic", fr_def
 
 
-def test_slot_frame_someone_note_targets_placeholder_not_object_slot():
-    """Slot notes for `[someone]` must reference `[someone]` directly, not 'Object slot'."""
+def test_slot_frame_preserves_someone_and_doing_something_without_duplicate_notes():
+    """SlotFrame preserves `[someone]` and `[(doing) something]` cleanly without duplicate per-item boilerplate."""
     from librarian.linguistics_core.slot_frame import SlotFrame
 
     for raw_frame, target in (
         ("... have ____ [something] upon [someone]", "urged"),
         ("... [someone] can be very ____", "charming"),
+        ("... ____ [someone] into [(doing) something]", "manipulate"),
     ):
         surface, notes = SlotFrame(raw_symbolic=raw_frame).to_llm_surface(
             skeleton={"target_word": target}
         )
         assert "[someone]" in surface, surface
         joined = " ".join(notes)
-        assert "Replace '[someone]' with a concrete person or group noun phrase" in joined, notes
+        assert "Replace '[someone]'" not in joined, notes
         assert "Object slot requires" not in joined, notes
+
+    sf_manip = SlotFrame(raw_symbolic="... ____ [someone] into [(doing) something]")
+    surf_m, _ = sf_manip.to_llm_surface(skeleton={"target_word": "manipulate"})
+    assert surf_m == "... ____ [someone] into [(doing) something]", surf_m
+
+    proj = LinguisticEngine._project_dictionary_pattern_to_frame(
+        raw_pattern="manipulate somebody into (doing) something",
+        final_target="manipulate",
+        base_word="manipulate",
+        canonical_pos="verb",
+    )
+    assert proj == "... ____ [someone] into [(doing) something]", proj
 
 
 
