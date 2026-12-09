@@ -998,6 +998,26 @@ class QuizSkeletonFramesMixin:
             quote=_frame_quote,
             default_tag="[sb/sth]",
         )
+        _entry_base_word = (
+            str(ctx.entry_base.get("word") or "").strip().lower()
+            if isinstance(ctx.entry_base, dict)
+            else str(ctx.entry_base or "").strip().lower()
+        )
+        _self_forms_for_gate = {
+            f.lower()
+            for f in (final_target, w_lower, _entry_base_word, cls.lemma_of(w_lower))
+            if f
+        }
+        _self_tokens_for_gate = {
+            tk
+            for f in _self_forms_for_gate
+            for tk in re.findall(r"[a-z]+", f)
+        }
+        _other_batch_targets = {
+            fw.lower()
+            for fw in (batch_target_words or set())
+            if fw and fw.lower() not in _self_forms_for_gate
+        }
         if best_pattern:
             best_pattern = re.sub(r"\s+\betc\.?(?=\s|$)", "", best_pattern, flags=re.IGNORECASE).strip()
             best_pattern = re.sub(
@@ -1020,12 +1040,18 @@ class QuizSkeletonFramesMixin:
                     alts = [a for a in m.group(0).split("/") if a]
                     if set(a.lower() for a in alts) <= {"sb", "sth", "somebody", "something"}:
                         return resolved_obj_anim
-                    if anc_low_for_slash and anc_low_for_slash in [a.lower() for a in alts]:
-                        return next(a for a in alts if a.lower() == anc_low_for_slash)
-                    for a in alts:
+                    safe_alts = [
+                        a for a in alts
+                        if a.lower() in cls._COMMON_GRAMMAR_WORDS
+                        or not cls._in_forbidden_word_set(a.lower(), _other_batch_targets)
+                    ]
+                    pool = safe_alts or alts
+                    if anc_low_for_slash and anc_low_for_slash in [a.lower() for a in pool]:
+                        return next(a for a in pool if a.lower() == anc_low_for_slash)
+                    for a in pool:
                         if ex_low_for_slash and re.search(rf"\b{re.escape(a.lower())}\w*\b", ex_low_for_slash):
                             return a
-                    return alts[0]
+                    return pool[0]
                 best_pattern = re.sub(r"\b[a-zA-Z]+(?:/[a-zA-Z]+)+\b", _pick_slash_alt, best_pattern).strip()
             if "one's" in w_lower.split():
                 best_pattern = re.sub(
@@ -1354,6 +1380,20 @@ class QuizSkeletonFramesMixin:
                         if not _pat_rt_ok or (not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj):
                             cloze_slot_frame = sliced_frame
 
+        if cloze_slot_frame and not half_slice_frame and _other_batch_targets:
+            _frame_toks = re.findall(
+                r"[a-z]+",
+                re.sub(r"\[[^\]]*\]", " ", cloze_slot_frame.lower()),
+            )
+            if any(
+                len(_ft) > 2
+                and _ft not in _self_tokens_for_gate
+                and _ft not in cls._COMMON_GRAMMAR_WORDS
+                and cls._in_forbidden_word_set(_ft, _other_batch_targets)
+                for _ft in _frame_toks
+            ):
+                cloze_slot_frame = None
+
         _is_generic_obj_frame = bool(
             cloze_slot_frame
             and re.match(
@@ -1366,7 +1406,7 @@ class QuizSkeletonFramesMixin:
             _su_prefixes = [
                 p for p in dict.fromkeys([
                     w_lower,
-                    str(ctx.entry_base or "").strip().lower(),
+                    _entry_base_word,
                     str(cls.lemma_of(w_lower) or "").strip().lower(),
                 ]) if p
             ]
@@ -1384,7 +1424,13 @@ class QuizSkeletonFramesMixin:
                     if not _alt_clean:
                         continue
                     _alt_toks = re.findall(r"[a-z]+", _alt_clean)
-                    if not _alt_toks or any(cls._in_forbidden_word_set(tk, batch_target_words) for tk in _alt_toks):
+                    if not _alt_toks or any(
+                        len(tk) > 2
+                        and tk not in _self_tokens_for_gate
+                        and tk not in cls._COMMON_GRAMMAR_WORDS
+                        and cls._in_forbidden_word_set(tk, _other_batch_targets)
+                        for tk in _alt_toks
+                    ):
                         continue
                     _cand_su = f"... ____ {_alt_clean}"
                     if cls.validate_cloze_slot_frame_roundtrip(_cand_su, final_target, canonical_pos)[0]:

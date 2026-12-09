@@ -723,6 +723,33 @@ def test_forbidden_dobj_returns_none_and_projects_same_sense_units_slash_alt():
     assert "baby" not in fr_def.lower() and "ban" not in fr_def.lower() and "odds" not in fr_def.lower()
 
 
+def test_best_pattern_frame_clears_batch_target_leakage_and_uses_units_alt():
+    """Frame-level batch-target gate must clear `... ____ the odds` when `odds` is a batch target."""
+    items = [
+        {
+            "word": "odds",
+            "pos": "noun",
+            "definition": "if two statements, descriptions, actions etc are at odds with each other, they are different although they should be the same",
+            "quote": "The two messages are at odds with each other.",
+        },
+        {
+            "word": "defied",
+            "pos": "verb",
+            "definition": "to not happen according to the principles you would expect",
+            "quote": "I think that the messages we get from our environment seem to defy common sense and contradict each other.",
+            "pattern": "defy logic/the odds etc",
+        },
+    ]
+    skels = LinguisticEngine.build_precomputed_target_skeletons(
+        items, target_count=2, multi_word_ratio=0.0, passage_level="B1", enable_llm_rerank=False
+    )
+    by_w = {s["target_word"].lower(): s for s in skels}
+    assert "defied" in by_w
+    fr_def = by_w["defied"]["cloze_slot_frame"] or ""
+    assert "odds" not in fr_def.lower(), fr_def
+    assert fr_def == "... ____ logic", fr_def
+
+
 
 
 
