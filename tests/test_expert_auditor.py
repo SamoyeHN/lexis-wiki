@@ -930,6 +930,87 @@ class TestIntegrityGate(unittest.TestCase):
             self.assertEqual(mock_inst.chat.call_count, 1)
             self.assertTrue(report.get("pass_audit"))
 
+    def test_distractor_audit_item_accepts_active_and_legacy_schemas(self):
+        active_item = DistractorAuditItem(
+            option_text="sometimes",
+            is_plausible=True,
+            is_double_key=False,
+            trap_type="Semantic Contrast / Antonym",
+        )
+        self.assertEqual(active_item.option_text, "sometimes")
+        self.assertTrue(active_item.is_plausible)
+        self.assertFalse(active_item.is_double_key)
+
+        legacy_item = DistractorAuditItem(
+            option_letter="B",
+            option_text="To run for office",
+            trap_type="Plausible Real-World Distractor",
+            plausibility_rating="Low (Flawed)",
+            elimination_rationale="Contradicted.",
+        )
+        self.assertEqual(legacy_item.option_letter, "B")
+        self.assertEqual(legacy_item.plausibility_rating, "Low (Flawed)")
+
+    def test_get_judge_model_never_falls_back_to_active_model(self):
+        with patch("librarian.expert_auditor.config") as mock_cfg:
+            mock_cfg.get.side_effect = lambda k, d=None: {"judge_model": "", "model": "gemma4:26b"}.get(k, d)
+            self.assertEqual(ExpertAuditor.get_judge_model(), "")
+
+    def test_resolve_available_judge_model_guards(self):
+        with patch("librarian.expert_auditor.config") as mock_cfg:
+            mock_cfg.get.return_value = ""
+            m, reason = ExpertAuditor.resolve_available_judge_model(active_gen_model="gemma4:26b")
+            self.assertIsNone(m)
+            self.assertIn("No dedicated judge_model", reason)
+
+        m, reason = ExpertAuditor.resolve_available_judge_model(
+            active_gen_model="gemma4:26b", judge_model="gemma4:26b"
+        )
+        self.assertIsNone(m)
+        self.assertIn("self-judging is disallowed", reason)
+
+        with patch("librarian.expert_auditor.LLMClient") as mock_llm:
+            mock_inst = MagicMock()
+            mock_inst.check_health.return_value = {
+                "online": True,
+                "model_ready": False,
+                "api_url": "http://localhost:11434",
+            }
+            mock_llm.return_value = mock_inst
+            mock_llm._normalize_model_id = lambda s: str(s or "").strip().lower().replace(":", "")
+            m, reason = ExpertAuditor.resolve_available_judge_model(
+                active_gen_model="gemma4:26b", judge_model="qwen3.8:27b"
+            )
+            self.assertIsNone(m)
+            self.assertIn("unavailable", reason)
+
+            mock_inst.check_health.return_value = {"online": True, "model_ready": True}
+            m, reason = ExpertAuditor.resolve_available_judge_model(
+                active_gen_model="gemma4:26b", judge_model="qwen3.8:27b"
+            )
+            self.assertEqual(m, "qwen3.8:27b")
+            self.assertIsNone(reason)
+
+    def test_config_rejects_same_judge_model(self):
+        import tempfile
+        from pathlib import Path
+        from librarian.config import Config
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_root = Path(tmpdir)
+            (tmp_root / "wiki_config.json").write_text('{"model": "gemma4:26b", "judge_model": ""}', encoding="utf-8")
+            cm = Config()
+            cm.project_root = tmp_root
+            cm.load_config()
+            ok, msg = cm.update_config("judge_model", "gemma4:26b")
+            self.assertFalse(ok)
+            self.assertIn("cannot be the same", msg)
+            ok2, _ = cm.update_config("judge_model", "qwen3.8:27b")
+            self.assertTrue(ok2)
+            ok3, _ = cm.update_config("model", "qwen3.8:27b")
+            self.assertTrue(ok3)
+            self.assertEqual(cm.data["judge_model"], "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -377,8 +377,22 @@ def run_expert_audit_and_cure(
             except (TypeError, RuntimeError):
                 pass
 
-        judge_model_to_use = ExpertAuditor.get_judge_model()
         active_gen_model = llm.model
+        judge_model_to_use, judge_skip_reason = ExpertAuditor.resolve_available_judge_model(
+            active_gen_model=active_gen_model
+        )
+        if not judge_model_to_use:
+            logger.warning(f"Skipping Level 2 Expert Audit: {judge_skip_reason}")
+            if audit_callback:
+                try:
+                    audit_callback(
+                        stage="skipped",
+                        audit_progress=100,
+                        message=f"⚠️ Level 2 Expert Audit skipped: {judge_skip_reason}",
+                    )
+                except (TypeError, RuntimeError):
+                    pass
+            return quiz_obj
 
         if judge_model_to_use and active_gen_model and judge_model_to_use != active_gen_model:
             llm.unload_model(active_gen_model)

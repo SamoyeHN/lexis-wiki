@@ -119,13 +119,25 @@ class RoutesSystemMixin:
     def _api_post_config_update(self, body: str, body_bytes: bytes, is_binary: bool) -> Dict[str, Any]:
         response_data: Dict[str, Any] = {"success": True}
         data = json.loads(body)
-        for key, val in data.items():
+        if "model" in data and "judge_model" in data:
+            m_norm = config._normalize_model_key(data.get("model"))
+            j_norm = config._normalize_model_key(data.get("judge_model"))
+            if m_norm and j_norm and m_norm == j_norm:
+                return {
+                    "success": False,
+                    "error": "judge_model cannot be the same as the active generation model; please choose a different model or leave blank to disable L2 audit.",
+                }
+        ordered_items = sorted(
+            data.items(),
+            key=lambda kv: (0 if kv[0] == "model" else (2 if kv[0] == "judge_model" else 1)),
+        )
+        for key, val in ordered_items:
             success, msg = config.update_config(key, val)
             if not success:
                 response_data = {"success": False, "error": msg}
                 break
-        response_data["message"] = "Configuration updated successfully."
-
+        if response_data.get("success", True):
+            response_data["message"] = "Configuration updated successfully."
 
         return response_data
 

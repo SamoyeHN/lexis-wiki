@@ -624,22 +624,13 @@ class MindMapExtraction:
 
 @dataclasses.dataclass
 class DistractorAuditItem:
-    option_letter: Literal["A", "B", "C", "D"] = dataclasses.field(default="A")
     option_text: str = dataclasses.field(default="", metadata={"minLength": 1})
-    trap_type: Literal[
-        "None (Correct Answer)",
-        "Antonym / Logical Polarity Clash",
-        "Collocation / Preposition Clash",
-        "Domain / Category Mismatch",
-        "L1 Negative Transfer / False Friend",
-        "Scope Shift / Over-generalization",
-        "Speaker / Entity Misattribution",
-        "Chronological / Causal Inversion",
-        "Plausible Real-World Distractor",
-        "Flawed / Trivial Giveaway"
-    ] = dataclasses.field(default="Plausible Real-World Distractor")
-    plausibility_rating: Literal["High", "Medium", "Low (Flawed)"] = dataclasses.field(default="High")
-    elimination_rationale: str = dataclasses.field(default="", metadata={"minLength": 1})
+    is_plausible: Optional[bool] = dataclasses.field(default=None)
+    is_double_key: Optional[bool] = dataclasses.field(default=None)
+    trap_type: str = dataclasses.field(default="Plausible Real-World Distractor")
+    option_letter: Optional[Literal["A", "B", "C", "D"]] = dataclasses.field(default=None)
+    plausibility_rating: Optional[Literal["High", "Medium", "Low (Flawed)"]] = dataclasses.field(default=None)
+    elimination_rationale: Optional[str] = dataclasses.field(default=None)
 
 @dataclasses.dataclass
 class QuestionAuditItem:

@@ -2073,7 +2073,7 @@
                 const judgeSelect = document.getElementById('config-judge-model');
                 const savedJudgeModel = (appConfig && appConfig.judge_model) || '';
                 if (judgeSelect) {
-                    judgeSelect.innerHTML = '<option value="">(Same as Active Generation Model)</option>';
+                    judgeSelect.innerHTML = '<option value="">(Disabled — Select a Different Judge Model)</option>';
                 }
 
                 // If activeModel is configured on THIS SAME endpoint but temporarily unloaded, preserve it as an option.
@@ -2099,13 +2099,34 @@
                     if (judgeSelect) {
                         const jOpt = document.createElement('option');
                         jOpt.value = m;
-                        jOpt.innerText = m;
-                        if (m === savedJudgeModel) {
-                            jOpt.selected = true;
+                        if (m === effectiveActiveModel) {
+                            jOpt.innerText = `${m} (Active Model — Disabled)`;
+                            jOpt.disabled = true;
+                        } else {
+                            jOpt.innerText = m;
+                            if (m === savedJudgeModel) {
+                                jOpt.selected = true;
+                            }
                         }
                         judgeSelect.appendChild(jOpt);
                     }
                 });
+
+                if (judgeSelect && !modelSelect.dataset.judgeSyncBound) {
+                    modelSelect.dataset.judgeSyncBound = '1';
+                    modelSelect.addEventListener('change', () => {
+                        const curActive = modelSelect.value;
+                        Array.from(judgeSelect.options).forEach(o => {
+                            if (!o.value) return;
+                            const isSame = o.value === curActive;
+                            o.disabled = isSame;
+                            o.innerText = isSame ? `${o.value} (Active Model — Disabled)` : o.value;
+                        });
+                        if (judgeSelect.value === curActive) {
+                            judgeSelect.value = '';
+                        }
+                    });
+                }
 
                 if (!endpointChanged) {
                     const modelReady = !!(targetSelected || (!activeModel && modelsList.length > 0));

@@ -626,6 +626,18 @@ def test_station3_structural_pattern_borrows_vbn_passive_auxiliary():
     assert re.search(r"\b(?:get|was|were|is|are|be|been)\s+____\b", fr), fr
 
 
+def test_station3_pioneering_v_gov_keeps_trailing_prep_compact():
+    """Adj `amod` with `v_gov` (`played`) must keep trailing `in` compact without appending `pcomp`."""
+    fr = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "She played a pioneering role in opening higher education to women.",
+        "pioneering",
+        "pioneering",
+        "adj",
+        has_mixed_vc_initials=True,
+    )
+    assert fr == "... played a(n) ____ role in", fr
+
+
 
 
 

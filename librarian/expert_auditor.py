@@ -3,7 +3,7 @@ import json
 import logging
 import dataclasses
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Union
+from typing import Dict, List, Any, Optional, Tuple, Union
 
 from .config import config
 from .schemas import QuizQualityAuditReport, QuestionAuditItem, DistractorAuditItem
@@ -24,14 +24,35 @@ class ExpertAuditor:
 
     @classmethod
     def get_judge_model(cls) -> str:
-        """Determines the model to use for judging.
-        
-        Prefers 'judge_model' from config, falls back to current active model.
+        """Determines the dedicated model to use for Level 2 judging.
+
+        Never falls back to the active generation model (self-judging is disallowed).
         """
-        judge_model = config.get("judge_model")
-        if judge_model and str(judge_model).strip():
-            return str(judge_model).strip()
-        return str(config.get("model") or "").strip()
+        return str(config.get("judge_model") or "").strip()
+
+    @classmethod
+    def resolve_available_judge_model(
+        cls,
+        active_gen_model: Optional[str] = None,
+        judge_model: Optional[str] = None,
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """Return (judge_model, None) if valid, distinct, and reachable; else (None, reason)."""
+        cand = str(judge_model if judge_model is not None else cls.get_judge_model()).strip()
+        if not cand:
+            return None, "No dedicated judge_model configured; disabling Level 2 audit."
+        active_str = str(active_gen_model or "").strip()
+        if active_str and LLMClient._normalize_model_id(cand) == LLMClient._normalize_model_id(active_str):
+            return (
+                None,
+                f"judge_model '{cand}' matches active generation model '{active_str}'; self-judging is disallowed, disabling Level 2 audit.",
+            )
+        health = LLMClient(model=cand).check_health(force=True, model_override=cand)
+        if not health.get("online") or not health.get("model_ready"):
+            return (
+                None,
+                f"Configured judge_model '{cand}' is unavailable on {health.get('api_url')}; disabling Level 2 audit.",
+            )
+        return cand, None
 
     @classmethod
     def format_quiz_for_blind_audit(cls, source_text: str, questions: List[Dict[str, Any]], is_translation: bool = False, include_source: bool = True) -> str:
@@ -790,10 +811,11 @@ class ExpertAuditor:
             flawed_reasons = []
             for d in q_audit.get("distractors", []):
                 rating = d.get("plausibility_rating", "")
-                rationale = d.get("elimination_rationale", "")
-                letter = d.get("option_letter", "")
-                if rating == "Low (Flawed)" or "double" in rationale.lower() or "synonym" in rationale.lower():
-                    flawed_reasons.append(f"Option [{letter}]: {rationale}")
+                rationale = d.get("elimination_rationale") or d.get("trap_type") or ""
+                label = d.get("option_letter") or d.get("option_text") or ""
+                is_flawed = (rating == "Low (Flawed)") or (d.get("is_plausible") is False)
+                if is_flawed or "double" in rationale.lower() or "synonym" in rationale.lower():
+                    flawed_reasons.append(f"Option [{label}]: {rationale}")
 
             defect_payload = {
                 "item_index": item_display_num,
@@ -856,8 +878,10 @@ class ExpertAuditor:
 
             # Check for low quality distractors
             for d in q_audit.get("distractors", []):
-                if d.get("plausibility_rating") == "Low (Flawed)":
-                    flaws.append(f"Option [{d.get('option_letter')}]: {d.get('elimination_rationale')}")
+                if d.get("plausibility_rating") == "Low (Flawed)" or d.get("is_plausible") is False:
+                    label = d.get("option_letter") or d.get("option_text") or ""
+                    reason = d.get("elimination_rationale") or d.get("trap_type") or "Flawed distractor"
+                    flaws.append(f"Option [{label}]: {reason}")
 
             if flaws or q_score < 80:
                 feedback_lines.append(f"- [FIELD]: `questions[{item_num - 1}]`")

@@ -160,12 +160,33 @@ class Config:
         """Updates the model in the config file."""
         return self.update_config("model", model_name)
 
+    @staticmethod
+    def _normalize_model_key(name) -> str:
+        s = str(name or "").strip().lower()
+        for ch in (":", "/", "-", "_", "."):
+            s = s.replace(ch, "")
+        return s
+
     def update_config(self, key, value):
         """Generic config update helper."""
         self.load_config()
         config_path = self.project_root / "wiki_config.json"
         if key == "api_url" and isinstance(value, str):
             value = value.strip().rstrip("/")
+        if key == "judge_model":
+            j_str = str(value or "").strip()
+            active_m = str(self.data.get("model") or "").strip()
+            if j_str and active_m and self._normalize_model_key(j_str) == self._normalize_model_key(active_m):
+                return (
+                    False,
+                    "judge_model cannot be the same as the active generation model; please choose a different model or leave blank to disable L2 audit.",
+                )
+            value = j_str
+        elif key == "model":
+            m_str = str(value or "").strip()
+            cur_judge = str(self.data.get("judge_model") or "").strip()
+            if m_str and cur_judge and self._normalize_model_key(m_str) == self._normalize_model_key(cur_judge):
+                self.data["judge_model"] = ""
         self.data[key] = value
         try:
             with open(config_path, "w", encoding="utf-8") as f:

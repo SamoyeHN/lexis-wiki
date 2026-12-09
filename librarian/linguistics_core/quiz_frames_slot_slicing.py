@@ -1405,8 +1405,6 @@ class QuizFramesSlotSlicingMixin:
                 ),
                 None,
             )
-            prep_tail = f" {head_prep.text.lower()}{ctx.pobj_phrase(head_prep, max_words=3)}" if head_prep is not None else ""
-
             det_tok = next(
                 (c for c in head_n.children if c.dep_ in ("det", "poss") and c.i < ctx.t_start_i),
                 None,
@@ -1420,6 +1418,15 @@ class QuizFramesSlotSlicingMixin:
                     and not ctx.has_intervening_blocker(cand_v, ctx.t_tok)
                 ):
                     v_gov = cand_v
+
+            if head_prep is not None:
+                prep_tail = (
+                    f" {head_prep.text.lower()}"
+                    if v_gov is not None
+                    else f" {head_prep.text.lower()}{ctx.pobj_phrase(head_prep, max_words=3)}"
+                )
+            else:
+                prep_tail = ""
 
             if v_gov is not None:
                 left_i = v_gov.i
