@@ -26,13 +26,14 @@ class DistractorVocabWsdMixin:
             return True
         try:
             c_ent = cls.get_ldoce_entry(lemma)
-            if wn_pos == "a" and c_ent:
+            expected_code = {"n": "n", "v": "v", "a": "adj", "r": "adv"}.get(wn_pos, "")
+            if expected_code and c_ent:
                 c_poses = [
                     cls._pos_code(p)
                     for p in (c_ent.get("pos_all") or c_ent.get("all_poses") or ([c_ent.get("pos")] if c_ent.get("pos") else []))
                     if p
                 ]
-                if c_poses and "adj" not in c_poses:
+                if c_poses and expected_code not in c_poses:
                     return False
             wn = cls.get_wordnet()
             if wn:
@@ -733,7 +734,7 @@ class DistractorVocabWsdMixin:
                 if al_ent:
                     al_primary = (al_ent.get("pos") or "").lower()
                     al_poses = [p.lower() for p in al_ent.get("all_poses", [al_primary])]
-                    if wn_pos == "n" and not any("noun" in p for p in al_poses):
+                    if wn_pos == "n" and not any("noun" in p and "pronoun" not in p for p in al_poses):
                         return
                     if wn_pos == "v" and not any("verb" in p for p in al_poses):
                         return

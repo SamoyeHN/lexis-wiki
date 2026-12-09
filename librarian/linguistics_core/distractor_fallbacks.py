@@ -54,7 +54,7 @@ class DistractorFallbacksMixin:
             if "adj" in pos_low or pos_low in ("a", "s"):
                 wn_pos = ("a", "s")
                 p_single = "a"
-            elif "noun" in pos_low or pos_low == "n":
+            elif ("noun" in pos_low and "pronoun" not in pos_low) or pos_low == "n":
                 wn_pos = ("n",)
                 p_single = "n"
             elif "verb" in pos_low or pos_low == "v":
@@ -217,7 +217,7 @@ class DistractorFallbacksMixin:
                         p = "r"
                     elif "verb" in pos_str:
                         p = "v"
-                    elif "noun" in pos_str:
+                    elif "noun" in pos_str and "pronoun" not in pos_str:
                         p = "n"
                     elif "adj" in pos_str:
                         p = "a"
@@ -441,7 +441,7 @@ class DistractorFallbacksMixin:
             p = "r"
         elif "verb" in pos_low or pos_low == "v":
             p = "v"
-        elif "noun" in pos_low or pos_low == "n":
+        elif ("noun" in pos_low and "pronoun" not in pos_low) or pos_low == "n":
             p = "n"
         elif "adj" in pos_low or pos_low in ("a", "s"):
             p = "a"

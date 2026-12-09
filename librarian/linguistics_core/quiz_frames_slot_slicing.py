@@ -1202,12 +1202,18 @@ class QuizFramesSlotSlicingMixin:
                                 None,
                             )
                         if cop_subj is not None:
-                            subj_det = next(
-                                (ctx.det_surface(c, head_tok=cop_subj) for c in cop_subj.children if c.dep_ in ("det", "poss") and c.i < cop_subj.i and not ctx.is_forbidden(c.lemma_.lower())),
-                                "",
-                            )
-                            subj_phrase = f"{subj_det} {cop_subj.text.lower()}".strip()
-                            return f"... {subj_phrase} {prev_w} ____".strip()
+                            if cop_subj.ent_type_ == "PERSON":
+                                subj_phrase = "[someone]"
+                            elif cop_subj.pos_ == "NOUN":
+                                subj_det = next(
+                                    (ctx.det_surface(c, head_tok=cop_subj) for c in cop_subj.children if c.dep_ in ("det", "poss") and c.i < cop_subj.i and not ctx.is_forbidden(c.lemma_.lower())),
+                                    "",
+                                )
+                                subj_phrase = f"{subj_det} {cop_subj.text.lower()}".strip()
+                            else:
+                                subj_phrase = ""
+                            if subj_phrase:
+                                return f"... {subj_phrase} {prev_w} ____".strip()
 
                     # Mechanism D: Governing head backtracking for noun idioms / binomials preceded by article
                     if prev_w in ("the", "a", "an"):
@@ -1320,7 +1326,9 @@ class QuizFramesSlotSlicingMixin:
                 if subj_cand is None and eff_head.head:
                     subj_cand = next((c for c in eff_head.children if c.dep_ in ("nsubj", "nsubjpass") and c.i < ctx.t_start_i), None)
                 if subj_cand is not None:
-                    if subj_cand.pos_ in ("NOUN", "PROPN") and not ctx.is_forbidden(subj_cand.lemma_.lower()):
+                    if subj_cand.ent_type_ == "PERSON":
+                        subj_prefix = "[someone] "
+                    elif subj_cand.pos_ == "NOUN" and not ctx.is_forbidden(subj_cand.lemma_.lower()):
                         s_det = next((ctx.det_surface(c, head_tok=subj_cand) for c in subj_cand.children if c.dep_ in ("det", "poss") and c.i < subj_cand.i), "")
                         if not s_det and subj_cand.tag_ == "NN":
                             s_det = "the"

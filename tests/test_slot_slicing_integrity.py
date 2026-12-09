@@ -659,6 +659,33 @@ def test_currency_symbol_glues_to_amount_and_possessive_noun_preserved():
     assert "their ____" not in fr_speech.lower(), fr_speech
 
 
+def test_predicative_adj_masks_person_propn_subject():
+    """Predicative adj slicing must abstract PERSON proper nouns to `[someone]` instead of leaking names."""
+    fr_harry = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Harry can be very charming.",
+        "charming",
+        "charming",
+        "adj",
+    )
+    assert fr_harry == "... [someone] can be very ____", fr_harry
+
+    fr_alan = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Alan was silent.",
+        "silent",
+        "silent",
+        "adj",
+    )
+    assert fr_alan == "... [someone] was ____", fr_alan
+
+    fr_rocks = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The rocks are slippery.",
+        "slippery",
+        "slippery",
+        "adj",
+    )
+    assert fr_rocks == "... the rocks are ____", fr_rocks
+
+
 
 
 

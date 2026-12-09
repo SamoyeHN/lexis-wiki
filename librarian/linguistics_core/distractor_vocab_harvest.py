@@ -412,7 +412,7 @@ class DistractorVocabHarvestMixin:
                             c_poses = [p.lower() for p in cand_entry.get("all_poses", [c_primary])]
                             c_senses = cand_entry.get("senses") or []
                             if wn_pos == "n":
-                                if not any("noun" in p for p in c_poses):
+                                if not any("noun" in p and "pronoun" not in p for p in c_poses):
                                     continue
                                 # Reject if primary PedLex POS is verb or adjective unless it has an attested noun sense
                                 if c_primary in ("verb", "adjective", "adverb") and not any(s.get("pos") == "noun" for s in c_senses):

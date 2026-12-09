@@ -357,7 +357,7 @@ class DistractorGuardsCountabilityMixin:
             sp = (s.get("pos") or entry.get("pos") or "").lower()
             if wn_pos == "a" and "adj" in sp:
                 matching_senses.append(s)
-            elif wn_pos == "n" and "noun" in sp:
+            elif wn_pos == "n" and "noun" in sp and "pronoun" not in sp:
                 matching_senses.append(s)
             elif wn_pos == "v" and "verb" in sp:
                 matching_senses.append(s)

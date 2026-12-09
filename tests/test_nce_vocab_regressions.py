@@ -549,3 +549,22 @@ def test_paired_open_slot_frame_projection_and_pobj_preservation():
     assert "defence" not in fr.lower()
     ok_rt, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip(fr, "sacrifice", "verb")
     assert ok_rt is True
+
+
+def test_pronouns_never_indexed_or_selected_as_noun_distractors():
+    """Pronouns like 'none' must never leak into noun fallback pools via `'noun' in 'pronoun'` or obscure WN synsets."""
+    LinguisticEngine._CORPUS_FALLBACK_INDEX = None
+    idx = LinguisticEngine._ensure_corpus_fallback_index()
+    noun_pool = set(idx["tier1"]["n"]["all"]) | set(idx["tier2"]["n"]["all"])
+    for pron in ("none", "someone", "nothing", "myself"):
+        assert pron not in noun_pool, f"Pronoun '{pron}' leaked into noun fallback pool"
+
+    assert LinguisticEngine._pos_ok("none", wn_pos="n") is False
+
+    opts = LinguisticEngine.generate_vocab_distractors(
+        "tone",
+        "noun",
+        definition="the general feeling or attitude expressed in a piece of writing, a speech, an activity etc",
+        passage_level="B1",
+    )
+    assert "none" not in [o.lower() for o in opts], opts
