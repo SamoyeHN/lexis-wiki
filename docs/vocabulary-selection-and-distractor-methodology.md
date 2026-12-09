@@ -451,5 +451,8 @@ For comprehensive technical specifications on cloze slot extraction, inflection 
    - **Verbs**: `morph_rejected` padding tier ensures `inflect_verb_like_target()` preserves inflectional symmetry, and `_CAUSATIVE_PSYCH_DEF_RE` guards causative psychological verbs (e.g. `please`).
 5. **MWUs, Function Words & CEFR**:
    - Uses attested `phrase_slot_peer` templates, invariant-verb tense sync, archaic/C1/tail-dedup guards, saturated idiom fallbacks, expanded preposition/conjunction paradigms (`provided`, `regarding`, spatial/contrast preps) with exact-synonym mutual exclusion (`regarding` $\leftrightarrow$ `concerning` $\leftrightarrow$ `about`, `despite` $\leftrightarrow$ `in spite of`), and a $\ge 2$-band niche-topic CEFR override in `cefr_calibration.py`.
+6. **Single-Construct `SEMANTIC_ANTONYM` Batched LLM Distractor Rerank (`quiz_distractor_rerank.py`)**:
+   - Controlled by `enable_llm_distractor_rerank` (`config.py`, skipped during `PYTEST_CURRENT_TEST` unless explicitly enabled). Applies strictly to pure semantic/antonym items while skipping protected `GRAMMAR_FIXED` mechanisms (`countability_contrast`, `phrase_slot_peer`, `cxn_contrast`, `gradability`, `quantifier_collocation_contrast`, `preposition_valency`, `orthographic_paronym`) and `CXN_ANCHOR_TYPES` / `partitive` / `discourse` / `correlative` / `quantifier` frames.
+   - Executes 1 batched JSON-mode LLM call per quiz to pick 3 distractors from a pure-semantic symbolic Top-10 pool (no orthographic look-alikes), guarded by three hard locks: strict subset-of-3 validation, cross-item anti-recycling cap (max 2 uses), and automatic `a(n)` + `distractor_mechanisms` + `micro_task` synchronization with zero-loss symbolic fallback.
 
 

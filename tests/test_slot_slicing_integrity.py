@@ -780,6 +780,29 @@ def test_slot_frame_preserves_someone_and_doing_something_without_duplicate_note
     assert proj == "... ____ [someone] into [(doing) something]", proj
 
 
+def test_same_sense_pattern_order_and_object_anchor_non_hijack():
+    """Lexicographic pattern order wins ties (`persuade`) and non-quote `object` anchors cannot hijack canonical complement patterns (`urge`)."""
+    ent_p = LinguisticEngine.get_ldoce_entry("persuade")
+    if ent_p and ent_p.get("senses"):
+        pb_p = LinguisticEngine.pick_atomic_pattern_bundle(ent_p["senses"][0], "persuade", quote=None)
+        assert pb_p and pb_p["pattern"] == "persuade somebody to do something", pb_p
+
+    md_urge = """## [[urged]] verb B2 `[transitive]`
+- **Definition**: to strongly suggest that someone does something
+- **Quoted Sentence**: The other, which we could call an "upright" message, urges us, "Work hard and save."
+- **Example Usage**: I have urged upon him the need for extreme secrecy.
+- **Collocations**: urge somebody to do something; urge that; urge something on/upon somebody
+- **Pattern**: *urge somebody to do something*
+"""
+    skels = LinguisticEngine.build_precomputed_target_skeletons(
+        md_urge, target_count=1, multi_word_ratio=0.0, passage_level="B2", enable_llm_rerank=False
+    )
+    assert skels
+    fr_u = skels[0].get("cloze_slot_frame") or ""
+    assert "upon" not in fr_u.lower(), fr_u
+    assert skels[0].get("best_pattern") == "urge somebody to do something", skels[0]
+
+
 
 
 

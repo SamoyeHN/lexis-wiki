@@ -621,8 +621,8 @@ class QuizPatternsMixin:
             except Exception:
                 pass
 
-        scored: List[Tuple[int, Dict[str, Any]]] = []
-        for b in bundles:
+        scored: List[Tuple[int, int, Dict[str, Any]]] = []
+        for b_idx, b in enumerate(bundles):
             pat = b["pattern"]
             ex = b["example"]
             if ex and cls._is_dirty_example(ex):
@@ -672,7 +672,7 @@ class QuizPatternsMixin:
             # Source tier bonus/guard: `gramexa` is the explicit syntactic valency frame;
             # `colloinexa` coordinate binomials (`weird and wonderful`) without quote attestation or example must not hijack general items.
             if b_src in ("gramexa", "sense_unit"):
-                score += 25
+                score += 25 + max(0, 18 - b_idx * 6)
             elif b_src == "colloinexa":
                 m_coord = re.match(rf"^(?:{re.escape(tw_l)}\w*\s+and\s+([a-z]+)|([a-z]+)\s+and\s+{re.escape(tw_l)}\w*)$", pat.strip().lower())
                 if m_coord:
@@ -805,12 +805,12 @@ class QuizPatternsMixin:
                     elif _max_w_rank > _t_cefr_rank:
                         score -= 50
 
-            scored.append((score, b))
+            scored.append((score, b_idx, b))
 
-        scored.sort(key=lambda x: (x[0], -len(x[1]["pattern"])), reverse=True)
+        scored.sort(key=lambda x: (x[0], -x[1], -len(x[2]["pattern"])), reverse=True)
         if not scored or scored[0][0] < 0:
             return None
-        best_b = scored[0][1]
+        best_b = scored[0][2]
         # Do not return a preposition-claiming pattern that lacks any example AND is not attested in the quote
         if best_b.get("prep") and not best_b.get("example"):
             if not any(re.search(rf"\b{re.escape(cp)}\b", q_l) for cp in (best_b.get("preps") or [best_b["prep"]])):
@@ -966,11 +966,17 @@ class QuizPatternsMixin:
                         raw_candidates.append((g_ex_s, best_pattern, "grammar_boxes"))
 
         # Source 2: Locked `Sense.pattern_bundles` & `Sense.examples`
+        _gramexa_order_map: Dict[str, int] = {}
         if locked_sense:
-            for pb in cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=quote or ""):
+            for pb_idx, pb in enumerate(cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=quote or "")):
                 if pb.get("example"):
                     src_tag = f"pattern_bundle_{pb.get('source') or 'native'}"
-                    raw_candidates.append((str(pb["example"]), pb.get("pattern"), src_tag))
+                    pb_ex_str = str(pb["example"])
+                    raw_candidates.append((pb_ex_str, pb.get("pattern"), src_tag))
+                    if src_tag == "pattern_bundle_gramexa":
+                        _pb_ex_norm = re.sub(r"\s+", " ", pb_ex_str).strip().lower()
+                        if _pb_ex_norm and _pb_ex_norm not in _gramexa_order_map:
+                            _gramexa_order_map[_pb_ex_norm] = pb_idx
             for s_ex in (locked_sense.get("examples") or []):
                 s_ex_txt = s_ex.get("text") if isinstance(s_ex, dict) else str(s_ex or "")
                 if s_ex_txt:
@@ -1212,6 +1218,17 @@ class QuizPatternsMixin:
                     and not ft_low.endswith(("ed", "ing"))
                 )
             }
+        _best_pat_low = str(best_pattern or "").strip().lower()
+        _verb_has_canonical_complement_pat = bool(
+            canonical_pos == "verb"
+            and any(v in _best_pat_low for v in ("to do something", "doing something", "that"))
+        )
+        _anc_in_quote = bool(
+            anchor
+            and q_norm
+            and re.search(rf"\b{re.escape(str(anchor).strip().lower())}\w*\b", q_norm)
+        )
+        _t_forms_re_alt = "|".join(re.escape(f) for f in sorted(t_forms, key=len, reverse=True) if f)
         scored_exs: List[Tuple[int, str, Optional[str], str]] = []
         seen_ex_norm: Set[str] = set()
         _complete_map: Dict[str, bool] = {}
@@ -1377,6 +1394,19 @@ class QuizPatternsMixin:
 
             seen_ex_norm.add(ex_norm)
             sc = tier_bonuses.get(tier, 15)
+            if tier == "pattern_bundle_gramexa" and ex_norm in _gramexa_order_map:
+                sc += max(0, 18 - _gramexa_order_map[ex_norm] * 6)
+            if _best_pat_low:
+                _pat_hint_low = str(pat_hint or "").strip().lower()
+                if _pat_hint_low == _best_pat_low:
+                    sc += 30
+                elif (
+                    _verb_has_canonical_complement_pat
+                    and "to do something" in _best_pat_low
+                    and _t_forms_re_alt
+                    and re.search(rf"\b(?:{_t_forms_re_alt})\b(?:\s+[a-z']+){{1,4}}\s+to\s+[a-z]{{2,}}\b", ex_norm)
+                ):
+                    sc += 30
 
             # Concrete Noun Metaphorical-Idiom Guard:
             # For concrete physical nouns (e.g. 'torch'), penalize external collocation examples
@@ -1396,7 +1426,10 @@ class QuizPatternsMixin:
             if anchor and str(anchor).strip().lower() not in cls._ANCHOR_STOPWORDS:
                 anc_check = str(anchor).strip().lower()
                 if re.search(rf"\b{re.escape(anc_check)}(?:s|es|ed|d|ing|er|ers|est)?\b", ex_norm):
-                    sc += 60
+                    if _verb_has_canonical_complement_pat and anchor_type == "object" and not _anc_in_quote:
+                        sc += 10
+                    else:
+                        sc += 60
 
             # Cross-Attested Everyday Collocation Bonus on sense-verified examples
             if _entry_colloc_votes and tier in (
