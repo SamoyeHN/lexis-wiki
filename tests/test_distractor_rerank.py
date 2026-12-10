@@ -241,3 +241,58 @@ def test_log_auditor_scores_distractor_rerank_without_uniqueness_false_alarm():
     })
     assert res["composite_score"] == 100.0
     assert res["flags"] == []
+
+
+def test_rerank_tightened_pre_filters_block_construct_leak_slot_clash_and_fallback_padding():
+    """Tightened pre-filter skips prep/infinitive frames, blocks adj/noun slot clashes, and skips fallback padding."""
+    skels = [
+        {
+            "target_word": "designated",
+            "base_headword": "designate",
+            "part_of_speech": "verb",
+            "anchor_type": "collocation",
+            "cloze_slot_frame": "... is ____ to [verb]",
+            "prescribed_options": ["designated", "assigned", "appointed", "named"],
+        },
+        {
+            "target_word": "weird",
+            "base_headword": "weird",
+            "part_of_speech": "adj",
+            "anchor_type": "modified_noun",
+            "context_anchor": "thing",
+            "definition": "very strange and unusual",
+            "cloze_slot_frame": "... a really ____ thing",
+            "prescribed_options": ["weird", "strange", "odd", "normal"],
+        },
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls, patch.object(
+        LE,
+        "generate_vocab_distractors",
+        return_value=(
+            ["glad", "normal", "ordinary", "common", "usual", "simple", "noise1", "noise2"],
+            {
+                "glad": "semantic",
+                "normal": "antonym",
+                "ordinary": "semantic",
+                "common": "semantic",
+                "usual": "semantic",
+                "simple": "semantic",
+                "noise1": "corpus_fallback",
+                "noise2": "corpus_fallback",
+            },
+        ),
+    ):
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "items": [{"id": 1, "picked": ["normal", "ordinary", "common"]}]
+        }
+        mock_llm_cls.return_value = mock_inst
+        count = LE._rerank_semantic_distractors_via_llm(
+            skels, passage_level="B2", enable_llm_rerank=True
+        )
+        assert count == 1
+        user_msg = mock_inst.chat.call_args[0][0][1]["content"]
+        assert "designated" not in user_msg
+        assert '"glad"' not in user_msg
+        assert '"noise1"' not in user_msg
+        assert '"noise2"' not in user_msg

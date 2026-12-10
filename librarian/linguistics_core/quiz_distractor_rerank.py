@@ -96,6 +96,13 @@ class QuizDistractorRerankMixin:
             frame = str(sk.get("cloze_slot_frame") or "").strip()
             v_tag = sk.get("verb_form_tag")
 
+            if frame and re.search(
+                r"_{2,}\s+(?:to\s+\[verb\]|(?:to|into|upon|against|with|from|for|of|in|on|at)\b)",
+                frame,
+                re.IGNORECASE,
+            ):
+                continue
+
             p10, meta = cls.generate_vocab_distractors(
                 base_w,
                 pos,
@@ -120,12 +127,69 @@ class QuizDistractorRerankMixin:
                     re.IGNORECASE,
                 )
             )
+            _is_intrans_frame = bool(
+                pos == "verb"
+                and frame
+                and not _needs_transitive_verb
+                and not re.search(r"\b(?:is|are|was|were|be|been|being|get|got)\s+_{2,}", frame, re.IGNORECASE)
+                and re.search(
+                    r"_{2,}\s*(?:$|[,.;!?]|(?:off|away|down|up|out|rapidly|slowly|quickly|suddenly|gradually)\b)",
+                    frame,
+                    re.IGNORECASE,
+                )
+            )
+            _is_sg_countable_noun_frame = bool(
+                pos == "noun"
+                and frame
+                and re.search(r"\b(?:a|an|a\(n\)|each|every|one)\s+_{2,}", frame, re.IGNORECASE)
+            )
+            _is_attr_adj_frame = bool(
+                pos == "adj"
+                and frame
+                and re.search(r"_{2,}\s+[a-z]{3,}", frame, re.IGNORECASE)
+            )
+            _is_pred_adj_frame = bool(
+                pos == "adj"
+                and frame
+                and re.search(r"\b(?:is|are|was|were|be|seem|feel|very|too|quite)\s+_{2,}\s*$", frame, re.IGNORECASE)
+            )
 
-            def _is_pure_intransitive_clash(word_form: str) -> bool:
-                if not _needs_transitive_verb:
+            def _is_pure_transitive_verb_clash(v_lem: str) -> bool:
+                ent = cls.get_ldoce_entry(v_lem)
+                if not ent:
                     return False
-                w_lem = cls.lemma_of(word_form)
-                return bool((cls.get_word_gram_profile(w_lem, pos="verb") or {}).get("pure_intransitive"))
+                v_senses = [
+                    s for s in (ent.get("senses") or [])
+                    if "verb" in str(s.get("pos") or ent.get("pos") or "").lower()
+                ]
+                if not v_senses:
+                    return False
+                has_trans = False
+                for s in v_senses:
+                    g = str(s.get("grammar") or "").lower()
+                    if "intransitive" in g:
+                        return False
+                    if "transitive" in g:
+                        has_trans = True
+                return has_trans
+
+            def _has_frame_grammar_clash(word_form: str) -> bool:
+                w_lem = cls.lemma_of(word_form) if " " not in word_form else word_form
+                gp = cls.get_word_gram_profile(w_lem, pos=pos) or {}
+                if pos == "verb":
+                    if _needs_transitive_verb and gp.get("pure_intransitive"):
+                        return True
+                    if _is_intrans_frame and _is_pure_transitive_verb_clash(w_lem):
+                        return True
+                elif pos == "noun":
+                    if _is_sg_countable_noun_frame and gp.get("pure_uncountable"):
+                        return True
+                elif pos == "adj":
+                    if _is_attr_adj_frame and gp.get("not_before_noun"):
+                        return True
+                    if _is_pred_adj_frame and gp.get("only_before_noun"):
+                        return True
+                return False
 
             def _try_add_cand(raw_w: str, tag: str) -> None:
                 if "orthographic" in tag or "paronym" in tag:
@@ -134,9 +198,16 @@ class QuizDistractorRerankMixin:
                 surf_low = surf.lower()
                 if not surf or surf_low == tw.lower() or surf_low in banned or surf_low in cand_map:
                     return
-                if _is_pure_intransitive_clash(surf_low):
+                if _has_frame_grammar_clash(surf_low):
                     return
-                if frame and cls.evaluate_syntactic_slot_clash(frame, surf, tw, pos)[0]:
+                if cls.evaluate_syntactic_slot_clash(
+                    base_w,
+                    surf,
+                    anchor=anchor,
+                    anchor_type=anc_type or "collocation",
+                    pos=pos,
+                    quote=quote,
+                )[0]:
                     return
                 if cls.double_key_collision(
                     tw,
@@ -158,16 +229,30 @@ class QuizDistractorRerankMixin:
                 cur_tag = str(mechs.get(cur_l) or mechs.get(cur_opt) or "").lower()
                 if "orthographic" in cur_tag or "paronym" in cur_tag:
                     continue
-                if _is_pure_intransitive_clash(cur_l):
+                if _has_frame_grammar_clash(cur_l):
                     continue
                 if cur_l not in banned and cur_l not in cand_map:
                     cand_map[cur_l] = str(cur_opt).strip()
                     ordered_cands.append(str(cur_opt).strip())
 
+            # Pass 1: Curated non-fallback candidates up to 10
             for w in p10:
                 if len(ordered_cands) >= 10:
                     break
-                _try_add_cand(w, str(meta.get(w, "")).lower())
+                tag = str(meta.get(w, "")).lower()
+                if "fallback" in tag:
+                    continue
+                _try_add_cand(w, tag)
+
+            # Pass 2: Only top up to 5 with fallback candidates if curated pool < 5
+            if len(ordered_cands) < 5:
+                for w in p10:
+                    if len(ordered_cands) >= 5:
+                        break
+                    tag = str(meta.get(w, "")).lower()
+                    if "fallback" not in tag:
+                        continue
+                    _try_add_cand(w, tag)
 
             if len(ordered_cands) < 4:
                 continue
