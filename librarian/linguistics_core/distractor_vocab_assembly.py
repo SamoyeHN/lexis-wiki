@@ -154,6 +154,21 @@ class DistractorVocabAssemblyMixin:
             forbidden_words |= cxn_banned
             sense_antonyms = [ant for ant in sense_antonyms if ant not in cxn_banned]
             if cxn_cands:
+                if anchor_type == "shell_to_do" and wn_pos == "n":
+                    def _noun_attests_to_inf(cand_w: str) -> bool:
+                        c_ent = cls.get_ldoce_entry(cand_w)
+                        if not c_ent:
+                            return False
+                        for s in c_ent.get("senses") or []:
+                            s_pos = str(s.get("pos") or c_ent.get("pos") or "").lower()
+                            if s_pos and "noun" not in s_pos:
+                                continue
+                            for p in (s.get("patterns") or []) + (s.get("units") or []):
+                                if "to do something" in str(p or "").lower():
+                                    return True
+                        return False
+
+                    cxn_cands = [c for c in cxn_cands if not _noun_attests_to_inf(c)]
                 cxn_cand_set = set(cxn_cands)
                 cxn_excl = cxn_banned | (exclude_words or set()) | {clean_target}
                 candidates = [

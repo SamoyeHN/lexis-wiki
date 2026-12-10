@@ -816,6 +816,19 @@ def test_determiner_ellipsis_noun_normalizes_to_adj_not_sth():
     assert "from a [sth] perspective" not in phrases, phrases
 
 
+def test_shell_to_do_subcat_contrast_excludes_to_inf_attested_nouns():
+    """`shell_to_do` subcategorization contrast must exclude nouns like `intention` that also attest `to do something`."""
+    dists = LinguisticEngine.generate_vocab_distractors(
+        "chance",
+        "noun",
+        context_anchor="to",
+        anchor_type="shell_to_do",
+        target_count=3,
+        definition="a suitable time or situation when you have the opportunity to do something",
+    )
+    assert "intention" not in {d.lower() for d in dists}, dists
+
+
 
 
 
