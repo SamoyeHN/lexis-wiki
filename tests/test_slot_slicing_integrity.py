@@ -829,6 +829,18 @@ def test_shell_to_do_subcat_contrast_excludes_to_inf_attested_nouns():
     assert "intention" not in {d.lower() for d in dists}, dists
 
 
+def test_long_idiom_cannot_attest_truncated_two_word_verb_prep():
+    """Longer phrase-tier idioms (`know something in your bones`) must not attest truncated `know in`."""
+    assert LinguisticEngine.is_attested_phrase("know in") is False
+    assert LinguisticEngine.is_attested_phrase("find out") is True
+    assert LinguisticEngine.is_attested_phrase("rely on") is True
+    skels = LinguisticEngine.mine_expression_skeletons(
+        "How is the weather in your country now? Let us know in the comments.",
+        target_count=5,
+    )
+    assert all((s.get("phrase") or "").lower() != "know in" for s in skels), skels
+
+
 
 
 

@@ -230,13 +230,16 @@ class LogEvaluator:
                 "flags": [f"✅ [WSD_ARBITRATION] {n_tot} polysemous item(s) disambiguated via LLM with 0 errors"],
             }
 
-        if "distractor_semantic_rerank" in (task or "").lower():
-            rerank_items = parsed.get("items") if isinstance(parsed, dict) else None
+        if "distractor_semantic_rerank" in (task or "").lower() or "vocab_selection_rerank" in (task or "").lower():
+            is_vocab_sel = "vocab_selection_rerank" in (task or "").lower()
+            arr_key = "selected" if is_vocab_sel else "items"
+            rerank_items = parsed.get(arr_key) if isinstance(parsed, dict) else None
+            t_type = "vocab_selection_rerank" if is_vocab_sel else "distractor_semantic_rerank"
             if status == "FAILED" or not isinstance(rerank_items, list):
                 return {
                     "log_name": log_name,
                     "task": task,
-                    "task_type": "distractor_semantic_rerank",
+                    "task_type": t_type,
                     "model": model,
                     "status": "FAILED",
                     "failure_category": failure_category or "RERANK_FAILED",
@@ -250,12 +253,12 @@ class LogEvaluator:
                         "pedagogical_quality": None,
                         "uniqueness": None,
                     },
-                    "flags": ["❌ [DISTRACTOR_RERANK] Missing or invalid 'items' array"],
+                    "flags": [f"❌ [{t_type.upper()}] Missing or invalid '{arr_key}' array"],
                 }
             return {
                 "log_name": log_name,
                 "task": task,
-                "task_type": "distractor_semantic_rerank",
+                "task_type": t_type,
                 "model": model,
                 "status": "SUCCESS",
                 "failure_category": None,

@@ -2,14 +2,108 @@
 Deterministic vocabulary extraction pipeline, verbatim surface matching, and video vocabulary.
 """
 
+import json
 import logging
+import os
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
+
+from librarian.config import config
 
 logger = logging.getLogger("librarian.linguistics")
 
 
 class ExtractionVocabExtractorMixin:
+    @classmethod
+    def _rerank_vocab_candidates_via_llm(
+        cls,
+        text: str,
+        candidates: List[Dict[str, Any]],
+        target_count: int,
+        *,
+        passage_cefr: Optional[str] = None,
+        enable_llm_selection: Optional[bool] = None,
+    ) -> List[Dict[str, Any]]:
+        """Select the most pedagogically valuable targets from a symbolic recall pool via 1 batched LLM call."""
+        if not candidates or len(candidates) <= target_count:
+            return candidates
+        if enable_llm_selection is False:
+            return candidates
+        if enable_llm_selection is None:
+            if os.environ.get("PYTEST_CURRENT_TEST"):
+                return candidates
+            if not bool(config.get("enable_llm_vocab_selection", True)):
+                return candidates
+
+        cefr_label = str(passage_cefr or "B1").upper()
+        want_n = min(len(candidates), target_count + 5)
+        sys_prompt = (
+            f"You are an experienced ESL curriculum designer selecting the {want_n} most pedagogically "
+            f"valuable vocabulary words from a CEFR {cefr_label} reading passage for learners.\n"
+            "Select STRICTLY from `candidates` words that:\n"
+            "1. Are central to understanding the passage's main ideas, arguments, or narrative.\n"
+            "2. Have high cross-context academic/communicative utility (prefer core verbs, adjectives, "
+            "and abstract nouns over trivial elementary words or one-off niche nouns).\n"
+            "3. NEVER invent words outside `candidates`.\n"
+            'Return ONLY JSON: {"selected": ["w1", "w2", ...]}'
+        )
+        cand_lines = []
+        for idx, c in enumerate(candidates, 1):
+            w = str(c.get("word") or "").strip()
+            pos = str(c.get("pos") or "").strip()
+            lvl = str(c.get("cefr") or "").strip()
+            q = str(c.get("quote") or "").strip()[:110]
+            cand_lines.append(f'{idx}. {w} ({pos}, {lvl}) | "{q}"')
+
+        user_prompt = (
+            f"PASSAGE (CEFR {cefr_label}):\n{(text or '')[:2600]}\n\n"
+            f"CANDIDATES ({len(candidates)}):\n" + "\n".join(cand_lines)
+        )
+        try:
+            from librarian.llm import LLMClient
+
+            llm = LLMClient()
+            resp = llm.chat(
+                [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                task_name="vocab_selection_rerank",
+                json_mode=True,
+            )
+            if isinstance(resp, str):
+                resp = json.loads(resp)
+        except Exception as exc:
+            logger.warning(f"LLM vocab selection rerank skipped (fallback to symbolic): {exc}")
+            return candidates
+
+        if not isinstance(resp, dict) or not isinstance(resp.get("selected"), list):
+            return candidates
+
+        by_word: Dict[str, Dict[str, Any]] = {}
+        for c in candidates:
+            wl = str(c.get("word") or "").strip().lower()
+            if wl and wl not in by_word:
+                by_word[wl] = c
+
+        reordered: List[Dict[str, Any]] = []
+        picked_lows: Set[str] = set()
+        for raw_w in resp["selected"]:
+            wl = str(raw_w or "").strip().lower()
+            if wl in by_word and wl not in picked_lows:
+                picked_lows.add(wl)
+                reordered.append(by_word[wl])
+
+        if not reordered:
+            return candidates
+
+        # Preserve remaining symbolic candidates at the tail for Gate 2 backfill
+        for c in candidates:
+            wl = str(c.get("word") or "").strip().lower()
+            if wl not in picked_lows:
+                reordered.append(c)
+        return reordered
+
     @classmethod
     def extract_deterministic_vocabulary(
         cls,
@@ -168,13 +262,21 @@ class ExtractionVocabExtractorMixin:
                         sk_copy["is_syllabus"] = False
                         target_candidates.append(sk_copy)
             else:
+                pool_size = max(target_count * 3, 50) if enable_llm_disambiguation else (target_count + 15)
                 skels = cls.mine_vocabulary_skeletons(
                     text,
-                    target_count=target_count + 15,
+                    target_count=pool_size,
                     passage_cefr=passage_cefr,
                     prior_words=prior_words,
                     prior_word_pos=prior_word_pos,
                 )
+                if enable_llm_disambiguation:
+                    skels = cls._rerank_vocab_candidates_via_llm(
+                        text,
+                        skels,
+                        target_count=target_count,
+                        passage_cefr=passage_cefr,
+                    )
                 target_candidates = skels
 
             results: List[Dict[str, Any]] = []

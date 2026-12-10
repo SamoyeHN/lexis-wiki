@@ -463,11 +463,9 @@ class ExtractionVocabCandidatesMixin:
                     ):
                         core_lv = 1
 
-                # Filter out elementary A1 Top-1000 words ('science', 'language', 'famous', etc.) and short A1/A2 non-AWL words;
+                # Filter out elementary A1 Top-1000 words ('science', 'language', 'famous', etc.);
                 # keep A2 / AWL Top-1000 words at negative base score (-6.0) only as last-resort fallback for A1/A2 beginner texts.
                 if core_lv == 3 and w_cefr == "A1" and not pedlex_awl:
-                    continue
-                if w_cefr in ("A1", "A2") and core_lv >= 2 and not pedlex_awl and len(lemma) < 5:
                     continue
 
                 reg_tags = [str(r).lower() for r in (l_entry.get("register_tags") or [])]

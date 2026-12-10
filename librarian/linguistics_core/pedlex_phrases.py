@@ -379,6 +379,19 @@ class PedlexPhrasesMixin:
                     if headword and tier != "example":
                         if match.group(0).split()[0] not in base_forms:
                             continue
+                    if tier == "phrase" and len(tokens) == 2 and tokens[-1] in {
+                        "in", "on", "at", "to", "for", "of", "with", "from", "by", "about",
+                        "into", "onto", "over", "under", "out", "up", "down", "off", "away", "back",
+                    }:
+                        _slot_only = {
+                            "something", "somebody", "someone", "sth", "sb", "oneself",
+                            "yourself", "myself", "himself", "herself", "itself", "themselves",
+                            "ourselves", "your", "my", "his", "her", "its", "their", "our",
+                            "doing", "do", "to", "a", "an", "the", "of", "etc", "or", "and",
+                        }
+                        tail_after = re.sub(r"\([^)]*\)", " ", text[match.end():]).strip().lower()
+                        if any(tk not in _slot_only for tk in re.findall(r"[a-z]+", tail_after)):
+                            continue
                     hits.append((tier, text))
                     break
         cls._phrase_hits_cache[cache_key] = list(hits)
