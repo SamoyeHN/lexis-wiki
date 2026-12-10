@@ -84,3 +84,25 @@ def test_log_auditor_scores_vocab_selection_rerank_at_100():
     })
     assert res["composite_score"] == 100.0
     assert res["flags"] == []
+
+
+def test_vocab_selection_rerank_formats_pos_cefr_and_full_target_quote():
+    long_sent = (
+        "Except for one or two places such as Zermatt and Chamonix, which had rapidly become popular, "
+        "Alpine villages tended to be impoverished settlements cut off from civilization."
+    )
+    cands = [
+        {"word": "impoverished", "part_of_speech": "adjective", "quote": long_sent},
+        {"word": "rapidly", "part_of_speech": "adverb", "quote": long_sent},
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {"selected": ["impoverished", "rapidly"]}
+        mock_llm_cls.return_value = mock_inst
+        LE._rerank_vocab_candidates_via_llm(
+            long_sent, cands, target_count=1, passage_cefr="B1", enable_llm_selection=True
+        )
+        user_msg = mock_inst.chat.call_args[0][0][1]["content"]
+        assert "1. impoverished (adjective" in user_msg, user_msg
+        assert "tended to be impoverished settlements" in user_msg, user_msg
+        assert '1. impoverished (adjective, C2) | "' not in user_msg, user_msg

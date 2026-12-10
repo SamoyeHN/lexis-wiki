@@ -35,25 +35,25 @@ class ExtractionVocabExtractorMixin:
             if not bool(config.get("enable_llm_vocab_selection", True)):
                 return candidates
 
-        cefr_label = str(passage_cefr or "B1").upper()
+        cefr_label = str(passage_cefr or cls.calculate_text_cefr(text) or "B1").upper()
         want_n = min(len(candidates), target_count + 5)
         sys_prompt = (
             f"You are an experienced ESL curriculum designer selecting the {want_n} most pedagogically "
             f"valuable vocabulary words from a CEFR {cefr_label} reading passage for learners.\n"
             "Select STRICTLY from `candidates` words that:\n"
-            "1. Are central to understanding the passage's main ideas, arguments, or narrative.\n"
-            "2. Have high cross-context academic/communicative utility (prefer core verbs, adjectives, "
-            "and abstract nouns over trivial elementary words or one-off niche nouns).\n"
+            "1. Are central to understanding the passage's main ideas, arguments, or vivid imagery.\n"
+            f"2. Match the passage's CEFR {cefr_label} difficulty tier (prioritize B2-C2 core verbs, "
+            "descriptive adjectives, and key thematic nouns over trivial A1/A2 or generic B1 adverbs/nouns).\n"
             "3. NEVER invent words outside `candidates`.\n"
             'Return ONLY JSON: {"selected": ["w1", "w2", ...]}'
         )
         cand_lines = []
         for idx, c in enumerate(candidates, 1):
             w = str(c.get("word") or "").strip()
-            pos = str(c.get("pos") or "").strip()
-            lvl = str(c.get("cefr") or "").strip()
-            q = str(c.get("quote") or "").strip()[:110]
-            cand_lines.append(f'{idx}. {w} ({pos}, {lvl}) | "{q}"')
+            pos = str(c.get("part_of_speech") or c.get("pos") or "").strip()
+            lvl = str(c.get("cefr") or cls.get_word_cefr(w) or "").strip()
+            meta_str = ", ".join(p for p in (pos, lvl) if p)
+            cand_lines.append(f"{idx}. {w} ({meta_str})" if meta_str else f"{idx}. {w}")
 
         user_prompt = (
             f"PASSAGE (CEFR {cefr_label}):\n{(text or '')[:2600]}\n\n"
@@ -301,7 +301,13 @@ class ExtractionVocabExtractorMixin:
                     continue
                 w_ld_check = cls.get_ldoce_entry(w)
                 if not cand.get("is_syllabus") and w_ld_check and w_ld_check.get("kind") == "derived":
-                    continue
+                    _has_own_sense = any(
+                        str(s.get("definition") or "").strip()
+                        for s in (w_ld_check.get("senses") or [])
+                        if isinstance(s, dict)
+                    )
+                    if not _has_own_sense:
+                        continue
                 if not cand.get("is_syllabus") and any(cls.are_same_word_family(w, sw) for sw in seen_words):
                     continue
 
