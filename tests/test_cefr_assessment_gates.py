@@ -347,6 +347,85 @@ class TestAssessmentGatesCEFR(unittest.TestCase):
         self.assertNotIn("reactor", selected_words)
         self.assertNotIn("hitherto", selected_words)
 
+    def test_cefr_source_ceiling_prefers_declared_cefr_over_simple_definitions(self):
+        from librarian.evaluator_core.eval_helpers import _cefr_source_ceiling
+
+        prompt = (
+            "   - **Authentic Scenarios at CEFR B2**: Construct natural sentences.\n"
+            "CONTENT:\n"
+            "### Item 1 ###\n"
+            "- Target Word: privilege\n"
+            "- Contextual Definition: something that you are lucky to have the chance to do, and that you enjoy very much\n"
+            "- Prescribed Options: [disadvantage, power, privilege, gain]\n"
+            "- Correct Answer Index: 2\n"
+        )
+        lvl, _ = _cefr_source_ceiling(prompt)
+        self.assertEqual(lvl, "B2")
+
+    def test_turn2_defect_ticket_log_uses_context_prompt_and_prescribed_options(self):
+        from librarian.evaluator import LogEvaluator
+
+        turn1_ctx = (
+            "   - **Authentic Scenarios at CEFR B2**: Construct natural sentences.\n"
+            "CONTENT:\n"
+            "### TARGET SPECIFICATIONS (2 ITEMS) ###\n\n"
+            "### Item 1 ###\n"
+            "- Target Word: esthetic\n"
+            "- Part of Speech: adj\n"
+            "- Contextual Definition: concerned with beauty\n"
+            "- Required Stem Frame: ... ____ sense\n"
+            "- Prescribed Options: [pragmatic, financial, esthetic, technical]\n"
+            "- Correct Answer Index: 2\n\n"
+            "### Item 2 ###\n"
+            "- Target Word: prefaced\n"
+            "- Part of Speech: verb\n"
+            "- Contextual Definition: to say something before starting a speech\n"
+            "- Required Stem Frame: ... ____ with\n"
+            "- Prescribed Options: [summarized, articulated, explained, prefaced]\n"
+            "- Correct Answer Index: 3\n"
+        )
+        turn2_ticket = (
+            "### 🚨 QUALITY AUDIT DEFECT TICKET\n"
+            "Fix ONLY the field named in each ticket:\n"
+            "- [FIELD]: `questions[0].question`\n"
+        )
+        parsed = {
+            "title": "CEFR B2 Lexical Proficiency Assessment",
+            "questions": [
+                {
+                    "target_word": "esthetic",
+                    "question": "The architect praised the building's ____ sense.",
+                    "options": ["pragmatic", "financial", "esthetic", "technical"],
+                    "correct_answer_index": 2,
+                    "definition": "concerned with beauty",
+                    "explanation": "'Esthetic' relates to beauty; 'pragmatic', 'financial', and 'technical' do not.",
+                },
+                {
+                    "target_word": "prefaced",
+                    "question": "The speaker ____ her talk with a short story.",
+                    "options": ["summarized", "articulated", "explained", "prefaced"],
+                    "correct_answer_index": 3,
+                    "definition": "to say something before starting a speech",
+                    "explanation": "'Prefaced' introduces a talk; 'summarized', 'articulated', and 'explained' do not.",
+                },
+            ],
+        }
+        import json
+        res = LogEvaluator.evaluate_log({
+            "log_name": "Book_4_Unit_2_Section_A_quiz_vocabulary.log",
+            "task": "Book_4_Unit_2_Section_A_quiz_vocabulary_JSON_MODE",
+            "model": "gemma4:12b",
+            "user_prompt": turn2_ticket,
+            "context_prompt": turn1_ctx,
+            "raw_response": json.dumps(parsed),
+            "parsed_json": parsed,
+        })
+        flags = res.get("flags") or []
+        self.assertFalse(
+            any("Distractor exceeds passage CEFR ceiling" in f for f in flags),
+            flags,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

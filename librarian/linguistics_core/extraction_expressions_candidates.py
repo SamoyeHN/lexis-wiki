@@ -131,7 +131,8 @@ class ExtractionExpressionsCandidatesMixin:
         if m_det_mod_slot and q_low:
             pref_dm = m_det_mod_slot.group(1).lower()
             tail_dm = m_det_mod_slot.group(2).lower()
-            m_q_realized = re.search(rf"\b({re.escape(pref_dm)}\s+[a-z]+\s+{re.escape(tail_dm)})\b", q_low)
+            pref_dm_rx = re.sub(r"\\ (?:a|an)$", r" (?:a|an)", re.escape(pref_dm))
+            m_q_realized = re.search(rf"\b({pref_dm_rx}\s+[a-z]+(?:\s+[a-z]+)?\s+{re.escape(tail_dm)})\b", q_low)
             if m_q_realized:
                 realized_uk = cls._unit_key(m_q_realized.group(1))
                 if realized_uk and realized_uk not in unit_keys:

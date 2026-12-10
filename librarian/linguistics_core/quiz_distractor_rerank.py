@@ -22,11 +22,12 @@ _PROTECTED_MECHANISM_FRAGMENTS = (
     "gradability",
     "quantifier_collocation_contrast",
     "preposition_valency",
+    "valency_clash",
     "orthographic_paronym",
 )
 
 _PROTECTED_ANCHOR_TYPES = frozenset(CXN_ANCHOR_TYPES) | frozenset(
-    {"partitive", "discourse", "correlative", "quantifier"}
+    {"partitive", "discourse", "correlative", "quantifier", "prep"}
 )
 
 
@@ -110,6 +111,21 @@ class QuizDistractorRerankMixin:
 
             cand_map: Dict[str, str] = {}
             ordered_cands: List[str] = []
+            _needs_transitive_verb = bool(
+                pos == "verb"
+                and frame
+                and re.search(
+                    r"_{2,}\s+(?:(?:a|an|the|this|that|these|those|my|your|his|her|its|our|their|some|any|no|several|many|more|most|each|every)\s+[a-z]|\[(?:something|someone|someone's|something/someone|sb|sth|sb/sth)\])",
+                    frame,
+                    re.IGNORECASE,
+                )
+            )
+
+            def _is_pure_intransitive_clash(word_form: str) -> bool:
+                if not _needs_transitive_verb:
+                    return False
+                w_lem = cls.lemma_of(word_form)
+                return bool((cls.get_word_gram_profile(w_lem, pos="verb") or {}).get("pure_intransitive"))
 
             def _try_add_cand(raw_w: str, tag: str) -> None:
                 if "orthographic" in tag or "paronym" in tag:
@@ -117,6 +133,8 @@ class QuizDistractorRerankMixin:
                 surf = cls._inflect_rerank_candidate(raw_w, tw, pos, v_tag)
                 surf_low = surf.lower()
                 if not surf or surf_low == tw.lower() or surf_low in banned or surf_low in cand_map:
+                    return
+                if _is_pure_intransitive_clash(surf_low):
                     return
                 if frame and cls.evaluate_syntactic_slot_clash(frame, surf, tw, pos)[0]:
                     return
@@ -139,6 +157,8 @@ class QuizDistractorRerankMixin:
                     continue
                 cur_tag = str(mechs.get(cur_l) or mechs.get(cur_opt) or "").lower()
                 if "orthographic" in cur_tag or "paronym" in cur_tag:
+                    continue
+                if _is_pure_intransitive_clash(cur_l):
                     continue
                 if cur_l not in banned and cur_l not in cand_map:
                     cand_map[cur_l] = str(cur_opt).strip()

@@ -803,6 +803,19 @@ def test_same_sense_pattern_order_and_object_anchor_non_hijack():
     assert skels[0].get("best_pattern") == "urge somebody to do something", skels[0]
 
 
+def test_determiner_ellipsis_noun_normalizes_to_adj_not_sth():
+    """Syllabus `from a ... perspective` must normalize `...` to `[adj]`, not `[sth]`."""
+    text = "We must look at our own lives and decisions from a more valuable perspective."
+    skels = LinguisticEngine.mine_expression_skeletons(
+        text,
+        target_count=3,
+        syllabus_expressions=["from a ... perspective"],
+    )
+    phrases = [s.get("phrase") for s in skels]
+    assert "from a [adj] perspective" in phrases, phrases
+    assert "from a [sth] perspective" not in phrases, phrases
+
+
 
 
 

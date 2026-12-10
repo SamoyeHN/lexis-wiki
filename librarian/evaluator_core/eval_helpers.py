@@ -567,9 +567,20 @@ def _cefr_source_ceiling(user_prompt: str) -> Tuple[Optional[str], Set[str]]:
     """Returns (CEFR level of the authentic passage, words used in that passage)."""
     source = _extract_source_content(user_prompt)
     words = re.findall(r"[a-zA-Z]+", source.lower())
+    word_set = {w for w in words if len(w) >= 4}
+    m_decl = re.search(
+        r'(?:overall_cefr_level|cefr_level)\s*:\s*["\']?([A-Ca-c][12])\b'
+        r'|\bAuthentic Scenarios at CEFR\s+([A-Ca-c][12])\b',
+        user_prompt or "",
+        re.IGNORECASE,
+    )
+    if m_decl:
+        decl_lvl = (m_decl.group(1) or m_decl.group(2) or "").upper()
+        if decl_lvl:
+            return decl_lvl, word_set
     if len(words) < MIN_SOURCE_WORDS_FOR_CEILING:
         return None, set()
-    return LinguisticEngine.calculate_text_cefr(source), {w for w in words if len(w) >= 4}
+    return LinguisticEngine.calculate_text_cefr(source), word_set
 
 
 def _extract_wordlist(user_prompt: str) -> List[str]:

@@ -326,7 +326,7 @@ class QuizSkeletonPrepMixin:
                 if not _src_txt:
                     continue
                 _m_realized = re.search(
-                    rf"\b({re.escape(_pm_prep)}\s+(?:a|an)\s+[a-z]+\s+{re.escape(_pm_tail)})\b",
+                    rf"\b({re.escape(_pm_prep)}\s+(?:a|an)\s+[a-z]+(?:\s+[a-z]+)?\s+{re.escape(_pm_tail)})\b",
                     _src_txt,
                     re.IGNORECASE,
                 )

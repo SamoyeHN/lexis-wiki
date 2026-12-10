@@ -230,6 +230,48 @@ class LogEvaluator:
                 "flags": [f"✅ [WSD_ARBITRATION] {n_tot} polysemous item(s) disambiguated via LLM with 0 errors"],
             }
 
+        if "distractor_semantic_rerank" in (task or "").lower():
+            rerank_items = parsed.get("items") if isinstance(parsed, dict) else None
+            if status == "FAILED" or not isinstance(rerank_items, list):
+                return {
+                    "log_name": log_name,
+                    "task": task,
+                    "task_type": "distractor_semantic_rerank",
+                    "model": model,
+                    "status": "FAILED",
+                    "failure_category": failure_category or "RERANK_FAILED",
+                    "n_items": 0,
+                    "composite_score": 0.0,
+                    "pre_cure_score": pre_cure_score,
+                    "post_cure_score": post_cure_score,
+                    "scores": {
+                        "schema_adherence": 0.0,
+                        "verbatim_faithfulness": None,
+                        "pedagogical_quality": None,
+                        "uniqueness": None,
+                    },
+                    "flags": ["❌ [DISTRACTOR_RERANK] Missing or invalid 'items' array"],
+                }
+            return {
+                "log_name": log_name,
+                "task": task,
+                "task_type": "distractor_semantic_rerank",
+                "model": model,
+                "status": "SUCCESS",
+                "failure_category": None,
+                "n_items": len(rerank_items),
+                "composite_score": 100.0,
+                "pre_cure_score": pre_cure_score,
+                "post_cure_score": post_cure_score,
+                "scores": {
+                    "schema_adherence": W_SCHEMA,
+                    "verbatim_faithfulness": None,
+                    "pedagogical_quality": None,
+                    "uniqueness": None,
+                },
+                "flags": [],
+            }
+
         if status == "FAILED":
             err_line = next((ln.strip() for ln in (raw_response or "").splitlines() if ln.strip()), "LLM request failed")
             err_line = re.sub(r"^\[LLM_[A-Z_]+\]\s*", "", err_line)
@@ -259,7 +301,15 @@ class LogEvaluator:
         flags: List[str] = []
         schema_score, f1 = _score_schema(parsed, raw_response, task_type=task_type)
         verbatim_score, f2 = _score_verbatim(items, task_type, user_prompt, context_prompt=context_prompt)
-        effective_prompt = user_prompt if user_prompt.strip() else context_prompt
+        _is_qa_retry_ticket = any(
+            k in (user_prompt or "")
+            for k in ("### 🚨 QUALITY AUDIT", "### 🚨 [QUALITY AUDIT", "### 🚨 LEVEL 2 QUALITY AUDIT")
+        )
+        effective_prompt = (
+            context_prompt
+            if (_is_qa_retry_ticket and (context_prompt or "").strip())
+            else (user_prompt if (user_prompt or "").strip() else context_prompt)
+        )
         pedagogy_score, f3 = _score_pedagogy(items, task_type, user_prompt=effective_prompt)
         uniqueness_score, f4 = _score_uniqueness(items, task_type, user_prompt=effective_prompt)
         flags.extend(f1 + f2 + f3 + f4)

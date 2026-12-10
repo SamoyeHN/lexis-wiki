@@ -163,3 +163,81 @@ def test_rerank_anti_recycling_lock_replaces_third_duplicate():
         opts_low = [o.lower() for o in skels[2]["prescribed_options"]]
         assert "safe" not in opts_low, opts_low
         assert "trivial" in opts_low and "intense" in opts_low
+
+
+def test_rerank_skips_prep_and_valency_clash_and_filters_pure_intransitives():
+    """Prep/valency_clash tracks skip rerank; transitive verb pools exclude pure intransitives."""
+    skels = [
+        {
+            "target_word": "detrimental",
+            "base_headword": "detrimental",
+            "part_of_speech": "adj",
+            "anchor_type": "prep",
+            "context_anchor": "to",
+            "cloze_slot_frame": "... is ____ to your health",
+            "prescribed_options": ["detrimental", "aware", "capable", "conscious"],
+            "distractor_mechanisms": {"aware": "valency_clash", "capable": "valency_clash", "conscious": "valency_clash"},
+        },
+        {
+            "target_word": "escalate",
+            "base_headword": "escalate",
+            "part_of_speech": "verb",
+            "anchor_type": "object",
+            "context_anchor": "war",
+            "definition": "if fighting, violence, or a bad situation escalates, or if someone escalates it, it becomes much worse",
+            "cloze_slot_frame": "... to ____ the war",
+            "prescribed_options": ["escalate", "soar", "erupt", "shrink"],
+            "distractor_mechanisms": {"soar": "semantic", "erupt": "semantic", "shrink": "antonym"},
+        },
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls, patch.object(
+        LE,
+        "generate_vocab_distractors",
+        return_value=(
+            ["plunge", "lengthen", "shrink", "deteriorate", "soar", "erupt", "alter", "transfer"],
+            {
+                "plunge": "semantic",
+                "lengthen": "semantic",
+                "shrink": "antonym",
+                "deteriorate": "semantic",
+                "soar": "semantic",
+                "erupt": "semantic",
+                "alter": "semantic",
+                "transfer": "semantic",
+            },
+        ),
+    ):
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "items": [{"id": 1, "picked": ["shrink", "plunge", "alter"]}]
+        }
+        mock_llm_cls.return_value = mock_inst
+        count = LE._rerank_semantic_distractors_via_llm(
+            skels, passage_level="C1", enable_llm_rerank=True
+        )
+        assert count == 1
+        # Item 1 (prep) must remain untouched
+        assert skels[0]["prescribed_options"] == ["detrimental", "aware", "capable", "conscious"]
+        # Item 2 (transitive verb) prompt must not expose pure_intransitive candidates
+        user_msg = mock_inst.chat.call_args[0][0][1]["content"]
+        assert "detrimental" not in user_msg
+        for intr in ('"soar"', '"erupt"', '"deteriorate"'):
+            assert intr not in user_msg, user_msg
+
+
+def test_log_auditor_scores_distractor_rerank_without_uniqueness_false_alarm():
+    """LogEvaluator must score valid distractor_semantic_rerank logs at 100% with 0 flags."""
+    import json
+    from librarian.evaluator import LogEvaluator
+
+    parsed = {"items": [{"id": 1, "picked": ["shrink", "plunge", "alter"]}]}
+    res = LogEvaluator.evaluate_log({
+        "log_name": "20261210_094111_distractor_semantic_rerank.log",
+        "task": "distractor_semantic_rerank_JSON_MODE",
+        "model": "gemma4:12b",
+        "user_prompt": "1. target=\"escalate\"",
+        "raw_response": json.dumps(parsed),
+        "parsed_json": parsed,
+    })
+    assert res["composite_score"] == 100.0
+    assert res["flags"] == []

@@ -533,8 +533,14 @@ class ExtractionExpressionsSkeletonsMixin:
                 # 3. Object placeholders: sb. / sb / somebody / someone -> [sb]; sth. / sth / something / ... -> [sth]
                 raw_norm = re.sub(r"\b(?:sb|somebody|someone)\b\.?", "[sb]", raw_norm, flags=re.IGNORECASE)
                 raw_norm = re.sub(r"\b(?:sth|something)\b\.?", "[sth]", raw_norm, flags=re.IGNORECASE)
+                raw_norm = re.sub(
+                    r"\b(a|an|the)\s+\.{2,}(?=\s+[a-z])",
+                    r"\1 [adj]",
+                    raw_norm,
+                    flags=re.IGNORECASE,
+                )
                 raw_norm = re.sub(r"\.{2,}", "[sth]", raw_norm)
-                raw_norm = re.sub(r"\[+\s*(one's|oneself|sth/sb|sb/sth|sth|sb)\s*\]+", r"[\1]", raw_norm, flags=re.IGNORECASE)
+                raw_norm = re.sub(r"\[+\s*(one's|oneself|sth/sb|sb/sth|sth|sb|adj)\s*\]+", r"[\1]", raw_norm, flags=re.IGNORECASE)
                 raw_norm = re.sub(r"\[sb\]\s*/\s*\[sth\]", "[sb/sth]", raw_norm, flags=re.IGNORECASE)
                 raw_norm = re.sub(r"\[sth\]\s*/\s*\[sb\]", "[sth/sb]", raw_norm, flags=re.IGNORECASE)
                 raw_norm = re.sub(r"\[one's\]\s*/\s*\[sth\]", "[one's]", raw_norm, flags=re.IGNORECASE)
@@ -600,7 +606,7 @@ class ExtractionExpressionsSkeletonsMixin:
                         words = expr_clean.split()
 
                     # Build regex for placeholder-bearing or standard contiguous expressions
-                    has_placeholder = bool(re.search(r"\[(?:one's|oneself|sth|sb|sth/sb)\]", expr_clean, re.IGNORECASE))
+                    has_placeholder = bool(re.search(r"\[(?:one's|oneself|sth|sb|sth/sb|adj)\]", expr_clean, re.IGNORECASE))
                     search_core = re.sub(r"(?:\s+\[(?:sth|sb|sth/sb)\])+$", "", expr_clean, flags=re.IGNORECASE).strip() or expr_clean
                     search_words = search_core.split()
                     # When a syllabus expression starts with copular/passive 'be' (e.g. 'be admitted to', 'be exhausted from'),
@@ -610,14 +616,18 @@ class ExtractionExpressionsSkeletonsMixin:
                     if has_placeholder:
                         def _build_placeholder_rx(s_words: List[str]):
                             rx_chunks = []
-                            for tok in s_words:
+                            for idx_w, tok in enumerate(s_words):
                                 tl = tok.lower()
                                 if tl == "[one's]":
                                     rx_chunks.append(r"(?:my|your|his|her|its|our|their|one's|ones|[a-z]+'s)")
                                 elif tl == "[oneself]":
                                     rx_chunks.append(r"(?:myself|yourself|himself|herself|itself|ourselves|yourselves|themselves|oneself)")
+                                elif tl == "[adj]":
+                                    rx_chunks.append(r"(?:[a-z0-9'\-]+(?:\s+[a-z0-9'\-]+){0,2})")
                                 elif tl in ("[sth]", "[sb]", "[sth/sb]"):
                                     rx_chunks.append(r"(?:[a-z0-9'\-]+(?:\s+[a-z0-9'\-]+){0,5})")
+                                elif tl in ("a", "an") and idx_w + 1 < len(s_words) and s_words[idx_w + 1].lower() == "[adj]":
+                                    rx_chunks.append(r"(?:a|an)")
                                 elif tl == "not":
                                     rx_chunks.append(r"(?:not|n't|never|hardly|barely|scarcely)")
                                 else:
@@ -817,7 +827,7 @@ class ExtractionExpressionsSkeletonsMixin:
                     }
                 elif has_placeholder:
                     # Syllabus item already declares an explicit slot formula ('do [one\'s] part', 'put [sth] into the atmosphere', 'make the most of [sth]')
-                    lookup_phrase = re.sub(r"\s+", " ", re.sub(r"\[(?:one's|oneself|sth|sb|sth/sb|sb/sth)\]", "", expr_clean, flags=re.IGNORECASE)).strip() or expr_clean
+                    lookup_phrase = re.sub(r"\s+", " ", re.sub(r"\[(?:one's|oneself|sth|sb|sth/sb|sb/sth|adj)\]", "", expr_clean, flags=re.IGNORECASE)).strip() or expr_clean
                     cand_type = cls.classify_expression_type(lookup_phrase, matched_sent) or "collocation"
                     if cand_type == "phrasal verb" and re.match(
                         r"^[a-z]+\s+\[(?:sth|sb|sth/sb|sb/sth)\]\s+(?:to|with|into|as|of|from|for|against|upon)\b",
