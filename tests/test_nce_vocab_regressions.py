@@ -629,3 +629,26 @@ def test_non_primary_sense_genus_bridging_and_pattern_anchor():
     assert sks[0].get("context_anchor") == "of", sks[0]
     sk_opts = [o.lower() for o in sks[0]["prescribed_options"]]
     assert not ({"bend", "sore", "limp"} & set(sk_opts)), sk_opts
+
+
+def test_partitive_of_family_blocks_double_key_and_harvests_safe_distractors():
+    """Partitive `a ____ of` families block same-family double-keys and harvest safe cross-family partitives."""
+    assert LinguisticEngine.double_key_collision("spasm", "spark", anchor="of", pos="noun")[0] is True
+    assert LinguisticEngine.double_key_collision("spasm", "wave", anchor="of", pos="noun")[0] is True
+
+    opts = [
+        o.lower()
+        for o in LinguisticEngine.generate_vocab_distractors(
+            "spasm",
+            pos="noun",
+            context_anchor="of",
+            anchor_type="prep",
+            definition="a sudden strong feeling or reaction that you have for a short period of time",
+            passage_level="C1",
+        )
+    ]
+    assert len(opts) == 3
+    emotion_burst = {"spark", "wave", "surge", "pang", "fit", "burst", "bout", "outburst", "flash"}
+    assert not (emotion_burst & set(opts)), opts
+    safe_cross = {"lack", "absence", "shortage", "deficit", "remnant", "residue", "habit", "routine", "pinch", "lump", "chunk", "slab", "batch", "cluster"}
+    assert safe_cross & set(opts), opts

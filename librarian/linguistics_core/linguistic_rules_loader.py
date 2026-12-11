@@ -349,3 +349,51 @@ def get_gradability_rules() -> Dict[str, List[str]]:
             "completely", "utterly", "absolutely", "totally", "entirely", "virtually", "practically",
         ],
     }
+
+
+def get_partitive_of_families() -> Dict[str, Dict[str, List[str]]]:
+    """Returns declarative `a + [partitive] + of + [noun]` families for double-key blocking and safe cross-distractors."""
+    rules = load_linguistic_rules()
+    raw = rules.get("partitive_of_families")
+    if raw and isinstance(raw, dict):
+        return raw
+    return {
+        "emotion_burst": {
+            "members": [
+                "spasm", "pang", "surge", "wave", "fit", "burst", "bout", "outburst",
+                "flash", "spark", "rush", "flush", "flood", "torrent", "twinge", "jolt",
+                "stab", "throb", "gush", "eruption", "outbreak",
+            ],
+            "safe_cross_distractors": [
+                "lack", "absence", "shortage", "deficit", "remnant", "residue",
+                "habit", "routine", "pinch", "lump", "chunk", "slab", "batch", "cluster",
+            ],
+        },
+        "physical_portion": {
+            "members": [
+                "slice", "lump", "grain", "crumb", "slab", "chunk", "scrap", "sheet",
+                "pinch", "drop", "speck", "splinter", "morsel", "bar", "loaf",
+            ],
+            "safe_cross_distractors": [
+                "lack", "absence", "shortage", "habit", "routine",
+                "spasm", "pang", "surge", "outburst", "flock", "herd", "swarm",
+            ],
+        },
+        "collective_group": {
+            "members": [
+                "flock", "herd", "swarm", "batch", "bunch", "cluster", "stack", "pile",
+                "bundle", "heap", "fleet", "pack", "troop", "shoal",
+            ],
+            "safe_cross_distractors": [
+                "lack", "absence", "shortage", "pinch", "drop", "grain", "crumb",
+                "spasm", "pang", "routine", "habit",
+            ],
+        },
+        "deficiency_absence": {
+            "members": ["lack", "absence", "shortage", "deficit", "scarcity", "dearth"],
+            "safe_cross_distractors": [
+                "surge", "flood", "torrent", "burst", "spasm",
+                "abundance", "surplus", "excess", "routine", "habit", "batch", "cluster",
+            ],
+        },
+    }

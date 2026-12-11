@@ -484,6 +484,47 @@ class DistractorVocabHarvestMixin:
                     if len(tier0_ldoce_thesaurus) >= target_count * 2:
                         break
 
+        # Tier 2.7 (Declarative Partitive-of Family Track):
+        # For `a + [partitive/burst noun] + of + [noun]` (e.g. `a spasm of fear`), harvest
+        # syntactically parallel cross-family partitives that are semantically orthogonal (0 double-key).
+        if wn_pos == "n" and (
+            str(context_anchor or "").strip().lower() == "of"
+            or re.search(rf"\b{re.escape(clean_target)}\s+of\b", (quote or "").lower())
+        ):
+            from .linguistic_rules_loader import get_partitive_of_families
+
+            for _fam_spec in get_partitive_of_families().values():
+                _members = {m.lower() for m in (_fam_spec.get("members") or [])}
+                if clean_target in _members:
+                    for _p_cand in (_fam_spec.get("safe_cross_distractors") or []):
+                        p_clean = (_p_cand or "").strip().lower()
+                        if (
+                            not p_clean
+                            or not p_clean.isalpha()
+                            or p_clean == clean_target
+                            or p_clean in seen
+                            or p_clean in global_synonyms
+                            or not cls.is_exact_pedlex_headword(p_clean)
+                            or not _pos_ok(p_clean)
+                            or not cls.is_cefr_compliant_distractor(p_clean, clean_target)
+                            or cls.are_same_word_family(p_clean, clean_target)
+                        ):
+                            continue
+                        if cls.double_key_collision(
+                            clean_target,
+                            p_clean,
+                            anchor=context_anchor,
+                            anchor_type=anchor_type,
+                            pos=pos,
+                            quote=quote,
+                        )[0]:
+                            continue
+                        seen.add(p_clean)
+                        tier0_phrase_slot_peers.append(p_clean)
+                        if len(tier0_phrase_slot_peers) >= target_count * 2:
+                            break
+                    break
+
         # Tier 2.8 (Unified Bound-Phrase Slot-Template Track via ldoce_phrase_index):
         # For single-word targets inside bound phrase slots (`in ____`, `in ____ of`, `give ____ to`, `at a ____`),
         # harvest attested slot-filling peers ahead of free-word Oxford Topics & orthographic confusables.

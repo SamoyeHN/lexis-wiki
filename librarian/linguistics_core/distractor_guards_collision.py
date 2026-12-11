@@ -44,6 +44,18 @@ class DistractorGuardsCollisionMixin:
         d_words = d.split()
         is_phrase_pair = len(t_words) >= 2 or len(d_words) >= 2 or pos in ("phrase", "phrasal_verb", "idiom")
 
+        if (
+            not is_phrase_pair
+            and pos in (None, "n", "noun")
+            and (not anchor or str(anchor).strip().lower() == "of")
+        ):
+            from .linguistic_rules_loader import get_partitive_of_families
+
+            for _fam_spec in get_partitive_of_families().values():
+                _members = {m.lower() for m in (_fam_spec.get("members") or [])}
+                if t_lem in _members and d_lem in _members:
+                    return True, "double_key_slot"
+
         if is_phrase_pair:
             t_norm_poss = cls.normalize_phrase_possessives(t)
             d_norm_poss = cls.normalize_phrase_possessives(d)
