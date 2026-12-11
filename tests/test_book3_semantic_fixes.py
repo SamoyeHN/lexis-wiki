@@ -843,7 +843,7 @@ def test_verb_blueprint_invariants():
     assert "kept" in str(by_w["insisting"]["cloze_slot_frame"]).lower()
 
     # Classroom safety filter blocks 'sexual harassment'
-    comp_sk = by_w.get("complained") or by_w.get("complain")
+    comp_sk = by_w.get("complained") or by_w.get("complain") or by_w.get("complains")
     assert comp_sk is not None
     assert "sexual harassment" not in str(comp_sk["authentic_example"]).lower()
     assert "sexual harassment" not in str(comp_sk.get("cloze_slot_frame") or "").lower()

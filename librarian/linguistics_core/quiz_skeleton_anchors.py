@@ -253,9 +253,17 @@ class QuizSkeletonAnchorsMixin:
                             s_def_low_erg = str((locked_sense or {}).get("definition") or it.get("definition") or "").lower().strip()
                             s_gram_low_v = str((locked_sense or {}).get("grammar") or "").lower()
                             _has_have_aux = any(c.dep_ == "aux" and c.lemma_.lower() == "have" for c in tok.children)
+                            _has_active_nsubj = any(c.dep_ == "nsubj" for c in tok.children)
+                            _is_strictly_intrans_sense = (
+                                "intransitive" in s_gram_low_v
+                                and not re.search(r"(?<!in)transitive", s_gram_low_v)
+                            )
                             is_quote_passive = (
-                                any(c.dep_ in ("auxpass", "nsubjpass") for c in tok.children)
-                                or (tok.tag_ == "VBN" and not _has_have_aux)
+                                not _is_strictly_intrans_sense
+                                and (
+                                    any(c.dep_ in ("auxpass", "nsubjpass") for c in tok.children)
+                                    or (tok.tag_ == "VBN" and not _has_have_aux and not _has_active_nsubj)
+                                )
                             )
                             is_strictly_trans_sense = (
                                 "transitive" in s_gram_low_v

@@ -2242,6 +2242,16 @@ class QuizSkeletonFramesMixin:
             return None
 
 
+        if canonical_pos == "verb" and cloze_slot_frame:
+            _m_slot_prep = re.search(r"____\s+([a-z]+)\b", cloze_slot_frame.lower())
+            if (
+                _m_slot_prep
+                and _m_slot_prep.group(1) in cls._PATTERN_PREPS
+                and cls._verb_has_intransitive_prep_pattern(w_lower, _m_slot_prep.group(1))
+                and not cls._verb_has_transitive_prep_pattern(w_lower, _m_slot_prep.group(1))
+            ):
+                verb_requires_object = False
+
         _out_pos = canonical_pos
         if half_slice_target or is_bound_phrase_slot:
             _out_pos = (
