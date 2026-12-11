@@ -1003,6 +1003,16 @@ def test_corpus_fallback_excludes_inflected_verb_crossrefs():
     assert "underwent" not in {o.lower() for o in sk["prescribed_options"]}
 
 
+def test_get_rich_does_not_prepend_verb_prefix_to_full_clause_definition():
+    """Verify full-clause Cobuild definitions ('someone who ...') are not mangled by 'to become or feel '."""
+    if LE._is_ldoce_disabled():
+        return
+    defn, _, _ = LE.expression_definition_evidence(
+        "get rich", expr_type="collocation", context_sentence="Everybody wants to get rich quickly."
+    )
+    assert "to become or feel someone" not in defn.lower()
+
+
 
 
 

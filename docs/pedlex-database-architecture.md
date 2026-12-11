@@ -650,4 +650,12 @@ Populated from *The BBI Combinatory Dictionary of English* (3rd Edition, 2010) v
 - **Runtime Query**: [`DistractorGuardsValencyMixin.get_bbi_valency(word, pos)`](../librarian/linguistics_core/distractor_guards_valency.py) provides cached read-only lookup and returns `None` when `DISABLE_PEDLEX=1` or the table is absent.
 - **Sense-Gating Boundary**: Because BBI records are indexed at `(word, pos)` rather than LDOCE sense granularity, distractor double-key/valency screening may treat `(word, pos)` as a union across senses, whereas target-word construction triggering must only activate for monosemous entries or when intersecting an already-locked LDOCE sense's attested patterns.
 
+### 9.4 Source Dictionary Errata Log
+
+Manual corrections applied to `librarian/data/pedlex.db` when upstream LDOCE source entries contain unambiguous typographical/grammatical errata:
+
+| Date | Headword & Sense | Original LDOCE Text | Fixed Text | Reason |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-11 | `myriad` (Sense 0, `adjective`: *very many*) | `We were plagued by a myriad tiny flies.` | `We were plagued by myriad tiny flies.` | LDOCE printed an extraneous indefinite article `a` before attributive adjective `myriad` + plural noun `tiny flies` (conflating noun `a myriad of` with adjective `myriad`), causing adjective cloze slots to project ungrammatical `... a ____ tiny flies`. |
+
 

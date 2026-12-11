@@ -919,12 +919,18 @@ class WsdExpressionsMixin:
                 or body_low.startswith(("space ", "empty space ", "an area "))
             ):
                 return f"{prefix_str}to provide or create " + defn_body
-            if k_low.startswith(("fall ", "keep ", "remain ", "stay ", "feel ", "get ")) and "adj" in s_pos:
+            _is_full_clause_def = bool(
+                re.match(
+                    r"^(?:someone|somebody|a\s+person|people|something|a\s+thing|things)\s+(?:who|that|which)\b",
+                    body_low,
+                )
+            )
+            if k_low.startswith(("fall ", "keep ", "remain ", "stay ", "feel ", "get ")) and "adj" in s_pos and not _is_full_clause_def:
                 v_head = k_low.split()[0]
                 if v_head in ("keep", "remain", "stay"):
                     return f"{prefix_str}to continue to be " + defn_body
                 return f"{prefix_str}to become or feel " + defn_body
-            if k_low.startswith("make ") and "adj" in s_pos:
+            if k_low.startswith("make ") and "adj" in s_pos and not _is_full_clause_def:
                 return f"{prefix_str}to make something " + defn_body
         elif k_low.startswith("make ") and "adj" in s_pos:
             m_if_can_be = re.match(rf"^if\s+something\s+is\s+{re.escape(host.lower())},\s*it\s+can\s+be\s+(.+)$", defn_body, flags=re.IGNORECASE)
