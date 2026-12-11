@@ -268,13 +268,6 @@ class WsdScoringPatternsMixin:
             any_unit_matched = False
             best_unit_bonus = 0
 
-            # Political/institutional domain restriction guard (e.g. 'an event that causes a government, political organization etc problems')
-            if "a government, political organization" in s_defn:
-                _pol_triggers = {"government", "political", "minister", "president", "party", "administration", "parliament", "state", "official", "election", "policy", "senator", "congress", "scandal"}
-                _ctx_tokens = set(q_seq) | set(re.findall(r"\b[a-z]+\b", (discourse_context or "").lower()))
-                if not (_ctx_tokens & _pol_triggers):
-                    score -= 45
-
             _sense_pat_set = {p.lower().strip() for p in (s.get("patterns") or []) if p}
             for u in s.get("units", []):
                 if any_sense_pat_matched and str(u).lower().strip() in _sense_pat_set:
@@ -502,18 +495,6 @@ class WsdScoringPatternsMixin:
                     if any(k in s_defn or k in sp for k in ("internet", "website", "online", "message", "discussion")):
                         score += 40
 
-            # Passage A sense guards: keep the deterministic lock on the sense the
-            # passage actually uses, not on a nearby PedLex sense with shared words.
-            if eff_pos == "noun" and target_w_clean == "stamp":
-                if any(k in q_low_all for k in ("letter", "envelope", "post", "postage", "mail", "keep in touch")):
-                    if "mail" in sp or "postage stamp" in s.get("units", []) or "envelope" in s_defn:
-                        score += 50
-
-            if eff_pos == "adjective" and target_w_clean == "simple":
-                if re.search(r"\bsimple\b[^\"'“”]{0,20}[\"'“”]", q_low_all):
-                    if "not difficult" in s_defn or "complicated" in s_defn:
-                        score += 50
-
             if eff_pos == "noun" and target_w_clean == "line":
                 # 'line' as the row of people waiting (PedLex 3b) is the sense a school
                 # passage uses; the railway sense shares only the particle 'along', which
@@ -535,12 +516,6 @@ class WsdScoringPatternsMixin:
                                           q_low_all)):
                     score -= 40
 
-            if eff_pos == "noun" and target_w_clean == "message":
-                if any(k in q_low_all for k in ("voice message", "text message", "phone message", "left me a message", "leave a message", "send a message")):
-                    if i == 0 or "spoken or written piece of information" in s_defn:
-                        score += 50
-
-            # Passage A specific sense guards:
             # 'common' as happening often / widely found vs shared by society
             if eff_pos == "adjective" and target_w_clean == "common":
                 if any(k in q_low_all for k in ("now", "today", "scooter", "scooters", "everywhere", "popular", "widespread")):
@@ -557,119 +532,10 @@ class WsdScoringPatternsMixin:
                     elif any(k in s_defn for k in ("money", "waiter", "likely to succeed")):
                         score -= 60
 
-            # 'come from' as obtained from a place, thing, or person / starting somewhere vs traveling
-            if eff_pos in ("verb", "phrasal verb") and (target_w_clean in ("come", "come from") or "come from" in target_w_clean):
-                if "from" in q_low_all:
-                    if any(k in q_low_all for k in ("gas", "gases", "greenhouse", "thing", "things", "pollution", "money", "heat", "power", "word", "idea", "product")):
-                        if "obtained from a place" in s_defn or "start or be made somewhere" in s_defn:
-                            score += 80
-                        elif "travel to or reach a place" in s_defn:
-                            score -= 60
-
-            # 'swell' as increasing in amount/number
-            if eff_pos == "verb" and target_w_clean == "swell":
-                if any(k in q_low_all for k in ("membership", "member", "members", "rank", "ranks", "number", "numbers", "crowd")):
-                    if "increase in amount or number" in s_defn:
-                        score += 65
-                    elif any(k in s_defn for k in ("upwards", "move suddenly", "curve")):
-                        score -= 40
-
-            # 'present' as formally giving something at an occasion
-            if eff_pos == "verb" and target_w_clean == "present":
-                if re.search(r"\bpresent(?:ed|ing)?\b.*\bto\b", q_low_all) and any(k in q_low_all for k in ("ioc", "committee", "award", "gift", "medal", "unveil", "unveiled", "official", "formal")):
-                    if "give something to someone" in s_defn and "formal or official occasion" in s_defn:
-                        score += 70
-                    elif any(k in s_defn for k in ("talk and behave", "performance", "symptom")):
-                        score -= 50
-
-            # 'give' as behaving towards someone with praise/respect/loyalty
-            if eff_pos == "verb" and target_w_clean == "give":
-                if any(k in q_low_all for k in ("praise", "respect", "loyalty", "obedience")):
-                    if "behave towards someone" in s_defn:
-                        score += 70
-                    elif any(k in s_defn for k in ("let someone have something as a present", "pay a particular amount")):
-                        score -= 50
-
-            # 'turn' in phrasal/contextual 'turn around': physical movement vs situation/business
-            if eff_pos == "verb" and (target_w_clean == "turn" or target_w_clean == "turn around"):
-                if "around" in q_low_all:
-                    is_situation = any(k in q_low_all for k in ("situation", "life", "game", "match", "season", "luck", "fortune"))
-                    is_business = any(k in q_low_all for k in ("business", "company", "division", "economy", "firm", "profit", "losses", "market"))
-                    if is_situation:
-                        if "situation, game etc turns around" in s_defn:
-                            score += 80
-                        elif "move your body" in s_defn:
-                            score -= 50
-                    elif is_business:
-                        if "business, department etc that is not successful turns around" in s_defn:
-                            score += 80
-                        elif "move your body" in s_defn:
-                            score -= 50
-                    else:
-                        if "move your body" in s_defn or "looking in a different direction" in s_defn:
-                            score += 80
-            # 'represent' as symbol/sign/meaning vs speaking for somebody/in court
-            if eff_pos == "verb" and target_w_clean == "represent":
-                is_symbolic_subj = any(k in q_low_all for k in ("color", "colour", "red", "white", "blue", "green", "black", "symbol", "emblem", "flag", "sign", "logo", "mark", "image", "painting"))
-                is_abstract_dobj = any(k in q_low_all for k in ("passion", "friendship", "peace", "hope", "freedom", "love", "unity", "power", "strength", "joy", "purity", "courage", "danger", "ease"))
-                if is_symbolic_subj or is_abstract_dobj:
-                    if any(k in s_defn for k in ("symbol of something", "sign or mark that means something", "painting, statue")):
-                        score += 85
-                    elif any(k in s_defn for k in ("speak or take action for another person", "court of law", "elected to a parliament", "describe someone or something")):
-                        score -= 60
-
-            # 'trap' as capturing/preventing gas, energy, heat, water from escaping
-            if eff_pos == "verb" and target_w_clean == "trap":
-                if any(k in q_low_all for k in ("gas", "gases", "greenhouse", "energy", "heat", "sun", "atmosphere", "water", "air")):
-                    if "prevent something such as gas" in s_defn or "prevent energy" in s_defn:
-                        score += 85
-                    elif any(k in s_defn for k in ("bad situation from which you cannot escape", "catch an animal", "trick someone", "crushed between")):
-                        score -= 60
-
-            # 'simple' as plain/ordinary/not complicated vs 'the simple fact/truth/reason' emphasis sense
             if eff_pos == "adjective" and target_w_clean == "simple":
                 if "used to emphasize that only one thing is involved" in s_defn:
                     if not re.search(r"\bthe\s+simple\s+(?:fact|truth|reason|matter|act|question)\b", q_low_all):
                         score -= 60
-                elif "plain and without anything extra" in s_defn or "ordinary and not special" in s_defn:
-                    score += 45
-                elif "not difficult or complicated" in s_defn:
-                    score += 35
-
-            # 'appetite' as physical desire for food vs metaphorical 'appetite for [activity]'
-            if eff_pos == "noun" and target_w_clean == "appetite":
-                has_appetite_for = bool(re.search(r"\bappetites?\s+for\b", q_low_all))
-                if not has_appetite_for:
-                    if "desire for food" in s_defn:
-                        score += 55
-                    elif "desire or liking for a particular activity" in s_defn:
-                        score -= 55
-
-            # 'community' as local residents/neighborhood vs shared interest/religion/race group
-            if eff_pos == "noun" and target_w_clean == "community":
-                has_group_mod = any(k in q_low_all for k in ("scientific", "religious", "ethnic", "international", "business", "academic", "online", "medical", "intelligence", "immigrant", "asian", "black", "gay", "jewish", "christian", "muslim", "community of"))
-                if not has_group_mod:
-                    if "people who live in the same area" in s_defn:
-                        score += 45
-                    elif any(k in s_defn for k in ("same religion, race, job", "same interests, religion, race", "group of countries")):
-                        score -= 45
-
-            # 'ride' on a single-wheel/personal device/bike/horse (active control) vs passive bus/train passenger
-            if eff_pos == "verb" and target_w_clean == "ride":
-                if re.search(r"\brid(?:e|es|ing|den)|rode\b", q_low_all) and any(k in q_low_all for k in ("riding on", "ride on", "rode on", "wheel", "self-balance", "bike", "bicycle", "motorcycle", "horse", "scooter", "skateboard")):
-                    if "control it as it moves" in s_defn or "sit on a horse, bicycle" in s_defn:
-                        score += 60
-                    elif "vehicle that you are not driving" in s_defn:
-                        score -= 50
-
-            # 'critic' as general fault-finder/opponent vs professional art/film/music reviewer
-            if eff_pos == "noun" and target_w_clean == "critic":
-                has_arts_ctx = any(k in q_low_all for k in ("art", "music", "film", "films", "movie", "movies", "theatre", "theater", "book", "books", "literary", "play", "concert", "opera", "dance", "painting", "novel", "performance", "review"))
-                if not has_arts_ctx:
-                    if "does not approve" in s_defn or "talks about their faults" in s_defn:
-                        score += 55
-                    elif "good and bad qualities of art, music, films" in s_defn:
-                        score -= 55
 
             # 'cut out' physical cutting with scissors/knife vs stopping something from happening
             if eff_pos in ("verb", "phrasal verb") and target_w_clean in ("cut", "cut out"):
