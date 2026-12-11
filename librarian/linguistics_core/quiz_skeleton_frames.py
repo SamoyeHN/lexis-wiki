@@ -1386,7 +1386,7 @@ class QuizSkeletonFramesMixin:
                         if not _pat_rt_ok or (not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj):
                             cloze_slot_frame = sliced_frame
 
-        if cloze_slot_frame and not half_slice_frame and _other_batch_targets:
+        if cloze_slot_frame and not half_slice_frame and not cxn_override_frame and _other_batch_targets:
             _frame_toks = re.findall(
                 r"[a-z]+",
                 re.sub(r"\[[^\]]*\]", " ", cloze_slot_frame.lower()),

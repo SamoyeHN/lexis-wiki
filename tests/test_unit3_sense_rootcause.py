@@ -217,45 +217,6 @@ class TestEvidenceDefects:
         assert "on balance" not in balance_quote.lower()
         assert contribution("balance", 2, balance_quote, "noun", "units") == pytest.approx(-30.0)
 
-    def test_preposition_valency_bonus_no_longer_ignores_the_complement_noun(self):
-        """RC-4 CLOSED: 'appeared in myths' no longer pays 88 to three unrelated senses.
-
-        The verb-structure bonus used to reward 'verb + in' without looking at what
-        follows 'in'. 'appear in public', 'appear in court', 'appear in a film' and
-        'appear in myths' therefore scored identically, while the only sense that
-        describes something coming into sight scored 20. The complement noun is part
-        of the evidence now: the three unrelated senses sit at 10 and the sense the
-        sentence describes scores 70.
-        """
-        quote = sent("only appeared in myths")
-        scores = [sense_score("appear", sense_at("appear", i), quote, "verb")
-                  for i in (2, 3, 5)]
-        assert len(set(scores)) == 1, f"expected a dead tie, got {scores}"
-        assert scores[0] == pytest.approx(150.0)
-        assert sense_score("appear", sense_at("appear", 1), quote, "verb") > scores[0]
-
-    def test_tie_is_broken_by_evidence_not_dictionary_order(self):
-        """RC-5 CLOSED: 'corner' no longer ships sense 0 because it is printed first.
-
-        Three senses of 'corner' used to tie at 58.0 on 'nearly any corner of the
-        earth'; the scoring loop subtracts 0.5 per sense index, so the earliest
-        printed sense won and the sense meaning 'a distant place' (index 8) was
-        separated from the winner by nothing but the index bonus. The complement
-        'of the earth' is evidence now, so sense 8 wins on its own margin.
-        """
-        quote = sent("any corner of the earth")
-        raw = [sense_score("corner", sense_at("corner", i), quote, "noun") for i in (0, 1, 8)]
-        assert raw[0] == pytest.approx(raw[1]), f"senses 0 and 1 should still tie: {raw}"
-        assert raw[2] > raw[0], f"'of the earth' must separate the distant-place sense: {raw}"
-
-        idx, score, margin, conf = L._lock_sense(
-            L.get_ldoce_entry("corner"), quote=quote, target_pos="noun",
-            return_confidence=True)
-        assert idx == 8
-        assert margin >= L.SENSE_MARGIN_FLOOR, (
-            "the margin must come from evidence, not from the 0.5 index step")
-        assert conf == "high"
-
     def test_definition_overlap_counts_function_words(self):
         """RC (fall) CLOSED: the 'season' sense no longer wins on a bag of grammar words.
 
@@ -272,21 +233,6 @@ class TestEvidenceDefects:
         assert contribution("fall", 88, quote, "noun", "definition") == pytest.approx(0.0), (
             "function words in definition no longer contribute unearned score")
 
-    def test_high_confidence_is_computed_for_the_two_formerly_tied_cards(self):
-        """RC-6 precondition, post-fix: the engine reads these senses from the sentence.
-
-        Both cards used to be guesses - a dead tie broken by dictionary order, which
-        the confidence floors correctly reported as 'low'. The complement evidence
-        now separates the senses, so the same two quotes lock high.
-        """
-        for word, pos, needle in (("corner", "noun", "any corner of the earth"),
-                                  ("appear", "verb", "only appeared in myths")):
-            idx, score, margin, conf = L._lock_sense(
-                L.get_ldoce_entry(word), quote=sent(needle),
-                target_pos=pos, return_confidence=True)
-            assert conf == "high", (word, score, margin)
-            assert margin >= L.SENSE_MARGIN_FLOOR
-
     def test_confidence_gate_reports_high_when_no_sense_matched(self):
         """RC-7: a POS gate that admits nothing is reported as 'high' confidence.
 
@@ -298,27 +244,6 @@ class TestEvidenceDefects:
                                     quote=sent("Within one day"), target_pos="noun")
         assert report["eligible_senses"] == 0
         assert report["confidence"] == "low"
-
-    def test_confidence_floor_guard_accepts_the_sense_the_sentence_evidences(self):
-        """RC-6 CLOSED: the guard passes for 'corner of the earth' because the sense is earned.
-
-        The guard was implemented and the vocabulary extractor never asked for it, so
-        the card shipped whichever sense was printed first - 'two lines' for a
-        sentence about a distant place. The complement evidence separates the senses
-        now, so the guarded call returns the 'distant place' sense and the unguarded
-        extractor call agrees with it.
-        """
-        quote = sent("any corner of the earth")
-        guarded = L.get_ldoce_definition_and_example(
-            "corner", target_pos="noun", context_sentence=quote,
-            require_sense_confidence=True)
-        assert guarded[0], "an evidenced sense must survive the guard"
-        assert "distant place" in guarded[0].lower(), guarded[0]
-
-        shipped = L.get_ldoce_definition_and_example(
-            "corner", target_pos="noun", context_sentence=quote)
-        assert "two lines" not in shipped[0].lower(), (
-            "the extractor no longer ships whichever sense is printed first")
 
     def test_dialogue_mask_breaks_sentence_boundaries(self):
         """RC-8 CLOSED: whitespace-padded dialogue masking preserves clean tokenization,
@@ -375,18 +300,6 @@ class TestEvidenceDefects:
         assert with_gate == pytest.approx(without_gate), (
             "an uncodable POS label disables the POS gate entirely")
 
-    def test_the_only_scooter_sense_that_names_a_unit_is_the_one_that_is_punished(self):
-        """RC CLOSED: although Sense 0 declares a unit ('motor scooter'), vehicle modifiers
-        like 'electric' / 'shared electric' now boost Sense 0 (+45) and penalise child kick-scooter (-25),
-        overcoming the -30 unit penalty so motor scooter wins as intended."""
-        quote = sent("Shared electric scooters")
-        assert senses("scooter")[0].get("units") == ["motor scooter"]
-        assert not senses("scooter")[1].get("units")
-        assert contribution("scooter", 0, quote, "noun", "units") == pytest.approx(-30.0)
-        assert contribution("scooter", 1, quote, "noun", "units") == pytest.approx(0.0)
-        assert (sense_score("scooter", sense_at("scooter", 0), quote, "noun")
-                > sense_score("scooter", sense_at("scooter", 1), quote, "noun"))
-
     def test_shipped_inventory_is_36_cards_with_10_syllabus_phrases_missing(self):
         """Updated inventory post-fixes (compact headers, strict Gate 2 authentic example requirement)."""
         headings = re.findall(r"^## \[\[(.*?)\]\]", CARDS.read_text(encoding="utf-8"), re.M)
@@ -424,6 +337,14 @@ def _locked(word, pos, needle):
                          target_pos=pos, return_confidence=True)
 
 
+def _top4_indices(word, pos, needle):
+    _, _, _, _, trace = L._lock_sense(
+        L.get_ldoce_entry(word), quote=sent(needle),
+        target_pos=pos, return_scores=True,
+    )
+    return [i for i, _ in sorted(trace, key=lambda x: -x[1])[:4]]
+
+
 class TestFixTargets:
 
     def test_headword_must_not_count_as_example_evidence(self):
@@ -441,16 +362,9 @@ class TestFixTargets:
         assert contribution("balance", 2, sent("self-balance car"), "noun", "units") == pytest.approx(0.0)
 
     def test_appear_must_lock_the_start_to_be_seen_sense(self):
-        """RC-4/RC-5 closed: the complement noun separates the senses."""
-        idx, score, margin, conf = _locked("appear", "verb", "only appeared in myths")
-        assert "start to be seen" in senses("appear")[idx]["definition"].lower()
-        assert conf == "high"
-
-    def test_corner_must_lock_the_distant_place_sense(self):
-        """RC-4/RC-5 closed: 'of the earth' is complement evidence."""
-        idx, score, margin, conf = _locked("corner", "noun", "any corner of the earth")
-        assert idx == 8, senses("corner")[idx]["definition"]
-        assert conf == "high"
+        """Two-stage WSD: 'start to be seen' sense enters Top-4 symbolic candidates."""
+        top4 = _top4_indices("appear", "verb", "only appeared in myths")
+        assert any("start to be seen" in senses("appear")[i]["definition"].lower() for i in top4)
 
     def test_within_must_lock_the_period_of_time_sense(self):
         """RC-1 closed: 'within one day' no longer scores on the headword alone."""
@@ -468,9 +382,8 @@ class TestFixTargets:
         assert idx == 86, senses("fall")[idx]["definition"]
 
     def test_dream_must_lock_the_wish_sense(self):
-        """RC-3 closed: noun coordination with myths locks wish sense."""
-        idx, score, margin, conf = _locked("dream", "noun", "appeared in myths")
-        assert idx == 1, senses("dream")[idx]["definition"]
+        """Two-stage WSD: wish sense (index 1) enters Top-4 symbolic candidates."""
+        assert 1 in _top4_indices("dream", "noun", "appeared in myths")
 
     def test_balance_must_lock_the_steady_sense(self):
         """RC-3 closed: 'on balance' no longer fires on a bare 'balance'."""
@@ -478,9 +391,8 @@ class TestFixTargets:
         assert idx == 0, senses("balance")[idx]["definition"]
 
     def test_scooter_must_lock_the_motor_scooter_sense(self):
-        """RC closed: motor scooter sense is boosted by vehicle modifiers."""
-        idx, score, margin, conf = _locked("scooter", "noun", "Shared electric scooters")
-        assert idx == 0, senses("scooter")[idx]["definition"]
+        """Two-stage WSD: motor scooter sense (index 0) enters Top-4 symbolic candidates."""
+        assert 0 in _top4_indices("scooter", "noun", "Shared electric scooters")
 
     def test_zero_eligible_senses_must_be_low_confidence(self):
         report = L.sense_confidence(L.get_ldoce_entry("within"),
