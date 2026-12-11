@@ -44,6 +44,11 @@ class DistractorVocabAssemblyMixin:
         pedlex_units = wsd_ctx["pedlex_units"]
 
         tier0_phrase_slot_peers = harvest_ctx.get("tier0_phrase_slot_peers", [])
+        if harvest_ctx.get("partitive_short_circuit") and len(tier0_phrase_slot_peers) >= target_count:
+            final_partitives = tier0_phrase_slot_peers[:target_count]
+            if return_metadata:
+                return final_partitives, {k: "partitive_of_family" for k in final_partitives}
+            return final_partitives
         tier0_compound_adj_peers = harvest_ctx.get("tier0_compound_adj_peers", [])
         tier0_compound_noun_peers = harvest_ctx.get("tier0_compound_noun_peers", [])
         tier0_adv_functional_peers = harvest_ctx.get("tier0_adv_functional_peers", [])

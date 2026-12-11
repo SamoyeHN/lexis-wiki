@@ -493,6 +493,7 @@ class DistractorVocabHarvestMixin:
         ):
             from .linguistic_rules_loader import get_partitive_of_families
 
+            tier0_partitive_peers: List[str] = []
             for _fam_spec in get_partitive_of_families().values():
                 _members = {m.lower() for m in (_fam_spec.get("members") or [])}
                 if clean_target in _members:
@@ -520,10 +521,32 @@ class DistractorVocabHarvestMixin:
                         )[0]:
                             continue
                         seen.add(p_clean)
-                        tier0_phrase_slot_peers.append(p_clean)
-                        if len(tier0_phrase_slot_peers) >= target_count * 2:
+                        tier0_partitive_peers.append(p_clean)
+                        if len(tier0_partitive_peers) >= target_count * 2:
                             break
                     break
+            if len(tier0_partitive_peers) >= target_count:
+                return {
+                    "partitive_short_circuit": True,
+                    "tier0_phrase_slot_peers": tier0_partitive_peers,
+                    "tier0_compound_adj_peers": [],
+                    "tier0_compound_noun_peers": [],
+                    "tier0_adv_functional_peers": [],
+                    "tier0_adv_derived_peers": [],
+                    "tier0_ldoce_thesaurus": [],
+                    "tier0_oxford_topics": [],
+                    "tier0_orthographic_confusables": [],
+                    "tier1_synonyms": [],
+                    "tier2_hyponyms": [],
+                    "tier2_satellites": [],
+                    "tier3_attributes": [],
+                    "tier3_coordinates": [],
+                    "candidates": [],
+                    "sense_antonyms": [],
+                    "_is_collective_noun_target": False,
+                    "_is_aligned_noun_coord": lambda _cand: False,
+                }
+            tier0_phrase_slot_peers.extend(tier0_partitive_peers)
 
         # Tier 2.8 (Unified Bound-Phrase Slot-Template Track via ldoce_phrase_index):
         # For single-word targets inside bound phrase slots (`in ____`, `in ____ of`, `give ____ to`, `at a ____`),

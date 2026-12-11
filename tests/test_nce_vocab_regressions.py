@@ -636,19 +636,20 @@ def test_partitive_of_family_blocks_double_key_and_harvests_safe_distractors():
     assert LinguisticEngine.double_key_collision("spasm", "spark", anchor="of", pos="noun")[0] is True
     assert LinguisticEngine.double_key_collision("spasm", "wave", anchor="of", pos="noun")[0] is True
 
-    opts = [
-        o.lower()
-        for o in LinguisticEngine.generate_vocab_distractors(
-            "spasm",
-            pos="noun",
-            context_anchor="of",
-            anchor_type="prep",
-            definition="a sudden strong feeling or reaction that you have for a short period of time",
-            passage_level="C1",
-        )
-    ]
+    res_opts, res_meta = LinguisticEngine.generate_vocab_distractors(
+        "spasm",
+        pos="noun",
+        context_anchor="of",
+        anchor_type="prep",
+        definition="a sudden strong feeling or reaction that you have for a short period of time",
+        return_metadata=True,
+        passage_level="C1",
+    )
+    opts = [o.lower() for o in res_opts]
     assert len(opts) == 3
+    assert "relaxation" not in opts, opts
     emotion_burst = {"spark", "wave", "surge", "pang", "fit", "burst", "bout", "outburst", "flash"}
     assert not (emotion_burst & set(opts)), opts
-    safe_cross = {"lack", "absence", "shortage", "deficit", "remnant", "residue", "habit", "routine", "pinch", "lump", "chunk", "slab", "batch", "cluster"}
-    assert safe_cross & set(opts), opts
+    safe_cross = {"pinch", "absence", "batch", "routine", "lump", "shortage", "cluster", "habit", "slab", "deficit", "chunk", "remnant", "lack", "residue"}
+    assert set(opts) <= safe_cross, opts
+    assert all(res_meta.get(o) == "partitive_of_family" for o in res_opts), res_meta

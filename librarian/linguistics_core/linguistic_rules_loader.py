@@ -365,8 +365,8 @@ def get_partitive_of_families() -> Dict[str, Dict[str, List[str]]]:
                 "stab", "throb", "gush", "eruption", "outbreak",
             ],
             "safe_cross_distractors": [
-                "lack", "absence", "shortage", "deficit", "remnant", "residue",
-                "habit", "routine", "pinch", "lump", "chunk", "slab", "batch", "cluster",
+                "pinch", "absence", "batch", "routine", "lump", "shortage", "cluster",
+                "habit", "slab", "deficit", "chunk", "remnant", "lack", "residue",
             ],
         },
         "physical_portion": {
@@ -375,8 +375,8 @@ def get_partitive_of_families() -> Dict[str, Dict[str, List[str]]]:
                 "pinch", "drop", "speck", "splinter", "morsel", "bar", "loaf",
             ],
             "safe_cross_distractors": [
-                "lack", "absence", "shortage", "habit", "routine",
-                "spasm", "pang", "surge", "outburst", "flock", "herd", "swarm",
+                "spasm", "flock", "absence", "routine", "pang", "herd",
+                "shortage", "habit", "surge", "swarm", "lack", "outburst",
             ],
         },
         "collective_group": {
@@ -385,15 +385,15 @@ def get_partitive_of_families() -> Dict[str, Dict[str, List[str]]]:
                 "bundle", "heap", "fleet", "pack", "troop", "shoal",
             ],
             "safe_cross_distractors": [
-                "lack", "absence", "shortage", "pinch", "drop", "grain", "crumb",
-                "spasm", "pang", "routine", "habit",
+                "pinch", "spasm", "absence", "routine", "drop", "pang",
+                "shortage", "habit", "grain", "crumb", "lack",
             ],
         },
         "deficiency_absence": {
             "members": ["lack", "absence", "shortage", "deficit", "scarcity", "dearth"],
             "safe_cross_distractors": [
-                "surge", "flood", "torrent", "burst", "spasm",
-                "abundance", "surplus", "excess", "routine", "habit", "batch", "cluster",
+                "surge", "batch", "routine", "abundance", "burst", "cluster",
+                "habit", "surplus", "spasm", "flood", "torrent", "excess",
             ],
         },
     }
