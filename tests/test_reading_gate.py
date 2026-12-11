@@ -239,6 +239,30 @@ class TestReadingGateCEFRAdaptation(unittest.TestCase):
             for cbp in causal_bps:
                 self.assertIn("anchor sentence", (cbp.question_stem_prompt or "").lower())
 
+    def test_has_genuine_contrast_excludes_not_only_but(self):
+        from librarian.linguistics_core.quiz_reading_graph import QuizReadingGraphMixin
+
+        self.assertFalse(
+            QuizReadingGraphMixin._has_genuine_contrast(
+                "The long hours bring with them not only the means of sustenance, but a keen appetite for pleasure."
+            )
+        )
+        self.assertTrue(
+            QuizReadingGraphMixin._has_genuine_contrast(
+                "It is not only useful, but essential; however, it takes time."
+            )
+        )
+        self.assertTrue(
+            QuizReadingGraphMixin._has_genuine_contrast(
+                "But Fortune's favoured children belong to the second class."
+            )
+        )
+        self.assertTrue(
+            QuizReadingGraphMixin._has_genuine_contrast(
+                "Yet to both classes, the need of an alternative outlook is essential."
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

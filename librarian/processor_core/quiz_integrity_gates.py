@@ -90,13 +90,18 @@ class QuizIntegrityGatesMixin:
 
             # -1. Target Word Uniqueness Gate
             if target and ("target_word" in q_dict or "word" in q_dict):
-                if target in seen_targets:
+                target_key = (
+                    (LinguisticEngine.lemma_of(target) or target).lower()
+                    if " " not in target
+                    else target
+                )
+                if target_key in seen_targets:
                     flagged_indices.add(idx)
                     defect_messages.append(
-                        f"Item #{idx + 1} ('{target}'): Duplicate target word detected! Already tested in Item #{seen_targets[target] + 1}."
+                        f"Item #{idx + 1} ('{target}'): Duplicate target word/lemma detected! Already tested in Item #{seen_targets[target_key] + 1}."
                     )
                 else:
-                    seen_targets[target] = idx
+                    seen_targets[target_key] = idx
 
             # 0. Strict Single Blank Gate & Target Word Leakage Prevention
             if stem and ("target_word" in q_dict or "word" in q_dict):

@@ -202,10 +202,28 @@ class ExpertAuditor:
         raw_prompt, schema_cls = Prompts.get(template_name)
         lang = target_language or "Simplified Chinese"
         
-        # Build unit vocabulary list display if provided
+        # Build unit vocabulary list display if provided (deduplicated by canonical lemma)
         unit_vocab_str = ""
         if unit_headwords:
-            clean_hws = [h.strip() for h in unit_headwords if h.strip()]
+            try:
+                from .linguistics import LinguisticEngine as _LE
+            except Exception:
+                _LE = None
+            seen_lemmas = set()
+            clean_hws = []
+            for h in unit_headwords:
+                hw = h.strip()
+                if not hw:
+                    continue
+                low = hw.lower()
+                if " " not in low and _LE is not None:
+                    lem = (_LE.lemma_of(low) or low).lower()
+                else:
+                    lem = low
+                if lem in seen_lemmas:
+                    continue
+                seen_lemmas.add(lem)
+                clean_hws.append(hw)
             unit_vocab_str = "     " + json.dumps(clean_hws)
         else:
             unit_vocab_str = "     (No explicit unit vocabulary list supplied. Rely on declared target keywords.)"

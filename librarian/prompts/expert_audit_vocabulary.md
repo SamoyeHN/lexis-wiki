@@ -22,7 +22,7 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
      * **Inter-Item Target Uniqueness (No Duplicate Targets)**: Every question in the quiz must test a distinct, unique vocabulary word. Testing the same target word twice in one quiz is a FATAL FLAW (`single_fit_valid = false`, pedagogical_score 30-40, triage_action: REWRITE).
      * **Surgical Rewrite Target Selection (Anti-Abandonment Mandate)**:
        - ⚠️ **NEVER ABANDON OR DELETE ITEMS**: Every defective item MUST be salvaged in `cured_question`. Never output `cured_question: null` when triage is `REWRITE` or `REPAIR`!
-       - If the original item's target was valid and unique within this quiz, you may retain it.
+       - If the original item's target_word is valid and unique within this quiz, you MUST retain that exact target_word in cured_question (fix the stem/distractors around it — NEVER swap to a different word or to another inflected/base form of an already-tested target!).
        - If the original target was duplicate, unlisted, or missing from options, you MUST replace it with an unused word strictly selected from the Unit Vocabulary List above!
      * 🔒 **ZERO-IN-LIST DISTRACTOR BLEED (CRITICAL)**: The distractors (the 3 incorrect options) in `cured_question` MUST NEVER be words from the Unit Vocabulary List! Distractors must strictly be authentic external words of the same part of speech and CEFR level. Only `target_word` comes from the Unit Vocabulary List.
 

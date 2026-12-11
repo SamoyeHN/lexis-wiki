@@ -1011,6 +1011,29 @@ class TestIntegrityGate(unittest.TestCase):
             self.assertTrue(ok3)
             self.assertEqual(cm.data["judge_model"], "")
 
+    def test_audit_quiz_integrity_flags_duplicate_lemma_targets(self):
+        from librarian.processor import WikiProcessor
+
+        quiz = {
+            "questions": [
+                {
+                    "target_word": "toiled",
+                    "question": "The weary hikers ____ slowly up the steep mountain trail.",
+                    "options": ["strolled", "toiled", "glided", "sprinted"],
+                    "correct_answer_index": 1,
+                },
+                {
+                    "target_word": "toil",
+                    "question": "Farm workers had to ____ under the blazing summer sun all day.",
+                    "options": ["rest", "toil", "sleep", "relax"],
+                    "correct_answer_index": 1,
+                },
+            ]
+        }
+        flagged, defects = WikiProcessor.audit_quiz_integrity(quiz)
+        self.assertIn(1, flagged)
+        self.assertTrue(any("Duplicate target word/lemma" in d for d in defects))
+
 
 if __name__ == "__main__":
     unittest.main()

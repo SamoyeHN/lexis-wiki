@@ -41,6 +41,17 @@ class QuizReadingGraphMixin:
         return cls._spacy_nlp if cls._spacy_nlp is not False else None
 
     @staticmethod
+    def _has_genuine_contrast(s_text: str) -> bool:
+        """Detect genuine contrast/concession connectives while excluding correlative additive 'not only ..., but'."""
+        masked = re.sub(
+            r"\bnot\s+only\b[^.?!;]*?,\s*but\b",
+            " ",
+            s_text,
+            flags=re.IGNORECASE,
+        )
+        return bool(CONTRAST_CONNECTIVES_REGEX.search(masked))
+
+    @staticmethod
     def _has_spacy_causal_clause(s_text: str, nlp: Any) -> bool:
         """
         Verifies literary causal clauses (', for <clause>' and sentence-initial 'As <clause>')
@@ -235,7 +246,7 @@ class QuizReadingGraphMixin:
 
                 if CAUSAL_CONNECTIVES_REGEX.search(s_text) or cls._has_spacy_causal_clause(s_text, nlp):
                     causal_chains.append(entry)
-                if CONTRAST_CONNECTIVES_REGEX.search(s_text):
+                if cls._has_genuine_contrast(s_text):
                     contrast_spans.append(entry)
                 if MODALITY_HEDGES_REGEX.search(s_text):
                     modality_spans.append(entry)
