@@ -41,18 +41,6 @@ class WsdExpressionsMixin:
             # Universal corpus hygiene (glued proper-noun artifacts, spoken headers, run-ons)
             if cls._is_dirty_example(cand_text):
                 return False
-            # Filter obvious truncated fragments or corrupt OCR entries
-            # e.g., singular noun subject followed directly by comma + bare infinitive VB without modal aux
-            if ", make a " in cand_text:
-                nlp = cls.get_spacy()
-                if nlp:
-                    doc = nlp(cand_text)
-                    roots = [t for t in doc if t.dep_ == "ROOT"]
-                    if roots and roots[0].tag_ == "VB":
-                        nsubjs = [c for c in roots[0].children if c.dep_ in ("nsubj", "nsubjpass")]
-                        has_aux = any(c.dep_ in ("aux", "auxpass") for c in roots[0].children)
-                        if any(s.tag_ in ("NN", "NNP") for s in nsubjs) and not has_aux:
-                            return False
             return True
 
         if pattern:
@@ -194,9 +182,6 @@ class WsdExpressionsMixin:
             if bare_owner:
                 return bare_owner
 
-        _chem_words = {"chemical", "substance", "acid", "metal", "gas", "oxygen", "water", "element", "compound", "solution", "calcium", "sulphur", "hydrogen", "carbon", "alkali", "molecule", "atom", "chlorine", "iron"}
-        has_chem_ctx = bool(context_sentence and (set(re.findall(r"[a-z]{3,}", context_sentence.lower())) & _chem_words))
-
         rows = cls._unit_phrase_rows(key, headword)
         if not rows:
             key_toks_0 = key.split()
@@ -205,7 +190,6 @@ class WsdExpressionsMixin:
             licensed = {
                 text for tier, text in all_hits
                 if tier in ("phrase", "pattern", "collocation", "cross_collocation")
-                and not ("hospital" in str(text).lower() and context_sentence and not any(hw in context_sentence.lower() for hw in ("hospital", "patient", "ward", "doctor", "ill", "sick", "injured", "emergency")))
                 and not (is_passive_k and re.search(rf"\b{re.escape(key_toks_0[-1])}\s+(?:doing\s+|somebody\b|sb\b)", re.sub(r"[()\[\]]+", " ", str(text).lower())))
             }
             is_caus_adj_k = len(key_toks_0) == 2 and key_toks_0[0] in ("make", "keep", "find", "leave", "remain", "stay", "fall")
@@ -230,13 +214,9 @@ class WsdExpressionsMixin:
                 for sense in entry.get("senses") or []:
                     if not isinstance(sense, dict) or not str(sense.get("definition") or "").strip():
                         continue
-                    if "if a chemical substance reacts" in str(sense.get("definition") or "").lower() and not has_chem_ctx:
-                        continue
                     for pattern in sense.get("patterns") or []:
                         p_low_0 = str(pattern).lower()
                         p_flat_0 = re.sub(r"[()\[\]]+", " ", p_low_0)
-                        if "hospital" in p_low_0 and context_sentence and not any(hw in context_sentence.lower() for hw in ("hospital", "patient", "ward", "doctor", "ill", "sick", "injured", "emergency")):
-                            continue
                         if is_passive_k and re.search(rf"\b{re.escape(key_toks_0[-1])}\s+(?:doing\s+|somebody\b|sb\b)", p_flat_0):
                             continue
                         if is_caus_adj_k and host == key_toks_0[1] and re.search(
@@ -263,8 +243,6 @@ class WsdExpressionsMixin:
                         for sense in entry.get("senses") or []:
                             if id(sense) in existing_s_ids or not isinstance(sense, dict) or not str(sense.get("definition") or "").strip():
                                 continue
-                            if any("hospital" in str(p).lower() for p in (sense.get("patterns") or [])) and context_sentence and not any(hw in context_sentence.lower() for hw in ("hospital", "patient", "ward", "doctor", "ill", "sick", "injured", "emergency")):
-                                continue
                             if any(re.search(rf"\b{re.escape(key_toks_0[-1])}\s+(?:doing\s+|somebody\b|sb\b)", re.sub(r"[()\[\]]+", " ", str(p).lower())) for p in (sense.get("patterns") or [])):
                                 continue
                             if cls._unit_example(key, list(sense.get("examples") or [])):
@@ -289,10 +267,6 @@ class WsdExpressionsMixin:
                     for sense in entry.get("senses") or []:
                         if not isinstance(sense, dict) or not str(sense.get("definition") or "").strip():
                             continue
-                        if "if a chemical substance reacts" in str(sense.get("definition") or "").lower() and not has_chem_ctx:
-                            continue
-                        if any("hospital" in str(p).lower() for p in (sense.get("patterns") or [])) and context_sentence and not any(hw in context_sentence.lower() for hw in ("hospital", "patient", "ward", "doctor", "ill", "sick", "injured", "emergency")):
-                            continue
                         if cls._unit_example(key, list(sense.get("examples") or [])):
                             return (host, sense, "sense_pattern")
 
@@ -301,7 +275,6 @@ class WsdExpressionsMixin:
             colloc_hits = [
                 text for tier, text in all_hits
                 if tier in ("collocation", "cross_collocation")
-                and not ("hospital" in str(text).lower() and context_sentence and not any(hw in context_sentence.lower() for hw in ("hospital", "patient", "ward", "doctor", "ill", "sick", "injured", "emergency")))
             ]
             if colloc_hits:
                 tokens_k = key.split()
@@ -314,7 +287,6 @@ class WsdExpressionsMixin:
                     entry_colloc_texts = {
                         t for tr, t in cls._entry_phrase_texts(host, entry)
                         if tr in ("collocation", "cross_collocation")
-                        and not ("hospital" in str(t).lower() and context_sentence and not any(hw in context_sentence.lower() for hw in ("hospital", "patient", "ward", "doctor", "ill", "sick", "injured", "emergency")))
                     }
                     if not (entry_colloc_texts & set(colloc_hits)):
                         continue
@@ -418,9 +390,6 @@ class WsdExpressionsMixin:
                                     u_raw = u_obj.get("phrase") if isinstance(u_obj, dict) else str(u_obj or "")
                                     s_pats.extend(v.lower() for v in cls._slash_variants(str(u_raw)))
                                 s_exs = [str(e).lower() for e in (s.get("examples") or [])]
-                                # Skip domain-narrow 'be admitted to hospital' when context has no hospital/medical clue
-                                if any("hospital" in p for p in s_pats) and context_sentence and not any(hw in context_sentence.lower() for hw in ("hospital", "patient", "ward", "doctor", "ill", "sick", "injured", "emergency")):
-                                    continue
                                 valid_passive_pats = [
                                     p for p in s_pats
                                     if re.search(rf"\b(?:{re.escape(v_base)}|{part_alt})\b.*\b{re.escape(prep_tok)}\b", p)
@@ -638,8 +607,6 @@ class WsdExpressionsMixin:
             # Collect valid candidate (host, sense) pairs
             valid_cands = []
             for c_host, c_sense_idx, c_tier, _c_raw in candidates:
-                if "hospital" in str(_c_raw).lower() and context_sentence and not any(hw in context_sentence.lower() for hw in ("hospital", "patient", "ward", "doctor", "ill", "sick", "injured", "emergency")):
-                    continue
                 if c_sense_idx is not None:
                     c_entry = cls.get_ldoce_entry(c_host)
                     if c_entry:
@@ -756,8 +723,6 @@ class WsdExpressionsMixin:
             return None
 
         alt_pats = alt.get("patterns") or []
-        if any("hospital" in str(p).lower() for p in alt_pats) and context_sentence and not any(hw in context_sentence.lower() for hw in ("hospital", "patient", "ward", "doctor", "ill", "sick", "injured", "emergency")):
-            return None
         # Syntactic unit compatibility: the override candidate must support the key's prepositions/particles and non-host content words.
         # It cannot override a specific multiword frame (e.g. 'start with') with an incompatible sense (e.g. 'start at/from'),
         # nor override a lexical collocation (e.g. 'attach importance to') with an incompatible literal sense (e.g. 'attach sth to sth').
@@ -929,70 +894,11 @@ class WsdExpressionsMixin:
                                 g_clean = re.sub(r"^[\(\s=]+|[\)\s]+$", "", str(c_it["gloss"])).strip()
                                 if g_clean and len(g_clean) >= 6:
                                     return g_clean
-        if "late, early, or at the right time" in defn_clean.lower():
-            if k_low.endswith(" late"):
-                defn_clean = re.sub(
-                    r"(?i)\blate,\s*early,\s*or\s*at\s*the\s*right\s*time\b",
-                    "late (behind schedule or later than expected)",
-                    defn_clean,
-                )
-            elif k_low.endswith(" early"):
-                defn_clean = re.sub(
-                    r"(?i)\blate,\s*early,\s*or\s*at\s*the\s*right\s*time\b",
-                    "early (ahead of schedule)",
-                    defn_clean,
-                )
-            elif k_low.endswith(" on time"):
-                defn_clean = re.sub(
-                    r"(?i)\blate,\s*early,\s*or\s*at\s*the\s*right\s*time\b",
-                    "on time (according to schedule)",
-                    defn_clean,
-                )
         m_pref = re.match(r"^((?:\[[^\]]+\]\s*)+)", defn_clean)
         prefix_str = m_pref.group(1) if m_pref else ""
         defn_body = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", defn_clean).strip()
         if defn_body and not re.match(r"^(?:to|if|used)\s+", defn_body, flags=re.IGNORECASE):
             body_low = defn_body.lower()
-            if k_low.startswith(("keep in ", "stay in ", "remain in ")) and body_low.startswith(("talking ", "writing ", "communicating ")):
-                return f"{prefix_str}to continue {defn_body}; to stay in contact"
-            if k_low.startswith("get in ") and body_low.startswith(("talking ", "writing ", "communicating ")):
-                return f"{prefix_str}to start {defn_body}; to make contact"
-            if k_low.startswith("be in ") and body_low.startswith(("talking ", "writing ", "communicating ")):
-                return f"{prefix_str}to be {defn_body}; to be in contact"
-            if k_low.startswith(("come to ", "rise to ", "achieve ")) and body_low.startswith(("the fact of being ", "a quality of being ", "the quality of being ", "the state of being ")):
-                for prefix_pat in ("the fact of being ", "a quality of being ", "the quality of being ", "the state of being "):
-                    if body_low.startswith(prefix_pat):
-                        return f"{prefix_str}to become " + defn_body[len(prefix_pat):]
-            if k_low.startswith(("bring ", "put ", "restore ")) and (" to " in k_low or " into " in k_low) and body_low.startswith(("a quality of being ", "the quality of being ", "the state of being ")):
-                for prefix_pat in ("a quality of being ", "the quality of being ", "the state of being "):
-                    if body_low.startswith(prefix_pat):
-                        return f"{prefix_str}to make something " + defn_body[len(prefix_pat):]
-            if k_low.startswith(("do ", "try ")) and body_low.startswith("the most that can be done"):
-                return f"{prefix_str}to do " + defn_body + "; to try as hard as possible"
-            if k_low.startswith("do ") and body_low.startswith(("the actions and activities ", "the effort contributed ")):
-                return f"{prefix_str}to perform " + defn_body
-            if (
-                expr_type == "collocation"
-                and len(k_low.split()) == 2
-                and host.lower() == k_low.split()[0]
-                and "noun" in s_pos
-                and body_low.startswith(("someone who ", "a person who "))
-            ):
-                head_n = k_low.split()[-1]
-                head_ent = cls.get_ldoce_entry(head_n) or cls.get_ldoce_entry(cls._surface_lemma(head_n) or "")
-                for hs in (head_ent.get("senses") or []) if head_ent else []:
-                    if cls._pos_code(hs.get("pos")) == "n":
-                        hd = (cls.format_ldoce_definition(hs) or str(hs.get("definition") or "")).strip()
-                        hd_body = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", hd).strip()
-                        if hd_body and not hd_body.lower().startswith(("someone who ", "a person who ")):
-                            return f"{prefix_str}{k_low}: {hd_body}"
-            m_sth_you_do = re.match(r"^something\s+(?:that\s+)?you\s+do\s+(.+)$", defn_body, flags=re.IGNORECASE)
-            if m_sth_you_do and k_low.split()[0] in ("get", "take", "make", "have", "do", "give", "seek", "find"):
-                return f"{prefix_str}to do something " + m_sth_you_do.group(1)
-            if k_low.startswith("take ") and body_low.startswith("the process of doing something"):
-                return f"{prefix_str}to do something" + defn_body[len("the process of doing something"):]
-            if k_low.startswith(("pose ", "present ")) and body_low.startswith("someone or something that is "):
-                return f"{prefix_str}to be " + defn_body
             if k_low.startswith(("make ", "leave ", "find ", "clear ", "create ")) and (
                 host in ("room", "space", "way", "place")
                 or body_low.startswith(("space ", "empty space ", "an area "))
@@ -1005,8 +911,6 @@ class WsdExpressionsMixin:
                 return f"{prefix_str}to become or feel " + defn_body
             if k_low.startswith("make ") and "adj" in s_pos:
                 return f"{prefix_str}to make something " + defn_body
-            if host and host.lower() == "member" and "a person or country that belongs to" in body_low and not any(g in k_low for g in ("un ", "eu ", "nato ", "state", "union", "alliance", "treaty")):
-                return re.sub(r"(?i)\ba person or country that belongs to a group or organization\b", "a person who belongs to a particular family, group, or organization", defn_clean)
         elif k_low.startswith("make ") and "adj" in s_pos:
             m_if_can_be = re.match(rf"^if\s+something\s+is\s+{re.escape(host.lower())},\s*it\s+can\s+be\s+(.+)$", defn_body, flags=re.IGNORECASE)
             if m_if_can_be:
@@ -1015,14 +919,6 @@ class WsdExpressionsMixin:
             m_if_have_a = re.match(rf"^if\s+you\s+have\s+an?\s+{re.escape(host.lower())},\s*you\s+(?:can\s+)?(.+)$", defn_body, flags=re.IGNORECASE)
             if m_if_have_a:
                 return f"{prefix_str}to " + m_if_have_a.group(1)
-        elif defn_clean.lower() == "to have or experience a particular feeling" and k_low.startswith("take "):
-            toks = [t for t in k_low.split()[1:] if len(t) >= 3 and t not in cls._PHRASE_PARTICLE_WORDS and t not in cls._PHRASE_SLOT_WORDS]
-            if toks:
-                n_entry = cls.get_ldoce_entry(toks[0])
-                for ns in (n_entry.get("senses") or []) if n_entry else []:
-                    nd = str(ns.get("definition") or "").strip()
-                    if nd.lower().startswith("the feeling of "):
-                        return "to feel or experience " + nd[len("the feeling of "):]
         return defn_clean or raw_defn
 
     @classmethod
@@ -1153,19 +1049,9 @@ class WsdExpressionsMixin:
                                     cand_base_senses.append(s_triv)
 
                     # Construct unified candidate pool: base senses + phrasal verb block senses
-                    is_passive_remind = "remind" in key and bool(
-                        re.search(r"\b(?:am|is|are|was|were|be|been|being|get|gets|got)\s+(?:often\s+|always\s+|suddenly\s+|immediately\s+|constantly\s+)?reminded\b", ctx_low)
-                    )
-                    _chem_words = {"chemical", "substance", "acid", "metal", "gas", "oxygen", "water", "element", "compound", "solution", "calcium", "sulphur", "hydrogen", "carbon", "alkali", "molecule", "atom", "chlorine", "iron"}
-                    has_chem_ctx = bool(set(re.findall(r"[a-z]{3,}", ctx_low)) & _chem_words)
-
                     prepared_b_senses = []
                     for s in b_senses:
                         s_def_l = str(s.get("definition") or "").lower()
-                        if is_passive_remind and "to seem similar to" in s_def_l:
-                            continue
-                        if "if a chemical substance reacts" in s_def_l and not has_chem_ctx:
-                            continue
                         if has_sep_dobj_or_dest and any(k in s_def_l for k in ("admit that you were wrong", "something that you said")):
                             continue
                         # Filter out strictly intransitive / no-passive phrasal_verbs senses (e.g. 'equate to sth' [intransitive, no passive]:
@@ -1205,8 +1091,6 @@ class WsdExpressionsMixin:
                     for s in cand_base_senses:
                         s_def_l = str(s.get("definition") or "").strip().lower()
                         if not s_def_l or s_def_l in b_def_keys or s_def_l in seen_cand_defs:
-                            continue
-                        if "if a chemical substance reacts" in s_def_l and not has_chem_ctx:
                             continue
                         seen_cand_defs.add(s_def_l)
                         candidates.append((s, "sense_pattern"))
@@ -1256,8 +1140,6 @@ class WsdExpressionsMixin:
                         defn = cls.format_ldoce_definition(chosen_sense) or str(chosen_sense.get("definition") or "").strip()
                         if defn:
                             defn = cls._compose_collocation_definition(key, expr_type, base_verb, chosen_sense, defn, context_sentence)
-                            if any(w in key.lower() for w in ("push up", "push (sb/sth) up", "push sth up")) and "increase or decrease" in defn.lower():
-                                defn = re.sub(r"(?i)\bto increase or decrease\b", "to make something higher or larger; to increase", defn)
                             ex = cls._unit_example(key, list(chosen_sense.get("examples") or []))
                             if not ex and chosen_source == "sense_pattern":
                                 ex = cls._relaxed_unit_example(
@@ -1357,8 +1239,6 @@ class WsdExpressionsMixin:
                                 if not v_defn:
                                     continue
                                 v_pats = v_sense.get("patterns") or []
-                                if any("hospital" in str(p).lower() for p in v_pats) and context_sentence and not any(hw in context_sentence.lower() for hw in ("hospital", "patient", "ward", "doctor", "ill", "sick", "injured", "emergency")):
-                                    continue
                                 if is_passive_frame and v_pats and all(
                                     re.search(rf"\b{re.escape(tokens[-1])}\s+(?:somebody|sb|doing)\b", str(p).lower())
                                     for p in v_pats if tokens[-1] in str(p).lower()
@@ -1384,8 +1264,6 @@ class WsdExpressionsMixin:
                                         key, cls._arbitrated_example_pool(v_host, v_sense, key))
                                 if (matches_pat or v_ex) and (v_ex or not cls._unit_example(key, list(sense.get("examples") or []))):
                                     v_defn = cls._compose_collocation_definition(key, expr_type, v_host, v_sense, v_defn, context_sentence)
-                                    if any(w in key.lower() for w in ("push up", "push (sb/sth) up", "push sth up")) and "increase or decrease" in v_defn.lower():
-                                        v_defn = re.sub(r"(?i)\bto increase or decrease\b", "to make something higher or larger; to increase", v_defn)
                                     return (v_defn, v_ex, "sense_pattern")
 
                 sense_pool: List[str] = []
@@ -1447,15 +1325,11 @@ class WsdExpressionsMixin:
             v_host = tokens[0]
             v_entry = cls.get_ldoce_entry(v_host)
             if v_entry:
-                _chem_words = {"chemical", "substance", "acid", "metal", "gas", "oxygen", "water", "element", "compound", "solution", "calcium", "sulphur", "hydrogen", "carbon", "alkali", "molecule", "atom", "chlorine", "iron"}
-                has_chem_ctx = bool(context_sentence and (set(re.findall(r"[a-z]{3,}", context_sentence.lower())) & _chem_words))
                 other_toks = tokens[1:]
                 cand_senses = []
                 for s in v_entry.get("senses", []):
                     s_pos = cls._pos_code(s.get("pos"))
                     if s_pos != "v":
-                        continue
-                    if "if a chemical substance reacts" in str(s.get("definition") or "").lower() and not has_chem_ctx:
                         continue
                     pats = s.get("patterns", [])
                     exs = s.get("examples", [])
@@ -1473,8 +1347,6 @@ class WsdExpressionsMixin:
                         chosen = cand_senses[idx]
                         defn = cls.format_ldoce_definition(chosen) or str(chosen.get("definition") or "").strip()
                         if defn:
-                            if any(w in key.lower() for w in ("push up", "push (sb/sth) up", "push sth up")) and "increase or decrease" in defn.lower():
-                                defn = re.sub(r"(?i)\bto increase or decrease\b", "to make something higher or larger; to increase", defn)
                             ex = cls._unit_example(key, list(chosen.get("examples") or []))
                             if not ex:
                                 ex = cls._relaxed_unit_example(key, cls._arbitrated_example_pool(v_host, chosen, key))
