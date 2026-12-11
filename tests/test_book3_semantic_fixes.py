@@ -977,6 +977,32 @@ def test_sense_example_collocation_bridge_parliamentary_democracy():
     assert "democracy" in str(sk.get("authentic_example") or "").lower()
 
 
+def test_corpus_fallback_excludes_inflected_verb_crossrefs():
+    """Verify pure inflection cross-reference headwords ('underwent', 'broken', 'written', etc.)
+    are excluded from corpus_fallback['v'] while homonymous base verbs ('found', 'lay') remain."""
+    if LE._is_ldoce_disabled():
+        return
+    LE._CORPUS_FALLBACK_INDEX = None
+    idx = LE._ensure_corpus_fallback_index()
+    all_v = set(idx["tier1"]["v"]["all"]) | set(idx["tier2"]["v"]["all"])
+    for inflected in ("underwent", "broken", "spoken", "written", "known", "given", "stolen"):
+        assert inflected not in all_v, f"Inflected cross-ref '{inflected}' leaked into corpus_fallback['v']"
+    assert "found" in all_v and "lay" in all_v
+
+    sk = LE.build_precomputed_target_skeletons(
+        [{
+            "word": "regard",
+            "part_of_speech": "verb",
+            "definition": "to think about someone or something in a particular way",
+            "quote": "Modern alpinists try to climb mountains by a route which will give them good sport, and the more difficult it is, the more highly it is regarded.",
+        }],
+        target_count=1,
+        passage_level="B1",
+    )[0]
+    assert sk["verb_form_tag"] == "VB"
+    assert "underwent" not in {o.lower() for o in sk["prescribed_options"]}
+
+
 
 
 

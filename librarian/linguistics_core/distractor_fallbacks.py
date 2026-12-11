@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import re
@@ -196,7 +197,13 @@ class DistractorFallbacksMixin:
             try:
                 cur = conn.cursor()
                 rows = cur.execute("""
-                    SELECT word, pos, json_extract(data_json, '$.core_level'), json_extract(data_json, '$.is_awl')
+                    SELECT
+                        word,
+                        pos,
+                        json_extract(data_json, '$.core_level'),
+                        json_extract(data_json, '$.is_awl'),
+                        json_extract(data_json, '$.senses[0].definition'),
+                        json_extract(data_json, '$.senses')
                     FROM ldoce
                     WHERE kind='article' AND (
                         (json_extract(data_json, '$.core_level') IS NOT NULL AND json_extract(data_json, '$.core_level') > 0)
@@ -204,9 +211,14 @@ class DistractorFallbacksMixin:
                     )
                 """).fetchall()
 
+                _inflect_xref_re = re.compile(
+                    r"^(?:the\s+)?(?:past\s+tense|past\s+participle|present\s+participle|plural|comparative|superlative)"
+                    r"\s+(?:and\s+(?:past\s+tense|past\s+participle)\s+)?of\b",
+                    re.IGNORECASE,
+                )
                 seen: Dict[str, Set[Tuple[str, str]]] = {"tier1": set(), "tier2": set()}
 
-                for word, pos_raw, core_lvl, is_awl in rows:
+                for word, pos_raw, core_lvl, is_awl, s0_def, senses_raw in rows:
                     if not word or not isinstance(word, str) or not word.isalpha() or len(word) < 3:
                         continue
                     w_low = word.lower()
@@ -223,6 +235,23 @@ class DistractorFallbacksMixin:
                         p = "a"
                     else:
                         continue
+
+                    # Exclude pure inflection cross-reference headwords (e.g. 'underwent' -> 'the past tense of undergo')
+                    # from base-form verb fallback pools while preserving homonymous base verbs ('found', 'lay', 'bore').
+                    if p == "v" and s0_def and _inflect_xref_re.match(str(s0_def).strip()):
+                        try:
+                            senses_list = json.loads(senses_raw) if senses_raw else []
+                        except Exception:
+                            senses_list = []
+                        v_senses = [
+                            s for s in senses_list
+                            if isinstance(s, dict) and "verb" in str(s.get("pos") or pos_str).lower()
+                        ]
+                        if v_senses and all(
+                            _inflect_xref_re.match(str(s.get("definition") or "").strip())
+                            for s in v_senses
+                        ):
+                            continue
 
                     lvl = int(core_lvl or 0)
                     awl = int(is_awl or 0)
