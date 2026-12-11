@@ -465,7 +465,7 @@ class QuizReadingBlueprintsMixin:
             gist_distractors = [
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                    blueprint_instruction=f"Extract a verified factual assertion from sentence [{ref_id_1}] that functions as a localized supporting argument rather than the macro-thesis.",
+                    blueprint_instruction=f"Paraphrase (without 3-gram verbatim copying) a factual assertion from sentence [{ref_id_1}] that functions as a localized supporting argument rather than the macro-thesis.",
                     source_reference=ref_id_1,
                     source_text=ref_text_1,
                     target_misconception="Mistaking an accurate supporting detail for the overarching thesis.",
@@ -531,9 +531,9 @@ class QuizReadingBlueprintsMixin:
                     )
                 else:
                     causal_stem = (
-                        f'In the "{c_title}" section, which of the following details is stated?'
+                        f'In the "{c_title}" section, what specific detail is stated about the key topic?'
                         if has_custom_c
-                        else f"According to Paragraph {causal_anchor[0]}, which of the following is true?"
+                        else f"According to Paragraph {causal_anchor[0]}, what does the author explain about [the main subject of the anchor sentence]?"
                     )
                 causal_para_target = (
                     f"Paraphrase the key factual detail in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
@@ -641,9 +641,9 @@ class QuizReadingBlueprintsMixin:
                     )
                 else:
                     causal_stem = (
-                        f'In the "{c_title}" section, what reason or factor accounts for the behavior, attitude, or outcome described in the anchor sentence? (Name the specific subject from the anchor sentence in your stem.)'
+                        f'In the "{c_title}" section, what reason accounts for [the specific behavior or attitude in the anchor sentence]?'
                         if has_custom_c
-                        else f"According to Paragraph {causal_anchor[0]}, what reason or factor accounts for the behavior, attitude, or outcome described in the anchor sentence? (Name the specific subject from the anchor sentence in your stem.)"
+                        else f"According to Paragraph {causal_anchor[0]}, what reason accounts for [the specific behavior or attitude in the anchor sentence]?"
                     )
                 causal_para_target = (
                     f"Reformulate the precise cause-and-effect chain in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
@@ -810,7 +810,7 @@ class QuizReadingBlueprintsMixin:
                         ),
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                            blueprint_instruction=f"Extract an accurate detail from sentence [{ref_id_3}] located in an entirely different paragraph.",
+                            blueprint_instruction=f"Paraphrase (without 3-gram verbatim copying) a factual detail from sentence [{ref_id_3}] located in an entirely different paragraph.",
                             source_reference=ref_id_3,
                             source_text=ref_text_3,
                             target_misconception="Selecting a true factoid that pertains to a different paragraph.",
@@ -1000,9 +1000,9 @@ class QuizReadingBlueprintsMixin:
                 )
             else:
                 factual_stem = (
-                    f'According to the "{f_title}" section, which of the following statements is true?'
+                    f'According to the "{f_title}" section, what does the author explain about [the main subject of the anchor sentence]?'
                     if has_custom_f
-                    else f"According to Paragraph {factual_anchor[0]}, which of the following statements is true?"
+                    else f"According to Paragraph {factual_anchor[0]}, what does the author explain about [the main subject of the anchor sentence]?"
                 )
             factual_para_target = (
                 f"Accurately paraphrase the concrete fact in [{factual_anchor[1]}]: '{factual_anchor[2]}' "
@@ -1036,9 +1036,9 @@ class QuizReadingBlueprintsMixin:
                 )
             else:
                 factual_stem = (
-                    f'According to the "{f_title}" section, which of the following statements is true?'
+                    f'According to the "{f_title}" section, what does the author explain about [the main subject of the anchor sentence]?'
                     if has_custom_f
-                    else f"According to Paragraph {factual_anchor[0]}, which of the following statements is true?"
+                    else f"According to Paragraph {factual_anchor[0]}, what does the author explain about [the main subject of the anchor sentence]?"
                 )
             factual_para_target = (
                 f"Provide a rigorous academic paraphrase of [{factual_anchor[1]}]: '{factual_anchor[2]}' "
@@ -1057,7 +1057,7 @@ class QuizReadingBlueprintsMixin:
                 ),
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                    blueprint_instruction=f"Extract an accurate detail from sentence [{ref_id_4}] located in an entirely different paragraph.",
+                    blueprint_instruction=f"Paraphrase (without 3-gram verbatim copying) a factual detail from sentence [{ref_id_4}] located in an entirely different paragraph.",
                     source_reference=ref_id_4,
                     source_text=ref_text_4,
                     target_misconception="Selecting a true factoid that pertains to a different paragraph.",
@@ -1113,9 +1113,9 @@ class QuizReadingBlueprintsMixin:
                 )
             else:
                 modality_stem = (
-                    f'In the "{m_title}" section, which of the following details is described?'
+                    f'In the "{m_title}" section, what does the author describe about [the main subject of the anchor sentence]?'
                     if has_custom_m
-                    else f"According to Paragraph {modality_anchor[0]}, which of the following is true?"
+                    else f"According to Paragraph {modality_anchor[0]}, what does the author describe about [the main subject of the anchor sentence]?"
                 )
             modality_para_target = (
                 f"Paraphrase the factual detail in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
@@ -1331,7 +1331,7 @@ class QuizReadingBlueprintsMixin:
                 ),
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                    blueprint_instruction=f"Extract a verified premise from sentence [{ref_id_5}] that is descriptive rather than normative.",
+                    blueprint_instruction=f"Paraphrase (without 3-gram verbatim copying) a descriptive premise from sentence [{ref_id_5}] rather than a normative claim.",
                     source_reference=ref_id_5,
                     source_text=ref_text_5,
                     target_misconception="Conflating descriptive data with normative stance.",

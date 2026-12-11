@@ -209,14 +209,40 @@ def _build_reading_context(
     ctx.kwargs["passage_content"] = LinguisticEngine.format_paragraph_numbered_passage(data["passage"])
     cefr = str(data.get("cefr_level", "B2")).upper()
     ctx.kwargs["cefr_level"] = cefr
-    is_foundational = cefr in ("A1", "A2", "B1")
+    is_foundational = cefr in ("A1", "A2", "A2+")
     ctx.kwargs["is_foundational"] = is_foundational
-    if cefr in ("A1", "A2"):
+    if is_foundational:
         ctx.kwargs["cefr_descriptor"] = f"Foundational English (CEFR {cefr})"
-    elif cefr == "B1":
-        ctx.kwargs["cefr_descriptor"] = "Intermediate English (CEFR B1)"
+        ctx.kwargs["cefr_calibration_block"] = (
+            f"   - 🎯 **Lexical Ceiling (Foundational {cefr})**: Use plain everyday A1–A2 words. "
+            "NEVER upgrade simple passage concepts into B2/C1/C2 abstract nouns not found in the passage "
+            "(e.g., use `thanks` instead of `gratitude`, `help` instead of `assistance`, `result` instead of `consequence`).\n"
+            "   - 📏 **Option Length & Structure**: Keep all 4 options grammatically parallel, similar in structure, "
+            "and 4 to 10 words per option. No option labels (A, B) or quotes around options.\n"
+            "   - 🔄 **Paraphrase Stance**: Use clear near-paraphrase in plain everyday wording."
+        )
+    elif cefr in ("B1", "B1+", "B2", "B2+"):
+        ctx.kwargs["cefr_descriptor"] = f"Intermediate English (CEFR {cefr})"
+        b1_note = (
+            " For B1 passages, NEVER introduce C1/C2 academic nouns not found in the passage "
+            "(e.g., use `language` instead of `linguistics`, `teaching` instead of `pedagogy`)."
+            if cefr.startswith("B1")
+            else ""
+        )
+        ctx.kwargs["cefr_calibration_block"] = (
+            f"   - 🎯 **Lexical Ceiling (Intermediate {cefr})**: Use standard, accessible vocabulary up to CEFR {cefr}.{b1_note}\n"
+            "   - 📏 **Option Length & Structure**: Keep all 4 options grammatically parallel, similar in structure, "
+            "and 8 to 14 words per option. No option labels (A, B) or quotes around options.\n"
+            "   - 🔄 **Paraphrase Stance**: Use defining paraphrase."
+        )
     else:
         ctx.kwargs["cefr_descriptor"] = f"Advanced Academic English (CEFR {cefr})"
+        ctx.kwargs["cefr_calibration_block"] = (
+            f"   - 🎯 **Lexical Ceiling (Advanced {cefr})**: Advanced C1/C2 academic lexis and nominalized abstractions are permitted.\n"
+            "   - 📏 **Option Length & Structure**: Keep all 4 options grammatically parallel, similar in structure, "
+            "and 10 to 16 words per option. No option labels (A, B) or quotes around options.\n"
+            "   - 🔄 **Paraphrase Stance**: Use synthesized reformulation with nominalization."
+        )
 
     try:
         reading_blueprints = LinguisticEngine.build_discourse_blueprints(
