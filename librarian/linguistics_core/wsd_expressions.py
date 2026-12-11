@@ -899,6 +899,21 @@ class WsdExpressionsMixin:
         defn_body = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", defn_clean).strip()
         if defn_body and not re.match(r"^(?:to|if|used)\s+", defn_body, flags=re.IGNORECASE):
             body_low = defn_body.lower()
+            if (
+                expr_type == "collocation"
+                and len(k_low.split()) == 2
+                and host.lower() == k_low.split()[0]
+                and "noun" in s_pos
+                and body_low.startswith(("someone who ", "a person who "))
+            ):
+                head_n = k_low.split()[-1]
+                head_ent = cls.get_ldoce_entry(head_n) or cls.get_ldoce_entry(cls._surface_lemma(head_n) or "")
+                for hs in (head_ent.get("senses") or []) if head_ent else []:
+                    if cls._pos_code(hs.get("pos")) == "n":
+                        hd = (cls.format_ldoce_definition(hs) or str(hs.get("definition") or "")).strip()
+                        hd_body = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", hd).strip()
+                        if hd_body and not hd_body.lower().startswith(("someone who ", "a person who ")):
+                            return f"{prefix_str}{k_low}: {hd_body}"
             if k_low.startswith(("make ", "leave ", "find ", "clear ", "create ")) and (
                 host in ("room", "space", "way", "place")
                 or body_low.startswith(("space ", "empty space ", "an area "))
