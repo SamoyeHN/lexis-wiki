@@ -341,27 +341,6 @@ class WsdScoringDependenciesMixin:
                                 if any(k in q_low_all for k in ("friend", "know", "hello", "meet", "talk to", "yesterday")):
                                     score += 30
 
-                        # Vehicle modifier alignment (e.g. 'electric scooter', 'shared electric scooter')
-                        if target_w_clean in ("scooter", "bike", "bicycle", "car", "vehicle"):
-                            has_motor_modifier = any(
-                                ch.lemma_.lower() in ("electric", "motorized", "motor", "battery")
-                                for ch in tok.children if ch.dep_ in ("amod", "compound")
-                            ) or any(m in q_low_all for m in ("electric scooter", "motor scooter", "electric bike", "shared electric"))
-                            if has_motor_modifier:
-                                if any(k in s_defn for k in ("motorcycle", "motor", "engine", "powerful")) or any("motor" in u.lower() for u in s.get("units", [])):
-                                    score += 45
-                                elif "child" in s_defn:
-                                    score -= 25
-
-                        # Specific semantic differentiation for 'freedom':
-                        # Sense 4 is specifically the freedom/ability to choose (unit: 'freedom of choice')
-                        if target_w_clean == "freedom":
-                            if any(k in q_low_all for k in ("choice", "choices", "choose", "choosing")):
-                                if "choose" in s_defn or "choice" in s_defn or any("choice" in u.lower() for u in s.get("units", [])):
-                                    score += 45
-                                elif sp == "speech" or "not in prison" in s_defn:
-                                    score -= 30
-
                         # Governing verb (e.g. 'hold potlucks' -> meal/party, 'hear voices' -> sound/speech, 'have a fall' -> movement/event)
                         if tok.head and tok.head.pos_ == "VERB":
                             v_lem = tok.head.lemma_.lower()
@@ -387,26 +366,6 @@ class WsdScoringDependenciesMixin:
                                 if p_gov and p_gov.lemma_.lower() in ("part", "member"):
                                     if any(k in s_defn for k in ("work", "job", "organization", "company", "chosen")):
                                         score += 40
-                        # Coordination & Discourse Domain Alignment (e.g. 'myths or people's dreams' contrasted with 'become reality')
-                        conjunct_lemmas = set()
-                        if tok.dep_ == "conj" and tok.head and tok.head.pos_ in ("NOUN", "PROPN"):
-                            conjunct_lemmas.add(tok.head.lemma_.lower())
-                        for c in tok.children:
-                            if c.dep_ == "conj" and c.pos_ in ("NOUN", "PROPN"):
-                                conjunct_lemmas.add(c.lemma_.lower())
-
-                        mythic_lemmas = {"myth", "legend", "folklore", "fairy tale", "tale", "fantasy", "fiction", "superstition", "fable"}
-                        if conjunct_lemmas & mythic_lemmas:
-                            # Noun coordinated with myth/legend/fantasy: unrealized aspirations, wishes, or imaginary concepts
-                            if sp == "wish" or any(k in s_defn for k in ("wish", "hope", "aspiration", "unlikely to happen")):
-                                score += 35
-                            elif "while sleeping" in sp or "asleep" in s_defn:
-                                score -= 15
-
-                        if any(k in q_low_all for k in ("become reality", "became reality", "into reality", "turn into reality", "come true", "came true", "make it reality")):
-                            if sp == "wish" or any(k in s_defn for k in ("wish", "hope", "aspiration", "want to achieve", "wanted it to happen")):
-                                score += 35
-
                         # Prepositional dependent of target noun (e.g. 'corner of the earth/world' -> distant place)
                         for ch in tok.children:
                             if ch.dep_ == "prep":
@@ -420,10 +379,6 @@ class WsdScoringDependenciesMixin:
                                         score += 35
                                     elif any(po in pat.lower() for pat in s.get("patterns", [])):
                                         score += 35
-                                    # Specialized geographic/spatial alignment for world/earth/country
-                                    if po in ("earth", "world", "globe", "country", "empire", "land"):
-                                        if any(re.search(rf"\b{re.escape(k)}\b", s_defn) for k in ("world", "earth", "part of the world", "distant place", "region", "territory")):
-                                            score += 35
 
                         if tok.dep_ == "compound" and tok.head and tok.head.pos_ == "NOUN":
                             compound_head = tok.head.lemma_.lower()
@@ -462,30 +417,6 @@ class WsdScoringDependenciesMixin:
                                         elif not any(len(c_tokens & (set(re.findall(r"\b[a-zA-Z]{3,}\b", other_s.get("definition", "").lower())) - stopwords)) for other_s in senses if other_s != s):
                                             # If no other sense claims this collocation, grant general bonus
                                             score += 15
-
-                        # Selectional restrictions on physical media / print / cutting operations vs. human person senses:
-                        # e.g. 'comics clipped from newspapers and magazines', 'articles published in journals'
-                        is_person_sense = (
-                            bool(re.match(r"^(?:someone|a person|somebody)\s+(?:who|whose|that)\b", s_defn))
-                            or any(k in s_defn for k in ("someone whose job is", "a person whose job is", "someone who entertains", "someone who performs"))
-                        )
-                        if is_person_sense:
-                            has_print_clip_mod = False
-                            for c in tok.children:
-                                if c.dep_ in ("acl", "amod", "relcl") and c.lemma_.lower() in (
-                                    "clip", "cut", "tear", "print", "publish", "bind", "staple", "fold", "paste", "glue", "mimeograph", "photocopy"
-                                ):
-                                    has_print_clip_mod = True
-                                    break
-                                elif c.dep_ == "prep" and c.lemma_.lower() in ("from", "in", "on"):
-                                    if any(gc.lemma_.lower() in ("newspaper", "magazine", "journal", "periodical", "book", "comic strip", "page", "drawer", "binder", "scrapbook") for gc in c.children):
-                                        has_print_clip_mod = True
-                                        break
-                            if not has_print_clip_mod and tok.dep_ in ("dobj", "obj") and tok.head and tok.head.pos_ == "VERB":
-                                if tok.head.lemma_.lower() in ("clip", "cut", "tear", "fold", "paste", "staple", "photocopy", "bind"):
-                                    has_print_clip_mod = True
-                            if has_print_clip_mod:
-                                score -= 50
 
                     # If target is a verb, check transitivity, complex complements and arguments
                     elif tok.pos_ == "VERB" or (eff_p == "v" and (tok.dep_ in ("ROOT", "conj", "advcl", "relcl", "ccomp", "xcomp", "pobj", "dobj", "obj", "amod", "compound") or any(ch.dep_ in ("nsubj", "nsubjpass", "csubj") for ch in tok.children))):
@@ -1012,12 +943,6 @@ class WsdScoringDependenciesMixin:
                                         if any(k in s_defn for k in ("organization", "organisation", "club", "school", "university", "college", "member", "join")):
                                             score += 35
 
-                                # Specific alignment for intransitive verbs of appearing/existence with locative/conceptual preposition (in myths, in dreams, etc.)
-                                if p_lem in ("in", "at", "on", "from") and any(k in s_defn for k in ("exist in a place", "start to be seen", "arrive", "become visible")):
-                                    # When appearing in concepts/settings (myths, dreams, place, air, sky) rather than film/court/publication
-                                    if not any(k in s_defn for k in ("film", "play", "court", "television", "print", "newspaper")):
-                                        score += 30
-
                                 # Universal verb-preposition / verb-adverb valency frame agreement:
                                 # If the verb in context governs a preposition (e.g. 'function as', 'look into', 'depend on', 'succeed in')
                                 # or an open-class manner/degree adverb (e.g. 'follow ... closely', 'listen ... carefully'),
@@ -1051,37 +976,6 @@ class WsdScoringDependenciesMixin:
                                             score += 40
                                 if any(k in s_defn for k in ("radio or television broadcast", "touch a child sexually")) and not any(k in q_low_all for k in ("radio", "television", "broadcast", "signal", "reception", "child", "sexually", "boy", "girl")):
                                     score -= 45
-
-                                # Selectional restrictions on prepositional complements:
-                                # Distinguish commercial/financial exchange ('pay for dinner/tickets/lessons', 'pay in cash/dollars')
-                                # from punitive suffering/penalty ('pay for mistakes/crimes/sins').
-                                if p_lem in ("for", "in", "by"):
-                                    for p_child in p_objs_expanded:
-                                        p_ch_lem = p_child.lemma_.lower()
-                                        p_supersenses = cls.get_wordnet_supersenses(p_ch_lem, pos="n")
-                                        is_financial_or_goods = (
-                                            p_ch_lem in ("dollar", "dollars", "euro", "euros", "pound", "pounds", "cash", "credit", "card", "cheque", "check", "coin", "cent", "bill", "dinner", "ticket", "tickets", "meal", "lunch", "drink", "food", "rent", "tax", "fare", "fee", "goods", "service", "lesson", "lessons", "car")
-                                            or (p_supersenses and "noun.possession" in p_supersenses)
-                                            or (p_lem == "for" and p_supersenses and any(ss in p_supersenses for ss in ("noun.food", "noun.artifact")))
-                                        )
-                                        is_wrongdoing_or_penalty = (
-                                            p_ch_lem in ("mistake", "mistakes", "crime", "crimes", "sin", "sins", "error", "errors", "fault", "wrong", "damage", "foolishness", "carelessness", "neglect", "misdeed", "offense", "offence")
-                                            or (p_supersenses and "noun.cognition" in p_supersenses and any(k in s_defn for k in ("punish", "suffer", "wrong", "penalty")))
-                                        )
-                                        if is_financial_or_goods:
-                                            if any(k in s_defn for k in ("money", "buy", "service", "cost", "owe", "salary", "wage")):
-                                                score += 55
-                                            elif any(k in s_defn for k in ("punish", "suffer", "wrong", "penalty")):
-                                                score -= 75
-                                            # Currency bonus: 'pay in dollars/euros/cash' directly matches currency patterns/examples
-                                            if p_lem == "in" and p_ch_lem in ("dollar", "dollars", "euro", "euros", "pound", "pounds", "cash", "currency"):
-                                                if any(k in s_defn or any(k in ex.lower() for ex in s.get("examples", [])) or any(k in pat.lower() for pat in s.get("patterns", [])) for k in ("dollar", "euro", "cash", "currency")):
-                                                    score += 40
-                                        elif is_wrongdoing_or_penalty:
-                                            if any(k in s_defn for k in ("punish", "suffer", "wrong", "penalty", "unpleasant")):
-                                                score += 65
-                                            elif any(k in s_defn for k in ("money", "buy", "service", "cost")):
-                                                score -= 40
 
                                 # Generalized semantic valency: 'by [doing]' or 'for [doing/NP]' as instrument/reward/cause
                                 # For verbs denoting appraisal, thank, reward, praise, recognition, honor
@@ -1137,129 +1031,13 @@ class WsdScoringDependenciesMixin:
                                     "noun.person" in subj_supersenses
                                 ))
                             )
-                            if is_human_subj:
-                                # Human subject + 'from' preposition specifying origin/birth/culture/background
-                                # (e.g. 'come from a culture/country/place', 'hail from ...')
-                                prep_from_objs = [
-                                    pc.lemma_.lower()
-                                    for p_ch in tok.children if p_ch.dep_ == "prep" and p_ch.lemma_.lower() == "from"
-                                    for pc in p_ch.children if pc.dep_ in ("pobj", "pcomp")
-                                ]
-                                if any(po in ("culture", "country", "place", "background", "family", "city", "town", "region", "society", "nation", "area") for po in prep_from_objs):
-                                    if any(k in s_defn for k in ("born there", "lived there", "from a place", "place, you were", "family or background", "belong to")):
-                                        score += 40
-                                    elif any(k in s_defn for k in ("attitude or opinion", "basic attitude")):
-                                        score -= 30
-
-                                # Human subject vs vehicle arriving / landing sense (e.g. 'train, bus, plane, or ship comes in')
-                                if any(k in s_defn for k in ("train, bus, plane", "plane, or ship", "train arrives", "plane arrives", "ship arrives")):
-                                    score -= 40
-
-                                # Human subject physical body movement / posture alignment vs situation/business turnaround
-                                # (e.g. 'She turned around and walked away', 'The student turned around and smiled')
-                                if any(re.search(rf"\b{re.escape(k)}\b", sp or "") or re.search(rf"\b{re.escape(k)}\b", s_defn) for k in ("your body", "body", "look in a different direction", "move your body", "posture")):
-                                    score += 60
-                                elif any(k in s_defn for k in ("if a situation", "if a business", "if a shop or business", "consider an idea", "making a product")):
-                                    score -= 40
-                            else:
-                                # Non-human / abstract subject alignment (e.g. situation / crisis / event vs business / corporate)
-                                is_business_subj = (
-                                    subj_lem in ("business", "company", "firm", "department", "division", "corporation", "organization", "enterprise", "airline", "bank", "shop", "store", "factory", "pub", "bar", "restaurant", "hotel", "cafe") or
-                                    ("noun.group" in subj_supersenses and subj_lem not in ("economy", "market", "trade", "society", "system", "world"))
-                                ) and subj_lem not in ("economy", "market", "trade")
-                                is_situation_subj = (
-                                    subj_lem in ("situation", "crisis", "problem", "event", "condition", "economy", "market", "game", "match", "trend", "matter", "affair", "life") or
-                                    bool(subj_supersenses & {"noun.state", "noun.event"})
-                                ) and not is_business_subj
-
-                                is_quality_or_action_subj = (
-                                    subj_lem in ("punctuality", "honesty", "patience", "hard work", "diligence", "effort", "kindness", "courage", "caution", "persistence") or
-                                    bool(subj_supersenses & {"noun.attribute", "noun.act"})
-                                )
-
-                                if is_business_subj:
-                                    if any(k in s_defn for k in ("business", "department", "company", "shop", "makes a profit", "starts to be successful")):
-                                        score += 55
-                                elif is_situation_subj:
-                                    if any(k in s_defn for k in ("situation", "game", "develop in the way you want", "changes and starts", "improves", "gets better", "picks up")):
-                                        score += 55
-                                    elif any(k in s_defn for k in ("business, department", "business or department")):
-                                        score -= 20
-                                elif is_quality_or_action_subj:
-                                    if any(k in s_defn for k in ("particular action pays", "brings a good result", "advantage for you", "pays dividends")):
-                                        score += 55
-                                    elif any(k in s_defn for k in ("give someone money", "job they do")):
-                                        score -= 20
-
-                                # First-principles invariant: non-human subjects only boost 'effective/successful' for verbs of functioning/operating (e.g. work, operate, run, function)
+                            if not is_human_subj:
+                                # Non-human subjects boost 'effective/successful' for functioning verbs (work/operate/function) over paid-job senses
                                 is_functioning_verb = tok.lemma_.lower() in ("work", "function", "operate", "run", "act", "serve") or any(k in target_w_clean for k in ("work", "function", "operate"))
                                 if is_functioning_verb and any(k in s_defn for k in ("effective", "successful", "function", "operate")):
                                     score += 45
                                 elif any(k in s_defn for k in ("paid", "job", "salary", "employer")):
                                     score -= 25
-                                # Specific domain check for acoustic/sound vs quantity/amount increase
-                                is_sound_subj = subj_lem in ("music", "sound", "noise", "applause", "cheer", "chorus", "song", "shout", "cry", "word", "voice", "laughter", "echo", "bell", "horn", "roar", "note", "tone")
-                                if is_sound_subj and any(k in s_defn for k in ("loud", "sound", "noise", "hear")):
-                                    score += 40
-                                elif not is_sound_subj and any(k in s_defn for k in ("become louder", "louder")):
-                                    score -= 30
-
-                                is_qty_subj = subj_lem in ("number", "amount", "membership", "population", "crowd", "rank", "ranks", "size", "volume", "figure", "total")
-                                if is_qty_subj and any(k in s_defn for k in ("amount", "number", "increase in", "grow in number")):
-                                    score += 40
-
-                                # Liquid / fluid subject alignment (e.g. 'Tears were running down her face', 'Water was running')
-                                is_liquid_subj = subj_lem in ("tear", "tears", "water", "sweat", "blood", "river", "rain", "liquid", "stream", "fluid", "droplet")
-                                if is_liquid_subj and (any(k in s_defn for k in ("flow in", "flow", "liquid")) or (s.get("signpost") or "").lower() == "flow"):
-                                    score += 50
-                                elif is_liquid_subj and any(k in s_defn for k in ("using your legs", "kill or injure", "criticize", "manage", "business")):
-                                    score -= 40
-
-                                # Origin / derivation vs birth / youth place differentiation:
-                                # Non-human subjects (words, culture, craft, coffee, etc.) originate/derive from a place/source;
-                                # they are not born or lived there when young.
-                                is_origin_defn = any(k in s_defn for k in ("obtained from", "start or be made", "originate", "derive"))
-                                is_birth_defn = any(k in s_defn for k in ("born there", "lived there when you were young", "grow up"))
-                                if is_birth_defn:
-                                    score -= 30
-                                # Selectional restriction: physical body movement senses (signpost 'your body' or definition 'move your body')
-                                # or interpersonal social visiting ('to visit someone you know') require human/animate subjects.
-                                # Non-human/abstract/corporate subjects (company, economy, market, crisis, temperature, etc.)
-                                # cannot perform physical body movements unless explicit body parts are mentioned.
-                                is_body_movement_sense = "your body" in (s.get("signpost") or "").lower() or any(k in s_defn for k in ("move your body", "using your body", "part of your body"))
-                                has_body_part_in_quote = any(bw in q_low_all for bw in ("body", "head", "face", "neck", "shoulder", "arm", "leg", "eye", "eyes", "heel", "back"))
-                                if is_body_movement_sense and not has_body_part_in_quote:
-                                    score -= 40
-                                if "visit someone" in s_defn:
-                                    score -= 50
-
-                                # Quantitative / Financial / Abstract Metric Subject vs. Physical Gravity / Spatial Relocation:
-                                is_metric_or_abstract_subj = (
-                                    subj_lem in (
-                                        "price", "prices", "stock", "stocks", "gold", "rate", "rates", "wage", "wages",
-                                        "tax", "taxes", "demand", "supply", "export", "exports", "import", "imports",
-                                        "credit", "trust", "wealth", "power", "value", "cost", "costs", "revenue",
-                                        "income", "profit", "profits", "temperature", "temperatures", "heat", "pressure",
-                                        "level", "levels", "standard", "standards", "quality", "culture", "management",
-                                        "policy", "policies", "law", "laws", "attitude", "attitudes", "habit", "habits",
-                                    )
-                                    or (
-                                        bool(subj_supersenses & {"noun.possession", "noun.quantity", "noun.attribute", "noun.cognition"})
-                                        and not bool(subj_supersenses & {"noun.artifact", "noun.body", "noun.person", "noun.animal", "noun.plant", "noun.object"})
-                                    )
-                                )
-                                if is_metric_or_abstract_subj:
-                                    if any(k in s_defn or k in sp for k in (
-                                        "lower level or amount", "lower level, amount", "become less", "decrease",
-                                        "opinions, beliefs", "become different", "go upwards", "increase in",
-                                    )):
-                                        score += 18
-                                    elif any(k in s_defn for k in (
-                                        "onto the ground", "from one place or position to another",
-                                        "from a higher position to a lower position", "take off your clothes",
-                                        "take back to a shop",
-                                    )):
-                                        score -= 18
 
                                 # Universal Conditional-Subject Ontology Gate ('if a <Subject-Class> <verb>s'):
                                 # Parse LDOCE's canonical conditional subject clause (e.g. 'if a piece of furniture or equipment collapses',
@@ -1344,32 +1122,6 @@ class WsdScoringDependenciesMixin:
                                             )
                                             if is_narrow_concrete_cond and not (subj_supersenses & (cond_supers | {"noun.Tops"})):
                                                 score -= 35
-
-                                if "piece of furniture or equipment" in s_defn:
-                                    if not any(fw in q_low_all for fw in ("furniture", "equipment", "chair", "table", "bed", "tent", "umbrella", "stroller", "tripod", "fold")):
-                                        score -= 35
-                                if "piece of fruit" in s_defn:
-                                    if not any(fw in q_low_all for fw in ("fruit", "fruits", "apple", "peach", "pear", "banana", "plum", "berry", "tomato", "produce", "peel", "ripe")):
-                                        score -= 45
-                                if subj_lem in ("relationship", "divorce", "failure", "defeat", "rejection", "criticism", "remark", "comment", "word", "experience"):
-                                    if any(k in s_defn for k in ("affect someone badly", "feel less confident", "make them feel", "upset", "hurt")):
-                                        score += 55
-                                if subj_lem in ("system", "economy", "society", "environment", "ecosystem", "land", "ocean", "atmosphere", "nature", "climate", "civilization", "empire", "regime", "marriage", "relationship", "talk", "negotiation"):
-                                    if "system, idea, or organization" in s_defn:
-                                        score += 35
-                                    elif "building, wall" in s_defn:
-                                        score -= 20
-
-                        # Discourse/deliberative forum context alignment (e.g. 'Go to shareholder meetings and speak up')
-                        has_forum_context = any(
-                            t_ctx.lemma_.lower() in ("meeting", "conference", "assembly", "shareholder", "debate", "discussion", "hearing", "forum", "session", "council", "parliament", "board")
-                            for t_ctx in q_doc
-                        )
-                        if has_forum_context:
-                            if any(k in s_defn for k in ("express your opinion", "express their opinion", "say what you think", "say what they think", "opinion")):
-                                score += 35
-                            elif re.match(r"^(?:used\s+to\s+(?:ask|say|tell|show|express)|spoken\b)", s_defn, re.I):
-                                score -= 20
 
                         # Check for xcomp infinitive complement (e.g. tend to do / think)
                         has_xcomp = any(ch.dep_ == "xcomp" for ch in tok.children)
