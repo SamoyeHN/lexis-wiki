@@ -15,6 +15,54 @@ logger = logging.getLogger("librarian.linguistics")
 
 
 class ContextualPosMixin:
+    _COPULAR_LINKING_VERBS = frozenset({
+        "be", "become", "seem", "look", "feel", "get", "remain", "stay", "grow", "appear", "sound",
+    })
+
+    @classmethod
+    def _preprocess_pos_sentence(cls, quoted_sentence: str) -> str:
+        """Normalize sentence text and apply non-destructive ALL-CAPS truecasing for spaCy."""
+        sent_text = re.sub(r"^\s*\[?\bS-\d+\b\]?\s*[:\-]??\s*", "", quoted_sentence or "").strip()
+        if sent_text.startswith("**") and sent_text.endswith("**") and len(sent_text) > 4:
+            sent_text = sent_text[2:-2].strip()
+        elif sent_text.startswith("*") and sent_text.endswith("*") and len(sent_text) > 2:
+            sent_text = sent_text[1:-1].strip()
+        if not sent_text:
+            return ""
+        sent_text = re.sub(r'(\w)(["“”])(\w)', r'\1 \2 \3', sent_text)
+        sent_text = re.sub(r'(\S)(—|–|--)(\S)', r'\1 — \3', sent_text)
+        sent_text = cls._strip_lexical_quotes(sent_text)
+        caps_words = re.findall(r"\b[A-Z]{2,}\b", sent_text)
+        if len(caps_words) >= 2:
+            def _truecase_caps_match(m: re.Match) -> str:
+                tok_str = m.group(0)
+                prefix = sent_text[:m.start()]
+                if not prefix.strip() or re.search(r"(?:^|[:.!?—–])\s*[“\"'(\[]*\s*$", prefix):
+                    return tok_str.capitalize()
+                return tok_str.lower()
+            sent_text = re.sub(r"\b[A-Z]{2,}\b", _truecase_caps_match, sent_text)
+        return sent_text
+
+    @staticmethod
+    def _extract_dict_poses(ld_entry: Optional[Dict[str, Any]]) -> Set[str]:
+        """Collect normalized dictionary-attested POS tags from a PedLex entry."""
+        dict_poses: Set[str] = set()
+        if not ld_entry:
+            return dict_poses
+        raw_tags = list(ld_entry.get("all_poses") or []) + [
+            s.get("pos") or "" for s in (ld_entry.get("senses") or [])
+        ]
+        pos_rules = (
+            ("noun", "noun"), ("adv", "adverb"), ("verb", "verb"),
+            ("adj", "adjective"), ("prep", "preposition"), ("conj", "conjunction"), ("det", "determiner"),
+        )
+        for p in raw_tags:
+            p_low = str(p).lower()
+            for kw, canonical in pos_rules:
+                if kw in p_low and not (kw == "verb" and "adverb" in p_low) and not (kw == "noun" and "pronoun" in p_low):
+                    dict_poses.add(canonical)
+        return dict_poses
+
     @classmethod
     def determine_all_contextual_poses(cls, word: str, quoted_sentence: str) -> List[Tuple[int, str, str]]:
         """
@@ -23,26 +71,9 @@ class ContextualPosMixin:
         Useful when a homograph appears multiple times in the same sentence with different
         syntactic roles (e.g. "The cost of the damage will cost millions.").
         """
-        sent_text = re.sub(r"^\s*\[?\bS-\d+\b\]?\s*[:\-]??\s*", "", quoted_sentence or "").strip()
-        if sent_text.startswith("**") and sent_text.endswith("**") and len(sent_text) > 4:
-            sent_text = sent_text[2:-2].strip()
-        elif sent_text.startswith("*") and sent_text.endswith("*") and len(sent_text) > 2:
-            sent_text = sent_text[1:-1].strip()
+        sent_text = cls._preprocess_pos_sentence(quoted_sentence)
         if not sent_text or not word:
             return []
-        sent_text = re.sub(r'(\w)(["“”])(\w)', r'\1 \2 \3', sent_text)
-        sent_text = re.sub(r'(\S)(—|–|--)(\S)', r'\1 — \3', sent_text)
-        sent_text = cls._strip_lexical_quotes(sent_text)
-        caps_words = re.findall(r"\b[A-Z]{2,}\b", sent_text)
-        if len(caps_words) >= 2:
-            def _truecase_caps_match(m: re.Match) -> str:
-                tok_str = m.group(0)
-                start_i = m.start()
-                prefix = sent_text[:start_i]
-                if not prefix.strip() or re.search(r"(?:^|[:.!?—–])\s*[“\"'(\[]*\s*$", prefix):
-                    return tok_str.capitalize()
-                return tok_str.lower()
-            sent_text = re.sub(r"\b[A-Z]{2,}\b", _truecase_caps_match, sent_text)
 
         nlp = cls.get_spacy()
         doc = nlp(sent_text)
@@ -108,36 +139,9 @@ class ContextualPosMixin:
             )
             if m_hint:
                 preferred_pos = _HINT_POS_MAP.get(m_hint.group(1).lower().rstrip("."))
-        sent_text = re.sub(r"^\s*\[?\bS-\d+\b\]?\s*[:\-]??\s*", "", quoted_sentence or "").strip()
-        # Strip outer markdown bold or italic wrappers (e.g. **Heading!**)
-        if sent_text.startswith("**") and sent_text.endswith("**") and len(sent_text) > 4:
-            sent_text = sent_text[2:-2].strip()
-        elif sent_text.startswith("*") and sent_text.endswith("*") and len(sent_text) > 2:
-            sent_text = sent_text[1:-1].strip()
+        sent_text = cls._preprocess_pos_sentence(quoted_sentence)
         if not sent_text or not word:
             return "noun"
-
-        # Normalize missing spaces around quotation marks (e.g. an"upright"message -> an "upright" message)
-        sent_text = re.sub(r'(\w)(["“”])(\w)', r'\1 \2 \3', sent_text)
-        # Normalize tight em-dashes / en-dashes / double-hyphens (e.g. crisis—which lasted three years—devastated)
-        sent_text = re.sub(r'(\S)(—|–|--)(\S)', r'\1 — \3', sent_text)
-        # Strip word-level double/single quotation marks so spaCy tags quoted nouns/verbs natively
-        sent_text = cls._strip_lexical_quotes(sent_text)
-
-        # Dual-View Non-Destructive ALL-CAPS Truecasing for POS Tagging:
-        # When a sentence or clause has >= 2 ALL-CAPS words (e.g. 'WARNING: HIGH VOLTAGE CAN CAUSE SEVERE INJURY.',
-        # 'DO NOT THROW AWAY.'), spaCy's statistical tagger mis-tags ALL-CAPS tokens as PROPN (NNP).
-        # Normalize ALL-CAPS words to lowercase (preserving sentence/clause-initial title case) for syntactic parsing.
-        caps_words = re.findall(r"\b[A-Z]{2,}\b", sent_text)
-        if len(caps_words) >= 2:
-            def _truecase_caps_match(m: re.Match) -> str:
-                tok_str = m.group(0)
-                start_i = m.start()
-                prefix = sent_text[:start_i]
-                if not prefix.strip() or re.search(r"(?:^|[:.!?—–])\s*[“\"'(\[]*\s*$", prefix):
-                    return tok_str.capitalize()
-                return tok_str.lower()
-            sent_text = re.sub(r"\b[A-Z]{2,}\b", _truecase_caps_match, sent_text)
 
         nlp = cls.get_spacy()
         doc = nlp(sent_text)
@@ -244,7 +248,7 @@ class ContextualPosMixin:
                     ) or (prev_tok is not None and prev_tok.pos_ == "DET")
                     if (
                         not has_ext_det_or_poss
-                        and ext_head.lemma_.lower() in ("be", "become", "seem", "look", "feel", "get", "remain", "stay", "appear", "sound")
+                        and ext_head.lemma_.lower() in cls._COPULAR_LINKING_VERBS
                         and not (next_tok is not None and next_tok.pos_ in ("NOUN", "PROPN"))
                         and "adjective" in comp_poses
                     ):
@@ -311,59 +315,9 @@ class ContextualPosMixin:
             tok_lower = tok.text.lower()
             tok_lem = tok.lemma_.lower()
             if True:
-                # Special contextual overrides for degree/directional adverbs and compound prepositions
-                if clean_w in ("outside", "inside") and tok.i + 1 < len(doc) and doc[tok.i + 1].lower_ == "of":
-                    return "preposition"
-                if clean_w == "way" and "way too" in sent_text.lower():
-                    return "adverb"
-                if clean_w in ("clockwise", "counterclockwise", "anticlockwise"):
-                    if tok.head.pos_ in ("VERB", "AUX") or tok.dep_ in ("advmod", "npadvmod", "dobj"):
-                        return "adverb"
-                if clean_w in ("interconnected", "intrigued", "oppressed", "glittering"):
-                    return "adjective"
-                if clean_w == "verge" and "on the verge of" in sent_text.lower():
-                    return "noun"
-                if clean_w == "retail" and "retail jobs" in sent_text.lower():
-                    return "noun"
-                if clean_w in ("vaguely", "furiously", "tearfully"):
-                    return "adverb"
-
                 # Collect dictionary-attested POS tags for clean_w (if clean_w is in PedLex)
                 ld_target = cls.get_ldoce_entry(clean_w)
-                dict_poses: Set[str] = set()
-                if ld_target:
-                    for p in (ld_target.get("all_poses") or []):
-                        p_low = str(p).lower()
-                        if "noun" in p_low and "pronoun" not in p_low:
-                            dict_poses.add("noun")
-                        if "adv" in p_low:
-                            dict_poses.add("adverb")
-                        if "verb" in p_low and "adverb" not in p_low:
-                            dict_poses.add("verb")
-                        if "adj" in p_low:
-                            dict_poses.add("adjective")
-                        if "prep" in p_low:
-                            dict_poses.add("preposition")
-                        if "conj" in p_low:
-                            dict_poses.add("conjunction")
-                        if "det" in p_low:
-                            dict_poses.add("determiner")
-                    for s in (ld_target.get("senses") or []):
-                        sp = str(s.get("pos") or "").lower()
-                        if "noun" in sp and "pronoun" not in sp:
-                            dict_poses.add("noun")
-                        elif "adv" in sp:
-                            dict_poses.add("adverb")
-                        elif "verb" in sp:
-                            dict_poses.add("verb")
-                        elif "adj" in sp:
-                            dict_poses.add("adjective")
-                        elif "prep" in sp:
-                            dict_poses.add("preposition")
-                        elif "conj" in sp:
-                            dict_poses.add("conjunction")
-                        elif "det" in sp:
-                            dict_poses.add("determiner")
+                dict_poses = cls._extract_dict_poses(ld_target)
 
                 # Compute whether the matched token in the sentence exhibits an unmistakable verbal argument/auxiliary frame
                 # (used to distinguish verbal gerunds & present participles from lexicalized -ing/-ed nouns and adjectives).
@@ -523,7 +477,7 @@ class ContextualPosMixin:
                 if base_adj:
                     is_causative = cls.is_causative_object_complement(tok, doc)
                     is_copula_pred = (
-                        tok.head.lemma_.lower() in ("be", "become", "seem", "look", "feel", "get", "remain", "stay", "grow", "appear", "sound")
+                        tok.head.lemma_.lower() in cls._COPULAR_LINKING_VERBS
                         and not any(c.pos_ == "VERB" and c.tag_ in ("VBN", "VBG") for c in tok.head.children)
                     )
                     is_attr_before_noun = (
@@ -565,7 +519,7 @@ class ContextualPosMixin:
                 # where spaCy tags the gapped predicate 'plumper' as NOUN conj of 'were' (with 'straighter' as acomp).
                 if tok.pos_ == "NOUN" and tok.dep_ == "conj" and "adjective" in dict_poses and "noun" not in dict_poses:
                     if tok.head.pos_ == "ADJ" or (
-                        tok.head.lemma_.lower() in ("be", "become", "get", "grow", "seem", "look", "feel", "remain", "stay")
+                        tok.head.lemma_.lower() in cls._COPULAR_LINKING_VERBS
                         and any(ch.dep_ in ("acomp", "oprd") or ch.pos_ == "ADJ" for ch in tok.head.children)
                     ):
                         return "adjective"
@@ -758,7 +712,7 @@ class ContextualPosMixin:
                     clean_w == "well"
                     and "adjective" in dict_poses
                     and tok.dep_ in ("advmod", "acomp", "oprd")
-                    and tok.head.lemma_.lower() in ("feel", "be", "look", "seem", "get", "become", "remain", "stay", "appear", "sound")
+                    and tok.head.lemma_.lower() in cls._COPULAR_LINKING_VERBS
                     and tok.head.pos_ in ("VERB", "AUX")
                     and not any(c.pos_ == "VERB" and c.tag_ in ("VBN", "VBG") for c in tok.head.children)
                 ):
@@ -1308,18 +1262,7 @@ class ContextualPosMixin:
         # 2. Hyphen-insensitive phrase span match (e.g. 'reschedule' in sentence with 're-schedule')
         target_no_hyphen = target_tok.replace("-", "")
         ld_target_fallback = cls.get_ldoce_entry(clean_w) or cls.get_ldoce_entry(target_no_hyphen)
-        dict_poses_fb: Set[str] = set()
-        if ld_target_fallback:
-            for p in (ld_target_fallback.get("all_poses") or []):
-                p_low = str(p).lower()
-                for k, v in (("noun", "noun"), ("adv", "adverb"), ("verb", "verb"), ("adj", "adjective"), ("prep", "preposition"), ("conj", "conjunction"), ("det", "determiner")):
-                    if k in p_low and not (k == "verb" and "adverb" in p_low) and not (k == "noun" and "pronoun" in p_low):
-                        dict_poses_fb.add(v)
-            for s in (ld_target_fallback.get("senses") or []):
-                sp = str(s.get("pos") or "").lower()
-                for k, v in (("noun", "noun"), ("adv", "adverb"), ("verb", "verb"), ("adj", "adjective"), ("prep", "preposition"), ("conj", "conjunction"), ("det", "determiner")):
-                    if k in sp and not (k == "verb" and "adverb" in sp) and not (k == "noun" and "pronoun" in sp):
-                        dict_poses_fb.add(v)
+        dict_poses_fb = cls._extract_dict_poses(ld_target_fallback)
         if len(dict_poses_fb) == 1:
             return next(iter(dict_poses_fb))
 

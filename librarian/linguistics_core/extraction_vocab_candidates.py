@@ -1201,61 +1201,7 @@ class ExtractionVocabCandidatesMixin:
                     candidates[0]["margin"] = 999.0
                     candidates[0]["confidence"] = "high"
 
-        # Cross-Lexicon Pool Fusion (WordNet oewn:2025+):
-        # 1. Trigger when PedLex has NO senses matching the target POS.
-        # 2. Also trigger when PedLex has only 1 sense for the target POS AND that sole sense is pragmatically
-        #    restricted ([disapproving], [spoken], [informal], [humorous], [old-fashioned]) or a narrow physical
-        #    conditional subject ('if a piece of ...'), so neutral/academic senses attested in WordNet with
-        #    authentic examples can enter the pool for Stage 2 1-token LLM arbitration.
-        sole_pedlex_restricted = False
-        if candidates and has_pos_match:
-            q_content_toks = set(re.findall(r"[a-z]{3,}", q_low))
-            if re.search(r"\b(?:myself|yourself|himself|herself|itself|ourselves|yourselves|themselves|oneself)\b", q_low):
-                q_content_toks.update({"yourself", "oneself"})
-            _pat_meta = {"somebody", "something", "sb", "sth", "your", "one", "etc", "and", "or", "with", "for", "from", "into", "about", "over", "under", "between", "among", "against", "towards", "toward", "upon", "within", "without", "doing", "that", "what", "where", "when", "whether", "how", "adjective", "noun", "verb", "adverb"}
-            all_restricted_or_mismatched = True
-            for c_item in candidates:
-                c0_def = str(c_item.get("definition") or "").lower()
-                c0_raw = c_item.get("raw_sense") if isinstance(c_item.get("raw_sense"), dict) else {}
-                c0_reg = str(c0_raw.get("register") or "").lower()
-                c0_gram = str(c0_raw.get("grammar") or "").lower()
-                is_restr = (
-                    any(tag in c0_reg or tag in c0_gram or f"[{tag}]" in c0_def for tag in ("disapproving", "humorous"))
-                    or c0_def.startswith(("if a piece of ", "if a chemical substance "))
-                )
-                c0_pats = [str(p) for p in (c0_raw.get("patterns") or []) if isinstance(p, str) and str(p).strip()]
-                has_explicit_colloc_mismatch = False
-                if c0_pats and target_p == "v":
-                    q_lemmas = q_content_toks | {
-                        lem for qw in q_content_toks for lem in (cls._surface_lemma(qw),) if lem
-                    }
-                    w_lemma = cls._surface_lemma(word) or word.lower()
-                    all_pats_mismatched = True
-                    for p_str in c0_pats:
-                        p_collocs = set()
-                        for pw in re.findall(r"[a-z]{4,}", p_str.lower()):
-                            pw_lem = cls._surface_lemma(pw)
-                            if pw != word.lower() and (pw_lem or pw) != w_lemma and pw not in _pat_meta:
-                                p_collocs.add(pw)
-                                if pw_lem:
-                                    p_collocs.add(pw_lem)
-                        if not p_collocs or (p_collocs & q_lemmas):
-                            all_pats_mismatched = False
-                            break
-                    if all_pats_mismatched:
-                        has_explicit_colloc_mismatch = True
-                if not is_restr and not has_explicit_colloc_mismatch:
-                    all_restricted_or_mismatched = False
-                    break
-            if all_restricted_or_mismatched:
-                sole_pedlex_restricted = True
-
-        needs_wn_fallback = (
-            not candidates
-            or not has_pos_match
-            or sole_pedlex_restricted
-        )
-        if cls._is_pedlex_disabled() and needs_wn_fallback:
+        if cls._is_pedlex_disabled() and (not candidates or not has_pos_match):
             try:
                 wn = cls.get_wordnet()
                 if wn:
