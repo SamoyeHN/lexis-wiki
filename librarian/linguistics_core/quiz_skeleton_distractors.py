@@ -784,7 +784,10 @@ class QuizSkeletonDistractorsMixin:
                 if atomic_bundle.get("example"):
                     ldoce_pattern_example = atomic_bundle["example"]
                 if v_anc and anchor_type not in _cxn_anchor_types:
-                    if str(v_anc).lower() in cls.GENERIC_COLLOCATION_VERBS and p_anc:
+                    _pat_low = str(best_pattern or "").lower()
+                    _p_in_pat = bool(p_anc and re.search(rf"\b{re.escape(str(p_anc).lower())}\b", _pat_low))
+                    _v_in_pat = bool(re.search(rf"\b{re.escape(str(v_anc).lower())}\b", _pat_low))
+                    if (str(v_anc).lower() in cls.GENERIC_COLLOCATION_VERBS or (_p_in_pat and not _v_in_pat)) and p_anc:
                         anchor = p_anc
                         anchor_type = "prep"
                         pattern_anchor = p_anc

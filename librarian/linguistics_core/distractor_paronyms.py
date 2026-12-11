@@ -896,7 +896,8 @@ class DistractorParonymsMixin:
     }
     GENERIC_COLLOCATION_VERBS: Set[str] = {
         "have", "has", "had", "make", "made", "get", "got", "give", "gave",
-        "take", "took", "do", "did", "done", "see", "saw", "find", "found", "use", "used"
+        "take", "took", "do", "did", "done", "see", "saw", "find", "found", "use", "used",
+        "feel", "felt", "experience", "experienced",
     }
     COLLECTIVE_GROUP_NOUNS: Set[str] = {
         "team", "company", "crew", "committee", "board", "panel", "unit",

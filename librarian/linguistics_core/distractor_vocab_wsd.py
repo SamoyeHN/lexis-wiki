@@ -332,6 +332,8 @@ class DistractorVocabWsdMixin:
             )
 
             scored_synsets = []
+            direct_ov_count_by_id: Dict[str, int] = {}
+            direct_lemmas_by_id: Dict[str, Set[str]] = {}
             seen_syn_ids = set()
             def_lower_stripped = def_clean.lower()
             pedlex_units: Set[str] = set()
@@ -555,6 +557,8 @@ class DistractorVocabWsdMixin:
                         if ox_chain_peers:
                             unit_signpost_bonus += min(6, len(ox_chain_peers) * 2)
                     score = def_ov + quote_ov + unit_signpost_bonus - penalty
+                    direct_ov_count_by_id[s.id] = max(len(def_tokens.intersection(s_direct_lemmas)), len(def_stems.intersection(s_stems)))
+                    direct_lemmas_by_id[s.id] = s_direct_lemmas
                     scored_synsets.append((score, s))
 
             scored_synsets.sort(key=lambda x: x[0], reverse=True)
@@ -564,6 +568,49 @@ class DistractorVocabWsdMixin:
                     target_synsets = [s for ov, s in scored_synsets if ov >= max(1, best_ov - 3)]
                 else:
                     target_synsets = [scored_synsets[0][1]]
+
+                _max_direct_hits = max((direct_ov_count_by_id.get(ts.id, 0) for ts in target_synsets), default=0)
+                if definition and (best_ov <= 0 or _max_direct_hits <= 1):
+                    # WordNet may lack this non-primary sense (0 or single stray modifier hit):
+                    # bridge via the lexicographic genus headword of `definition` if the genus
+                    # headword is absent from direct synset lemmas and its primary lexfile disagrees.
+                    _clean_def_g = re.sub(r"^\[[^\]]+\]\s*", "", definition).strip()
+                    _genus_word = ""
+                    _genus_syns = []
+                    if wn_pos == "v":
+                        _m_gv = re.match(r"^to\s+(?:[a-z]+ly\s+)?([a-z]+)\b", _clean_def_g, re.IGNORECASE)
+                        _light_vs = {"be", "become", "have", "make", "do", "get", "give", "take", "use", "cause", "seem", "feel"}
+                        if _m_gv and _m_gv.group(1).lower() not in _light_vs:
+                            _genus_word = _m_gv.group(1).lower()
+                            _genus_syns = wn.synsets(_genus_word, "v")
+                    elif wn_pos == "n" and nlp is not None:
+                        _g_doc = nlp(_clean_def_g)
+                        _generic_ns = {
+                            "thing", "way", "kind", "type", "sort", "part", "form", "something",
+                            "someone", "somebody", "occasion", "time", "act", "action", "process",
+                            "state", "amount", "period", "piece", "series",
+                        }
+                        _root_ns = [t for t in _g_doc if t.dep_ == "ROOT" and t.pos_ == "NOUN" and t.lemma_.lower() not in _generic_ns]
+                        _first_ns = _root_ns or [t for t in _g_doc if t.pos_ == "NOUN" and t.lemma_.lower() not in _generic_ns]
+                        if _first_ns:
+                            _genus_word = _first_ns[0].lemma_.lower()
+                            _genus_syns = wn.synsets(_genus_word, "n")
+                    _cur_lfs = {ts.lexfile() for ts in target_synsets if ts.lexfile()}
+                    _genus_in_direct = any(_genus_word and _genus_word in direct_lemmas_by_id.get(ts.id, set()) for ts in target_synsets)
+                    if _genus_syns and (best_ov <= 0 or (not _genus_in_direct and _genus_syns[0].lexfile() not in _cur_lfs)):
+                        _diff_tokens = def_tokens - {_genus_word}
+                        _scored_g = []
+                        for _gs in _genus_syns:
+                            _gs_toks = (
+                                set(re.findall(r"[a-z]{3,}", (_gs.definition() or "").lower())) - cls._ANCHOR_STOPWORDS
+                            ) | {sw.lemma().lower() for sw in _gs.words()}
+                            _scored_g.append((len(_diff_tokens & _gs_toks), _gs))
+                        _scored_g.sort(key=lambda x: x[0], reverse=True)
+                        _best_g = _scored_g[0][0]
+                        if _best_g > 0:
+                            target_synsets = [gs for ov, gs in _scored_g if ov >= max(1, _best_g - 1)][:2]
+                        else:
+                            target_synsets = [_genus_syns[0]]
         if not target_synsets:
             target_synsets = [s for w in words for s in w.synsets()]
             # When no definition is provided for a polysemous noun, exclude informal/figurative

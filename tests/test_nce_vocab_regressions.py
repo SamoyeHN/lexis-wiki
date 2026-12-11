@@ -585,3 +585,47 @@ def test_temporal_nouns_blocked_from_abstract_noun_collocation_peers():
     assert sks
     opts = [o.lower() for o in sks[0]["prescribed_options"]]
     assert "winter" not in opts, opts
+
+
+def test_non_primary_sense_genus_bridging_and_pattern_anchor():
+    """Secondary senses missing in WordNet ('toil' movement, 'spasm' emotion) must not drift to primary-sense distractors."""
+    toil_opts = [
+        o.lower()
+        for o in LinguisticEngine.generate_vocab_distractors(
+            "toiled",
+            pos="verb",
+            context_anchor="up",
+            anchor_type="prep",
+            definition="[literary] to move slowly and with great effort",
+            passage_level="C1",
+        )
+    ]
+    assert not ({"subcontract", "subcontracted", "occupy", "occupied"} & set(toil_opts)), toil_opts
+
+    spasm_opts = [
+        o.lower()
+        for o in LinguisticEngine.generate_vocab_distractors(
+            "spasm",
+            pos="noun",
+            context_anchor="of",
+            anchor_type="prep",
+            definition="a sudden strong feeling or reaction that you have for a short period of time",
+            passage_level="C1",
+        )
+    ]
+    assert not ({"bend", "sore", "limp"} & set(spasm_opts)), spasm_opts
+
+    md_spasm = """## [[spasm]] noun C2
+- **Definition**: a sudden strong feeling or reaction that you have for a short period of time
+- **Quoted Sentence**: Worry is a spasm of the emotion; the mind catches hold of something and will not let it go.
+- **Example Usage**: I felt a spasm of fear.
+- **Collocations**: spasm of grief/laughter/coughing etc
+- **Pattern**: *spasm of grief/laughter/coughing etc*
+"""
+    sks = LinguisticEngine.build_precomputed_target_skeletons(
+        md_spasm, target_count=1, multi_word_ratio=0.0, passage_level="C1"
+    )
+    assert sks
+    assert sks[0].get("context_anchor") == "of", sks[0]
+    sk_opts = [o.lower() for o in sks[0]["prescribed_options"]]
+    assert not ({"bend", "sore", "limp"} & set(sk_opts)), sk_opts

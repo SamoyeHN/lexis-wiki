@@ -600,6 +600,19 @@ class DistractorVocabHarvestMixin:
                         clean_target, peer, target_synsets=target_synsets
                     ):
                         continue
+                    if wn and target_synsets:
+                        _t_lfs_topic = {getattr(ts, "lexfile", lambda: "")() for ts in target_synsets if getattr(ts, "lexfile", lambda: "")()}
+                        if wn_pos == "v" and _t_lfs_topic == {"verb.motion"}:
+                            _p_v_syns = wn.synsets(peer, "v")
+                            if _p_v_syns and not any(ps.lexfile() in ("verb.motion", "verb.contact") for ps in _p_v_syns):
+                                continue
+                        elif wn_pos == "n" and (_t_lfs_topic == {"noun.feeling"} or (_t_lfs_topic == {"noun.Tops"} and "feeling" in (definition or "").lower())):
+                            _p_n_syns = wn.synsets(peer, "n")
+                            if _p_n_syns and not any(
+                                ps.lexfile() in ("noun.feeling", "noun.cognition", "noun.attribute", "noun.phenomenon")
+                                for ps in _p_n_syns
+                            ):
+                                continue
                     if _is_target_causative_psych_verb and not cls.is_causative_psych_verb(peer):
                         continue
                     if wn_pos == "v" and anchor_type != "prep":

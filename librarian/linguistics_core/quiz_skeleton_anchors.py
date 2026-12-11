@@ -145,16 +145,20 @@ class QuizSkeletonAnchorsMixin:
                         verified_prep = None   # (token_index, prep, pobj) confirmed by OCD/sense valency
                         unverified_prep = None  # (token_index, prep, pobj) bare syntactic complement
                         verified_prep_has_gerund = False
-                        _cand_prep_children = [ch for ch in tok.children if ch.dep_ == "prep"]
+                        _cand_prep_children = [ch for ch in tok.children if ch.dep_ in ("prep", "prt")]
                         for _dc in dobj_children:
                             for _d_prep in _dc.children:
-                                if _d_prep.dep_ == "prep" and _d_prep not in _cand_prep_children:
+                                if _d_prep.dep_ in ("prep", "prt") and _d_prep not in _cand_prep_children:
                                     _cand_prep_children.append(_d_prep)
                         for child in _cand_prep_children:
                             if quote_open_i is not None and child.i > quote_open_i:
                                 continue
                             prep_tok = child.text.lower()
-                            if prep_tok not in ("to", "with", "from", "on", "for", "in", "into", "of", "against", "at", "upon", "towards", "as", "under", "about", "over", "between", "by"):
+                            if prep_tok not in (
+                                "to", "with", "from", "on", "for", "in", "into", "of", "against", "at",
+                                "upon", "towards", "as", "under", "about", "over", "between", "by",
+                                "up", "down", "out", "off", "away", "through", "along", "across", "back",
+                            ):
                                 continue
                             if child.i <= tok.i:
                                 continue  # Post-head linear constraint
@@ -218,7 +222,7 @@ class QuizSkeletonAnchorsMixin:
                                 chosen = verified_prep if verified_prep[0] < unverified_prep[0] else unverified_prep
                             elif verified_prep is not None:
                                 chosen = verified_prep
-                            elif unverified_prep is not None:
+                            elif unverified_prep is not None and not sense_native_prep:
                                 chosen = unverified_prep
 
                             _generic_human_subjs = {
