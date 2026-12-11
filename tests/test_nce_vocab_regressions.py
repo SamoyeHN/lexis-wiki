@@ -653,3 +653,15 @@ def test_partitive_of_family_blocks_double_key_and_harvests_safe_distractors():
     safe_cross = {"pinch", "absence", "batch", "routine", "lump", "shortage", "cluster", "habit", "slab", "deficit", "chunk", "remnant", "lack", "residue"}
     assert set(opts) <= safe_cross, opts
     assert all(res_meta.get(o) == "partitive_of_family" for o in res_opts), res_meta
+
+
+def test_dynamic_prefix_swap_peers_harvest_same_root_families():
+    """Dynamic prefix-swap recall harvests same-root different-prefix and same-compound-prefix peers."""
+    displace_peers = set(LinguisticEngine.get_prefix_swap_peers("displace", pos="verb", limit=3))
+    assert displace_peers & {"misplace", "replace"}, displace_peers
+
+    persist_peers = set(LinguisticEngine.get_prefix_swap_peers("persist", pos="verb", limit=3))
+    assert persist_peers & {"insist", "resist", "consist"}, persist_peers
+
+    outlook_peers = set(LinguisticEngine.get_prefix_swap_peers("outlook", pos="noun", limit=3))
+    assert outlook_peers & {"outcome", "outlet", "outline", "outbreak", "outset", "outrage"}, outlook_peers

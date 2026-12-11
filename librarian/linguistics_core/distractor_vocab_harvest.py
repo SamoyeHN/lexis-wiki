@@ -932,6 +932,53 @@ class DistractorVocabHarvestMixin:
                 if added_conf >= target_count or len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) + len(tier0_orthographic_confusables) >= target_count * 2:
                     break
 
+        # Tier 3a-bis (Dynamic Same-Root Different-Prefix Track):
+        # Harvest up to 1-2 morphological prefix-swap peers (e.g. persist -> insist/resist,
+        # displace -> misplace/replace, outlook -> outbreak/outset) for open-slot items.
+        if (
+            wn_pos in ("v", "n", "a")
+            and not tier0_phrase_slot_peers
+            and not tier0_compound_adj_peers
+            and not tier0_compound_noun_peers
+        ):
+            swap_cap = 1 if tier0_ldoce_thesaurus else min(2, target_count)
+            swap_peers = cls.get_prefix_swap_peers(
+                clean_target,
+                pos=pos or wn_pos,
+                limit=6,
+                exclude_words=seen | global_synonyms | set(exclude_words),
+                context_anchor=context_anchor,
+                anchor_type=anchor_type,
+                quote=quote,
+            )
+            prefix_swap_accepted: List[str] = []
+            for raw_peer in swap_peers:
+                peer = (raw_peer or "").strip().lower()
+                if (
+                    not peer
+                    or not peer.isalpha()
+                    or peer == clean_target
+                    or peer in seen
+                    or peer in global_synonyms
+                    or not cls.is_exact_pedlex_headword(peer)
+                    or not _pos_ok(peer)
+                    or not cls.is_cefr_compliant_distractor(peer, clean_target)
+                    or _is_informal_or_slang_distractor(peer)
+                    or cls.are_same_word_family(peer, clean_target)
+                ):
+                    continue
+                if wn_pos == "n" and (
+                    _is_primarily_adj_or_verb(peer)
+                    or not cls.is_noun_ontology_compatible(clean_target, peer, target_synsets=target_synsets)
+                ):
+                    continue
+                seen.add(peer)
+                prefix_swap_accepted.append(peer)
+                if len(prefix_swap_accepted) >= swap_cap:
+                    break
+            if prefix_swap_accepted:
+                tier0_ldoce_thesaurus = prefix_swap_accepted + tier0_ldoce_thesaurus
+
         # Tier 3b (Distributional Semantic-Field Track): LDOCE Collocation Bipartite Graph Peers
         # Covers cross-topic / abstract words absent from OALD 10 Oxford Topics (e.g. freedom, ability, awareness)
         if len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) + len(tier0_orthographic_confusables) < target_count * 2:

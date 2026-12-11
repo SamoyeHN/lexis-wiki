@@ -445,6 +445,107 @@ class DistractorFallbacksMixin:
         "cede", "ceed", "ity", "dom", "ous", "ful", "ive", "ing", "ist", "ize", "ise",
         "ate", "ify", "al", "ic", "ed", "er", "or",
     )
+    _SWAP_PREFIXES: Tuple[str, ...] = (
+        "trans", "inter", "super", "under", "counter", "over", "out", "dis", "mis",
+        "pre", "pro", "per", "con", "com", "sub", "ex", "in", "im", "re", "de",
+        "en", "em", "ad", "at", "ap", "up",
+    )
+    _LATIN_BOUND_ROOTS_3: Tuple[str, ...] = ("pel", "mit", "fer", "act", "apt", "opt")
+    _COMPOUND_PREFIXES: Tuple[str, ...] = ("out", "over", "under", "up")
+
+    @classmethod
+    def get_prefix_swap_peers(
+        cls,
+        target_word: str,
+        pos: str = "verb",
+        limit: int = 2,
+        exclude_words: Optional[Union[Set[str], List[str]]] = None,
+        passage_level: Optional[str] = None,
+        context_anchor: Optional[str] = None,
+        anchor_type: Optional[str] = None,
+        quote: Optional[str] = None,
+    ) -> List[str]:
+        """Dynamically harvests same-root different-prefix and same-compound-prefix peers from the cached core lexicon."""
+        t = (target_word or "").strip().lower()
+        if not t or not t.isalpha() or len(t) < 5:
+            return []
+
+        pos_low = (pos or "verb").strip().lower()
+        if "verb" in pos_low or pos_low == "v":
+            p = "v"
+        elif ("noun" in pos_low and "pronoun" not in pos_low) or pos_low == "n":
+            p = "n"
+        elif "adj" in pos_low or pos_low in ("a", "s"):
+            p = "a"
+        else:
+            return []
+
+        excl = {t}
+        if exclude_words:
+            excl.update(str(w).strip().lower() for w in exclude_words if w)
+
+        index = cls._ensure_corpus_fallback_index()
+        raw_pool: List[str] = []
+        seen_pool: Set[str] = set()
+        for tier_k in ("tier1", "tier2"):
+            for w in index.get(tier_k, {}).get(p, {}).get("all", []):
+                if w not in seen_pool:
+                    seen_pool.add(w)
+                    raw_pool.append(w)
+        if not raw_pool:
+            return []
+
+        t_root = ""
+        t_pre = ""
+        for pre in cls._SWAP_PREFIXES:
+            if t.startswith(pre) and len(t) > len(pre) + 2:
+                rem = t[len(pre):]
+                if len(rem) >= 4 or rem in cls._LATIN_BOUND_ROOTS_3:
+                    t_pre, t_root = pre, rem
+                    break
+
+        t_comp_pre = ""
+        if p in ("n", "v") and len(t) >= 6:
+            t_comp_pre = next((cp for cp in cls._COMPOUND_PREFIXES if t.startswith(cp)), "")
+
+        if not t_root and not t_comp_pre:
+            return []
+
+        scored: List[Tuple[int, float, str]] = []
+        for cand in raw_pool:
+            if cand == t or cand in excl:
+                continue
+            tier_rank = 0
+            if t_root and cand.endswith(t_root) and len(cand) > len(t_root) + 1:
+                c_pre = cand[: len(cand) - len(t_root)]
+                if c_pre != t_pre and c_pre in cls._SWAP_PREFIXES:
+                    tier_rank = 2
+            if tier_rank == 0 and t_comp_pre and cand.startswith(t_comp_pre) and len(cand) >= 6 and abs(len(cand) - len(t)) <= 2:
+                tier_rank = 1
+            if tier_rank == 0:
+                continue
+            sim = SequenceMatcher(None, t, cand).ratio()
+            scored.append((tier_rank, sim, cand))
+
+        scored.sort(key=lambda x: (-x[0], -x[1], x[2]))
+        out: List[str] = []
+        for _, _, cand in scored:
+            if cand in excl or not cls.is_exact_pedlex_headword(cand):
+                continue
+            if cls.are_same_word_family(cand, t) or any(cls.are_same_word_family(cand, ex) for ex in out):
+                continue
+            if not cls.is_cefr_compliant_distractor(cand, t, passage_level=passage_level):
+                continue
+            if p == "n" and cls._is_primarily_adj_or_verb(cand):
+                continue
+            if cls.double_key_collision(
+                t, cand, anchor=context_anchor, anchor_type=anchor_type, pos=pos, quote=quote
+            )[0]:
+                continue
+            out.append(cand)
+            if len(out) >= limit:
+                break
+        return out
 
     @classmethod
     def get_orthographic_confusables(
@@ -497,6 +598,14 @@ class DistractorFallbacksMixin:
             "",
         )
         t_pre = t[:3]
+        t_swap_root = ""
+        t_swap_pre = ""
+        for pre in cls._SWAP_PREFIXES:
+            if t.startswith(pre) and len(t) > len(pre) + 2:
+                rem = t[len(pre):]
+                if len(rem) >= 4 or rem in cls._LATIN_BOUND_ROOTS_3:
+                    t_swap_pre, t_swap_root = pre, rem
+                    break
 
         scored: List[Tuple[float, str]] = []
         for cand in raw_pool:
@@ -504,8 +613,15 @@ class DistractorFallbacksMixin:
                 continue
             same_suf = bool(t_suf and cand.endswith(t_suf))
             same_pre = cand.startswith(t_pre)
+            same_root_diff_prefix = False
+            if t_swap_root and cand.endswith(t_swap_root) and len(cand) > len(t_swap_root) + 1:
+                c_pre = cand[: len(cand) - len(t_swap_root)]
+                if c_pre != t_swap_pre and c_pre in cls._SWAP_PREFIXES:
+                    same_root_diff_prefix = True
             sim = SequenceMatcher(None, t, cand).ratio()
-            if len(t) <= 4:
+            if same_root_diff_prefix:
+                min_sim = 0.45
+            elif len(t) <= 4:
                 min_sim = 0.75
             elif same_suf:
                 min_sim = 0.52 if len(t_suf) >= 4 else 0.42
@@ -515,7 +631,7 @@ class DistractorFallbacksMixin:
                 min_sim = 0.65
             if sim < min_sim:
                 continue
-            sc = sim + (0.25 if same_suf else 0.0) + (0.20 if same_pre else 0.0)
+            sc = sim + (0.25 if same_suf else 0.0) + (0.20 if same_pre else 0.0) + (0.35 if same_root_diff_prefix else 0.0)
             scored.append((sc, cand))
 
         scored.sort(key=lambda x: (-x[0], x[1]))
