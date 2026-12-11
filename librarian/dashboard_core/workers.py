@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from ..config import config, normalize_name
 from ..processor import WikiProcessor
+from ..task_runner import resolve_unit_dir, run_compile, run_quiz
 from .state import DashboardState
 
 logger = logging.getLogger("librarian.dashboard.workers")
@@ -26,11 +27,15 @@ def background_compile_worker(
 
         processor = WikiProcessor()
         cats_str = f" ({', '.join(categories)})" if categories else " (All)"
-        DashboardState.update_job(job_id, progress=50, log=f"🔍 Extracting information{cats_str}...")
 
-        status, saved_files = processor.run_pipeline(filename, categories=categories)
+        def _on_compile_progress(pct: int, msg: str) -> None:
+            DashboardState.update_job(job_id, progress=pct, log=f"🔍 {msg}")
 
-        if "Error" in status or "failed tasks:" in status or "Pipeline failed" in status:
+        res = run_compile(filename, categories=categories, on_progress=_on_compile_progress, proc=processor)
+        status = res["status"]
+        saved_files = res["saved_files"]
+
+        if res["failed_status"]:
             DashboardState.update_job(
                 job_id,
                 progress=100,
@@ -168,71 +173,37 @@ def background_all_quizzes_worker(job_id: str, filename: str) -> None:
             log=f"[ALL-QUIZZES] Starting batch quiz generation for '{filename}'...",
         )
         processor = WikiProcessor()
+        unit_name, _unit_dir = resolve_unit_dir(filename)
 
-        # Resolve canonical unit name and folder
-        unit_stem = Path(filename).stem
-        wiki_dir = Path(config.project_root) / "wiki"
-        unit_dir = wiki_dir / unit_stem
-        if not unit_dir.exists() and wiki_dir.exists():
-            norm_target = normalize_name(unit_stem)
-            for child in wiki_dir.iterdir():
-                if child.is_dir() and normalize_name(child.name) == norm_target:
-                    unit_dir = child
-                    unit_stem = child.name
-                    break
-        unit_name = unit_stem
+        def _on_progress(pct: int, _tmpl: str, msg: str) -> None:
+            DashboardState.update_job(job_id, progress=pct, stage="generating", log=msg)
 
-        # Prerequisite check: verified vocabulary extraction must exist
-        vocab_path = unit_dir / "extractions" / f"{unit_name}_vocabulary.md"
-        if not vocab_path.exists():
-            DashboardState.update_job(
-                job_id,
-                progress=15,
-                stage="generating",
-                log=f"[ALL-QUIZZES] Prerequisite missing: compiling extractions for '{unit_name}' first...",
-            )
-            status, _saved = processor.run_pipeline(filename)
-            if "Error" in status or not vocab_path.exists():
+        res = run_quiz(filename, templates=["all"], on_progress=_on_progress, proc=processor)
+        for err in res.get("errors") or []:
+            if err["template"] == "compile":
                 DashboardState.update_job(
                     job_id,
                     progress=100,
                     status="failed",
                     stage="failed",
-                    log=f"[ERROR] Prerequisite extraction compilation failed: {status}",
+                    log=f"[ERROR] {err['error']}",
                 )
                 return
-
-        # Check for media/video source
-        media_dir = unit_dir / "sources" / "media"
-        has_video = media_dir.exists() and any(media_dir.glob("*.md"))
-
-        templates = ["vocabulary", "cloze", "reading", "translation", "listening"]
-        if has_video:
-            templates.append("video")
-
-        saved_handouts = []
-        total = len(templates)
-
-        for idx, t in enumerate(templates):
-            current_pct = int(20 + (idx / total) * 75)
-            target_count = config.get_quiz_config(t, "count", 10 if t in ("vocabulary", "cloze") else 5)
             DashboardState.update_job(
                 job_id,
-                progress=current_pct,
-                stage="generating",
-                log=f"[{idx+1}/{total}] Generating '{t}' quiz (count: {target_count}) for '{unit_name}'...",
+                log=f"[WARN] Quiz '{err['template']}' generation encountered error: {err['error']}",
             )
-            result = processor.generate_quiz(unit_name, count=target_count, template_name=t)
-            if "Error" in result:
-                DashboardState.update_job(job_id, log=f"[WARN] Quiz '{t}' generation encountered error: {result}")
-            else:
-                try:
-                    rel_path = str(Path(result).relative_to(Path(config.project_root))).replace("\\", "/")
-                except ValueError:
-                    rel_path = result
-                saved_handouts.append(rel_path)
-                DashboardState.update_job(job_id, log=f"✅ Saved handout: {os.path.basename(result)}")
 
+        saved_handouts = []
+        for path_str in res.get("saved_files") or []:
+            try:
+                rel_path = str(Path(path_str).relative_to(Path(config.project_root))).replace("\\", "/")
+            except ValueError:
+                rel_path = path_str
+            saved_handouts.append(rel_path)
+            DashboardState.update_job(job_id, log=f"✅ Saved handout: {os.path.basename(path_str)}")
+
+        total = len(res.get("templates") or [])
         if saved_handouts:
             DashboardState.update_job(
                 job_id,

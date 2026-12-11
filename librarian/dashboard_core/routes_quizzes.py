@@ -25,6 +25,16 @@ class RoutesQuizzesMixin:
 
         if not filename:
             response_data = {"success": False, "error": "Unit or vocabulary filename is required"}
+        elif str(template).strip().lower() == "all":
+            target_label = f"{filename} (All Quizzes)"
+            job_id = self._dashboard_state().create_job("quiz", target_label)
+            t = threading.Thread(
+                target=self._background_all_quizzes_worker(),
+                args=(job_id, filename)
+            )
+            t.daemon = True
+            t.start()
+            response_data = {"success": True, "job_id": job_id, "message": "Batch quiz generation task spawned successfully."}
         else:
             target_label = f"{filename} ({template})"
             if template == "listening":

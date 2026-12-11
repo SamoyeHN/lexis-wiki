@@ -1844,6 +1844,9 @@
             .then(res => res.json())
             .then(data => {
                 appConfig = data.config || {};
+                if (data.capabilities) {
+                    renderCapabilitiesMenus(data.capabilities);
+                }
                 if (data.tts_voices) {
                     ttsVoiceCatalogs = data.tts_voices;
                 }
@@ -3171,6 +3174,24 @@
             return;
         }
 
+        if (template === 'all') {
+            fetch('/api/generate-all-quizzes', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ filename: currentUnit })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    pollJobStatus(data.job_id, 'quiz');
+                    fetchRecentJobs();
+                } else {
+                    showInfoModal("Batch Quiz Generation Failed", "Failed to start batch quiz generation: " + (data.error || "Unknown error"));
+                }
+            });
+            return;
+        }
+
         // Prerequisite Extraction Gate: Quizzes strictly consume compiled extraction nodes
         if (template !== 'video') {
             const baseName = currentUnit.replace(/\.[^/.]+$/, "");
@@ -3410,15 +3431,77 @@
         });
     }
 
+    let capabilitiesCatalog = null;
+
+    function renderCapabilitiesMenus(capabilities) {
+        if (!capabilities) return;
+        capabilitiesCatalog = capabilities;
+
+        const compileMenu = document.getElementById('compile-category-menu');
+        if (compileMenu && Array.isArray(capabilities.compile_categories)) {
+            const itemsHtml = [
+                '<li><button type="button" class="dropdown-item fw-semibold compile-category-item" data-category="" onclick="selectCompileCategory(null)"><i class="bi bi-play-all-fill text-primary me-2"></i>Compile All</button></li>',
+                '<li><hr class="dropdown-divider"></li>',
+                ...capabilities.compile_categories.map(c =>
+                    `<li><button type="button" class="dropdown-item compile-category-item" data-category="${esc(c.key)}" onclick="selectCompileCategory('${esc(c.key)}')"><i class="bi ${esc(c.icon)} me-2"></i>Compile ${esc(c.label)}</button></li>`
+                )
+            ];
+            compileMenu.innerHTML = itemsHtml.join('');
+        }
+
+        const quizGrid = document.getElementById('quiz-arch-grid');
+        const quizSelect = document.getElementById('quiz-template-select');
+        const activeVal = quizSelect ? (quizSelect.value || 'vocabulary') : 'vocabulary';
+        if (quizGrid && Array.isArray(capabilities.quiz_templates)) {
+            const gridHtml = [
+                `<div class="col-12"><button type="button" id="btn-arch-all" class="btn btn-quiz-arch w-100 py-2 d-flex flex-row align-items-center justify-content-center gap-1${activeVal === 'all' ? ' active' : ''}" onclick="selectQuizArch('all')" style="font-size: 0.72rem; padding: 0.4rem 0.25rem;"><i class="bi bi-collection-play-fill text-primary fs-6"></i><span>All Quizzes</span></button></div>`,
+                ...capabilities.quiz_templates.map(t =>
+                    `<div class="col-6"><button type="button" id="btn-arch-${esc(t.key)}" class="btn btn-quiz-arch w-100 py-2 d-flex flex-row align-items-center justify-content-center gap-1${activeVal === t.key ? ' active' : ''}" onclick="selectQuizArch('${esc(t.key)}')" style="font-size: 0.72rem; padding: 0.4rem 0.25rem;"><i class="bi ${esc(t.icon)} text-info fs-6"></i><span>${esc(t.label)}</span></button></div>`
+                )
+            ];
+            quizGrid.innerHTML = gridHtml.join('');
+        }
+        if (quizSelect && Array.isArray(capabilities.quiz_templates)) {
+            quizSelect.innerHTML = '<option value="all">all</option>' + capabilities.quiz_templates
+                .map(t => `<option value="${esc(t.key)}">${esc(t.key)}</option>`)
+                .join('');
+            quizSelect.value = activeVal;
+        }
+    }
+
     function selectQuizArch(val) {
-        document.getElementById('quiz-template-select').value = val;
-        ['vocabulary', 'cloze', 'reading', 'translation', 'listening', 'video'].forEach(arch => {
+        const tmplSelect = document.getElementById('quiz-template-select');
+        if (tmplSelect) tmplSelect.value = val;
+
+        const keys = (capabilitiesCatalog && Array.isArray(capabilitiesCatalog.quiz_templates))
+            ? ['all', ...capabilitiesCatalog.quiz_templates.map(t => t.key)]
+            : ['all', 'vocabulary', 'cloze', 'reading', 'translation', 'listening', 'video'];
+        keys.forEach(arch => {
             const btn = document.getElementById('btn-arch-' + arch);
             if (btn) {
                 if (arch === val) btn.classList.add('active');
                 else btn.classList.remove('active');
             }
         });
+
+        const countContainer = document.getElementById('quiz-count-container');
+        if (countContainer) {
+            if (val === 'all') countContainer.classList.add('d-none');
+            else countContainer.classList.remove('d-none');
+        }
+
+        const btnLabel = document.getElementById('workspace-quiz-btn-label');
+        if (btnLabel) {
+            if (val === 'all') {
+                btnLabel.innerText = 'GENERATE ALL QUIZZES';
+            } else {
+                const match = (capabilitiesCatalog && Array.isArray(capabilitiesCatalog.quiz_templates))
+                    ? capabilitiesCatalog.quiz_templates.find(t => t.key === val)
+                    : null;
+                const labelText = (match && match.label ? match.label : val).toUpperCase();
+                btnLabel.innerText = labelText.endsWith('QUIZ') ? `GENERATE ${labelText}` : `GENERATE ${labelText} QUIZ`;
+            }
+        }
 
         const archContainer = document.getElementById('listening-archetype-container');
         if (archContainer) {
@@ -3429,13 +3512,18 @@
                 archContainer.classList.add('d-none');
             }
         }
-        
-        let defaultCount = 10;
-        if (appConfig.quiz_defaults && appConfig.quiz_defaults[val] !== undefined) {
-            const rawVal = appConfig.quiz_defaults[val];
-            defaultCount = (rawVal && typeof rawVal === 'object' && rawVal.count !== undefined) ? rawVal.count : rawVal;
+
+        if (val !== 'all') {
+            let defaultCount = 10;
+            if (appConfig.quiz_defaults && appConfig.quiz_defaults[val] !== undefined) {
+                const rawVal = appConfig.quiz_defaults[val];
+                defaultCount = (rawVal && typeof rawVal === 'object' && rawVal.count !== undefined) ? rawVal.count : rawVal;
+            } else if (capabilitiesCatalog && Array.isArray(capabilitiesCatalog.quiz_templates)) {
+                const match = capabilitiesCatalog.quiz_templates.find(t => t.key === val);
+                if (match && match.default_count !== undefined) defaultCount = match.default_count;
+            }
+            updateQuizCount(defaultCount);
         }
-        updateQuizCount(defaultCount);
     }
 
     function updateQuizCount(val) {

@@ -8,6 +8,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Dict
 
+from ..command_spec import get_capabilities_payload
 from ..config import config
 from ..llm import llm
 
@@ -32,11 +33,16 @@ class RoutesSystemMixin:
         response_data = {
             "config": config.data,
             "tts_voices": tts_service.get_available_voices(),
-            "project_root": str(config.project_root)
+            "project_root": str(config.project_root),
+            "capabilities": get_capabilities_payload(config),
         }
 
 
         return response_data
+
+    def _api_get_capabilities(self, query_str: str) -> Dict[str, Any]:
+        config.load_config()
+        return {"success": True, **get_capabilities_payload(config)}
 
     def _api_get_tts_voices(self, query_str: str) -> Dict[str, Any]:
         response_data: Dict[str, Any] = {"success": True}

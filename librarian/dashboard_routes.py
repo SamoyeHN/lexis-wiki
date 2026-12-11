@@ -32,6 +32,7 @@ class DashboardRoutesMixin(
     _GET_ROUTE_DISPATCH: Dict[str, str] = {
         "/api/shutdown": "_api_get_shutdown",
         "/api/config": "_api_get_config",
+        "/api/capabilities": "_api_get_capabilities",
         "/api/tts/voices": "_api_get_tts_voices",
         "/api/models": "_api_get_models",
         "/api/raw-files": "_api_get_raw_files",

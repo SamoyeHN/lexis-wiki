@@ -5,11 +5,13 @@ CLI subparser and handler for file compilation.
 import argparse
 import sys
 
+from ..command_spec import COMPILE_CATEGORY_KEYS, parse_compile_categories
 from ..processor import processor
+from ..task_runner import run_compile
 
 
 def register_subparser(subparsers: argparse._SubParsersAction) -> None:
-    # Compile command
+    cats_help = ", ".join(("all",) + COMPILE_CATEGORY_KEYS)
     compile_parser = subparsers.add_parser("compile", help="Process a raw file and generate wiki nodes")
     compile_parser.add_argument(
         "filename",
@@ -18,17 +20,24 @@ def register_subparser(subparsers: argparse._SubParsersAction) -> None:
     compile_parser.add_argument(
         "--categories",
         "-c",
-        help="Comma-separated list of categories to compile (e.g., vocabulary,grammar,summary,mindmap)",
+        help=f"Comma-separated list of categories to compile ({cats_help}; default: all)",
     )
     compile_parser.set_defaults(handler=handle_compile)
 
 
 def handle_compile(args: argparse.Namespace) -> None:
-    cats = [c.strip() for c in args.categories.split(",")] if args.categories else None
-    print(f"Compiling {args.filename} via modular pipeline (categories: {cats or 'all'})...")
-    status, saved_files = processor.run_pipeline(args.filename, categories=cats)
+    try:
+        cats = parse_compile_categories(args.categories)
+    except ValueError as exc:
+        print(f"❌ {exc}", file=sys.stderr)
+        sys.exit(2)
 
-    if "Error" in status or "failed tasks:" in status:
+    print(f"Compiling {args.filename} via modular pipeline (categories: {cats or 'all'})...")
+    res = run_compile(args.filename, categories=cats, proc=processor)
+    status = res["status"]
+    saved_files = res["saved_files"]
+
+    if res["failed_status"]:
         print(f"\n❌ {status}")
         if saved_files:
             print("Partially saved files before/outside failure:")

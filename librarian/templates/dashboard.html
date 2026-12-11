@@ -177,7 +177,7 @@
                             </button>
 
                             <!-- Dropdown Menu -->
-                            <ul class="dropdown-menu dropdown-menu-end shadow" style="font-size: 0.75rem; z-index: 1050;">
+                            <ul class="dropdown-menu dropdown-menu-end shadow" id="compile-category-menu" style="font-size: 0.75rem; z-index: 1050;">
                                 <li><button type="button" class="dropdown-item fw-semibold compile-category-item" data-category="" onclick="selectCompileCategory(null)"><i class="bi bi-play-all-fill text-primary me-2"></i>Compile All</button></li>
                                 <li><hr class="dropdown-divider"></li>
                                 <li><button type="button" class="dropdown-item compile-category-item" data-category="vocabulary" onclick="selectCompileCategory('vocabulary')"><i class="bi bi-book me-2"></i>Compile Vocabulary</button></li>
@@ -412,7 +412,13 @@
                         <h6 class="fw-bold mb-0 text-info" style="font-size: 0.85rem;"><i class="bi bi-patch-question me-2"></i>Quiz Generator</h6>
                         
                         <!-- Template select buttons in grid (2x3) -->
-                        <div class="row g-2">
+                        <div class="row g-2" id="quiz-arch-grid">
+                            <div class="col-12">
+                                <button type="button" id="btn-arch-all" class="btn btn-quiz-arch w-100 py-2 d-flex flex-row align-items-center justify-content-center gap-1" onclick="selectQuizArch('all')" style="font-size: 0.72rem; padding: 0.4rem 0.25rem;">
+                                    <i class="bi bi-collection-play-fill text-primary fs-6"></i>
+                                    <span>All Quizzes</span>
+                                </button>
+                            </div>
                             <div class="col-6">
                                 <button type="button" id="btn-arch-vocabulary" class="btn btn-quiz-arch w-100 py-2 d-flex flex-row align-items-center justify-content-center gap-1 active" onclick="selectQuizArch('vocabulary')" style="font-size: 0.72rem; padding: 0.4rem 0.25rem;">
                                     <i class="bi bi-spellcheck text-info fs-6"></i>
@@ -452,7 +458,7 @@
                         </div>
 
                         <!-- Sliding target item count -->
-                        <div>
+                        <div id="quiz-count-container">
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <span class="label-md-system text-muted" style="font-size: 0.65rem;">Count</span>
                                 <span id="quiz-count-badge" class="badge bg-secondary-subtle text-secondary font-monospace border border-secondary-subtle px-2 py-0.5 rounded-pill" style="font-size: 0.7rem;">10</span>
@@ -461,6 +467,7 @@
                             <input type="hidden" id="quiz-count-input" value="10">
                             <select class="form-select d-none" id="quiz-source-select"></select>
                             <select class="form-select d-none" id="quiz-template-select">
+                                <option value="all">all</option>
                                 <option value="vocabulary">vocabulary</option>
                                 <option value="cloze">cloze</option>
                                 <option value="reading">reading</option>
@@ -506,8 +513,8 @@
                             </div>
                         </div>
 
-                        <button class="btn btn-creative w-100 d-flex align-items-center justify-content-center gap-1.5 font-monospace fw-bold" onclick="generateQuiz()" style="font-size: 0.78rem; padding: 0.45rem 1rem;">
-                            <i class="bi bi-lightning-charge-fill"></i> GENERATE QUIZ
+                        <button class="btn btn-creative w-100 d-flex align-items-center justify-content-center gap-1.5 font-monospace fw-bold" id="workspace-quiz-btn" onclick="generateQuiz()" style="font-size: 0.78rem; padding: 0.45rem 1rem;">
+                            <i class="bi bi-lightning-charge-fill"></i> <span id="workspace-quiz-btn-label">GENERATE VOCABULARY QUIZ</span>
                         </button>
                     </div>
 
