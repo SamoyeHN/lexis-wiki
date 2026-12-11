@@ -665,3 +665,24 @@ def test_dynamic_prefix_swap_peers_harvest_same_root_families():
 
     outlook_peers = set(LinguisticEngine.get_prefix_swap_peers("outlook", pos="noun", limit=3))
     assert outlook_peers & {"outcome", "outlet", "outline", "outbreak", "outset", "outrage"}, outlook_peers
+
+
+def test_confusable_derivational_clusters_harvest_false_friends():
+    """Curated derivational false-friend clusters surface high-value confusables without family false-positives."""
+    ind_opts = {
+        o.lower()
+        for o in LinguisticEngine.generate_vocab_distractors("industrial", pos="adj", passage_level="C1")
+    }
+    assert "industrious" in ind_opts, ind_opts
+
+    comp_opts = {
+        o.lower()
+        for o in LinguisticEngine.generate_vocab_distractors("comparable", pos="adj", passage_level="C1")
+    }
+    assert "comparative" in comp_opts, comp_opts
+
+    consc_opts = {
+        o.lower()
+        for o in LinguisticEngine.generate_vocab_distractors("conscience", pos="noun", passage_level="C1")
+    }
+    assert consc_opts & {"consciousness", "consensus"}, consc_opts

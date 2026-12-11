@@ -15,6 +15,24 @@ class DistractorGuardsCollisionMixin:
     """Universal post-assembly screening for double-key collision and semantic overlap."""
 
     @classmethod
+    def is_curated_derivational_false_friend(cls, a: str, b: str) -> bool:
+        """Returns True when `a` and `b` belong to the same curated derivational false-friend cluster."""
+        a_l = (a or "").strip().lower()
+        b_l = (b or "").strip().lower()
+        if not a_l or not b_l or a_l == b_l or " " in a_l or " " in b_l:
+            return False
+        a_lem = cls.lemma_of(a_l)
+        b_lem = cls.lemma_of(b_l)
+        from .linguistic_rules_loader import get_confusable_derivational_clusters
+
+        for _pos_clusters in get_confusable_derivational_clusters().values():
+            for _cl in _pos_clusters:
+                _cl_set = {str(x).strip().lower() for x in _cl}
+                if ({a_l, a_lem} & _cl_set) and ({b_l, b_lem} & _cl_set):
+                    return True
+        return False
+
+    @classmethod
     def double_key_collision(cls, target: str, distractor: str,
                              anchor: Optional[str] = None,
                              anchor_type: Optional[str] = None,
@@ -34,11 +52,15 @@ class DistractorGuardsCollisionMixin:
         d = (distractor or "").strip().lower()
         if not t or not d or t == d:
             return False, "none"
-        if cls.are_same_word_family(t, d) and not cls.is_cross_ontology_derivational_noun_pair(t, d):
-            return True, "double_key_family"
-
         t_lem = cls.lemma_of(t) if " " not in t else t
         d_lem = cls.lemma_of(d) if " " not in d else d
+
+        if (
+            not cls.is_curated_derivational_false_friend(t, d)
+            and cls.are_same_word_family(t, d)
+            and not cls.is_cross_ontology_derivational_noun_pair(t, d)
+        ):
+            return True, "double_key_family"
 
         t_words = t.split()
         d_words = d.split()

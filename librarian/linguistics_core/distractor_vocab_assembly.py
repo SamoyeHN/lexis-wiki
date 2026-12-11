@@ -46,8 +46,9 @@ class DistractorVocabAssemblyMixin:
         tier0_phrase_slot_peers = harvest_ctx.get("tier0_phrase_slot_peers", [])
         if harvest_ctx.get("partitive_short_circuit") and len(tier0_phrase_slot_peers) >= target_count:
             final_partitives = tier0_phrase_slot_peers[:target_count]
+            _sc_tag = harvest_ctx.get("short_circuit_tag") or "partitive_of_family"
             if return_metadata:
-                return final_partitives, {k: "partitive_of_family" for k in final_partitives}
+                return final_partitives, {k: _sc_tag for k in final_partitives}
             return final_partitives
         tier0_compound_adj_peers = harvest_ctx.get("tier0_compound_adj_peers", [])
         tier0_compound_noun_peers = harvest_ctx.get("tier0_compound_noun_peers", [])
@@ -345,8 +346,12 @@ class DistractorVocabAssemblyMixin:
             # Allomorph / Word Family Guard: prevent morphological double-keys (e.g. resiliency vs resilience)
             if (
                 cls.are_same_word_family(cand, clean_target)
+                and not cls.is_curated_derivational_false_friend(cand, clean_target)
                 and not (wn_pos == "n" and cls.is_cross_ontology_derivational_noun_pair(cand, clean_target))
-            ) or any(cls.are_same_word_family(cand, s) for s in safe_distractors):
+            ) or any(
+                cls.are_same_word_family(cand, s) and not cls.is_curated_derivational_false_friend(cand, s)
+                for s in safe_distractors
+            ):
                 continue
             if cls.is_morphological_negation_pair(clean_target, cand) or any(
                 cls.is_morphological_negation_pair(cand, s) for s in safe_distractors

@@ -285,5 +285,35 @@
         "habit", "surplus", "spasm", "flood", "torrent", "excess"
       ]
     }
+  },
+  "confusable_derivational_clusters": {
+    "adj": [
+      ["sensible", "sensitive", "sensational", "senseless"],
+      ["considerable", "considerate"],
+      ["economic", "economical"],
+      ["historic", "historical"],
+      ["respectable", "respectful", "respective"],
+      ["imaginable", "imaginative", "imaginary"],
+      ["continual", "continuous"],
+      ["credible", "credulous", "creditable"],
+      ["industrial", "industrious"],
+      ["comparable", "comparative"],
+      ["exhausted", "exhaustive"],
+      ["comprehensive", "comprehensible"],
+      ["regretful", "regrettable"],
+      ["memorable", "memorial"],
+      ["successful", "successive"],
+      ["confident", "confidential"],
+      ["dependent", "dependable"],
+      ["literate", "literal", "literary"],
+      ["social", "sociable"]
+    ],
+    "noun": [
+      ["conscience", "consciousness", "consensus"],
+      ["predecessor", "precedent", "premise", "preference"],
+      ["sufficiency", "efficiency", "deficiency"],
+      ["personality", "personnel"],
+      ["morale", "morality"]
+    ]
   }
 }

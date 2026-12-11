@@ -397,3 +397,41 @@ def get_partitive_of_families() -> Dict[str, Dict[str, List[str]]]:
             ],
         },
     }
+
+
+def get_confusable_derivational_clusters() -> Dict[str, List[List[str]]]:
+    """Returns curated classic English derivational false-friend clusters by POS ('adj' / 'noun')."""
+    rules = load_linguistic_rules()
+    raw = rules.get("confusable_derivational_clusters")
+    if raw and isinstance(raw, dict):
+        return raw
+    return {
+        "adj": [
+            ["sensible", "sensitive", "sensational", "senseless"],
+            ["considerable", "considerate"],
+            ["economic", "economical"],
+            ["historic", "historical"],
+            ["respectable", "respectful", "respective"],
+            ["imaginable", "imaginative", "imaginary"],
+            ["continual", "continuous"],
+            ["credible", "credulous", "creditable"],
+            ["industrial", "industrious"],
+            ["comparable", "comparative"],
+            ["exhausted", "exhaustive"],
+            ["comprehensive", "comprehensible"],
+            ["regretful", "regrettable"],
+            ["memorable", "memorial"],
+            ["successful", "successive"],
+            ["confident", "confidential"],
+            ["dependent", "dependable"],
+            ["literate", "literal", "literary"],
+            ["social", "sociable"],
+        ],
+        "noun": [
+            ["conscience", "consciousness", "consensus"],
+            ["predecessor", "precedent", "premise", "preference"],
+            ["sufficiency", "efficiency", "deficiency"],
+            ["personality", "personnel"],
+            ["morale", "morality"],
+        ],
+    }

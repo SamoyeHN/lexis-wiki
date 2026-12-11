@@ -548,6 +548,68 @@ class DistractorVocabHarvestMixin:
                 }
             tier0_phrase_slot_peers.extend(tier0_partitive_peers)
 
+        # Tier 2.7b (Curated Classic Derivational False-Friends Track):
+        # Harvest distinct-meaning same-root derivational confusables (e.g. sensible -> sensitive/sensational,
+        # considerable -> considerate, conscience -> consciousness/consensus) ahead of generic fillers.
+        if wn_pos in ("a", "n"):
+            from .linguistic_rules_loader import get_confusable_derivational_clusters
+
+            _deriv_key = "adj" if wn_pos == "a" else "noun"
+            _deriv_accepted: List[str] = []
+            for _cl in get_confusable_derivational_clusters().get(_deriv_key, []):
+                _cl_low = [str(x).strip().lower() for x in _cl if str(x).strip()]
+                if clean_target in _cl_low:
+                    for _p_cand in _cl_low:
+                        if (
+                            not _p_cand
+                            or _p_cand == clean_target
+                            or _p_cand in seen
+                            or _p_cand in global_synonyms
+                            or not cls.is_exact_pedlex_headword(_p_cand)
+                            or not _pos_ok(_p_cand)
+                            or not cls.is_cefr_compliant_distractor(_p_cand, clean_target)
+                        ):
+                            continue
+                        if cls.double_key_collision(
+                            clean_target,
+                            _p_cand,
+                            anchor=context_anchor,
+                            anchor_type=anchor_type,
+                            pos=pos,
+                            quote=quote,
+                        )[0]:
+                            continue
+                        seen.add(_p_cand)
+                        _deriv_accepted.append(_p_cand)
+                    break
+            if len(_deriv_accepted) >= target_count:
+                return {
+                    "partitive_short_circuit": True,
+                    "short_circuit_tag": "derivational_confusable",
+                    "tier0_phrase_slot_peers": _deriv_accepted,
+                    "tier0_compound_adj_peers": [],
+                    "tier0_compound_noun_peers": [],
+                    "tier0_adv_functional_peers": [],
+                    "tier0_adv_derived_peers": [],
+                    "tier0_ldoce_thesaurus": [],
+                    "tier0_oxford_topics": [],
+                    "tier0_orthographic_confusables": [],
+                    "tier1_synonyms": [],
+                    "tier2_hyponyms": [],
+                    "tier2_satellites": [],
+                    "tier3_attributes": [],
+                    "tier3_coordinates": [],
+                    "candidates": [],
+                    "sense_antonyms": [],
+                    "_is_collective_noun_target": False,
+                    "_is_aligned_noun_coord": lambda _cand: False,
+                }
+            if _deriv_accepted:
+                if wn_pos == "a":
+                    tier0_compound_adj_peers = _deriv_accepted + tier0_compound_adj_peers
+                else:
+                    tier0_compound_noun_peers = _deriv_accepted + tier0_compound_noun_peers
+
         # Tier 2.8 (Unified Bound-Phrase Slot-Template Track via ldoce_phrase_index):
         # For single-word targets inside bound phrase slots (`in ____`, `in ____ of`, `give ____ to`, `at a ____`),
         # harvest attested slot-filling peers ahead of free-word Oxford Topics & orthographic confusables.
