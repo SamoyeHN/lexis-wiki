@@ -8,7 +8,7 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
 
 0. **CURRICULUM LEVEL ALIGNMENT & CEFR CALIBRATION (CEFR {cefr_level})**:
    - 🎯 **TARGET PROFICIENCY**: This assessment is calibrated to **CEFR {cefr_level}**.
-   - For foundational levels (A1–B1), evaluate that question stems and options remain clear, direct, and free of unnecessary academic jargon.
+   - For foundational levels (A1–A2), evaluate that question stems and options remain clear, direct, and free of unnecessary academic jargon.
    - Audit vocabulary in questions and options against the CEFR ceiling: distractors must NOT introduce obscure advanced vocabulary that exceeds the curriculum level.
 
 0.1 **STRUCTURAL INTEGRITY & UNIFIED TRIAGE CLASSIFICATION**:
@@ -16,7 +16,7 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
    - **TIER 1: FATAL STEM & ZERO-TOLERANCE DEFECTS (Action: REWRITE, single_fit_valid = false, pedagogical_score 20-59)**:
      - **Factually Unsupported Keys**: The declared key cannot be substantiated by any explicit statement or warranted inference in the passage.
      - **Unsolvable Double-Key / Passage Ambiguity**: Two options can both be justified by the text, or no option is defensible.
-     - **Trivial / Absurd Distractors**: Distractors containing cartoonish extremes (e.g. "destroy the planet", "ignore all warnings") or lazy binary opposites.
+     - **Trivial / Absurd Distractors**: Distractors containing cartoonish extremes (e.g. "destroy the planet", "ignore all warnings") or nonsensical fillers. Note: authentic `polarity_inversion` / `opposite_fact` distractors that reverse a factual or logical claim while preserving topic terminology are valid cognitive traps, NOT trivial giveaways.
      - **Grammatical Breakdown**: Question stem or options contain ungrammatical phrasing or broken sentence structures.
      - *Mandatory Cure*: Discard the flawed item and provide a completely NEW, pristine reading comprehension item in `cured_question` firmly anchored to a specific paragraph in the passage (fields: `question`, `options` [4 strings], `correct_answer_index` [0-3], `category`, `explanation`).
    - **TIER 2: LOCAL DISTRACTOR & CRAFT DEFECTS (Action: REPAIR, single_fit_valid = true, pedagogical_score 60-79)**:
