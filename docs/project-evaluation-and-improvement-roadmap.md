@@ -96,6 +96,10 @@
     - *Bidirectional Psychometric Engine*:
       - **Paronym-First & Category Arena**: When synthesizing noun distractors, prioritize Latin morphological peers and sibling taxonomic categories to exploit orthographic/cognitive confusion while strictly guaranteeing semantic incompatibility in the stem context.
       - **Level-1 Code Gate Guard**: Enforce countability symmetry (`distractor_guards_countability.py`) and post-nominal prepositional clash validation before quiz delivery.
+- [ ] **Opportunistic Maintenance for Quiz Frame Slicing (`按需微调、不盲目大拆`)**:
+  - **Scope**: `librarian/linguistics_core/quiz_frames_slot_slicing.py` and `librarian/linguistics_core/quiz_skeleton_frames.py`.
+  - **Policy**: Both modules are currently stable with real-text end-to-end quiz scores at **91–93%**. Do **not** perform speculative large-scale rewrites or aggressive refactoring.
+  - **Trigger**: Fix residual heuristic edge cases opportunistically only when a real textbook/exam unit exposes a concrete bug, following `Benchmark -> Error Analysis -> Structural Invariant -> Regression Gate`.
 - [x] **Golden Set End-to-End Regression Suite**: Curated 5 canonical units spanning CEFR levels (A1-C1) and diverse genres, integrated `re-audit --target extraction`, added `lexis golden-set` E2E benchmark command and parameterized test suite (`tests/test_golden_set_e2e.py`, `tests/test_audit_extraction.py`) verifying 25 handouts and all extractions with zero defects.
 - [ ] **Agent Skill & MCP Cloud Service Packaging (Pending / Cost Feasibility)**:
   - **Context**: Inbound interest (e.g., Agensi.io marketplace, Claude Code, Cursor/Windsurf tool calling) to package `lexis-wiki`'s neuro-symbolic quiz/wiki generator and psychometric gates as callable remote skills.
