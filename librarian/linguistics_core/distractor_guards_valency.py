@@ -343,64 +343,11 @@ class DistractorGuardsValencyMixin:
     @classmethod
     def get_governed_prepositions(cls, word: str, pos: Optional[str] = None) -> Set[str]:
         """Returns the set of bound/governed prepositions for `word` (noun, adjective, or verb).
-        
-        Sourced deterministically from:
-          1. Oxford Collocations Dictionary (`prep` section)
-          2. _ADJ_PREP_VALENCY_MAP
-          3. LDOCE pattern bundles & patterns (e.g. 'insight into', 'overview of', 'allergic to')
+
+        Projected from `ValencyProfile.post_head_preps(mode="recall")` (LDOCE + Oxford Collocations
+        + BBI verbs/adjectives + rule map, with POS filtering and infinitive `to` stripped).
         """
-        w = (word or "").strip().lower()
-        if not w:
-            return set()
-        preps: Set[str] = set()
-
-        # 1. PedLex Collocations
-        ped_coll = cls.get_pedlex_collocations(w)
-        if ped_coll:
-            for p in ped_coll.get("prep", []):
-                p_clean = p.strip().lower()
-                if p_clean in cls._STANDARD_PREPOSITIONS:
-                    preps.add(p_clean)
-
-        # 2. _ADJ_PREP_VALENCY_MAP
-        for p, adjs in cls._ADJ_PREP_VALENCY_MAP.items():
-            if w in adjs:
-                preps.add(p)
-
-        # 3. LDOCE patterns and pattern_bundles
-        entry = cls.get_ldoce_entry(w)
-        if entry:
-            for s in entry.get("senses", []):
-                for code in (s.get("syntax_codes") or []):
-                    if isinstance(code, str) and code.startswith("F_"):
-                        p_code = code[2:].lower()
-                        if p_code in cls._STANDARD_PREPOSITIONS:
-                            preps.add(p_code)
-                all_pats = s.get("patterns", []) + [
-                    b.get("pattern", "") for b in s.get("pattern_bundles", []) if isinstance(b, dict)
-                ]
-                for pat in all_pats:
-                    if not pat or not isinstance(pat, str):
-                        continue
-                    tokens = pat.lower().split()
-                    for tok in tokens:
-                        if tok in cls._STANDARD_PREPOSITIONS:
-                            preps.add(tok)
-
-        # 4. BBI 3rd Ed. (`pedlex_bbi_valency`)
-        _bbi_poses = [pos] if pos else ["noun", "adjective", "verb"]
-        for _bp in _bbi_poses:
-            bbi = cls.get_bbi_valency(w, _bp)
-            if not bbi:
-                continue
-            if bbi["pos"] == "verb" and not ("D" in bbi["verb_codes"] or "d" in bbi["verb_codes"]):
-                continue
-            for p_bbi in bbi["prep_patterns"]:
-                p_clean = p_bbi.strip().lower()
-                if p_clean in cls._STANDARD_PREPOSITIONS:
-                    preps.add(p_clean)
-
-        return preps
+        return cls.get_valency_profile(word, pos=pos).post_head_preps(mode="recall")
 
     @classmethod
     def _verb_has_intransitive_prep_pattern(cls, word: str, prep: str) -> bool:

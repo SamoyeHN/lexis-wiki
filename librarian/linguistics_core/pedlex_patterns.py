@@ -16,10 +16,29 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple, Union
 
+from .valency_profile import ValencyProfile, ValencyResolver
+
 logger = logging.getLogger("librarian.linguistics")
 
 
 class PedlexPatternsMixin:
+    @classmethod
+    def get_valency_profile(cls, word: str, pos: Optional[str] = None) -> ValencyProfile:
+        """
+        Resolve the unified, source-bucketed `ValencyProfile` for `(word, pos)`.
+        Delegates parsing to `ValencyResolver` so extraction, anchor validation,
+        and distractor guards share one canonical parsing truth.
+        """
+        resolver = ValencyResolver(
+            get_ldoce_entry=cls.get_ldoce_entry,
+            get_pedlex_collocations=getattr(cls, "get_pedlex_collocations", lambda *_a, **_kw: {}),
+            get_bbi_valency=getattr(cls, "get_bbi_valency", lambda *_a, **_kw: None),
+            adj_prep_valency_map=getattr(cls, "_ADJ_PREP_VALENCY_MAP", {}),
+            orthographic_variants=getattr(cls, "orthographic_variants", None),
+            pos_code=getattr(cls, "_pos_code", None),
+        )
+        return resolver.resolve(word, pos=pos)
+
     @classmethod
     def get_ldoce_preps(cls, word: str, pos: Optional[str] = None) -> Set[str]:
         """
@@ -27,87 +46,7 @@ class PedlexPatternsMixin:
         When `pos` is provided, only inspects senses matching that part of speech so noun prepositions
         (e.g. 'notice of/to') do not leak into verb valency checks ('notice' verb).
         """
-        entry = cls.get_ldoce_entry(word)
-        if not entry:
-            return set()
-        norm_pos = str(pos or "").strip().lower()
-        if norm_pos.startswith("v"):
-            norm_pos = "verb"
-        elif norm_pos.startswith("n"):
-            norm_pos = "noun"
-        elif norm_pos.startswith("adj") or norm_pos == "a":
-            norm_pos = "adjective"
-        elif norm_pos.startswith("adv") or norm_pos == "r":
-            norm_pos = "adverb"
-
-        preps: Set[str] = set()
-        std_preps = ("to", "with", "from", "on", "for", "in", "into", "of", "against", "at", "upon", "towards", "toward", "over", "under", "about", "among")
-        # 1. Inspect senses grammar patterns (e.g. 'attitude to/towards', 'depend on/upon')
-        for s in entry.get("senses", []):
-            if norm_pos in {"verb", "noun", "adjective", "adverb"}:
-                s_pos = str(s.get("pos") or entry.get("pos") or "").strip().lower()
-                if s_pos.startswith("v"):
-                    s_pos = "verb"
-                elif s_pos.startswith("n"):
-                    s_pos = "noun"
-                elif s_pos.startswith("adj") or s_pos == "a":
-                    s_pos = "adjective"
-                elif s_pos.startswith("adv") or s_pos == "r":
-                    s_pos = "adverb"
-                if s_pos in {"verb", "noun", "adjective", "adverb"} and s_pos != norm_pos:
-                    continue
-            for pat in s.get("patterns", []):
-                # Filter out infinitive markers (e.g. 'to do something', 'be heard to do something', 'pleased to hear')
-                pat_clean = re.sub(r"\bto\s+[a-z]+(?:\s+something|\s+somebody|\s+sb|\s+sth)?\b", "", pat.lower())
-                pat_clean = re.sub(r"^(?:be\s+[a-z]+(?:ed|en)|be\s+pleased|be\s+likely)\s+to\b", "", pat_clean)
-                for p in std_preps:
-                    if re.search(rf"\b{p}\b", pat_clean):
-                        preps.add(p)
-        # 2. Inspect phrases / collocations.
-        # A phrase contributes a governing preposition only when that preposition is
-        # governed by the headword itself ('listen to reason', 'last heard of'), not when
-        # it merely appears somewhere in the phrase ('be pleased to hear',
-        # 'look forward to hearing from you'). Without the adjacency requirement an
-        # infinitive 'to' - or a preposition belonging to some other word in the phrase -
-        # leaks into the headword's valency set, and double_key_collision then rejects the
-        # headword's genuine bound preposition against a semantic neighbour.
-        sense_poses = {
-            cls._pos_code(s.get("pos") or entry.get("pos"))
-            for s in (entry.get("senses") or [])
-            if cls._pos_code(s.get("pos") or entry.get("pos"))
-        }
-        is_multi_pos_entry = len(sense_poses) > 1
-        collocs = entry.get("collocations", {})
-        head_variants = cls.orthographic_variants((entry.get("base_word") or word).lower()) or [(entry.get("base_word") or word).lower()]
-        head_alt_pat = "|".join(re.escape(hv) for hv in head_variants)
-        head_prep_re = re.compile(
-            rf"\b(?:{head_alt_pat})(?:s|es|ed|d|ing)?(?:\s+(?:somebody|something|someone|sb|sth|oneself|/|\.\.\.))*\s+"
-            rf"({'|'.join(std_preps)})\b"
-        )
-        if not (norm_pos and is_multi_pos_entry):
-            for ph in collocs.get("phrases", []):
-                p_text = ph.get("collocation", "").lower() if isinstance(ph, dict) else str(ph).lower()
-                p_text = re.sub(r"\bto\s+[a-z]+(?:\s+something|\s+somebody|\s+sb|\s+sth)?\b", "", p_text)
-                for m in head_prep_re.finditer(p_text):
-                    preps.add(m.group(1))
-        if not norm_pos or norm_pos == "verb":
-            for pv in entry.get("phrasal_verbs", []):
-                if isinstance(pv, dict):
-                    for m in head_prep_re.finditer(str(pv.get("phrase") or "").lower()):
-                        preps.add(m.group(1))
-                    for pv_s in (pv.get("senses") or []):
-                        if isinstance(pv_s, dict):
-                            for pat in (pv_s.get("patterns") or []):
-                                pat_c = re.sub(r"\bto\s+[a-z]+(?:\s+something|\s+somebody|\s+sb|\s+sth)?\b", "", str(pat).lower())
-                                for m in head_prep_re.finditer(pat_c):
-                                    preps.add(m.group(1))
-        if not (norm_pos and is_multi_pos_entry):
-            for u in entry.get("units", []):
-                if isinstance(u, dict):
-                    u_c = re.sub(r"\bto\s+[a-z]+(?:\s+something|\s+somebody|\s+sb|\s+sth)?\b", "", str(u.get("phrase") or "").lower())
-                    for m in head_prep_re.finditer(u_c):
-                        preps.add(m.group(1))
-        return preps
+        return cls.get_valency_profile(word, pos=pos).post_head_preps(mode="ldoce")
 
     # The tokens PedLex uses as the second word of a phrasal verb.
     _PHRASAL_PARTICLES = frozenset({

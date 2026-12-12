@@ -577,11 +577,10 @@ class DistractorGuardsCollisionMixin:
                     # Both share the non-finite/clausal complement slot and are semantic neighbors -> double-key collision!
                     return True, "double_key_pattern"
 
-        t_preps_raw = cls.get_pedlex_collocations(t, pos=pos).get("prep", []) + cls.get_pedlex_collocations(t_lem, pos=pos).get("prep", [])
-        t_preps = [w.strip().lower() for p in t_preps_raw for w in p.split("/") if w.strip()]
-        for lp in list(cls.get_ldoce_preps(t, pos=pos)) + list(cls.get_ldoce_preps(t_lem, pos=pos)):
-            if lp not in t_preps:
-                t_preps.append(lp)
+        t_preps = (
+            cls.get_valency_profile(t, pos=pos).post_head_preps(mode="recall")
+            | cls.get_valency_profile(t_lem, pos=pos).post_head_preps(mode="recall")
+        )
         shared = bool(anchor) and anchor.lower() in t_preps
 
         if anchor_type == "prep" and anchor and shared:
@@ -606,11 +605,10 @@ class DistractorGuardsCollisionMixin:
                 d_def_w = cls._get_def_content_words(d_lem, "n") | {d_lem}
                 if (t_def_w & _productive_source_domains) and (d_def_w & _productive_source_domains):
                     return True, "double_key_prep"
-            d_preps_raw = cls.get_pedlex_collocations(d, pos=pos or "noun").get("prep", []) + cls.get_pedlex_collocations(d_lem, pos=pos or "noun").get("prep", [])
-            d_preps = [w.strip().lower() for p in d_preps_raw for w in p.split("/") if w.strip()]
-            for lp in list(cls.get_ldoce_preps(d, pos=pos)) + list(cls.get_ldoce_preps(d_lem, pos=pos)):
-                if lp not in d_preps:
-                    d_preps.append(lp)
+            d_preps = (
+                cls.get_valency_profile(d, pos=pos or "noun").post_head_preps(mode="recall")
+                | cls.get_valency_profile(d_lem, pos=pos or "noun").post_head_preps(mode="recall")
+            )
             p_idx = cls._get_phrase_index()
             anc_low = anchor.lower()
             if (
@@ -619,8 +617,7 @@ class DistractorGuardsCollisionMixin:
                 or f"be {d_lem} {anc_low}" in p_idx
                 or f"be {d} {anc_low}" in p_idx
             ):
-                if anc_low not in d_preps:
-                    d_preps.append(anc_low)
+                d_preps.add(anc_low)
             if pos and str(pos).lower().startswith("v"):
                 if anchor.lower() in (
                     "in", "on", "at", "into", "onto", "to", "from", "across", "through", "around", "along", "by", "with"

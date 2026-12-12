@@ -427,10 +427,7 @@ class AnchorEvidenceMixin:
             if re.search(rf"\b{re.escape(tw)}\w*\s+(?:\w+\s+)?{re.escape(p_low)}\b", (ex or "").lower()):
                 return False
 
-        registered = p_low in cls.get_ldoce_preps(tw)
-        if not registered:
-            ped_pos = {"verb": "verb", "noun": "noun", "adj": "adj"}.get((canonical_pos or "").lower())
-            registered = p_low in cls.get_pedlex_collocations(tw, pos=ped_pos).get("prep", [])
+        registered = p_low in cls.get_valency_profile(tw, pos=None).post_head_preps(mode="recall")
         if not registered:
             return False  # pure syntactic complement harvested from the quote — keep it
 
