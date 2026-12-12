@@ -390,7 +390,7 @@ def _build_listening_context(
         ctx.kwargs["dialogue_style_guidance"] = (
             "Natural, idiomatic spoken discussion between peers, student and advisor, or colleagues (e.g. IELTS Section 3 / university project review). "
             "Use high-frequency spoken English (S1/S2 vocabulary and natural contractions like `we've`, `that's`, `I'd`) at 15 to 22 words per turn (NEVER exceeding 28 words). "
-            "Anchor the conversation to a tangible project artifact (e.g. presentation slide, survey sample size, lab booking, or report deadline). "
+            "Anchor the conversation to concrete real-world details drawn directly from the unit's Macro Thematic Backdrop. "
             "Difficulty at B2 comes from tracking pragmatic stance shifts, polite hedges, and conversational updates—NEVER from dense academic jargon. "
             "DO NOT use essay connectors like 'furthermore', 'moreover', or 'in conclusion'; use spoken signposts like 'to be fair', 'the thing is', or 'on the flip side'."
         )
@@ -407,8 +407,8 @@ def _build_listening_context(
         )
     else:
         ctx.kwargs["dialogue_style_guidance"] = (
-            "University seminar, tutorial consultation, or project review (e.g. IELTS Listening Section 3 / TOEFL academic discussion where two students, colleagues, or a tutor and student evaluate project trade-offs or methodology). "
-            "Turns MUST be genuinely spoken at 18 to 25 words per turn (NEVER exceeding 30 words), anchored to a concrete project artifact (e.g. slide diagram, questionnaire numbers, or deadline constraint). "
+            "Natural, substantive spoken discussion (university seminar, consultation, or peer exchange) grounded in the unit's Macro Thematic Backdrop. "
+            "Turns MUST be genuinely spoken at 18 to 25 words per turn (NEVER exceeding 30 words), anchored to concrete real-world details or examples drawn directly from that theme. "
             "When theoretical terms appear, unpack them with an everyday spoken analogy. "
             "NEVER use written essay connectors like 'furthermore', 'moreover', or 'in conclusion'; use natural spoken signposts like 'the bottom line is', 'to be fair', or 'having said that'."
         )

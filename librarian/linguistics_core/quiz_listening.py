@@ -847,13 +847,13 @@ class QuizListeningMixin:
                 )
             else:
                 state_machine_lines.append(
-                    f"- **Macro Thematic Backdrop**: `{topic_clean}` (Ground the academic/professional discussion in this domain, anchored to a concrete project artifact or real data point)."
+                    f"- **Macro Thematic Backdrop**: `{topic_clean}` (Ground the entire conversation in this domain using concrete real-world details from this theme)."
                 )
 
         if cefr_band == "B1_C2":
             state_machine_lines.append(
-                "- **SLA Academic Concretization Mandate (Tangible Project Anchors)**:\n"
-                "  * Anchor the discussion to a tangible project artifact or data point (e.g. presentation slide #3, survey sample size, lab equipment schedule, draft report word count).\n"
+                "- **SLA Concretization Mandate (Theme-Grounded Anchors)**:\n"
+                "  * Anchor the discussion to concrete, tangible details, activities, or personal examples drawn directly from the Macro Thematic Backdrop.\n"
                 "  * Keep turns between 18 and 25 words (NEVER exceeding 30 words). Use high-frequency S1/S2 spoken words and natural contractions.\n"
                 "  * BANNED pseudo-written connectors: NEVER use 'furthermore', 'moreover', 'in conclusion', or 'it is noteworthy that'. Use natural spoken signposts: 'the thing is', 'to be fair', 'on the flip side', 'the bottom line is'.\n"
                 "  * Circumlocution & Analogy: If an abstract theoretical concept appears, one speaker must briefly unpack it with an everyday analogy or concrete example."
