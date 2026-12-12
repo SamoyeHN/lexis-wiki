@@ -827,22 +827,31 @@ class ChatExecutorMixin:
 
                                 from ..qa_ticket import (
                                     build_qa_tickets,
+                                    build_qa_tickets_from_defects,
                                     detect_array_key,
                                     format_qa_ticket_block,
                                     score_ticket,
                                 )
 
-                                qa_tickets = build_qa_tickets(
-                                    actionable_flags,
+                                arr_key = detect_array_key(dict_to_eval)
+                                qa_tickets = build_qa_tickets_from_defects(
+                                    audit.get("defects") or [],
                                     task_name=t_name,
-                                    parsed=dict_to_eval,
+                                    array_key=arr_key,
                                     source_header=source_header,
                                 )
+                                if not qa_tickets:
+                                    qa_tickets = build_qa_tickets(
+                                        actionable_flags,
+                                        task_name=t_name,
+                                        parsed=dict_to_eval,
+                                        source_header=source_header,
+                                    )
                                 if not qa_tickets:
                                     qa_tickets = [score_ticket(
                                         composite,
                                         lowest_dim,
-                                        array_key=detect_array_key(dict_to_eval),
+                                        array_key=arr_key,
                                         source_header=source_header,
                                     )]
                                 critique_prompt = format_qa_ticket_block(qa_tickets)

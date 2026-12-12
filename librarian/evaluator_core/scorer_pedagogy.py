@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..linguistics import LinguisticEngine
 from ..processor import WikiProcessor
+from ..qa_ticket import ARRAY_LEVEL, QADefect, _NOT_REPAIRABLE, rule_for_flag
 from .eval_helpers import (
     W_PEDAGOGY,
     _cefr_source_ceiling,
@@ -29,6 +31,7 @@ def _score_pedagogy(
     items: List[Dict[str, Any]],
     task_type: str,
     user_prompt: str = "",
+    defects: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[Optional[float], List[str]]:
     """Dimension 3 (0–25). Evaluates pedagogical quality across extraction and assessment types."""
     if task_type not in ("vocabulary", "expressions", "grammar", "quiz", "summary", "mindmap", "expert_audit"):
@@ -171,7 +174,7 @@ def _score_pedagogy(
     src_cefr_level, src_passage_words = _cefr_source_ceiling(user_prompt) if task_type in ("quiz", "grammar") else (None, set())
     src_cefr_rank = LinguisticEngine.CEFR_ORDER.get(src_cefr_level or "", 6)
 
-    for item in items:
+    for item_idx, item in enumerate(items):
         checks += 1
         item_passed = False
         item_flags: List[str] = []
@@ -195,6 +198,8 @@ def _score_pedagogy(
                 src_cefr_level=src_cefr_level,
                 src_cefr_rank=src_cefr_rank,
                 src_passage_words=src_passage_words,
+                item_index=item_idx,
+                defects=defects,
             )
         elif task_type == "summary":
             item_passed, item_flags = validate_summary_item(item)
@@ -205,6 +210,24 @@ def _score_pedagogy(
 
         if item_flags:
             flags.extend(item_flags)
+            if defects is not None and task_type != "quiz":
+                for flg in item_flags:
+                    if "❌" not in flg:
+                        continue
+                    low_flg = flg.lower()
+                    if any(marker in low_flg for marker in _NOT_REPAIRABLE):
+                        continue
+                    f_name, f_action = rule_for_flag(flg)
+                    defects.append(
+                        dataclasses.asdict(
+                            QADefect(
+                                field=f_name,
+                                message=flg,
+                                repair_hint=f_action,
+                                item_index=None if f_name == ARRAY_LEVEL else item_idx,
+                            )
+                        )
+                    )
         if item_passed:
             passes += 1
 
@@ -229,10 +252,23 @@ def _score_pedagogy(
         }
         missing_targets = [w for w in prompt_blueprints.keys() if w not in covered_targets]
         if missing_targets:
-            flags.append(
+            cov_msg = (
                 f"❌ Incomplete target coverage: generated {len(items)}/{len(prompt_blueprints)} items; "
                 f"missing required blueprint targets: {missing_targets}"
             )
+            flags.append(cov_msg)
+            if defects is not None:
+                defects.append(
+                    dataclasses.asdict(
+                        QADefect(
+                            field=ARRAY_LEVEL,
+                            message=cov_msg,
+                            repair_hint="The array is missing syllabus targets. Append one item per missing target and leave every existing item untouched.",
+                            item_index=None,
+                            code="incomplete_coverage",
+                        )
+                    )
+                )
             passes = max(0, passes - len(missing_targets))
 
     # Enforce 100% question blueprint count for listening/reading/video quizzes with numbered Question Blueprints
@@ -241,10 +277,23 @@ def _score_pedagogy(
     ) if task_type == "quiz" and not prompt_blueprints else 0
     if expected_q_blueprints > 0 and len(items) < expected_q_blueprints:
         missing_q_count = expected_q_blueprints - len(items)
-        flags.append(
+        q_cov_msg = (
             f"❌ Incomplete question coverage: generated {len(items)}/{expected_q_blueprints} required blueprint questions "
             f"(missing {missing_q_count} question(s))"
         )
+        flags.append(q_cov_msg)
+        if defects is not None:
+            defects.append(
+                dataclasses.asdict(
+                    QADefect(
+                        field=ARRAY_LEVEL,
+                        message=q_cov_msg,
+                        repair_hint="The array is missing syllabus targets. Append one item per missing target and leave every existing item untouched.",
+                        item_index=None,
+                        code="incomplete_coverage",
+                    )
+                )
+            )
         passes = max(0, passes - missing_q_count)
 
     denom_count = max(

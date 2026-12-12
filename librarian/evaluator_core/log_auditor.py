@@ -6,6 +6,7 @@ from zero-token code gate scoring heuristics.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..config import config
+from ..qa_ticket import ARRAY_LEVEL, QADefect
 from .dimension_scorers import (
     _score_pedagogy,
     _score_schema,
@@ -302,6 +304,7 @@ class LogEvaluator:
             }
 
         flags: List[str] = []
+        defects: List[Dict[str, Any]] = []
         schema_score, f1 = _score_schema(parsed, raw_response, task_type=task_type)
         verbatim_score, f2 = _score_verbatim(items, task_type, user_prompt, context_prompt=context_prompt)
         _is_qa_retry_ticket = any(
@@ -313,7 +316,7 @@ class LogEvaluator:
             if (_is_qa_retry_ticket and (context_prompt or "").strip())
             else (user_prompt if (user_prompt or "").strip() else context_prompt)
         )
-        pedagogy_score, f3 = _score_pedagogy(items, task_type, user_prompt=effective_prompt)
+        pedagogy_score, f3 = _score_pedagogy(items, task_type, user_prompt=effective_prompt, defects=defects)
         uniqueness_score, f4 = _score_uniqueness(items, task_type, user_prompt=effective_prompt)
         flags.extend(f1 + f2 + f3 + f4)
 
@@ -371,8 +374,18 @@ class LogEvaluator:
                         )
                         composite_score = max(0.0, round(composite_score * max(coverage_ratio, 0.9), 1))
                     else:
-                        flags.append(
-                            f"❌ [INCOMPLETE_COVERAGE] Incomplete target coverage: delivered only {delivered_count}/{expected_count} targets{missing_txt}"
+                        inc_msg = f"❌ [INCOMPLETE_COVERAGE] Incomplete target coverage: delivered only {delivered_count}/{expected_count} targets{missing_txt}"
+                        flags.append(inc_msg)
+                        defects.append(
+                            dataclasses.asdict(
+                                QADefect(
+                                    field=ARRAY_LEVEL,
+                                    message=inc_msg,
+                                    repair_hint="The array is missing syllabus targets. Append one item per missing target and leave every existing item untouched.",
+                                    item_index=None,
+                                    code="incomplete_coverage",
+                                )
+                            )
                         )
                         composite_score = round(composite_score * coverage_ratio, 1)
 
@@ -457,6 +470,7 @@ class LogEvaluator:
                 "uniqueness": uniqueness_score,
             },
             "flags": flags,
+            "defects": defects,
         }
 
     @classmethod

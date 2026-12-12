@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from ..linguistics import LinguisticEngine
+from ..qa_ticket import QADefect, rule_for_flag
 from .eval_helpers import (
     STOP_SLOTS,
     _clean_core,
@@ -22,11 +24,37 @@ def validate_quiz_item(
     src_cefr_level: Optional[str] = None,
     src_cefr_rank: int = 6,
     src_passage_words: Optional[Set[str]] = None,
+    item_index: Optional[int] = None,
+    defects: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[bool, List[str]]:
     """Validate a single quiz question item against SLA and psychometric criteria."""
     flags: List[str] = []
     if src_passage_words is None:
         src_passage_words = set()
+
+    def _record_defect(
+        field: str,
+        msg: str,
+        hint: Optional[str] = None,
+        *,
+        code: str = "",
+        repairable: bool = True,
+    ) -> None:
+        flags.append(msg)
+        if defects is not None:
+            resolved_hint = hint or rule_for_flag(msg)[1]
+            defects.append(
+                dataclasses.asdict(
+                    QADefect(
+                        field=field,
+                        message=msg,
+                        repair_hint=resolved_hint,
+                        item_index=item_index,
+                        code=code,
+                        repairable=repairable,
+                    )
+                )
+            )
 
     options = item.get("options", [])
     idx = item.get("correct_answer_index")
@@ -149,16 +177,25 @@ def validate_quiz_item(
         if comp_defect:
             no_comparative_defect = False
             comp_defect_reason = comp_defect
-            flags.append(
-                f"❌ Quiz item '{target or question[:25]}': Comparative translation defect — {comp_defect}"
+            comp_field = (
+                "idiomatic_translation"
+                if "post-comma adjunct must use a passive past participle" in comp_defect.lower()
+                else "flawed_translation"
+            )
+            _record_defect(
+                comp_field,
+                f"❌ Quiz item '{target or question[:25]}': Comparative translation defect — {comp_defect}",
+                code="comparative_translation_defect",
             )
         else:
             mp_sim = LinguisticEngine.calculate_minimal_pair_similarity(idiom_txt, flawed_txt)
             if mp_sim < 0.75:
                 no_comparative_defect = False
                 comp_defect_reason = f"Minimal-Pair contract violation ({mp_sim:.0%} shared wording < 75%)"
-                flags.append(
-                    f"❌ Quiz item '{target or question[:25]}': Minimal-Pair contract violation — idiomatic_translation and flawed_translation share only {mp_sim:.0%} wording"
+                _record_defect(
+                    "flawed_translation",
+                    f"❌ Quiz item '{target or question[:25]}': Minimal-Pair contract violation — idiomatic_translation and flawed_translation share only {mp_sim:.0%} wording",
+                    code="minimal_pair_violation",
                 )
     elif is_comprehension:
         has_blank_when_expected = True
@@ -171,8 +208,10 @@ def validate_quiz_item(
             has_blank_when_expected = False
         elif len(blanks) > 1:
             is_single_blank = False
-            flags.append(
-                f"❌ Quiz item '{target}': Multiple blanks ({len(blanks)}) detected in question stem (only exactly ONE blank permitted)"
+            _record_defect(
+                "question",
+                f"❌ Quiz item '{target}': Multiple blanks ({len(blanks)}) detected in question stem (only exactly ONE blank permitted)",
+                code="multiple_blanks",
             )
 
         # Scaffolding & Meta-Instruction Leakage Gate
@@ -187,8 +226,10 @@ def validate_quiz_item(
         )
         if scaffold_leak:
             no_scaffold_leak = False
-            flags.append(
-                f"❌ Quiz item '{target}': Prompt scaffolding leaked into question stem: '{scaffold_leak.group(0)}'"
+            _record_defect(
+                "question",
+                f"❌ Quiz item '{target}': Prompt scaffolding leaked into question stem: '{scaffold_leak.group(0)}'",
+                code="scaffold_leakage",
             )
 
         # Target Stem Leakage Gate
@@ -204,8 +245,10 @@ def validate_quiz_item(
         ]
         if leaked_words:
             no_stem_leak = False
-            flags.append(
-                f"❌ Quiz item '{target}': Target word leaks verbatim into question stem outside blank: {leaked_words}"
+            _record_defect(
+                "question",
+                f"❌ Quiz item '{target}': Target word leaks verbatim into question stem outside blank: {leaked_words}",
+                code="target_stem_leakage",
             )
 
         # Distractor Stem Echo Gate
@@ -242,8 +285,10 @@ def validate_quiz_item(
                     echoed_dists.append(str(opt).strip())
             if echoed_dists:
                 no_stem_leak = False
-                flags.append(
-                    f"❌ Quiz item '{target}': Question stem already contains distractor(s): {echoed_dists}"
+                _record_defect(
+                    "question",
+                    f"❌ Quiz item '{target}': Question stem already contains distractor(s): {echoed_dists}",
+                    code="distractor_stem_echo",
                 )
 
         # Article Leakage Gate
@@ -254,8 +299,10 @@ def validate_quiz_item(
             has_cons_init = any(init.isalpha() and init not in 'aeiou' for init in initials)
             if has_vowel_init and has_cons_init:
                 no_article_leak = False
-                flags.append(
-                    f"❌ Quiz item '{target}': Question stem has indefinite article ('a/an') immediately preceding blank with mixed vowel/consonant options (fatal test-wiseness leakage); use 'a(n) ____' instead."
+                _record_defect(
+                    "question",
+                    f"❌ Quiz item '{target}': Question stem has indefinite article ('a/an') immediately preceding blank with mixed vowel/consonant options (fatal test-wiseness leakage); use 'a(n) ____' instead.",
+                    code="indefinite_article_leakage",
                 )
 
         bp_info = prompt_blueprints.get(target.lower(), {}) if prompt_blueprints else {}
@@ -297,8 +344,10 @@ def validate_quiz_item(
                             base_clashing.append(o_str)
                     if base_clashing:
                         no_verb_inflection_clash = False
-                        flags.append(
-                            f"❌ Quiz item '{target}': Verb option inflection mismatch (动词同型错误) — target is inflected ({t_verb_tag}), but options contain base-form verbs: {base_clashing}"
+                        _record_defect(
+                            "options",
+                            f"❌ Quiz item '{target}': Verb option inflection mismatch (动词同型错误) — target is inflected ({t_verb_tag}), but options contain base-form verbs: {base_clashing}",
+                            code="verb_option_inflection_mismatch",
                         )
 
         # Auxiliary & Modal Agreement Gate
@@ -321,8 +370,10 @@ def validate_quiz_item(
                             vb_clashing.append(o)
                 if vb_clashing:
                     no_verb_inflection_clash = False
-                    flags.append(
-                        f"❌ Quiz item '{target}': Auxiliary agreement clash (助动词语法冲突) — stem has '{aux_word} ____' requiring past participle (VBN), but options contain base-form verbs: {vb_clashing}"
+                    _record_defect(
+                        "options",
+                        f"❌ Quiz item '{target}': Auxiliary agreement clash (助动词语法冲突) — stem has '{aux_word} ____' requiring past participle (VBN), but options contain base-form verbs: {vb_clashing}",
+                        code="auxiliary_agreement_clash",
                     )
 
             m_modal = re.search(r"\b(can|could|will|would|shall|should|may|might|must|did|does|do)\s+____", q_text, re.IGNORECASE)
@@ -336,8 +387,10 @@ def validate_quiz_item(
                         infl_clashing.append(o)
                 if infl_clashing:
                     no_verb_inflection_clash = False
-                    flags.append(
-                        f"❌ Quiz item '{target}': Modal agreement clash (情态动词语法冲突) — stem has '{modal_word} ____' requiring base verb (VB), but options contain inflected verbs: {infl_clashing}"
+                    _record_defect(
+                        "options",
+                        f"❌ Quiz item '{target}': Modal agreement clash (情态动词语法冲突) — stem has '{modal_word} ____' requiring base verb (VB), but options contain inflected verbs: {infl_clashing}",
+                        code="modal_agreement_clash",
                     )
 
             m_to_inf = re.search(r"\bto\s+____", q_text, re.IGNORECASE)
@@ -350,8 +403,10 @@ def validate_quiz_item(
                         infl_clashing.append(o)
                 if infl_clashing:
                     no_verb_inflection_clash = False
-                    flags.append(
-                        f"❌ Quiz item '{target}': Infinitive agreement clash (不定式语法冲突) — stem has 'to ____' requiring base verb (VB), but options contain inflected verbs: {infl_clashing}"
+                    _record_defect(
+                        "options",
+                        f"❌ Quiz item '{target}': Infinitive agreement clash (不定式语法冲突) — stem has 'to ____' requiring base verb (VB), but options contain inflected verbs: {infl_clashing}",
+                        code="infinitive_agreement_clash",
                     )
 
             # Uniform Option Inflection Gate
@@ -374,8 +429,10 @@ def validate_quiz_item(
                             vbn_opts.append(o)
                 if vb_count > 0 and vbn_count > 0 and (vb_count + vbn_count == 4):
                     no_verb_inflection_clash = False
-                    flags.append(
-                        f"❌ Quiz item '{target}': Mixed verb inflections among options (选项曲折形式混杂) — base verbs: {vb_opts}, past participles: {vbn_opts}"
+                    _record_defect(
+                        "options",
+                        f"❌ Quiz item '{target}': Mixed verb inflections among options (选项曲折形式混杂) — base verbs: {vb_opts}, past participles: {vbn_opts}",
+                        code="mixed_verb_inflections",
                     )
 
         # Prescribed Options Contract Gate
@@ -388,17 +445,21 @@ def validate_quiz_item(
                 options_match_blueprint = False
                 substituted = sorted(set(wanted_opts) - set(shipped_opts))
                 introduced = sorted(set(shipped_opts) - set(wanted_opts))
-                flags.append(
+                _record_defect(
+                    "options",
                     f"❌ Quiz item '{target}': Prescribed options altered — blueprint prescribed "
                     f"[{', '.join(str(o) for o in prescribed_opts)}], item shipped "
                     f"[{', '.join(str(o) for o in options)}]"
-                    + (f" (substituted: {substituted}; introduced: {introduced})" if substituted or introduced else "")
+                    + (f" (substituted: {substituted}; introduced: {introduced})" if substituted or introduced else ""),
+                    code="prescribed_options_altered",
                 )
             if isinstance(prescribed_idx, int) and isinstance(idx, int) and idx != prescribed_idx:
                 index_match_blueprint = False
-                flags.append(
+                _record_defect(
+                    "correct_answer_index",
                     f"❌ Quiz item '{target}': Prescribed answer index altered — blueprint index "
-                    f"{prescribed_idx}, item shipped {idx}"
+                    f"{prescribed_idx}, item shipped {idx}",
+                    code="prescribed_index_altered",
                 )
 
         # Required Stem Frame Positional Anchor-Order Gate
@@ -424,7 +485,11 @@ def validate_quiz_item(
                         f"Required Stem Frame '{req_frame}' violated: expected '{left_prep} ____'"
                         + f", got inverted '____ {left_prep}'"
                     )
-                    flags.append(f"❌ Quiz item '{target}': {frame_violation_reason}")
+                    _record_defect(
+                        "question",
+                        f"❌ Quiz item '{target}': {frame_violation_reason}",
+                        code="frame_order_violation",
+                    )
             elif right_prep and right_prep != left_prep:
                 has_right = bool(re.search(rf"_{{2,}}\s+{re.escape(right_prep)}\b", question, re.IGNORECASE))
                 has_inv_left = bool(re.search(rf"\b{re.escape(right_prep)}\s+_{{2,}}", question, re.IGNORECASE))
@@ -434,7 +499,11 @@ def validate_quiz_item(
                         f"Required Stem Frame '{req_frame}' violated: expected '____ {right_prep}', "
                         f"got inverted '{right_prep} ____'"
                     )
-                    flags.append(f"❌ Quiz item '{target}': {frame_violation_reason}")
+                    _record_defect(
+                        "question",
+                        f"❌ Quiz item '{target}': {frame_violation_reason}",
+                        code="frame_order_violation",
+                    )
 
         # Verbatim Copy Gate
         no_verbatim_example = True
@@ -470,9 +539,11 @@ def validate_quiz_item(
                 verbatim_label = "curriculum quote"
                 verbatim_hit = " ".join(weak_tokens)
         if not no_verbatim_example:
-            flags.append(
+            _record_defect(
+                "question",
                 f"❌ Quiz item '{target}': Stem verbatim from {verbatim_label} "
-                f"(detected n-gram overlap: '{verbatim_hit}...')!"
+                f"(detected n-gram overlap: '{verbatim_hit}...')!",
+                code="stem_verbatim_copy",
             )
 
         # Stem Length Check
@@ -601,18 +672,42 @@ def validate_quiz_item(
 
     if not no_in_list_recycling:
         reasons.append(f"recycles study list headwords in distractors {recycled_in_distractors}")
-        flags.append(f"❌ Quiz item '{target or question[:25]}' in-list distractor recycling: {recycled_in_distractors}")
+        _record_defect(
+            "options",
+            f"❌ Quiz item '{target or question[:25]}' in-list distractor recycling: {recycled_in_distractors}",
+            code="in_list_distractor_recycling",
+        )
     elif not has_blank_when_expected:
-        flags.append(f"❌ Quiz item '{target}': missing fill-in-the-blank slot (____)")
+        _record_defect(
+            "question",
+            f"❌ Quiz item '{target}': missing fill-in-the-blank slot (____)",
+            code="missing_blank",
+        )
     elif not is_single_blank:
-        flags.append(f"❌ Quiz item '{target}': Multiple blanks detected in stem")
+        _record_defect(
+            "question",
+            f"❌ Quiz item '{target}': Multiple blanks detected in stem",
+            code="multiple_blanks",
+        )
     elif not no_stem_leak:
         if leaked_words:
-            flags.append(f"❌ Quiz item '{target}': Target word leaks into question stem: {leaked_words}")
+            _record_defect(
+                "question",
+                f"❌ Quiz item '{target}': Target word leaks into question stem: {leaked_words}",
+                code="target_stem_leakage",
+            )
     elif not no_article_leak:
-        flags.append(f"❌ Quiz item '{target}': indefinite article leakage before blank")
+        _record_defect(
+            "question",
+            f"❌ Quiz item '{target}': indefinite article leakage before blank",
+            code="indefinite_article_leakage",
+        )
     elif not no_verbatim_example:
-        flags.append(f"❌ Quiz item '{target}': Stem verbatim from {verbatim_label}")
+        _record_defect(
+            "question",
+            f"❌ Quiz item '{target}': Stem verbatim from {verbatim_label}",
+            code="stem_verbatim_copy",
+        )
     else:
         flags.append(f"⚠️ Quiz question failed pedagogy check: {', '.join(reasons)}")
 

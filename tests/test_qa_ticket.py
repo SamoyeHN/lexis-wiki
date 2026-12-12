@@ -9,9 +9,11 @@ import unittest
 
 from librarian.qa_ticket import (
     ARRAY_LEVEL,
+    QADefect,
     _FIELD_RULES,
     build_qa_ticket,
     build_qa_tickets,
+    build_qa_tickets_from_defects,
     detect_array_key,
     format_qa_ticket_block,
     item_name_from_flag,
@@ -342,6 +344,91 @@ class TestEvaluatorFlagCoverage(unittest.TestCase):
         self.assertTrue(ticket_is_repairable(tickets[0]), tickets[0])
 
         self.assertEqual(tickets_for_flags([], task_name="quiz_vocabulary", parsed=QUIZ_PARSED), "")
+
+
+class TestStructuredQADefectsAndPromptSSOT(unittest.TestCase):
+    def test_build_qa_tickets_from_defects_filters_unrepairable_and_formats_array(self):
+        defects = [
+            QADefect(
+                field="options",
+                message="❌ Quiz item 'sector': Distractor slot illegality",
+                repair_hint="Should not appear",
+                item_index=0,
+                repairable=False,
+            ),
+            QADefect(
+                field=ARRAY_LEVEL,
+                message="❌ [INCOMPLETE_COVERAGE] Incomplete target coverage: 3/5",
+                repair_hint="Append the missing items.",
+                item_index=None,
+                code="incomplete_coverage",
+            ),
+            {
+                "field": "question",
+                "message": "❌ Quiz item 'grant': Multiple blanks (2)",
+                "repair_hint": "Keep exactly one blank.",
+                "item_index": 1,
+                "repairable": True,
+            },
+        ]
+        tickets = build_qa_tickets_from_defects(
+            defects, task_name="quiz_vocabulary", array_key="questions"
+        )
+        self.assertEqual(len(tickets), 2)
+        self.assertIn("`questions` (array coverage", tickets[0])
+        self.assertIn("`questions[1].question`", tickets[1])
+        for ticket in tickets:
+            self.assertTrue(ticket_is_repairable(ticket), ticket)
+
+    def test_evaluator_emits_structured_defects_for_chinese_translation(self):
+        import json
+        from librarian.evaluator import LogEvaluator
+
+        payload = {
+            "questions": [
+                {
+                    "translated_sentence": "许多年轻人选择在城市工作，而他们的父母更倾向于让他们留在家乡。",
+                    "idiomatic_translation": "Many young people choose to work in cities, while their parents prefer them to stay in their hometowns.",
+                    "flawed_translation": "Many young people choose to work in cities while their parents prefer them to stay in their hometowns.",
+                    "diagnostic_critique": "Missing comma before while.",
+                }
+            ]
+        }
+        audit = LogEvaluator.evaluate_log(
+            {
+                "log_name": "test_quiz_translation.log",
+                "task": "NCE_Book_4_Lesson_42_quiz_translation_JSON_MODE",
+                "model": "gemma4:12b",
+                "system_prompt": "",
+                "user_prompt": "ITEM SPECIFICATIONS & BLUEPRINTS:",
+                "raw_response": json.dumps(payload, ensure_ascii=False),
+                "parsed_json": payload,
+            }
+        )
+        # Must remain JSON-serializable for .audit_cache.json
+        json.dumps(audit)
+        defects = audit.get("defects") or []
+        self.assertTrue(defects, audit)
+        self.assertEqual(defects[0]["item_index"], 0)
+        self.assertEqual(defects[0]["field"], "flawed_translation")
+
+        tickets = build_qa_tickets_from_defects(
+            defects, task_name="quiz_translation", array_key="questions"
+        )
+        self.assertEqual(len(tickets), 1)
+        self.assertIn("`questions[0].flawed_translation`", tickets[0])
+        self.assertTrue(ticket_is_repairable(tickets[0]), tickets[0])
+
+    def test_prompts_single_source_of_truth_from_markdown(self):
+        from pathlib import Path
+        from librarian.prompts import Prompts
+
+        prompts_dir = Path(__file__).resolve().parent.parent / "librarian" / "prompts"
+        for name in Prompts.INTERNAL_SCHEMAS:
+            text, _ = Prompts.get(name)
+            self.assertTrue(text.strip(), f"Empty prompt for {name}")
+            self.assertEqual(Prompts.get_default_template(name).strip(), text.strip())
+        self.assertTrue((prompts_dir / "translation_quiz.md").exists())
 
 
 if __name__ == "__main__":

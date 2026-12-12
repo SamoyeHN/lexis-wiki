@@ -8,8 +8,21 @@ modify only the violated field while keeping all other items intact.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+
+@dataclasses.dataclass(frozen=True)
+class QADefect:
+    """Structured QA defect emitted directly by the Level-1 evaluator."""
+
+    field: str
+    message: str
+    repair_hint: str
+    item_index: Optional[int] = None
+    code: str = ""
+    repairable: bool = True
 
 ARRAY_KEYS: Tuple[str, ...] = (
     "questions", "vocabulary", "expressions", "grammar_patterns",
@@ -271,6 +284,21 @@ def rule_for_flag(flag: str) -> Tuple[str, str]:
     return _FALLBACK_FIELD, _FALLBACK_ACTION
 
 
+def _format_ticket(
+    *,
+    target: str,
+    message: str,
+    action: str,
+    source_header: str,
+) -> str:
+    return (
+        f"- [FIELD]: {target}\n"
+        f"  [ERROR]: {_redact_source_text(message)}\n"
+        f"  [FIX]: {action}\n"
+        f"  [LOOKUP]: {source_header}"
+    )
+
+
 def build_qa_ticket(
     flag: str,
     *,
@@ -284,12 +312,66 @@ def build_qa_ticket(
         target = f"`{array_key}` (array coverage — append the missing items)"
     else:
         target = f"`{array_key}[{item_index}].{field_name}`"
-    return (
-        f"- [FIELD]: {target}\n"
-        f"  [ERROR]: {_redact_source_text(flag)}\n"
-        f"  [FIX]: {action}\n"
-        f"  [LOOKUP]: {source_header}"
+    return _format_ticket(
+        target=target, message=flag, action=action, source_header=source_header
     )
+
+
+def build_qa_tickets_from_defects(
+    defects: Sequence[Any],
+    *,
+    task_name: str = "",
+    array_key: str = "items",
+    source_header: Optional[str] = None,
+    max_tickets: int = 5,
+) -> List[str]:
+    """Build field-level repair tickets directly from structured QADefect objects or dicts."""
+    is_quiz = "quiz" in task_name.lower()
+    fallback_header = source_header or "Turn 1 context sections"
+    item_lookup = (
+        "the blueprint declaration for this item (Turn 1)" if is_quiz else fallback_header
+    )
+    array_lookup = "the syllabus target list in Turn 1" if is_quiz else fallback_header
+
+    tickets: List[str] = []
+    seen = set()
+    for defect in defects:
+        if isinstance(defect, QADefect):
+            field = defect.field
+            message = defect.message
+            repair_hint = defect.repair_hint
+            item_index = defect.item_index
+            repairable = defect.repairable
+        elif isinstance(defect, dict):
+            field = str(defect.get("field") or "")
+            message = str(defect.get("message") or "")
+            repair_hint = str(defect.get("repair_hint") or "")
+            item_index = defect.get("item_index")
+            repairable = bool(defect.get("repairable", True))
+        else:
+            continue
+
+        if not repairable or not field.strip() or not message.strip():
+            continue
+
+        if field == ARRAY_LEVEL or item_index is None:
+            target = f"`{array_key}` (array coverage — append the missing items)"
+            lookup = array_lookup
+        else:
+            target = f"`{array_key}[{item_index}].{field}`"
+            lookup = item_lookup
+
+        hint = repair_hint.strip() or rule_for_flag(message)[1]
+        ticket = _format_ticket(
+            target=target, message=message, action=hint, source_header=lookup
+        )
+        if ticket in seen:
+            continue
+        seen.add(ticket)
+        tickets.append(ticket)
+        if len(tickets) >= max_tickets:
+            break
+    return tickets
 
 
 def build_qa_tickets(
