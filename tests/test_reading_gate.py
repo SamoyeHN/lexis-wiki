@@ -278,6 +278,21 @@ class TestReadingGateCEFRAdaptation(unittest.TestCase):
             self.assertNotIn("preceding assertion", stem_low)
             self.assertNotIn("epistemic stance", stem_low)
 
+    def test_cet6_explicit_discourse_signals_detected(self):
+        from librarian.linguistics import LinguisticEngine as LE
+
+        passage = (
+            "People should always read the instructions carefully before starting. "
+            "According to conventional wisdom, higher wages automatically lead to higher productivity.\n\n"
+            "However, a new study by economists at Harvard University found that wage growth alone rarely drives innovation.\n\n"
+            "Instead of simply blaming tradition, organizations should rethink how they design everyday incentives."
+        )
+        g = LE.extract_discourse_graph(passage)
+        self.assertTrue(any("conventional wisdom" in s[2].lower() for s in g.conventional_wisdom_spans))
+        self.assertTrue(any("new study" in s[2].lower() for s in g.empirical_finding_spans))
+        self.assertTrue(any("instead of simply blaming" in s[2].lower() for s in g.recommendation_spans))
+        self.assertFalse(any("read the instructions" in s[2].lower() for s in g.recommendation_spans))
+
 
 if __name__ == "__main__":
     unittest.main()

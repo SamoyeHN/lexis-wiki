@@ -133,7 +133,7 @@ class QuizReadingBlueprintsMixin:
                                 continue
                             chunk_match = next((c for c in doc.noun_chunks if c.root == subj), None)
                             raw_src = chunk_match.text.strip() if chunk_match else subj.text.strip()
-                            raw_src = re.sub(r"^(?:a\s+new|a\s+recent)\s+", "the ", raw_src, flags=re.I)
+                            raw_src = re.sub(r"^(?:a\s+)?(new|recent)\s+", lambda _m: f"the {_m.group(1).lower()} ", raw_src, flags=re.I)
                             words = raw_src.split()
                             if 1 <= len(words) <= 5 and raw_src.lower() not in _PRON:
                                 if raw_src[0].islower() and not raw_src.lower().startswith(("the ", "his ", "her ", "their ")):
@@ -688,8 +688,17 @@ class QuizReadingBlueprintsMixin:
         # -------------------------------------------------------------
         # ITEM 3: RHETORICAL_CONTRAST (Contrast / Concession), RHETORICAL_FUNCTION, or FACTUAL_MECHANISM Fallback
         # -------------------------------------------------------------
-        contrast_anchor = pick_anchor(graph.contrast_spans, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
-        is_genuine_contrast = any(contrast_anchor[1] == s[1] for s in graph.contrast_spans)
+        if not is_foundational:
+            _seen_c: set = set()
+            contrast_pool = []
+            for _s in list(getattr(graph, "conventional_wisdom_spans", [])) + list(graph.contrast_spans):
+                if _s[1] not in _seen_c:
+                    _seen_c.add(_s[1])
+                    contrast_pool.append(_s)
+        else:
+            contrast_pool = list(graph.contrast_spans)
+        contrast_anchor = pick_anchor(contrast_pool, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
+        is_genuine_contrast = any(contrast_anchor[1] == s[1] for s in contrast_pool)
         unused_examples_3 = [s for s in getattr(graph, "example_spans", []) if s[1] not in used_anchors]
         if not is_genuine_contrast and not used_rhetorical_function and unused_examples_3:
             ex_anchor_3 = pick_anchor(unused_examples_3, fallback_pool=unused_examples_3)
@@ -1083,8 +1092,21 @@ class QuizReadingBlueprintsMixin:
         # -------------------------------------------------------------
         # ITEM 5: MODALITY_HEDGING (Stance / Recommendation) or FACTUAL_MECHANISM Fallback
         # -------------------------------------------------------------
-        modality_anchor = pick_anchor(graph.modality_spans, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
-        has_modality = any(modality_anchor[1] == s[1] for s in graph.modality_spans)
+        if not is_foundational:
+            _seen_m: set = set()
+            modality_pool = []
+            for _s in (
+                list(getattr(graph, "recommendation_spans", []))
+                + list(getattr(graph, "empirical_finding_spans", []))
+                + list(graph.modality_spans)
+            ):
+                if _s[1] not in _seen_m:
+                    _seen_m.add(_s[1])
+                    modality_pool.append(_s)
+        else:
+            modality_pool = list(graph.modality_spans)
+        modality_anchor = pick_anchor(modality_pool, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
+        has_modality = any(modality_anchor[1] == s[1] for s in modality_pool)
         used_sections.add(modality_anchor[0])
         used_anchors.add(modality_anchor[1])
         ref_id_5, ref_text_5 = get_distant_ref(modality_anchor[0])

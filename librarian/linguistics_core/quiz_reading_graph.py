@@ -9,12 +9,15 @@ from typing import Any, Dict, List, Optional, Tuple
 from .quiz_reading_models import (
     CAUSAL_CONNECTIVES_REGEX,
     CONTRAST_CONNECTIVES_REGEX,
+    CONVENTIONAL_WISDOM_REGEX,
     DiscourseGraph,
     DiscourseRelationType,
     DiscourseSection,
+    EMPIRICAL_FINDING_REGEX,
     EXAMPLE_FUNCTION_REGEX,
     INFERENCE_TRIGGER_REGEX,
     MODALITY_HEDGES_REGEX,
+    RECOMMENDATION_REGEX,
 )
 
 logger = logging.getLogger("librarian.linguistics")
@@ -204,6 +207,9 @@ class QuizReadingGraphMixin:
         modality_spans: List[Tuple[int, str, str]] = []
         inference_spans: List[Tuple[int, str, str]] = []
         example_spans: List[Tuple[int, str, str]] = []
+        conventional_wisdom_spans: List[Tuple[int, str, str]] = []
+        recommendation_spans: List[Tuple[int, str, str]] = []
+        empirical_finding_spans: List[Tuple[int, str, str]] = []
 
         nlp = cls.get_spacy() if hasattr(cls, "get_spacy") else None
         if nlp is None:
@@ -254,6 +260,12 @@ class QuizReadingGraphMixin:
                     inference_spans.append(entry)
                 if len(s_text) >= 25 and "?" not in s_text and EXAMPLE_FUNCTION_REGEX.search(s_text):
                     example_spans.append(entry)
+                if CONVENTIONAL_WISDOM_REGEX.search(s_text):
+                    conventional_wisdom_spans.append(entry)
+                if RECOMMENDATION_REGEX.search(s_text) and sec.section_index >= max(1, len(sections) - 1):
+                    recommendation_spans.append(entry)
+                if EMPIRICAL_FINDING_REGEX.search(s_text):
+                    empirical_finding_spans.append(entry)
 
         intro_unit = sentence_pool[0] if sentence_pool else None
         conclusion_unit = sentence_pool[-1] if sentence_pool else None
@@ -266,6 +278,9 @@ class QuizReadingGraphMixin:
             modality_spans=modality_spans,
             inference_spans=inference_spans,
             example_spans=example_spans,
+            conventional_wisdom_spans=conventional_wisdom_spans,
+            recommendation_spans=recommendation_spans,
+            empirical_finding_spans=empirical_finding_spans,
             introduction_unit=intro_unit,
             conclusion_unit=conclusion_unit,
             sections=sections,

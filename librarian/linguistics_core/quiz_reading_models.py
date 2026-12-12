@@ -141,6 +141,9 @@ class DiscourseGraph:
     modality_spans: List[Tuple[int, str, str]]
     inference_spans: List[Tuple[int, str, str]] = field(default_factory=list)
     example_spans: List[Tuple[int, str, str]] = field(default_factory=list)
+    conventional_wisdom_spans: List[Tuple[int, str, str]] = field(default_factory=list)
+    recommendation_spans: List[Tuple[int, str, str]] = field(default_factory=list)
+    empirical_finding_spans: List[Tuple[int, str, str]] = field(default_factory=list)
     introduction_unit: Optional[Tuple[int, str, str]] = None
     conclusion_unit: Optional[Tuple[int, str, str]] = None
     sections: List[DiscourseSection] = field(default_factory=list)
@@ -188,20 +191,45 @@ EXAMPLE_FUNCTION_REGEX = re.compile(
     re.IGNORECASE,
 )
 
+CONVENTIONAL_WISDOM_REGEX = re.compile(
+    r"\b(?:conventional\s+wisdom|common\s+(?:belief|assumption|myth|perception)"
+    r"|widely\s+(?:believed|assumed|held|accepted)|traditionally"
+    r"|it\s+is\s+(?:often|widely|commonly)\s+(?:assumed|believed|thought)"
+    r"|people\s+(?:tend|used)\s+to\s+(?:think|believe|assume)"
+    r"|long-held\s+belief|for\s+decades)\b",
+    re.IGNORECASE,
+)
+
+RECOMMENDATION_REGEX = re.compile(
+    r"\b(?:should|ought\s+to|need\s+to|suggests?\s+that|recommend(?:s|ed)?"
+    r"|urge(?:s|d)?|propose(?:s|d)?|call(?:s|ed)?\s+for"
+    r"|instead\s+of\s+(?:simply\s+)?[a-z]+ing|rather\s+than\s+(?:simply\s+)?[a-z]+ing)\b",
+    re.IGNORECASE,
+)
+
+EMPIRICAL_FINDING_REGEX = re.compile(
+    r"\b(?:stud(?:y|ies)|research(?:ers?)?|scientists?|survey|experiment|findings?|team|report|analysis|data)\b"
+    r".{0,50}\b(?:found|finds|revealed?|concluded?|concludes|showed?|shows|demonstrated?|discovered?|suggest(?:s|ed)?|indicated?|identified?)\b",
+    re.IGNORECASE,
+)
+
 
 __all__ = [
     "CAUSAL_CONNECTIVES_REGEX",
     "CEFRDifficultyTier",
     "CONTRAST_CONNECTIVES_REGEX",
+    "CONVENTIONAL_WISDOM_REGEX",
     "DiscourseGraph",
     "DiscourseItemBlueprint",
     "DiscourseRelationType",
     "DiscourseSection",
     "DistractorFallacyOperator",
+    "EMPIRICAL_FINDING_REGEX",
     "EXAMPLE_FUNCTION_REGEX",
     "INFERENCE_TRIGGER_REGEX",
     "MODALITY_HEDGES_REGEX",
     "PrescribedDistractor",
+    "RECOMMENDATION_REGEX",
     "ReadingDistractorSpec",
     "ReadingEvaluationResult",
     "ReadingItemBlueprint",
