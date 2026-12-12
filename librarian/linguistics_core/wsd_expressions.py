@@ -17,6 +17,11 @@ class WsdExpressionsMixin:
 
     # Quantifier frame regex (e.g. 'a piece of', 'a kind of', 'a sort of', 'a bottle of')
     _QUANTIFIER_OF_RE = re.compile(r'^(?:a|an)\s+([a-z]+)\s+of$', re.IGNORECASE)
+    _LIGHT_VERBS = frozenset({
+        "take", "make", "do", "give", "have", "get", "put", "pay", "keep",
+        "hold", "lose", "show", "play", "bring", "draw", "catch", "set", "run",
+        "find", "leave",
+    })
 
 
     @classmethod
@@ -221,6 +226,7 @@ class WsdExpressionsMixin:
                 stem_key = " ".join(key_toks_0[:-1])
                 stem_keys = {stem_key} | cls._declared_unit_spellings(stem_key)
                 trail_prep = key_toks_0[-1]
+                key_has_neg = bool(re.search(r"\b(?:no|not|never|nothing|without)\b|n't\b", key))
                 stem_fallback = None
                 for host in ordered_hosts_0:
                     entry = cls.get_ldoce_entry(host)
@@ -231,6 +237,8 @@ class WsdExpressionsMixin:
                             continue
                         for u in sense.get("units") or []:
                             u_str = u.get("phrase") if isinstance(u, dict) else str(u or "")
+                            if not key_has_neg and re.search(r"\b(?:no|not|never|nothing)\b|n't\b", u_str.lower()):
+                                continue
                             if u_str and bool(stem_keys & cls._declared_unit_spellings(u_str)):
                                 pat_ex_blob = " ".join(
                                     [str(p) for p in (sense.get("patterns") or [])]
@@ -294,6 +302,54 @@ class WsdExpressionsMixin:
                     )
                     if u_idx is not None and 0 <= u_idx < len(matching_cands):
                         return matching_cands[u_idx]
+                if not any(c[0] not in cls._LIGHT_VERBS for c in matching_cands):
+                    # Light-verb + [optional art] + noun + prep (e.g. 'do damage to') -> prefer noun host sense
+                    pass
+                else:
+                    return matching_cands[0]
+            if (
+                len(key_toks_0) >= 3
+                and key_toks_0[0] in cls._LIGHT_VERBS
+                and key_toks_0[-1] in _TRAILING_PREPS
+            ):
+                mid_toks = [t for t in key_toks_0[1:-1] if t not in ("a", "an", "the")]
+                if len(mid_toks) == 1:
+                    noun_h = mid_toks[0]
+                    trail_p = key_toks_0[-1]
+                    n_entry = cls.get_ldoce_entry(noun_h)
+                    if n_entry:
+                        n_senses = [
+                            s for s in (n_entry.get("senses") or [])
+                            if isinstance(s, dict) and cls._pos_code(s.get("pos")) == "n" and str(s.get("definition") or "").strip()
+                        ]
+                        pat_cands = []
+                        for ns in n_senses:
+                            pats_n = [cls._entry_text_normalizer(u) for p in (ns.get("patterns") or []) for u in cls._slash_variants(p)]
+                            if any(re.search(rf"\b{re.escape(noun_h)}\s+{re.escape(trail_p)}\b", pn) for pn in pats_n):
+                                pat_cands.append(ns)
+                        if pat_cands:
+                            if len(pat_cands) >= 2 and context_sentence:
+                                n_idx = cls._lock_sense({"word": noun_h, "senses": pat_cands}, quote=context_sentence, target_pos="noun")
+                                if n_idx is not None and 0 <= n_idx < len(pat_cands):
+                                    return (noun_h, pat_cands[n_idx], "sense_pattern")
+                            return (noun_h, pat_cands[0], "sense_pattern")
+                        # Fall back to non-idiomatic noun sense attesting the light verb in examples or collocations
+                        core_n_senses = [ns for ns in n_senses if not ns.get("units")] or n_senses
+                        ex_cands = [
+                            ns for ns in core_n_senses
+                            if any(
+                                re.search(rf"\b{re.escape(key_toks_0[0])}\b.*\b{re.escape(noun_h)}\b", str(ex).lower())
+                                for ex in (ns.get("examples") or [])
+                            )
+                        ]
+                        if ex_cands:
+                            return (noun_h, ex_cands[0], "sense_pattern")
+                        if core_n_senses and any(
+                            isinstance(it_c, dict) and str(it_c.get("collocation") or "").lower() == key_toks_0[0]
+                            for it_c in ((n_entry.get("collocations") or {}).get("verbs") or [])
+                        ):
+                            return (noun_h, core_n_senses[0], "sense_pattern")
+            if matching_cands:
                 return matching_cands[0]
             if cls.is_attested_phrase(key, headword):
                 for host in hosts:
@@ -1279,7 +1335,7 @@ class WsdExpressionsMixin:
                     for v_host in cls._phrase_headwords(key, None):
                         if (
                             v_host != _host
-                            and not (v_host in ("make", "keep", "find", "leave", "get", "have") and _host == tokens[-1])
+                            and not (v_host in cls._LIGHT_VERBS and _host not in cls._LIGHT_VERBS)
                             and cls.determine_contextual_pos(v_host, context_sentence) == "verb"
                         ):
                             v_entry = cls.get_ldoce_entry(v_host)

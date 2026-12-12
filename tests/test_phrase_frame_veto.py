@@ -193,3 +193,29 @@ def test_vocab_card_collocations_block_cross_sense_and_ed_adj_leakage():
     sub_col = str(sub.get("collocations") or "").lower()
     assert "lighting" not in sub_col, sub_col
     assert "subdued/dim" not in sub_col, sub_col
+
+
+def test_light_verb_collocation_stress_regressions():
+    """Light-verb + [art] + noun + prep collocations must lock to the content noun sense, not idioms or light verbs."""
+    d_harm, _, _ = LE.expression_definition_evidence(
+        "do harm to", "collocation", "Excessive noise can do harm to marine wildlife.", enable_llm_disambiguation=False
+    )
+    assert any(k in d_harm.lower() for k in ("damage", "injury", "harm")), d_harm
+    assert "used to suggest" not in d_harm.lower(), d_harm
+
+    d_dmg, _, _ = LE.expression_definition_evidence(
+        "do damage to", "collocation", "The frost did severe damage to the young crops.", enable_llm_disambiguation=False
+    )
+    assert any(k in d_dmg.lower() for k in ("harm", "bad effect")), d_dmg
+    assert "particular effect" not in d_dmg.lower(), d_dmg
+
+    d_pres, _, _ = LE.expression_definition_evidence(
+        "put pressure on", "collocation", "Rising costs put pressure on small local businesses.", enable_llm_disambiguation=False
+    )
+    assert any(k in d_pres.lower() for k in ("persuade", "anxiety", "force")), d_pres
+    assert "to do something that affects" not in d_pres.lower(), d_pres
+
+    d_imp, _, _ = LE.expression_definition_evidence(
+        "have an impact on", "collocation", "Sleep deprivation can have an impact on memory.", enable_llm_disambiguation=False
+    )
+    assert any(k in d_imp.lower() for k in ("effect", "influence")), d_imp
