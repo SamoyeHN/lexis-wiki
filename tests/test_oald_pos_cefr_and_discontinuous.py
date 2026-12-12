@@ -40,3 +40,28 @@ def test_expression_mining_recalls_discontinuous_collocations():
     assert "keep in mind" in phrases
     assert "put at risk" in phrases
     assert "bring to light" in phrases
+
+
+def test_trivial_words_exempt_advanced_oald_pos_senses():
+    """Words in TRIVIAL_WORDS (e.g. house, air) must not be dropped when used in B2/C1/C2 OALD POS senses."""
+    sk_house = LinguisticEngine.mine_vocabulary_skeletons(
+        "The museum will house the rare manuscripts in a climate-controlled vault.",
+        target_count=10,
+        passage_cefr="B2",
+    )
+    assert "house" in {x["word"] for x in sk_house}, sk_house
+
+    sk_air = LinguisticEngine.mine_vocabulary_skeletons(
+        "The committee decided to air their concerns publicly during the hearing.",
+        target_count=10,
+        passage_cefr="B2",
+    )
+    assert "air" in {x["word"] for x in sk_air}, sk_air
+
+    sk_basic = LinguisticEngine.mine_vocabulary_skeletons(
+        "The house had fresh air every morning.",
+        target_count=10,
+        passage_cefr="B2",
+    )
+    basic_words = {x["word"] for x in sk_basic}
+    assert "house" not in basic_words and "air" not in basic_words, sk_basic

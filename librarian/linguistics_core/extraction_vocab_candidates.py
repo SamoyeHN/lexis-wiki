@@ -289,7 +289,15 @@ class ExtractionVocabCandidatesMixin:
                 if not cls.is_pedagogical_target(lemma, ent_type=token.ent_type_):
                     continue
                 if lemma in TRIVIAL_WORDS:
-                    continue
+                    _tok_pos_cand = VALID_POS_MAP.get(token.pos_, "")
+                    _triv_oald = cls.get_oald_pos_cefr_info(lemma, _tok_pos_cand) if _tok_pos_cand else None
+                    _is_advanced_triv_pos = bool(
+                        _triv_oald is not None
+                        and (not _triv_oald[2] or _triv_oald[0] in ("B2", "C1", "C2"))
+                        and cls.has_lower_primary_pos(lemma, _tok_pos_cand)
+                    )
+                    if not _is_advanced_triv_pos:
+                        continue
 
                 w_cefr = cls.get_word_cefr(lemma) or "B1"
                 is_awl = w_cefr in ("B2", "C1", "C2")
