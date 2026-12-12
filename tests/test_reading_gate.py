@@ -263,6 +263,21 @@ class TestReadingGateCEFRAdaptation(unittest.TestCase):
             )
         )
 
+    def test_advanced_reading_stems_avoid_meta_rhetorical_jargon(self):
+        from librarian.linguistics import LinguisticEngine as LE
+
+        passage = (
+            "Modern cities face rising energy demands as populations grow.\n\n"
+            "Some planners argue that solar power may reduce peak grid strain over the next decade.\n\n"
+            "However, battery storage remains expensive for smaller municipalities. "
+            "But larger metropolitan networks are already investing in hybrid microgrids."
+        )
+        bps = LE.build_discourse_blueprints(passage, count=5, cefr_level="C1")
+        for bp in bps:
+            stem_low = (bp.question_stem_prompt or "").lower()
+            self.assertNotIn("preceding assertion", stem_low)
+            self.assertNotIn("epistemic stance", stem_low)
+
 
 if __name__ == "__main__":
     unittest.main()

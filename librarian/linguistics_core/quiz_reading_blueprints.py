@@ -893,15 +893,15 @@ class QuizReadingBlueprintsMixin:
                 else:
                     if cnt_topic:
                         contrast_stem = (
-                            f'In the "{cnt_title}" section, how does the author qualify or contrast the situation regarding {cnt_topic}?'
+                            f'In the "{cnt_title}" section, what distinction or contrast does the author draw regarding {cnt_topic}?'
                             if has_custom_cnt
-                            else f"In Paragraph {contrast_anchor[0]}, how does the author qualify or contrast the situation regarding {cnt_topic}?"
+                            else f"In Paragraph {contrast_anchor[0]}, what distinction or contrast does the author draw regarding {cnt_topic}?"
                         )
                     else:
                         contrast_stem = (
-                            f'In the "{cnt_title}" section, how does the author qualify or contrast the preceding assertion?'
+                            f'In the "{cnt_title}" section, what distinction or contrast does the author draw regarding [the specific group, claim, or situation in the anchor sentence]?'
                             if has_custom_cnt
-                            else f"In Paragraph {contrast_anchor[0]}, how does the author qualify or contrast the preceding assertion?"
+                            else f"In Paragraph {contrast_anchor[0]}, what distinction or contrast does the author draw regarding [the specific group, claim, or situation in the anchor sentence]?"
                         )
                     contrast_para_target = (
                         f"Synthesize the concession/contrast in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
@@ -1301,15 +1301,15 @@ class QuizReadingBlueprintsMixin:
                     )
             elif m_topic:
                 modality_stem = (
-                    f'Which statement accurately characterizes the author\'s evaluative stance regarding {m_topic} in the "{m_title}" section?'
+                    f'According to the "{m_title}" section, what cautious view does the author express regarding {m_topic}?'
                     if has_custom_m
-                    else f"Which statement accurately characterizes the author\'s evaluative stance regarding {m_topic} in Paragraph {modality_anchor[0]}?"
+                    else f"According to Paragraph {modality_anchor[0]}, what cautious view does the author express regarding {m_topic}?"
                 )
             else:
                 modality_stem = (
-                    f'Which statement accurately characterizes the author\'s epistemic stance in the "{m_title}" section?'
+                    f'According to the "{m_title}" section, what cautious view does the author express regarding [the specific topic or claim in the anchor sentence]?'
                     if has_custom_m
-                    else f"Which statement accurately characterizes the author's epistemic stance in Paragraph {modality_anchor[0]}?"
+                    else f"According to Paragraph {modality_anchor[0]}, what cautious view does the author express regarding [the specific topic or claim in the anchor sentence]?"
                 )
             modality_para_target = (
                 f"Synthesize the view or finding attributed to {attr_source} in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
