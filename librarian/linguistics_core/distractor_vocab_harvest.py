@@ -925,6 +925,21 @@ class DistractorVocabHarvestMixin:
                     or _is_informal_or_slang_distractor(cn_cand)
                 ):
                     continue
+                if _slot_ceiling in ("A1", "A2", "B1"):
+                    cn_ent = cls.get_ldoce_entry(cn_cand) or {}
+                    cn_oald = cls.get_oald_pos_cefr_info(cn_cand, "noun")
+                    has_common_freq = (
+                        int(cn_ent.get("core_level") or 0) >= 1
+                        or bool(cn_ent.get("freq_tags"))
+                        or bool(cn_oald and cn_oald[2])
+                    )
+                    has_niche_reg = any(
+                        t in str(s.get("register") or "").lower()
+                        for s in (cn_ent.get("senses") or [])[:2]
+                        for t in ("technical", "law", "legal", "medical", "formal", "old-fashioned")
+                    )
+                    if not has_common_freq or has_niche_reg:
+                        continue
                 if cls.double_key_collision(
                     clean_target,
                     cn_cand,

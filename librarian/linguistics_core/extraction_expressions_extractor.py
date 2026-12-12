@@ -77,13 +77,31 @@ class ExtractionExpressionsExtractorMixin:
             )
             results: List[Dict[str, Any]] = []
             seen_formulas: Set[str] = set()
+            _TRAIL_PREPS = frozenset({
+                "to", "of", "in", "on", "for", "with", "at", "from", "about", "into", "by", "over", "upon",
+            })
+
+            def _is_prep_sibling(a: str, b: str) -> bool:
+                if a == b:
+                    return True
+                if a.startswith(b + " ") and a[len(b) + 1:] in _TRAIL_PREPS:
+                    return True
+                if b.startswith(a + " ") and b[len(a) + 1:] in _TRAIL_PREPS:
+                    return True
+                return False
+
             for s in skeletons:
                 if len(results) >= target_count:
                     break
                 phrase = s.get("phrase", "")
                 formula = s.get("pattern_formula", phrase)
                 norm_form = re.sub(r'\[.*?\]|\(.*?\)', '', formula).strip().lower()
-                if not norm_form or norm_form in seen_formulas or not cls.is_pedagogical_expression(norm_form) or not cls.is_pedagogical_expression(formula):
+                if (
+                    not norm_form
+                    or any(_is_prep_sibling(norm_form, sf) for sf in seen_formulas)
+                    or not cls.is_pedagogical_expression(norm_form)
+                    or not cls.is_pedagogical_expression(formula)
+                ):
                     continue
                 is_syllabus_item = bool(s.get("_is_syllabus", False))
                 if not is_syllabus_item and any(

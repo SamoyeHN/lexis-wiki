@@ -265,3 +265,31 @@ def test_homograph_joint_pos_and_sense_llm_arbitration():
     assert ref_item is not None, items_ref
     assert ref_item["part_of_speech"] == "noun", ref_item
     assert "waste" in ref_item["definition"].lower(), ref_item
+
+
+def test_cross_genre_pat_on_the_back_date_back_and_hyphen_cefr_gates():
+    """Verify idiom units outrank literal headword senses, A2 hyphenated distractors block technical terms, and prep-sibling exprs dedup."""
+    cands = LE.build_top_k_expression_candidates(
+        "a pat on the back",
+        "When someone does something nice for you, give them a pat on the back.",
+        expr_type="set phrase",
+        k=4,
+    )
+    assert cands and "praise" in cands[0]["definition"].lower(), cands[0]
+
+    dists = LE.generate_vocab_distractors(
+        "thank-you",
+        pos="noun",
+        definition="an expression of thanks",
+        quote="Write a thank-you note after the dinner.",
+        passage_level="A2",
+    )
+    assert "class-action" not in dists and "man-year" not in dists, dists
+
+    exprs = LE.extract_deterministic_expressions(
+        "These ancient carvings date back to 196 BC. Other relics also date back centuries.",
+        target_count=5,
+        enable_llm_disambiguation=False,
+    )
+    date_back_hits = [e["word"] for e in exprs if "date back" in e["word"].lower()]
+    assert len(date_back_hits) <= 1, date_back_hits

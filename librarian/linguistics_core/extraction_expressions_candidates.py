@@ -355,6 +355,12 @@ class ExtractionExpressionsCandidatesMixin:
                         res_senses = (res_ent.get("senses") or []) if res_ent else []
                         if 0 <= res_s_idx < len(res_senses):
                             s_res = res_senses[res_s_idx]
+                            s_res_has_unit = any(
+                                cls._unit_key(u.get("phrase", "") if isinstance(u, dict) else str(u)) in unit_keys
+                                for u in (s_res.get("units") or [])
+                            )
+                            if not s_res_has_unit:
+                                continue
                             if _mw_has_trans_base:
                                 s_gram_res = f"{s_res.get('grammar') or ''} {s_res.get('syntax_codes') or ''}".lower()
                                 if ("intransitive" in s_gram_res and "transitive" not in s_gram_res.replace("intransitive", "")) or "no passive" in s_gram_res:
@@ -425,16 +431,22 @@ class ExtractionExpressionsCandidatesMixin:
                                                 for uk in unit_keys
                                             ):
                                                 exact_uk_prio = 1 if any(cls._unit_key(raw_p) == uk for uk in unit_keys) else 0
-                                                p_matched_senses.append((exact_uk_prio, x_target, x_i, x_s))
+                                                p_matched_senses.append((1, exact_uk_prio, x_target, x_i, x_s))
                                 continue
                             exact_uk_prio = 1 if any(cls._unit_key(raw_p) == uk for uk in unit_keys) else 0
-                            p_matched_senses.append((exact_uk_prio, host, s_idx, s))
+                            has_unit_decl = 1 if any(
+                                _unit_key_matches(u.get("phrase", "") if isinstance(u, dict) else str(u), uk, allow_prefix=allow_pref)
+                                for u in (s.get("units") or [])
+                                for uk in unit_keys
+                            ) else 0
+                            p_matched_senses.append((has_unit_decl, exact_uk_prio, host, s_idx, s))
             if len(p_matched_senses) >= 2 and quote:
-                mock_ps = [item[3] for item in p_matched_senses]
-                res_p = cls._lock_sense({"word": p_matched_senses[0][1], "senses": mock_ps}, quote=quote, return_scores=True)
+                mock_ps = [item[4] for item in p_matched_senses]
+                res_p = cls._lock_sense({"word": p_matched_senses[0][2], "senses": mock_ps}, quote=quote, return_scores=True)
                 sc_p = dict(res_p[4]) if (res_p and len(res_p) >= 5 and res_p[4]) else {}
-                p_matched_senses.sort(key=lambda x: (-x[0], -sc_p.get(mock_ps.index(x[3]), 0.0), x[2]))
-            for _prio, host, s_idx, s in p_matched_senses:
+                p_matched_senses.sort(key=lambda x: (-x[0], -x[1], -sc_p.get(mock_ps.index(x[4]), 0.0), x[3]))
+            p_deferred_senses = [x for x in p_matched_senses if x[0] == 0]
+            for _u_prio, _prio, host, s_idx, s in [x for x in p_matched_senses if x[0] == 1]:
                 df = cls._compose_collocation_definition(u_key, locked_expr_type, host, s, cls.format_ldoce_definition(s), quote)
                 s_exs = list(s.get('examples', []) or [])
                 for u_obj in (s.get('units') or []):
@@ -625,6 +637,23 @@ class ExtractionExpressionsCandidatesMixin:
                 if m_ex:
                     cand_exs = [m_ex] + [e for e in cand_exs if e != m_ex]
                 _add_cand(df, locked_expr_type, f"{c_tok} #{s_i}", cand_exs, s, True)
+
+        for _u_prio, _prio, host, s_idx, s in p_deferred_senses:
+            if len(candidates) >= k:
+                break
+            df = cls._compose_collocation_definition(u_key, locked_expr_type, host, s, cls.format_ldoce_definition(s), quote)
+            s_exs = list(s.get('examples', []) or [])
+            for pb in (s.get('pattern_bundles') or []):
+                if isinstance(pb, dict) and pb.get('example') and pb['example'] not in s_exs:
+                    s_exs.append(pb['example'])
+            m_ex = (
+                cls._unit_example(u_key, s_exs, allow_modifier=False)
+                or cls._unit_example(u_key, s_exs, allow_modifier=True)
+                or cls._relaxed_unit_example(u_key, s_exs)
+            )
+            if m_ex:
+                s_exs = [m_ex] + [e for e in s_exs if e != m_ex]
+            _add_cand(df, locked_expr_type, f"{host} #{s_idx}", s_exs, s, True)
 
         # Pass 3A-2: Headword `patterns` / `pattern_bundles` match when no multi-word unit/phrase entry exists,
         # or when a verb + preposition frame (e.g. 'remind of') has competing main-entry pattern senses alongside phrasal-verb blocks.
