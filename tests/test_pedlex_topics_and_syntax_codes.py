@@ -277,4 +277,42 @@ def test_unified_noun_ontology_gates_applied_to_oxford_topics():
     assert LinguisticEngine.is_noun_ontology_compatible("equipment", "chemistry") is False
 
 
+def test_thread_local_readonly_sqlite_connections():
+    import sqlite3
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from librarian.linguistics import LinguisticEngine
+
+    LinguisticEngine._close_all_ldoce_conns()
+    words = ["principle", "device", "severe", "rotate"]
+    barrier = threading.Barrier(len(words), timeout=10)
+
+    def _worker(w: str):
+        barrier.wait()
+        assert LinguisticEngine._ensure_ldoce_conn() is True
+        entry = LinguisticEngine.get_ldoce_entry(w)
+        conn = LinguisticEngine._ldoce_conn
+        assert entry is not None and conn is not None
+        return id(conn), conn
+
+    with ThreadPoolExecutor(max_workers=len(words)) as pool:
+        results = list(pool.map(_worker, words))
+
+    conn_ids = {cid for cid, _ in results}
+    assert len(conn_ids) == len(words)
+
+    assert LinguisticEngine._ensure_ldoce_conn() is True
+    main_conn = LinguisticEngine._ldoce_conn
+    assert main_conn is not None
+    assert id(main_conn) not in conn_ids
+    try:
+        try:
+            main_conn.execute("CREATE TABLE _ro_probe (x INT)")
+            raise AssertionError("Expected readonly sqlite3.OperationalError")
+        except sqlite3.OperationalError as exc:
+            assert "readonly" in str(exc).lower()
+    finally:
+        LinguisticEngine._close_all_ldoce_conns()
+
+
 

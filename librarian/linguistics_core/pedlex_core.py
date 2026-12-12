@@ -613,15 +613,32 @@ class PedlexCoreMixin:
         return cls._is_pedlex_disabled()
 
     @classmethod
-    def _ensure_ldoce_conn(cls) -> bool:
-        """Ensures the SQLite connection to pedlex.db is open and returns True if available."""
-        if cls._is_pedlex_disabled():
-            if cls._ldoce_conn is not None:
+    def _close_all_ldoce_conns(cls) -> None:
+        """Close all tracked thread-local SQLite connections and invalidate stale thread epochs."""
+        meta = type(cls)
+        lock = getattr(meta, "_conns_lock", None)
+        if lock is not None:
+            with lock:
+                conns = list(getattr(meta, "_all_conns", []))
+                meta._all_conns = []
+                meta._conn_epoch = getattr(meta, "_conn_epoch", 0) + 1
+            for conn in conns:
                 try:
-                    cls._ldoce_conn.close()
+                    conn.close()
                 except Exception:
                     pass
-                cls._ldoce_conn = None
+        elif cls._ldoce_conn is not None:
+            try:
+                cls._ldoce_conn.close()
+            except Exception:
+                pass
+        cls._ldoce_conn = None
+
+    @classmethod
+    def _ensure_ldoce_conn(cls) -> bool:
+        """Ensures a thread-local read-only SQLite connection to pedlex.db is open."""
+        if cls._is_pedlex_disabled():
+            cls._close_all_ldoce_conns()
             cls._phrase_by_key_cache = None
             cls._phrase_by_raw_cache = None
             cls._PHRASE_INDEX_CACHE = None
@@ -641,7 +658,8 @@ class PedlexCoreMixin:
             return False
         try:
             import sqlite3
-            cls._ldoce_conn = sqlite3.connect(str(db_path), check_same_thread=False)
+            uri = f"{db_path.resolve().as_uri()}?mode=ro"
+            cls._ldoce_conn = sqlite3.connect(uri, uri=True, timeout=30.0)
             return True
         except Exception:
             return False

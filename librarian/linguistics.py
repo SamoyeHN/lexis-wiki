@@ -30,6 +30,36 @@ from .linguistics_core.slot_frame import SlotFrame
 __all__ = ["LinguisticEngine", "SlotFrame"]
 
 
+class _LinguisticEngineMeta(type):
+    """Metaclass providing thread-local SQLite connections for LinguisticEngine._ldoce_conn."""
+
+    _local_conn = threading.local()
+    _all_conns: List[sqlite3.Connection] = []
+    _conns_lock = threading.Lock()
+    _conn_epoch: int = 0
+
+    @property
+    def _ldoce_conn(cls) -> Optional[sqlite3.Connection]:
+        entry = getattr(cls._local_conn, "conn_entry", None)
+        if not entry:
+            return None
+        epoch, conn = entry
+        if epoch != cls._conn_epoch:
+            cls._local_conn.conn_entry = None
+            return None
+        return conn
+
+    @_ldoce_conn.setter
+    def _ldoce_conn(cls, value: Optional[sqlite3.Connection]) -> None:
+        if value is None:
+            cls._local_conn.conn_entry = None
+            return
+        with cls._conns_lock:
+            cls._local_conn.conn_entry = (cls._conn_epoch, value)
+            if value not in cls._all_conns:
+                cls._all_conns.append(value)
+
+
 class LinguisticEngine(
     CefrAndMorphologyMixin,
     PedlexDbMixin,
@@ -38,6 +68,7 @@ class LinguisticEngine(
     DistractorEngineMixin,
     ExtractionPipelineMixin,
     QuizSkeletonsMixin,
+    metaclass=_LinguisticEngineMeta,
 ):
     """
     Unified Neuro-Symbolic Linguistic Engine facade.

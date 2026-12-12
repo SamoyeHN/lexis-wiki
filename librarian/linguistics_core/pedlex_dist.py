@@ -301,9 +301,12 @@ def download_and_extract_pedlex(
                     _ling_mod = _sys.modules.get("librarian.linguistics")
                     if _ling_mod is not None:
                         _le = getattr(_ling_mod, "LinguisticEngine", None)
-                        if _le is not None and getattr(_le, "_ldoce_conn", None) is not None:
-                            _le._ldoce_conn.close()
-                            _le._ldoce_conn = None
+                        if _le is not None:
+                            if hasattr(_le, "_close_all_ldoce_conns"):
+                                _le._close_all_ldoce_conns()
+                            elif getattr(_le, "_ldoce_conn", None) is not None:
+                                _le._ldoce_conn.close()
+                                _le._ldoce_conn = None
                 except Exception:
                     pass
 
@@ -440,7 +443,9 @@ def pack_pedlex_archive(
     if vacuum_source:
         try:
             from ..linguistics import LinguisticEngine
-            if getattr(LinguisticEngine, "_ldoce_conn", None) is not None:
+            if hasattr(LinguisticEngine, "_close_all_ldoce_conns"):
+                LinguisticEngine._close_all_ldoce_conns()
+            elif getattr(LinguisticEngine, "_ldoce_conn", None) is not None:
                 LinguisticEngine._ldoce_conn.close()
                 LinguisticEngine._ldoce_conn = None
         except Exception:

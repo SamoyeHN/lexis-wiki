@@ -9,8 +9,9 @@ import re
 import dataclasses
 import base64
 import logging
+import threading
 from pathlib import Path
-from typing import List, Tuple, Dict, Any, Set
+from typing import List, Tuple, Dict, Any, Set, Optional
 from concurrent.futures import ThreadPoolExecutor
 from ..config import config
 from ..llm import llm
@@ -18,6 +19,7 @@ from ..prompts import Prompts
 from ..linguistics import LinguisticEngine
 
 logger = logging.getLogger("librarian.processor")
+_UNIT_JSON_LOCK = threading.Lock()
 
 from ..schemas import (
     VocabularyExtraction, GrammarExtraction, SummaryExtraction,
@@ -30,6 +32,51 @@ from ..schemas import (
 class SyllabusAndMarkdownMixin:
     def __init__(self):
         self.config = config
+
+    @staticmethod
+    def _serialize_extraction_item(item: Any) -> Any:
+        """Convert dataclass or dict extraction payload into a lossless JSON-serializable dict."""
+        if dataclasses.is_dataclass(item):
+            d = dataclasses.asdict(item)
+            for k, v in vars(item).items():
+                if not k.startswith("_") and k not in d and isinstance(
+                    v, (str, int, float, bool, list, dict, type(None))
+                ):
+                    d[k] = v
+            return d
+        if isinstance(item, dict):
+            return dict(item)
+        return item
+
+    @staticmethod
+    def _update_unit_json(
+        extractions_dir: Path,
+        filename_stem: str,
+        category: str,
+        payload: Any,
+        *,
+        overall_cefr_level: Optional[str] = None,
+    ) -> Path:
+        """Atomically persist structured extraction truth to extractions/<Unit>_data.json."""
+        json_path = extractions_dir / f"{filename_stem}_data.json"
+        tmp_path = extractions_dir / f"{filename_stem}_data.json.tmp"
+        with _UNIT_JSON_LOCK:
+            doc: Dict[str, Any] = {}
+            if json_path.exists():
+                try:
+                    loaded = json.loads(json_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        doc = loaded
+                except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                    doc = {}
+            doc["schema_version"] = 1
+            doc["unit"] = filename_stem
+            if overall_cefr_level:
+                doc["overall_cefr_level"] = overall_cefr_level
+            doc[category] = payload
+            tmp_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp_path, json_path)
+        return json_path
 
     @staticmethod
     def parse_raw_headwords(raw_input: Any) -> List[str]:
@@ -465,18 +512,72 @@ class SyllabusAndMarkdownMixin:
                             deduped_vocabulary.append(item)
                 data["vocabulary"] = deduped_vocabulary
 
+            unit_cefr = (
+                LinguisticEngine.calculate_text_cefr(self._last_source_content)
+                if getattr(self, "_last_source_content", None)
+                else None
+            )
+            vocab_items = (
+                data.vocabulary
+                if hasattr(data, "vocabulary")
+                else (data.get("vocabulary", []) if isinstance(data, dict) else [])
+            )
+            serialized_vocab = [self._serialize_extraction_item(it) for it in vocab_items]
+            json_unit_path = self._update_unit_json(
+                extractions_dir,
+                filename_stem,
+                "vocabulary",
+                serialized_vocab,
+                overall_cefr_level=unit_cefr,
+            )
+            saved_paths.append(str(json_unit_path))
+
             path = extractions_dir / f"{filename_stem}_vocabulary.md"
             content = self._format_as_markdown(data, "vocabulary", source_filename)
             with open(path, "w", encoding="utf-8") as f: f.write(content)
             saved_paths.append(str(path))
         
         elif category == "grammar":
+            unit_cefr = (
+                LinguisticEngine.calculate_text_cefr(self._last_source_content)
+                if getattr(self, "_last_source_content", None)
+                else None
+            )
+            gram_items = (
+                data.grammar_patterns
+                if hasattr(data, "grammar_patterns")
+                else (data.get("grammar_patterns", []) if isinstance(data, dict) else [])
+            )
+            serialized_gram = [self._serialize_extraction_item(it) for it in gram_items]
+            json_unit_path = self._update_unit_json(
+                extractions_dir,
+                filename_stem,
+                "grammar",
+                serialized_gram,
+                overall_cefr_level=unit_cefr,
+            )
+            saved_paths.append(str(json_unit_path))
+
             path = extractions_dir / f"{filename_stem}_grammar.md"
             content = self._format_as_markdown(data, "grammar", source_filename)
             with open(path, "w", encoding="utf-8") as f: f.write(content)
             saved_paths.append(str(path))
 
         elif category == "summary":
+            unit_cefr = (
+                LinguisticEngine.calculate_text_cefr(self._last_source_content)
+                if getattr(self, "_last_source_content", None)
+                else None
+            )
+            json_unit_path = self._update_unit_json(
+                extractions_dir,
+                filename_stem,
+                "summary",
+                self._serialize_extraction_item(data),
+                overall_cefr_level=unit_cefr,
+            )
+            saved_paths.append(str(json_unit_path))
+
             path = extractions_dir / f"{filename_stem}_summary.md"
             content = self._format_as_markdown(data, "summary", source_filename)
             with open(path, "w", encoding="utf-8") as f: f.write(content)
@@ -1100,6 +1201,22 @@ class SyllabusAndMarkdownMixin:
         vocab_path = extractions_dir / f"{core_name}_vocabulary.md"
         grammar_path = extractions_dir / f"{core_name}_grammar.md"
         summary_path = extractions_dir / f"{core_name}_summary.md"
+        unit_json_path = extractions_dir / f"{core_name}_data.json"
+
+        unit_json: Dict[str, Any] = {}
+        if unit_json_path.exists():
+            try:
+                loaded_uj = json.loads(unit_json_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_uj, dict):
+                    unit_json = loaded_uj
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                unit_json = {}
+
+        raw_json_vocab = unit_json.get("vocabulary")
+        json_vocab = raw_json_vocab if (isinstance(raw_json_vocab, list) and len(raw_json_vocab) > 0) else None
+        raw_json_grammar = unit_json.get("grammar")
+        json_grammar = raw_json_grammar if (isinstance(raw_json_grammar, list) and len(raw_json_grammar) > 0) else None
+        json_cefr = str(unit_json.get("overall_cefr_level") or "").strip()
 
         def _extract_cefr_from_md(md_content: str, fallback: str = "B2") -> str:
             if not md_content:
@@ -1112,13 +1229,15 @@ class SyllabusAndMarkdownMixin:
         # Prerequisite Gate: Quiz generation strictly consumes verified extraction nodes.
         # Zero side-effects: Quiz generation never re-runs extraction or overwrites extractions/*.md.
         if quiz_type in ("vocabulary", "vocabulary_quiz", "cloze", "cloze_quiz", "translation", "listening", "reading"):
-            if not vocab_path.exists():
+            if json_vocab is None and not vocab_path.exists():
                 logger.warning(
                     f"[PREREQUISITE_GATE] Missing required vocabulary extraction for unit '{core_name}' at {vocab_path}."
                 )
                 return None
 
         if quiz_type in ("vocabulary", "vocabulary_quiz"):
+            if json_vocab is not None:
+                return {"content": json_vocab, "cefr_level": json_cefr or cefr}
             vocab_content = vocab_path.read_text(encoding="utf-8")
             unit_cefr = _extract_cefr_from_md(vocab_content, fallback=cefr)
             return {"content": vocab_content, "cefr_level": unit_cefr}
@@ -1127,8 +1246,12 @@ class SyllabusAndMarkdownMixin:
             if not source_path or not source_path.exists():
                 logger.warning(f"[PREREQUISITE_GATE] Missing required source text for unit '{core_name}' at {source_path}.")
                 return None
-            vocab_content = vocab_path.read_text(encoding="utf-8")
-            unit_cefr = _extract_cefr_from_md(vocab_content, fallback=cefr)
+            if json_cefr:
+                unit_cefr = json_cefr
+            elif vocab_path.exists():
+                unit_cefr = _extract_cefr_from_md(vocab_path.read_text(encoding="utf-8"), fallback=cefr)
+            else:
+                unit_cefr = cefr
             raw_src = source_path.read_text(encoding="utf-8")
             clean_passage, _, _, _ = self.parse_syllabus_sections(raw_src)
             return {"passage": clean_passage.strip() if clean_passage else raw_src.strip(), "cefr_level": unit_cefr}
@@ -1136,23 +1259,35 @@ class SyllabusAndMarkdownMixin:
         elif quiz_type == "reading":
             if not source_path or not source_path.exists():
                 return None
-            vocab_content = vocab_path.read_text(encoding="utf-8")
-            unit_cefr = _extract_cefr_from_md(vocab_content, fallback=cefr)
+            if json_cefr:
+                unit_cefr = json_cefr
+            elif vocab_path.exists():
+                unit_cefr = _extract_cefr_from_md(vocab_path.read_text(encoding="utf-8"), fallback=cefr)
+            else:
+                unit_cefr = cefr
             raw_src = source_path.read_text(encoding="utf-8")
             clean_passage, _, _, _ = self.parse_syllabus_sections(raw_src)
             return {"passage": clean_passage.strip() if clean_passage else raw_src.strip(), "cefr_level": unit_cefr}
 
         elif quiz_type == "translation":
-            vocab_content = vocab_path.read_text(encoding="utf-8")
-            grammar_content = grammar_path.read_text(encoding="utf-8") if grammar_path.exists() else ""
-            unit_cefr = _extract_cefr_from_md(vocab_content, fallback=cefr)
-            return {"vocab_list": vocab_content, "grammar_list": grammar_content, "cefr_level": unit_cefr}
+            vocab_out: Any = json_vocab if json_vocab is not None else vocab_path.read_text(encoding="utf-8")
+            grammar_out: Any = (
+                json_grammar
+                if json_grammar is not None
+                else (grammar_path.read_text(encoding="utf-8") if grammar_path.exists() else "")
+            )
+            unit_cefr = json_cefr or (
+                _extract_cefr_from_md(vocab_out, fallback=cefr) if isinstance(vocab_out, str) else cefr
+            )
+            return {"vocab_list": vocab_out, "grammar_list": grammar_out, "cefr_level": unit_cefr}
 
         elif quiz_type == "listening":
             if not source_path or not source_path.exists():
                 return None
-            vocab_content = vocab_path.read_text(encoding="utf-8")
-            unit_cefr = _extract_cefr_from_md(vocab_content, fallback=cefr)
+            vocab_out = json_vocab if json_vocab is not None else vocab_path.read_text(encoding="utf-8")
+            unit_cefr = json_cefr or (
+                _extract_cefr_from_md(vocab_out, fallback=cefr) if isinstance(vocab_out, str) else cefr
+            )
             source_content = source_path.read_text(encoding="utf-8")
             clean_source, _, _, _ = self.parse_syllabus_sections(source_content)
             summary_txt = summary_path.read_text(encoding="utf-8") if summary_path.exists() else ""
@@ -1161,7 +1296,7 @@ class SyllabusAndMarkdownMixin:
             m_sc = re.search(r'^listening_scenario:\s*["\']?([^"\'\r\n]+)["\']?', source_content, re.MULTILINE)
             sc_spec = m_sc.group(1).strip() if m_sc else ""
             return {
-                "vocab_list": vocab_content,
+                "vocab_list": vocab_out,
                 "summary_content": summary_txt,
                 "source_content": clean_source or source_content,
                 "raw_source_content": source_content,
