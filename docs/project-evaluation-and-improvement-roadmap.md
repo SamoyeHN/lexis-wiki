@@ -110,6 +110,12 @@
   - **Structured `QADefect` Retry Tickets**: Added `QADefect` dataclass and `build_qa_tickets_from_defects()` in `librarian/qa_ticket.py`, emitted structured `audit["defects"]` with 0-based `item_index` and `field` from `librarian/evaluator_core/{scorer_pedagogy_quiz,scorer_pedagogy,log_auditor}.py`, and prioritized them in `librarian/llm_core/chat_executor.py`.
   - **Thread-Local Read-Only SQLite Connections**: Added `_LinguisticEngineMeta` with `threading.local()` + `_conn_epoch` per-thread `?mode=ro` SQLite connections and `_close_all_ldoce_conns()` across `librarian/linguistics.py` and `librarian/linguistics_core/{pedlex_core,pedlex_dist}.py`.
   - **Lossless Unit JSON SSOT**: Added atomic `_update_unit_json()` writing `extractions/<Unit>_data.json` alongside `.md` exports in `librarian/processor_core/syllabus_and_markdown.py`, and updated `_load_wiki_data()` to prefer `<Unit>_data.json` with legacy `.md` fallback.
+- [x] **Unified Valency Truth Source (`ValencyProfile` / `ValencyResolver`, 2026-12-12, `7e8d7a9`)**:
+  - Consolidated `get_ldoce_preps()`, `get_governed_prepositions()`, `anchor_evidence.py`, and `distractor_guards_collision.py` behind a single dependency-injected `ValencyResolver` (`librarian/linguistics_core/valency_profile.py`) with `ldoce` / `strict` / `recall` projection modes and hermetic unit tests (`tests/test_valency_profile.py`).
+- [ ] **Residual Valency Bypasses Cleanup (剩余 3 处配价旁路按需收口到 `ValencyProfile`)**:
+  1. `_has_post_head_governed_prep()` (`librarian/linguistics_core/distractor_guards_valency.py:L305-L341`) — still scans LDOCE `senses` + `get_bbi_valency()` directly for strict post-head target-noun preposition checks.
+  2. `quiz_skeleton_anchors.py` (`L642-L667`) — retains an inline `adj_entry["prep"]` regex and a 22-word hardcoded `to`-adjective set alongside `get_ldoce_preps()`.
+  3. Non-prepositional complement valency (`to-inf` / `gerund` / `that_subj`) — `ValencyProfile` already stores BBI `verb_codes` / `comp_patterns`, while `grammar_patterns.py` (`L1098+`) and `evaluate_syntactic_slot_clash()` still query `get_bbi_valency()` directly.
 - [ ] **Incremental Composition Refactoring of `LinguisticEngine` (按需渐进抽离 Mixin 为组合服务，绝不一口气大重写)**:
   - **触发原则（Trigger-Driven）**：1–2 行的局部修复直接修补并补充回归测试，不触发抽离；满足以下任一信号时顺手抽离对应服务：
     1. **结构性改动**：同一 Bug 或新需求需修改该域 $\ge 2$ 个方法，或需新增策略/阶段；
