@@ -18,8 +18,12 @@ def register_subparser(subparsers: argparse._SubParsersAction) -> None:
         help="Path to a raw source file (e.g. d:\\book 3\\unit 1.md) or name of an existing unit under wiki/",
     )
     compile_parser.add_argument(
-        "--categories",
+        "-t",
+        "--target",
         "-c",
+        "--categories",
+        dest="categories",
+        default="all",
         help=f"Comma-separated list of categories to compile ({cats_help}; default: all)",
     )
     compile_parser.set_defaults(handler=handle_compile)

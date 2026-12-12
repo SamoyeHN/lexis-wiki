@@ -260,6 +260,65 @@ class QuizTranslationMixin:
 
         return "neutral"
 
+    @staticmethod
+    def _distill_common_error_note(note: str, max_len: int = 360) -> str:
+        """Strip usage-box essays and quoted example sentences while preserving rule contrast."""
+        if not note:
+            return ""
+        text = re.split(
+            r"(?:^|\s+)(?:[A-Z]{2,}(?:\s*[·/]\s*[A-Z]{2,}){1,}|Choosing the right word:|Using numbers\b|Avoiding sexism\b|Note also:)",
+            note,
+            maxsplit=1,
+        )[0].strip()
+        text = re.sub(r"(?<!\w)'(?:[^']|(?<=\w)'(?=\w)){10,}[.!?]'(?!\w)", "", text)
+        text = re.sub(r"‘(?:[^’]|(?<=\w)’(?=\w)){10,}[.!?]’", "", text)
+        text = re.sub(r"\s*:\s*(?=[.,;]|$)", "", text)
+        text = re.sub(r"\s*,\s*(?=[.,;]|$)", "", text)
+        text = re.sub(r"\s*:\s*(?=[A-Z])", ". ", text)
+        text = re.sub(r"\bCompare\s*[:.]?\s*$", "", text)
+        text = re.sub(r"\s+", " ", text).strip(" .;,:")
+        if len(text) > max_len:
+            sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+            kept: list[str] = []
+            total = 0
+            for s in sents:
+                add = len(s) + (1 if kept else 0)
+                if total + add <= max_len:
+                    kept.append(s)
+                    total += add
+                elif not kept:
+                    pref = next((x for x in sents if re.search(r"\b(?:use|without|not|instead|avoid)\b", x, re.I)), s)
+                    kept.append(pref[: max_len - 3].rsplit(" ", 1)[0].rstrip(" ,;:") + "..." if len(pref) > max_len else pref)
+                    break
+                else:
+                    break
+            text = " ".join(kept)
+        return text
+
+    @staticmethod
+    def _format_diff_pair(diff_pair: str) -> tuple[str, str]:
+        """Convert `wrong -> right` diff_pair into clear (label_tag, corruption_action)."""
+        raw = str(diff_pair or "").strip()
+        if not raw or "->" not in raw:
+            return ("", "")
+        labels: list[str] = []
+        actions: list[str] = []
+        for clause in raw.split(";"):
+            clause = clause.strip()
+            if "->" not in clause:
+                continue
+            wrong, right = (p.strip() for p in clause.split("->", 1))
+            if wrong == "∅" and right:
+                labels.append(f"missing `{right}`")
+                actions.append(f"omitting `{right}`")
+            elif right == "∅" and wrong:
+                labels.append(f"erroneous extra `{wrong}`")
+                actions.append(f"adding erroneous `{wrong}`")
+            elif wrong and right:
+                labels.append(f"use `{right}`, NOT `{wrong}`")
+                actions.append(f"replacing `{right}` with erroneous `{wrong}`")
+        return ("; ".join(labels), "; ".join(actions))
+
     @classmethod
     def _resolve_translation_lexical_trap(
         cls,
@@ -493,7 +552,9 @@ class QuizTranslationMixin:
                     ):
                         required_frame = c_f
                     trap_mod_ex = str(best_trap.get("model_example") or "").strip()
-                    if trap_mod_ex and not model_example and not _dialogic_deictic_re.search(trap_mod_ex):
+                    if t_type_sel == "COMMON_ERROR_CORPUS" and best_trap.get("good_example"):
+                        model_example = ""
+                    elif trap_mod_ex and not model_example and not _dialogic_deictic_re.search(trap_mod_ex):
                         model_example = trap_mod_ex
 
         # 3. Deterministic fallback for common bound-preposition collocation frames
@@ -545,20 +606,32 @@ class QuizTranslationMixin:
                 lex_corruption_step = f"replacing the required complement frame `{c_frame}` with `{w_frame}`"
             elif t_type in ("GRAM_BOX_DONTSAY", "GRAMBOX_BADEXA", "GRAMBOX_RULE_TRAP", "COMMON_ERROR_CORPUS"):
                 _forb = str(best_trap.get("forbidden_frame") or "").strip()
+                if _forb.lower() in ("learner_error", "common_error", "none", "n/a"):
+                    _forb = ""
                 _rnote = str(best_trap.get("rule_note") or "").strip()
                 _diff_p = str(best_trap.get("diff_pair") or "").strip()
-                bad_ex = f" (Do NOT say: {dont_say})" if dont_say else f" (`{w_frame}`)"
-                lex_flaw_label = f"Lexical Collocation / Usage Trap on `{w_clean}`{bad_ex}"
-                _diff_cue = f"minimal-pair error: `{_diff_p}` — " if _diff_p else ""
-                if _forb:
-                    lex_corruption_step = (
-                        f"{_diff_cue}using the forbidden `{_forb}` pattern on `{w_clean}` "
-                        f"(e.g. `{w_frame or dont_say}` instead of `{best_trap.get('good_example') or c_frame}`)"
-                    )
+                diff_label, diff_corrupt = cls._format_diff_pair(_diff_p)
+                if diff_label:
+                    contrast_tag = f" ({diff_label})"
+                elif dont_say:
+                    contrast_tag = f" (Do NOT say: {dont_say})"
                 else:
-                    lex_corruption_step = f"{_diff_cue}introducing the authentic learner error `{w_frame or dont_say}` instead of `{c_frame}`"
-                if _rnote and _rnote not in lex_flaw_label:
-                    lex_flaw_label += f" — {_rnote}"
+                    contrast_tag = f" (`{w_frame}`)"
+                source_tag = "[LDOCE Common Error] " if t_type == "COMMON_ERROR_CORPUS" else "[LDOCE Grammar Warning] "
+                lex_flaw_label = f"{source_tag}Usage Trap on `{w_clean}`{contrast_tag}"
+                good_ex = str(best_trap.get("good_example") or c_frame).strip()
+                bad_ex = str(w_frame or dont_say).strip()
+                pair_ex = f" (e.g. Flawed: `{bad_ex}` vs Idiomatic: `{good_ex}`)" if bad_ex and good_ex else ""
+                if diff_corrupt:
+                    lex_corruption_step = f"{diff_corrupt}{pair_ex}"
+                elif _forb:
+                    lex_corruption_step = f"using the forbidden `{_forb}` pattern on `{w_clean}`{pair_ex}"
+                else:
+                    lex_corruption_step = f"introducing the learner error `{bad_ex}` instead of `{good_ex}`"
+                if _rnote:
+                    _compact = cls._distill_common_error_note(_rnote)
+                    if _compact and _compact not in lex_flaw_label:
+                        lex_flaw_label += f" — {_compact}"
             elif t_type == "LEXICAL_VALENCY_FRAME":
                 lex_flaw_label = f"Lexical Valency / Subcategorization Frame Trap (`{c_frame}` vs `{w_frame}`)"
                 lex_corruption_step = f"violating the required valency frame `{c_frame}` by using `{w_frame}`"
@@ -1256,7 +1329,7 @@ class QuizTranslationMixin:
                 primary_corruption = syn_info["corruption_step"]
                 gram_constraint = f" ({syn_info['constraint_note']})" if syn_info.get("constraint_note") else ""
                 critique_focus = (
-                    f"pointing out the exact `{prescribed_flaw_type}` error and confirming the `{g_name}` structure"
+                    f"explaining the prescribed syntactic flaw above and confirming the `{g_name}` structure"
                 )
 
                 zh_cue_str = syn_info.get("zh_cue", "")
@@ -1309,9 +1382,6 @@ class QuizTranslationMixin:
 
                 prescribed_flaw_type = lex_info["flaw_label"]
                 primary_corruption = lex_info["corruption_step"]
-                critique_focus = (
-                    f"pointing out the exact `{prescribed_flaw_type}` error and confirming the `{req_frame}` collocation"
-                )
 
                 lex_zh_cue = (lex_trap.get("zh_cue") or lex_info.get("zh_cue") or "") if isinstance(lex_trap, dict) else (lex_info.get("zh_cue") or "")
                 zh_cue_guide = f" (e.g. expressing an idea such as: \"{lex_zh_cue}\")" if lex_zh_cue else ""
@@ -1322,10 +1392,10 @@ class QuizTranslationMixin:
                     f"- Target Collocation / Lexical Frame: {word} ({pos}) — \"{defn}\" -> `{frame_line}`",
                     f"- Prescribed Flaw Type: {prescribed_flaw_type}",
                     f"- 🎯 Micro-Task for LLM:",
-                    f"  1. `translated_sentence`: Write a natural, polished, and idiomatic {target_language} sentence{zh_cue_guide} requiring the specific meaning and context of `{req_frame}`.",
-                    f"  2. `idiomatic_translation`: Translate into natural CEFR {cefr_upper} English correctly using the collocation `{req_frame}`.",
-                    f"  3. `flawed_translation`: Keep the sentence nearly identical as a Minimal Pair (≥85% shared wording), ONLY introducing the prescribed collocation/preposition flaw ({primary_corruption}).",
-                    f"  4. `diagnostic_critique`: Contrast the two versions by {critique_focus}.",
+                    f"  1. `translated_sentence`: Write a natural, polished, and idiomatic {target_language} sentence{zh_cue_guide} requiring the specific meaning and context of `{req_frame}` (matching the idiomatic usage above).",
+                    f"  2. `idiomatic_translation`: Translate into natural CEFR {cefr_upper} English using `{req_frame}` in its idiomatic usage above (NOT the flawed pattern).",
+                    f"  3. `flawed_translation`: Keep the sentence nearly identical as a Minimal Pair (≥85% shared wording), ONLY introducing the prescribed flaw: {primary_corruption}.",
+                    f"  4. `diagnostic_critique`: Contrast the two versions in 2–3 sentences, explaining the prescribed flaw on `{word}` above and why the idiomatic version is preferred.",
                 ]
                 micro_task_block = "\n".join(micro_task_lines)
 

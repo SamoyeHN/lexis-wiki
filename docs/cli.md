@@ -48,8 +48,9 @@ lexis compile "D:\Courseware\Book_4_Unit_1.md"
 # Re-compile an existing unit already placed inside wiki/
 lexis compile Book_4_Unit_1
 
-# Targeted extraction: Compile all or specific categories (vocabulary, grammar, summary, mindmap)
-lexis compile Book_4_Unit_1 --categories all
+# Targeted extraction: Compile all (default) or specific categories (vocabulary, grammar, summary, mindmap)
+lexis compile Book_4_Unit_1 -t all
+lexis compile Book_4_Unit_1 -t vocabulary,grammar
 lexis compile Book_4_Unit_1 --categories vocabulary,grammar
 ```
 
@@ -92,8 +93,9 @@ lexis quiz Book_4_Unit_6_Section_A -t listening -a 1 -s consultation   # Force o
 # Grounded chronological comprehension with video transcript anchors
 lexis quiz Book_4_Unit_1 --template video --count 5
 
-# 6. Batch / Multi-Select Generation (shared with Dashboard "All Quizzes")
+# 6. Batch / Multi-Select Generation (shared with Dashboard "All Quizzes", default when -t is omitted)
 # Auto-compiles missing extractions first and includes video if media is attached
+lexis quiz Book_4_Unit_1
 lexis quiz Book_4_Unit_1 -t all
 lexis quiz Book_4_Unit_1 -t vocabulary,cloze,reading
 ```

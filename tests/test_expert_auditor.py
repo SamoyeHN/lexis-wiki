@@ -1034,6 +1034,80 @@ class TestIntegrityGate(unittest.TestCase):
         self.assertIn(1, flagged)
         self.assertTrue(any("Duplicate target word/lemma" in d for d in defects))
 
+    def test_format_translation_audit_skips_redundant_design_audit(self):
+        flaw = "Lexical Collocation / Usage Trap on `inhabitant` (`The inhabitants` -> `The local inhabitants`)"
+        q = {
+            "translated_sentence": "这个小镇的居民非常欢迎游客。",
+            "target_keyword": "inhabitant",
+            "flaw_type": flaw,
+            "design_audit": f"AUDIT: [inhabitant] -> [{flaw}]",
+            "options": [
+                "The local inhabitants are very welcoming to tourists.",
+                "The inhabitants are very welcoming to tourists.",
+            ],
+            "correct_answer_index": 0,
+        }
+        formatted = ExpertAuditor.format_quiz_for_blind_audit("", [q], is_translation=True)
+        self.assertIn("Declared Flaw Type:", formatted)
+        self.assertNotIn("Design Intent & Grammar Trap Blueprint:", formatted)
+
+    def test_distill_common_error_note_preserves_scope_and_strips_essays(self):
+        from librarian.linguistics_core.quiz_translation import QuizTranslationMixin
+
+        inhabitant_note = (
+            "The inhabitants of a particular town, country or area are the people who live there, "
+            "especially considered in terms of quantity or history: "
+            "'Just ten years ago the town had only 12,000 inhabitants.' "
+            "'The first inhabitants of the island planted coffee beans.' "
+            "To refer to the people living in and around a village or town, who have shared interests and activities, "
+            "use local inhabitants/local residents/ local population or (in informal styles) locals : "
+            "'The local residents are against the motorway proposal.'"
+        )
+        distilled = QuizTranslationMixin._distill_common_error_note(inhabitant_note)
+        self.assertIn("quantity or history", distilled)
+        self.assertIn("use local inhabitants/local residents/ local population or (in informal styles) locals", distilled)
+        self.assertNotIn("coffee beans", distilled)
+        self.assertFalse(distilled.endswith("..."))
+
+        damage_note = (
+            "do/cause damage (NOT make or produce ): "
+            "'According to local farmers, the rabbits do a lot of damage to the crops.' "
+            "DO · HAVE · MAKE · TAKE Many phrases begin with a very common verb..."
+        )
+        self.assertEqual(
+            QuizTranslationMixin._distill_common_error_note(damage_note),
+            "do/cause damage (NOT make or produce )",
+        )
+
+        afraid_note = (
+            "be afraid to do sth = be unwilling to do something: 'Don't be afraid to ask.' "
+            "be afraid of doing sth = be worried about something which might happen: 'I'm afraid of falling.'"
+        )
+        afraid_distilled = QuizTranslationMixin._distill_common_error_note(afraid_note)
+        self.assertIn("be afraid to do sth", afraid_distilled)
+        self.assertIn("be afraid of doing sth", afraid_distilled)
+        self.assertNotIn("Don't be afraid", afraid_distilled)
+
+        pure_essay = "DO · HAVE · MAKE · TAKE Many phrases begin with a very common verb..."
+        self.assertEqual(QuizTranslationMixin._distill_common_error_note(pure_essay), "")
+
+    def test_format_diff_pair_and_micro_task_clarity(self):
+        from librarian.linguistics_core.quiz_translation import QuizTranslationMixin
+
+        self.assertEqual(
+            QuizTranslationMixin._format_diff_pair("∅ -> local"),
+            ("missing `local`", "omitting `local`"),
+        )
+        self.assertEqual(
+            QuizTranslationMixin._format_diff_pair("on -> ∅"),
+            ("erroneous extra `on`", "adding erroneous `on`"),
+        )
+        self.assertEqual(
+            QuizTranslationMixin._format_diff_pair("made -> did caused"),
+            ("use `did caused`, NOT `made`", "replacing `did caused` with erroneous `made`"),
+        )
+        self.assertEqual(QuizTranslationMixin._format_diff_pair(""), ("", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,12 +27,13 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
      * **Surgical Rewrite Target Selection**:
        - When triggering `REWRITE` on a Syntactic item: retain or select an authentic pattern from the Unit Grammar Pool, keep `target_keyword` empty, and craft a pristine translation item with a genuine contrast inspired by the listed Common Mistakes!
        - When triggering `REWRITE` on a Lexical item: select an unused word from the Unit Vocabulary List or an authentic collocation from the L1 False Collocation Catalog, and craft a pristine translation item targeting its preposition/collocation trap!
+       - **Zero Stem Reuse**: Any `cured_question` MUST use a brand-new scenario and NEVER copy or reuse the `translated_sentence` stem or topic of another item in the same quiz.
 
-0.1 **STRUCTURAL INTEGRITY & UNIFIED TRIAGE CLASSIFICATION**:
+0.2 **STRUCTURAL INTEGRITY & UNIFIED TRIAGE CLASSIFICATION**:
    - **TIER 1: FATAL STEM & ZERO-TOLERANCE DEFECTS (Action: REWRITE, single_fit_valid = false, pedagogical_score 20-59)**:
      - **Translation Fidelity Mismatch**: The {target_language} stem distorts the core concept of the `Target Keyword` or the intended message of the sentence.
-     - **Genuine Double Key**: Both Version A and Version B are equally idiomatic and grammatically flawless in academic English, or the claimed flaw is nonexistent.
-       * *AUTHORITATIVE LEXICOGRAPHIC ERROR NORMS*: Standard L1 learner calques explicitly documented in authoritative reference lexicons (e.g. LDOCE / Cambridge / Oxford Common Errors: `*learn knowledge*` -> `acquire/gain knowledge`, `*raise suggestions*` -> `make suggestions`, `*crowded traffic*` -> `heavy traffic`, `*cheap price*` -> `low/reasonable price`) represent CERTIFIED, DEFECTIVE L1 negative transfer traps. NEVER claim such calques are acceptable academic English or double keys! The prescriptive idiomatic translation is undeniably superior.
+     - **Genuine Double Key**: Both Version A and Version B are equally idiomatic, natural, and lexicographically attested in academic English, or the claimed flaw is nonexistent.
+       * *AUTHORITATIVE LEXICOGRAPHIC ERROR NORMS*: Comparative Translation Appraisal trains learners to select the **more idiomatic, natural, lexicographically attested English expression** (collocation, semantic scope, register, modifier norms) — NOT solely hard syntactic ungrammaticality. Standard learner traps explicitly tagged `[LDOCE Common Error]` or `[LDOCE Grammar Warning]` or documented in authoritative reference lexicons (e.g. LDOCE / Cambridge / Oxford Common Errors: `*learn knowledge*` -> `acquire/gain knowledge`, `*raise suggestions*` -> `make suggestions`, `*crowded traffic*` -> `heavy traffic`, `*cheap price*` -> `low/reasonable price`, or idiomatic scope/modifier norms such as `local inhabitants` vs bare `inhabitants` for town residents) represent CERTIFIED pedagogical norms. NEVER dismiss such certified dictionary traps as acceptable double keys merely because the flawed option is superficially grammatical! The prescriptive idiomatic translation is undeniably superior.
      - **Broken Target Translation**: The declared target translation is ungrammatical or fails to express the target keyword / grammar pattern.
      - **Identical Translations**: Version A and Version B are identical.
      - **Keyword / Distractor Repetition**: Reuses a `target_keyword` tested in another Lexical item within the same quiz.
@@ -44,7 +45,7 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
    - **TIER 3: HIGH-QUALITY VALID ITEMS (Action: PASS, single_fit_valid = true, pedagogical_score 80-100)**:
      - The item has an authentic {target_language} stem, an undeniably superior idiomatic English translation, and a genuine, pedagogical contrast error. `cured_question` MUST be null.
 
-0.2 ⚠️ **CRITICAL 100% EXHAUSTIVE COMPLETION MANDATE (ZERO OMISSIONS)**:
+0.3 ⚠️ **CRITICAL 100% EXHAUSTIVE COMPLETION MANDATE (ZERO OMISSIONS)**:
    - The input quiz contains EXACTLY {total_items} assessment items (Item #1 through Item #{total_items}).
    - Your output `questions` array MUST contain EXACTLY {total_items} evaluation objects, auditing every item consecutively from 1 to {total_items}.
    - **NEVER stop early, truncate, omit items, or jump directly to summary_verdict.** Every single item must be evaluated!
@@ -63,8 +64,8 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
 
 2. **ABSOLUTE SINGLE-FIT VALIDITY & COMPARATIVE RIGOR (`single_fit_valid`)**:
    - Verify that the declared target translation is undeniably superior to the flawed translation.
-   - **Genuine Double Key**: If the alternative translation is ALSO 100% grammatically correct, natural, and free of the claimed flaw in academic English, set `single_fit_valid: false` and `pedagogical_score <= 20`.
-   - **Lexicographic Norm Enforcement**: Prohibited L1 learner calques explicitly flagged in authoritative lexicography (e.g., LDOCE Common Errors `*learn knowledge*`, `*raise suggestions*`) are certified educational traps and must NEVER be treated as acceptable English or double keys.
+   - **Genuine Double Key**: If the alternative translation is ALSO 100% idiomatic, natural, and free of the claimed collocational, syntactic, or lexicographic usage flaw in academic English, set `single_fit_valid: false` and `pedagogical_score 20-59`.
+   - **Lexicographic Norm Enforcement**: Any item tagged `[LDOCE Common Error]` or `[LDOCE Grammar Warning]`, as well as prohibited L1 learner calques explicitly flagged in authoritative lexicography (e.g., LDOCE Common Errors `*learn knowledge*`, `*raise suggestions*`, or idiomatic scope/modifier norms like `local inhabitants`), are certified educational traps and must NEVER be dismissed as acceptable English or double keys merely because the flawed option is superficially grammatical.
    - **Defective Contrast / Trivial Giveaway**: If the flawed translation is merely a spelling typo or ridiculous nonsense rather than a legitimate L1 negative transfer trap, penalize distractor quality.
 
 3. **COGNITIVE TRANSLATION DISTRACTOR TRAP ANALYSIS (`distractors`)**:
@@ -80,8 +81,8 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
 
 4. **PROHIBITED ELIMINATION RATIONALES (MANDATORY GATE)**:
    - The following rationales are LOGICALLY INVALID:
-     ✗ "Option is wrong because it uses different words" (must identify the exact syntactic/grammatical fault)
-     ✗ "Merely punctuation difference" (must represent an authentic grammatical rule violation)
+     ✗ "Option is wrong because it uses different words" (must identify the exact syntactic, collocational, idiomatic, or lexicographic usage fault)
+     ✗ "Merely punctuation difference" (must represent an authentic grammatical, collocational, or idiomatic usage violation)
 
 5. **QUALITATIVE RIGOR & SYSTEM CODE CONSISTENCY (`summary_verdict`)**:
    - 🧠 **SYSTEM GATING CONSISTENCY MANDATE**:
@@ -94,7 +95,7 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
 6. **SURGICAL CURE ACTION MAPPING SUMMARY (`triage_action` & `cured_question`)**:
    - `PASS` (Score 80-100, single_fit_valid=true): Pristine item. `cured_question` MUST be null.
    - `REPAIR` (Score 60-79, single_fit_valid=true): Surface contrast/article defect. Original non-English {target_language} stem is strictly kept intact; `cured_question` provides refreshed candidate translations.
-   - `REWRITE` (Score 20-59, single_fit_valid=false): Fatal fidelity mismatch or double-key. `cured_question` provides a new replacement translation item (with non-English `translated_sentence` and 2 English `options`).
+   - `REWRITE` (Score 20-59, single_fit_valid=false): Fatal fidelity mismatch or double-key. `cured_question` provides a new replacement translation item (with a brand-new non-English `translated_sentence` that never copies another item's stem, and 2 English `options`).
 
 CONTENT:
 {content}

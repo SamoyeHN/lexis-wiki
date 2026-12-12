@@ -121,7 +121,7 @@ class ExpertAuditor:
                     lines.append(f"Declared Flaw Type: {flaw_type}")
                 if skeleton:
                     lines.append(f"English Skeleton: {skeleton}")
-                if audit_info:
+                if audit_info and (not flaw_type or flaw_type not in audit_info):
                     lines.append(f"Design Intent & Grammar Trap Blueprint: {audit_info}")
                 if isinstance(declared_idx, int) and 0 <= declared_idx < len(options):
                     declared_letter = chr(65 + declared_idx)

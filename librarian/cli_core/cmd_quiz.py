@@ -20,10 +20,12 @@ def register_subparser(subparsers: argparse._SubParsersAction) -> None:
     quiz_parser.add_argument("filename", help="Name of the unit (e.g., Book_4_Unit_1) or the vocabulary file")
     quiz_parser.add_argument("--count", type=int, help="Number of questions to generate (uses config defaults if omitted)")
     quiz_parser.add_argument(
-        "--template",
         "-t",
-        default="vocabulary",
-        help=f"Template(s) to generate: {tmpl_list} (supports comma-separated multi-select; default: vocabulary)",
+        "--template",
+        "--target",
+        dest="template",
+        default="all",
+        help=f"Template(s) to generate: {tmpl_list} (supports comma-separated multi-select; default: all)",
     )
     quiz_parser.add_argument(
         "--archetype",
