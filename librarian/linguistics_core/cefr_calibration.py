@@ -580,6 +580,7 @@ class CefrCalibrationMixin:
         3. Formal academic subordination / discourse framing density (`_CEFR_ACADEMIC_SYNTACTIC_MARKERS`)
         4. Intra-sentence clausal punctuation embedding depth (commas, semicolons, colons, parentheses, dashes)
         """
+        text = re.sub(r"^---\s*\n.*?\n---\s*\n", "", text or "", count=1, flags=re.DOTALL)
         prose_body = re.split(r"\n#+\s*(?:Word\s*List|Vocabulary|New\s*Words)", text, flags=re.I)[0]
         sents = [
             s.strip()
@@ -641,6 +642,7 @@ class CefrCalibrationMixin:
         syn_bonus = 0.0
 
         if isinstance(text_or_words, str):
+            text_or_words = re.sub(r"^---\s*\n.*?\n---\s*\n", "", text_or_words, count=1, flags=re.DOTALL)
             syn_bonus = cls._compute_syntactic_complexity_bonus(text_or_words)
             for m in re.finditer(r"[A-Za-z]+(?:['\u2019][A-Za-z]+)*", text_or_words):
                 raw_tok = m.group(0)

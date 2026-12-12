@@ -135,6 +135,16 @@ class ExtractionSourceMixin:
             s,
         )
 
+        # 7. Missing space after ASCII comma/semicolon/colon between letters ('death,and' -> 'death, and', 'effort,the' -> 'effort, the')
+        s = re.sub(r"([A-Za-z])([,;:])([A-Za-z])", r"\1\2 \3", s)
+
+        # 8. Glued Markdown bold title prefix before lowercase NP/clause starter ('**Hobbies** a gifted...' -> 'A gifted...')
+        s = re.sub(
+            r"^\*\*([A-Z][A-Za-z0-9'\- ]{1,45})\*\*\s+(?=(?:a|an|the|in|on|at|for|when|while|if|as|by|there|it|he|she|they|we|one|many|most|some|no|every|each)\b)([a-z])",
+            lambda m: m.group(2).upper(),
+            s,
+        )
+
         return re.sub(r" {2,}", " ", s).strip()
 
     @classmethod
@@ -619,7 +629,7 @@ class ExtractionSourceMixin:
 
         # Normalize single-newline bullet/numbered lists so list items become independent paragraphs
         body_norm = re.sub(
-            r'\n(?=[\s\u2022\u00b7\u25aa\u25ab\*\-]+|(?:\(?\d+[\.\)]\s+)|(?:\(?[a-zA-Z][\.\)]\s+))',
+            r'\n(?=[\s\u2022\u00b7\u25aa\u25ab]+|[\*\-]+\s+|(?:\(?\d+[\.\)]\s+)|(?:\(?[a-zA-Z][\.\)]\s+))',
             r'\n\n',
             body
         )
@@ -660,7 +670,7 @@ class ExtractionSourceMixin:
 
             # Strip leading bullet/numbered list marker (e.g. '•', '-', '*', '1.', '(1)', 'a.')
             bullet_match = re.match(
-                r"^([\s\u2022\u00b7\u25aa\u25ab\*\-]+|(?:\(?\d+[\.\)]\s*)|(?:\(?[a-zA-Z][\.\)]\s+))(.*)",
+                r"^([\s\u2022\u00b7\u25aa\u25ab]+|[\*\-]+\s+|(?:\(?\d+[\.\)]\s*)|(?:\(?[a-zA-Z][\.\)]\s+))(.*)",
                 para_raw_text
             )
             list_marker = bullet_match.group(1).strip() if bullet_match else ""
@@ -762,7 +772,11 @@ class ExtractionSourceMixin:
             para_sent_parts = []
             for raw_sent in merged_sents:
                 # Clean enclosing markdown bold/italic formatting from pristine sentence text
-                sent_clean = re.sub(r'^\*+|\*+$', '', raw_sent).strip()
+                sent_clean = (
+                    re.sub(r"^\*+|\*+$", "", raw_sent).strip()
+                    if (raw_sent.startswith("*") and raw_sent.endswith("*"))
+                    else raw_sent
+                )
                 if cls._is_byline_or_meta_line(sent_clean):
                     continue
                 words = [t for t in nlp(sent_clean) if t.is_alpha]

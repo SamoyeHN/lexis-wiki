@@ -197,4 +197,42 @@ def test_syntactic_complexity_and_derivational_cefr_calibration():
     assert LinguisticEngine._compute_syntactic_complexity_bonus(recalling_txt) >= 0.14
 
 
+def test_punctuation_spacing_and_glued_bold_title_hygiene():
+    """Repair missing spaces after ,/;/: between letters and strip glued bold title prefixes without corrupting **Word**."""
+    raw_punct = "Those who are worried to death,and those who are bored to death;effort,the chance:now for 12,000 inhabitants at 3:30 via https://example.com."
+    cleaned_punct = LinguisticEngine.sanitize_source_markdown(raw_punct)
+    assert "death, and those" in cleaned_punct
+    assert "death; effort, the chance: now" in cleaned_punct
+    assert "12,000 inhabitants at 3:30 via https://example.com." in cleaned_punct
+
+    raw_bold_title = "**Hobbies** a gifted American psychologist has said, 'Worry is a spasm of the emotion.'"
+    san_bold = LinguisticEngine.sanitize_source_markdown(raw_bold_title)
+    assert san_bold == "A gifted American psychologist has said, 'Worry is a spasm of the emotion.'"
+    _, pool_bold = LinguisticEngine.tokenize_and_index_sentences(san_bold)
+    assert list(pool_bold.values()) == [san_bold]
+
+    raw_bold_subj = "**Custom** is important to society."
+    _, pool_subj = LinguisticEngine.tokenize_and_index_sentences(raw_bold_subj)
+    assert list(pool_subj.values()) == ["**Custom** is important to society."]
+
+
+def test_cefr_ignores_yaml_frontmatter():
+    """YAML frontmatter must be stripped before syntactic complexity and CEFR scoring."""
+    body = (
+        "In man's early days, competition with other creatures must have been critical. "
+        "But this phase of our development is now finished. "
+        "Indeed, we lack practice and experience nowadays in dealing with primitive conditions."
+    )
+    wrapped = (
+        "---\n"
+        "book: 4\n"
+        'series: "New Concept English"\n'
+        'unit_title: "Of men and galaxies"\n'
+        "---\n"
+        f"{body}"
+    )
+    assert LinguisticEngine._compute_syntactic_complexity_bonus(wrapped) == LinguisticEngine._compute_syntactic_complexity_bonus(body)
+    assert LinguisticEngine.calculate_text_cefr(wrapped) == LinguisticEngine.calculate_text_cefr(body)
+
+
 
