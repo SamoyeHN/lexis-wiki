@@ -268,8 +268,8 @@
     },
     "collective_group": {
       "members": [
-        "flock", "herd", "swarm", "batch", "bunch", "cluster", "stack", "pile",
-        "bundle", "heap", "fleet", "pack", "troop", "shoal"
+        "batch", "bunch", "cluster", "stack", "pile",
+        "bundle", "heap", "fleet"
       ],
       "safe_cross_distractors": [
         "pinch", "spasm", "absence", "routine", "drop", "pang",

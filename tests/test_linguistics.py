@@ -5778,6 +5778,14 @@ def test_oald_ed_adj_table_supplies_clean_impressed_examples():
     assert "Experiencer '-ed' slot:" in sk["micro_task"]
 
 
+def test_contextual_pos_stranded_modal_and_nominal_head_invariants():
+    """Stranded modal + mistagged ADV -> verb; determiner/hyphenated-modifier + mistagged ADJ with no following noun -> noun."""
+    assert LinguisticEngine.determine_contextual_pos("still", "Nothing could still the anxious murmur of the crowd.") == "verb"
+    assert LinguisticEngine.determine_contextual_pos("still", "Competition between communities still persists today.") == "adverb"
+    assert LinguisticEngine.determine_contextual_pos("abstract", "Submit a 250-word abstract before the conference deadline.") == "noun"
+    assert LinguisticEngine.determine_contextual_pos("abstract", "Young learners often struggle with highly abstract concepts.") == "adjective"
+
+
 
 
 

@@ -618,6 +618,25 @@ class ContextualPosMixin:
                     if _has_nom_mod and tok.dep_ in ("pobj", "dobj", "obj", "iobj", "nsubj", "nsubjpass", "attr", "appos", "conj", "ROOT"):
                         return "noun"
 
+                # 1b) Nominal Head Slot Invariant for Mistagged ADJ ('Submit a 250-word abstract before...', 'read an abstract of...'):
+                if tok.pos_ == "ADJ" and "noun" in dict_poses:
+                    _nxt_is_nom = tok.i + 1 < len(doc) and doc[tok.i + 1].pos_ in ("NOUN", "PROPN")
+                    _has_indef_or_dem_det = any(
+                        c.dep_ in ("det", "poss") and c.lower_ in ("a", "an", "this", "that", "my", "your", "his", "her", "its", "our", "their")
+                        for c in tok.children
+                    )
+                    if not _nxt_is_nom and _has_indef_or_dem_det and tok.dep_ in ("dobj", "obj", "pobj", "nsubj", "nsubjpass", "attr"):
+                        return "noun"
+                    if (
+                        not _nxt_is_nom
+                        and tok.dep_ == "amod"
+                        and tok.i == tok.head.i + 1
+                        and tok.head.i >= 2
+                        and doc[tok.head.i - 1].text == "-"
+                        and any(c.dep_ in ("det", "poss") for c in tok.head.children)
+                    ):
+                        return "noun"
+
                 # 2) Verbal Clause / Infinitive / Causative-Help Invariant for Mistagged ADV/ADP
                 # ('Many exiled writers long for their homeland', 'Most children like sweet fruit',
                 #  'helped to still the panicked crowd', 'helped the visiting team even the score'):
@@ -666,6 +685,15 @@ class ContextualPosMixin:
                         ]
                         if any(av.lemma_.lower() in ("help", "make", "let", "have", "watch", "see", "hear") for av in _anc_verbs):
                             return "verb"
+                    # Case 2d: Stranded modal auxiliary with no lexical verb child ('Nothing could still the anxious murmur')
+                    if (
+                        tok.head.tag_ == "MD"
+                        and tok.i > tok.head.i
+                        and not any(c.pos_ in ("VERB", "AUX") and c.i > tok.head.i for c in tok.head.children)
+                        and tok.i + 1 < len(doc)
+                        and doc[tok.i + 1].pos_ in ("DET", "PRON", "ADJ", "NOUN", "PROPN", "ADP")
+                    ):
+                        return "verb"
 
                 # 3) Preposition vs. Subordinating Conjunction vs. Bare Adverb Invariant
                 # ('since 1985' [prep] vs 'since the treaty was signed' [conj] vs 'has not been seen since' [adv];
