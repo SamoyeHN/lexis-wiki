@@ -50,3 +50,45 @@ def test_open_cloze_runs_l1_gate_and_bypasses_l2_vocab_auditor(tmp_path):
         marker = f"[{b['blank_index']}] ____"
         assert marker in payload["masked_passage"]
         assert any(marker in p for p in payload["paragraphs"])
+
+
+def test_open_cloze_that_contraction_each_and_transition_guards():
+    """Verify non-relative 'that' never accepts 'which', contractions are never half-blanked,
+    singular 'each' accepts 'every', and discourse transitions outrank relative pronouns."""
+    from librarian.linguistics import LinguisticEngine as LE
+
+    nlp = LE.get_spacy()
+
+    # 1. Demonstrative 'that', complementizer 'that', and contraction "That's"
+    for s in (
+        "The formula does not work, but that has not affected its popularity.",
+        "The team finds that the majority of editors are male.",
+        "That's mostly because the risk is lower.",
+    ):
+        doc = nlp(s)
+        for tok in doc:
+            if tok.text.lower() == "that":
+                cand = LE._categorize_cloze_token(tok, 0, 1)
+                if cand is not None:
+                    assert "which" not in [a.lower() for a in cand.accepted_answers], (s, cand)
+
+    # 2. Genuine restrictive relative 'that' still accepts 'which'
+    rel_doc = nlp("Most large animals that eat meat live in fragmented landscapes.")
+    rel_that = next(t for t in rel_doc if t.text.lower() == "that")
+    rel_cand = LE._categorize_cloze_token(rel_that, 0, 1)
+    assert rel_cand is not None and rel_cand.category == "relative_pronoun"
+    assert [a.lower() for a in rel_cand.accepted_answers] == ["that", "which"]
+
+    # 3. Singular determiner 'each' accepts 'every'
+    each_doc = nlp("There were more male editors at each level of seniority.")
+    each_tok = next(t for t in each_doc if t.text.lower() == "each")
+    each_cand = LE._categorize_cloze_token(each_tok, 0, 1)
+    assert each_cand is not None
+    assert [a.lower() for a in each_cand.accepted_answers] == ["each", "every"]
+
+    # 4. Discourse transition priority >= relative_pronoun
+    trans_doc = nlp("However, the team reached a different conclusion.")
+    trans_tok = next(t for t in trans_doc if t.text.lower() == "however")
+    trans_cand = LE._categorize_cloze_token(trans_tok, 0, 1)
+    assert trans_cand is not None and trans_cand.category == "discourse_transition"
+    assert trans_cand.priority_score > rel_cand.priority_score

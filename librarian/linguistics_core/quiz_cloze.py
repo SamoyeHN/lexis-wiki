@@ -297,8 +297,13 @@ class QuizClozeMixin:
                 accepted = ["which", "that"]
             elif text_lower == "who" and not preceded_by_comma:
                 accepted = ["who", "that"]
-            elif text_lower == "that" and tok.dep_ in ("nsubj", "dobj", "nsubjpass", "pobj"):
-                antecedent = tok.head.head if tok.head is not None else None
+            elif (
+                text_lower == "that"
+                and tok.dep_ in ("nsubj", "dobj", "obj", "nsubjpass", "pobj")
+                and tok.head is not None
+                and tok.head.dep_ == "relcl"
+            ):
+                antecedent = tok.head.head
                 is_person = antecedent is not None and (
                     antecedent.ent_type_ == "PERSON"
                     or antecedent.lemma_.lower() in _PERSON_ANTECEDENTS
@@ -319,6 +324,14 @@ class QuizClozeMixin:
         elif category in ("bound_preposition", "phrasal_particle"):
             if text_lower in _PREP_EQUIVALENTS:
                 accepted = list(_PREP_EQUIVALENTS[text_lower])
+        elif category == "quantifier":
+            if (
+                text_lower in ("each", "every")
+                and tok.dep_ == "det"
+                and tok.head is not None
+                and tok.head.tag_ == "NN"
+            ):
+                accepted = ["each", "every"] if text_lower == "each" else ["every", "each"]
 
         if is_cap:
             return [w[0].upper() + w[1:] for w in accepted]
@@ -372,8 +385,14 @@ class QuizClozeMixin:
         text_lower = tok.text.lower()
         lemma_lower = tok.lemma_.lower()
 
-        # Disqualify non-alphabetic, numbers, or tokens inside contractions ('s, 've, n't)
-        if not tok.is_alpha or len(tok.text) < 2 or tok.text.startswith("'"):
+        # Disqualify non-alphabetic, numbers, or tokens inside contractions ('s, 've, n't, 're, 'll)
+        next_tok = tok.doc[tok.i + 1] if tok.i + 1 < len(tok.doc) else None
+        if (
+            not tok.is_alpha
+            or len(tok.text) < 2
+            or tok.text.startswith("'")
+            or (next_tok is not None and next_tok.text.startswith(("'", "’")))
+        ):
             return None
 
         # --- Pillar 1: Sentence Linking (~30%) ---
@@ -397,7 +416,12 @@ class QuizClozeMixin:
             )
 
         # 1b. Relative Pronouns & Adverbs
-        if tok.tag_ in ("WDT", "WP", "WP$", "WRB") or (text_lower in _RELATIVE_PRONOUNS and tok.dep_ in ("relcl", "nsubj", "dobj", "pobj")):
+        _is_rel_that = text_lower == "that" and tok.head is not None and tok.head.dep_ == "relcl"
+        if (
+            (tok.tag_ in ("WDT", "WP", "WP$", "WRB") and text_lower != "that")
+            or _is_rel_that
+            or (text_lower in _RELATIVE_PRONOUNS and text_lower != "that" and tok.dep_ in ("relcl", "nsubj", "dobj", "pobj"))
+        ):
             pool_key = "rel_pronoun_which" if text_lower == "which" else (
                 "rel_pronoun_that" if text_lower == "that" else (
                     "rel_pronoun_person" if text_lower in ("who", "whom") else (
@@ -425,7 +449,7 @@ class QuizClozeMixin:
             return cls._make_candidate(
                 tok, sent_idx, 1, "Sentence Linking", "discourse_transition",
                 "Transition word connecting ideas between sentences (e.g., however / therefore).",
-                pool_key, 3.4,
+                pool_key, 3.7,
             )
 
         # --- Pillar 2: Collocations (~40%) ---
