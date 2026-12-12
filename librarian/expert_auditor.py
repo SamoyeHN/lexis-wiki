@@ -500,7 +500,8 @@ class ExpertAuditor:
 
                 declared_letter = _opt_letter(declared_raw, n_opts)
                 blind_letter = _opt_letter(blind_raw, n_opts)
-                feedback = str(q_audit.get("diagnostic_feedback", ""))
+                raw_feedback = str(q_audit.get("diagnostic_feedback", "")).strip()
+                feedback = raw_feedback
                 if is_confident:
                     div_msg = f"[DIVERGENCE: Declared {declared_letter} vs Blind-Solved {blind_letter}, Confident (possible double-key)]"
                 else:
@@ -512,6 +513,35 @@ class ExpertAuditor:
                     f"vs solved [{blind_letter}] (confidence={confidence or 'unknown'}); "
                     f"{'veto signal' if is_confident else 'evidence only'}."
                 )
+
+                if (
+                    is_confident
+                    and quiz_type in ("listening", "reading", "video")
+                    and 0 <= blind_raw < n_opts
+                    and q_audit.get("single_fit_valid", True)
+                    and not q_audit.get("cured_question")
+                ):
+                    cured = dict(q)
+                    cured["correct_answer_index"] = blind_raw
+                    correct_opt_text = str((q.get("options") or [])[blind_raw]).strip()
+                    if raw_feedback:
+                        cured["explanation"] = f"The correct answer is '{correct_opt_text}'. {raw_feedback}"
+                    else:
+                        cured["explanation"] = f"The correct answer is '{correct_opt_text}' based on the source text."
+                    q_audit["triage_action"] = "REPAIR"
+                    q_audit["cured_question"] = cured
+                    if isinstance(distractors, list):
+                        for d_idx, d_item in enumerate(distractors):
+                            if not isinstance(d_item, dict):
+                                continue
+                            if d_idx == blind_raw:
+                                d_item["trap_type"] = "None (Correct Answer)"
+                            elif d_idx == declared_raw:
+                                d_item["trap_type"] = "Plausible Real-World Distractor"
+                    logger.info(
+                        f"Item #{idx + 1} blind-solver Definite divergence auto-synthesized REPAIR cure: "
+                        f"key [{declared_letter}] -> [{blind_letter}]."
+                    )
 
             # Accuracy is reported over all expected items so early truncation cannot claim 100% accuracy.
             expected_comparable = max(comparable, len(questions))

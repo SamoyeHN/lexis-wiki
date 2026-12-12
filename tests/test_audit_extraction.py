@@ -610,6 +610,175 @@ def test_audit_mindmap_semantic_mocked(monkeypatch):
     assert det_bad[0]["category"] == "mindmap-mece_orthogonality"
 
 
+def test_audit_vocabulary_markdown_parses_multiword_pos_and_fields():
+    source = "We must stand alone. They took part in the race. Competition for jobs is fierce."
+    md = """
+# Vocabulary
+## [[stand alone]] set phrase A2
+- **Definition**: to exist independently
+- **Example Usage**: A novel must stand alone as a work of art.
+- **Collocations**: stand alone
+- **Quoted Sentence**: We must stand alone.
+
+## [[take part in]] phrasal verb A1
+- **Definition**: to be involved in an activity with other people
+- **Example Usage**: Students took part in the discussion.
+- **Quoted Sentence**: They took part in the race.
+
+## [[competition for (sth)]] collocation A2
+- **Definition**: a situation in which people compete for something
+- **Example Usage**: Competition for water is intense.
+- **Quoted Sentence**: Competition for jobs is fierce.
+"""
+    defects, stats = audit_vocabulary_markdown(md, source.lower())
+    assert defects == []
+    assert stats["item_count"] == 3
+    by_lemma = {it["lemma"]: it for it in stats["items"]}
+    assert by_lemma["stand alone"]["pos"] == "set phrase"
+    assert by_lemma["stand alone"]["cefr"] == "A2"
+    assert by_lemma["stand alone"]["collocations"] == "stand alone"
+    assert by_lemma["take part in"]["pos"] == "phrasal verb"
+    assert by_lemma["take part in"]["cefr"] == "A1"
+    assert "Students took part in" in by_lemma["take part in"]["example"]
+    assert by_lemma["competition for (sth)"]["pos"] == "collocation"
+    assert by_lemma["competition for (sth)"]["cefr"] == "A2"
+
+
+def test_audit_vocabulary_wsd_semantic_multiword_expression(monkeypatch):
+    from librarian.linguistics import LinguisticEngine
+
+    expr_cands = [
+        {
+            "definition": "to be involved in an activity with other people",
+            "pos": "phrasal_verb",
+            "score": 45.0,
+            "margin": 20.0,
+            "confidence": "high",
+            "examples": ["About 400 students took part in the protest."],
+        }
+    ]
+    monkeypatch.setattr(LinguisticEngine, "build_top_k_expression_candidates", lambda *args, **kwargs: expr_cands)
+    monkeypatch.setattr(LinguisticEngine, "disambiguate_via_llm", lambda *args, **kwargs: 0)
+
+    items = [
+        {
+            "lemma": "take part in",
+            "pos": "phrasal verb",
+            "quote": "Everyone wants to take part in the project.",
+            "definition": "a piece of something",
+        }
+    ]
+    defects, cures, overruled = audit_vocabulary_wsd_semantic(items, "Everyone wants to take part in the project.")
+    assert len(defects) == 1
+    assert len(cures) == 1
+    assert cures[0]["lemma"] == "take part in"
+    assert cures[0]["new_definition"] == "to be involved in an activity with other people"
+    assert overruled == []
+
+
+def test_audit_vocabulary_wsd_semantic_multi_pos_homograph(monkeypatch):
+    from librarian.linguistics import LinguisticEngine
+
+    def fake_top_k(lemma, quote, pos=None, k=12, discourse_context=""):
+        if pos == "noun":
+            return [
+                {
+                    "definition": "one of the 60 parts that an hour is divided into",
+                    "pos": "noun",
+                    "score": 28.0,
+                    "margin": 5.0,
+                    "confidence": "medium",
+                    "raw_sense": {"grammar": "[countable]"},
+                    "examples": ["I will be back in a minute."],
+                }
+            ]
+        if pos == "adjective":
+            return [
+                {
+                    "definition": "very small",
+                    "pos": "adjective",
+                    "score": 32.0,
+                    "margin": 5.0,
+                    "confidence": "medium",
+                    "raw_sense": {},
+                    "examples": ["minute particles of dust"],
+                }
+            ]
+        return []
+
+    monkeypatch.setattr(LinguisticEngine, "get_ldoce_entry", lambda w: {"pos": "noun", "senses": []})
+    monkeypatch.setattr(LinguisticEngine, "_extract_dict_poses", lambda ent: {"noun", "adjective"})
+    monkeypatch.setattr(LinguisticEngine, "build_top_k_vocab_candidates", fake_top_k)
+    monkeypatch.setattr(LinguisticEngine, "disambiguate_via_llm", lambda *args, **kwargs: 1)
+
+    items = [
+        {
+            "lemma": "minute",
+            "pos": "noun",
+            "quote": "He described it in minute detail.",
+            "definition": "one of the 60 parts that an hour is divided into",
+        }
+    ]
+    defects, cures, overruled = audit_vocabulary_wsd_semantic(items, "He described it in minute detail.")
+    assert len(defects) == 1
+    assert len(cures) == 1
+    assert cures[0]["new_pos"] == "adjective"
+    assert cures[0]["new_definition"] == "very small"
+    assert overruled == []
+
+
+def test_audit_vocabulary_slot_frames_flags_missing_and_malformed(monkeypatch):
+    from librarian.audit_extraction import audit_vocabulary_slot_frames
+    from librarian.linguistics import LinguisticEngine
+
+    monkeypatch.setattr(
+        LinguisticEngine,
+        "_derive_cloze_slot_frame_raw",
+        lambda example_text="", final_target="", **kwargs: (
+            "a very ____" if final_target == "tiny" else None
+        ),
+    )
+
+    items = [
+        {
+            "lemma": "tiny",
+            "pos": "adjective",
+            "example": "It is a very tiny box.",
+        },
+        {
+            "lemma": "persist",
+            "pos": "verb",
+            "example": "The rain stopped before noon.",
+        },
+    ]
+    defects, details = audit_vocabulary_slot_frames(items)
+    assert len(defects) == 1
+    assert "[vocabulary-example]" in defects[0] and "persist" in defects[0]
+    assert len(details) == 2
+    by_lemma = {d["lemma"]: d for d in details}
+    assert by_lemma["tiny"]["severity"] == "warning"
+    assert by_lemma["persist"]["severity"] == "error"
+
+
+def test_cure_vocabulary_item_updates_pos_preserving_tags():
+    vocab_md = """## [[minute]] noun C1 `[countable]`
+- **Definition**: one of the 60 parts that an hour is divided into
+- **Example Usage**: Wait a minute.
+- **Quoted Sentence**: He described it in minute detail.
+"""
+    updated = cure_vocabulary_item(
+        vocab_md,
+        "minute",
+        "very small",
+        "minute particles of dust",
+        new_pos="adjective",
+    )
+    assert "## [[minute]] adjective C1 `[countable]`" in updated
+    assert "- **Definition**: very small" in updated
+    assert "- **Example Usage**: minute particles of dust" in updated
+
+
+
 
 
 

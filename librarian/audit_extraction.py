@@ -99,7 +99,7 @@ def audit_vocabulary_markdown(
 
     for blk in blocks:
         m_head = re.search(
-            r"^##\s+\[\[(.*?)\]\]\s+([a-z]+)?(?:\s+([A-C][1-2]))?",
+            r"^##\s+\[\[(.*?)\]\]\s+((?:phrasal\s+verb|set\s+phrase|[a-z_]+))?(?:\s+([A-C][1-2]))?",
             blk,
             re.MULTILINE | re.IGNORECASE,
         )
@@ -107,11 +107,17 @@ def audit_vocabulary_markdown(
             continue
 
         lemma = m_head.group(1).strip()
-        pos = (m_head.group(2) or "").strip().lower()
+        pos = re.sub(r"\s+", " ", (m_head.group(2) or "").strip().lower())
         cefr = (m_head.group(3) or "").strip().upper()
 
         m_def = re.search(r"-\s+\*\*Definition\*\*:\s*(.*?)$", blk, re.MULTILINE)
         definition = m_def.group(1).strip() if m_def else ""
+
+        m_ex = re.search(r"-\s+\*\*Example Usage\*\*:\s*(.*?)$", blk, re.MULTILINE)
+        example = m_ex.group(1).strip() if m_ex else ""
+
+        m_colloc = re.search(r"-\s+\*\*Collocations\*\*:\s*(.*?)$", blk, re.MULTILINE)
+        collocations = m_colloc.group(1).strip() if m_colloc else ""
 
         m_quote = re.search(
             r"-\s+\*\*Quoted Sentence\*\*:\s*(.*?)$", blk, re.MULTILINE
@@ -124,6 +130,8 @@ def audit_vocabulary_markdown(
                 "pos": pos,
                 "cefr": cefr,
                 "definition": definition,
+                "example": example,
+                "collocations": collocations,
                 "quote": quote,
             }
         )
@@ -149,6 +157,85 @@ def audit_vocabulary_markdown(
         "items": items,
     }
     return defects, stats
+
+
+def audit_vocabulary_slot_frames(
+    items: List[Dict[str, Any]],
+) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """0-token pre-check of Example Usage slot slicing and target-word attestation."""
+    from .linguistics import LinguisticEngine
+
+    defects: List[str] = []
+    details: List[Dict[str, Any]] = []
+
+    for item in items:
+        lemma = (item.get("lemma") or "").strip()
+        pos = re.sub(r"\s+", " ", (item.get("pos") or "").strip().lower())
+        example = (item.get("example") or "").strip()
+        if not lemma or not pos or not example:
+            continue
+
+        base_target = re.sub(r"\s*\([^)]*\)", "", lemma).strip()
+        if not base_target:
+            continue
+
+        if " " in base_target or pos in (
+            "phrasal verb",
+            "phrasal_verb",
+            "set phrase",
+            "set_phrase",
+            "idiom",
+            "collocation",
+        ):
+            canonical_pos = "phrase"
+        elif "noun" in pos:
+            canonical_pos = "noun"
+        elif "verb" in pos:
+            canonical_pos = "verb"
+        elif "adj" in pos:
+            canonical_pos = "adjective"
+        elif "adv" in pos:
+            canonical_pos = "adverb"
+        else:
+            continue
+
+        raw_frame = LinguisticEngine._derive_cloze_slot_frame_raw(
+            example_text=example,
+            final_target=base_target,
+            base_word=base_target,
+            canonical_pos=canonical_pos,
+        )
+        if raw_frame:
+            is_ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+                raw_frame, base_target, canonical_pos
+            )
+            if not is_ok:
+                details.append(
+                    {
+                        "lemma": lemma,
+                        "pos": pos,
+                        "example": example,
+                        "raw_frame": raw_frame,
+                        "reasons": reasons,
+                        "severity": "warning",
+                    }
+                )
+        elif " " not in base_target and not LinguisticEngine.text_contains_form(example, base_target):
+            defects.append(
+                f"[vocabulary-example] '[[{lemma}]]' Example Usage does not contain target word: '{example[:70]}...'"
+            )
+            details.append(
+                {
+                    "lemma": lemma,
+                    "pos": pos,
+                    "example": example,
+                    "raw_frame": None,
+                    "reasons": ["target word not found in Example Usage"],
+                    "severity": "error",
+                }
+            )
+
+    return defects, details
 
 
 def audit_grammar_markdown(
@@ -322,6 +409,85 @@ def audit_grammar_markdown(
     return defects, stats
 
 
+def audit_vocabulary_slot_frames(
+    items: List[Dict[str, Any]],
+) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """0-token pre-check of Example Usage slot slicing and target-word attestation."""
+    from .linguistics import LinguisticEngine
+
+    defects: List[str] = []
+    details: List[Dict[str, Any]] = []
+
+    for item in items:
+        lemma = (item.get("lemma") or "").strip()
+        pos = re.sub(r"\s+", " ", (item.get("pos") or "").strip().lower())
+        example = (item.get("example") or "").strip()
+        if not lemma or not pos or not example:
+            continue
+
+        base_target = re.sub(r"\s*\([^)]*\)", "", lemma).strip()
+        if not base_target:
+            continue
+
+        if " " in base_target or pos in (
+            "phrasal verb",
+            "phrasal_verb",
+            "set phrase",
+            "set_phrase",
+            "idiom",
+            "collocation",
+        ):
+            canonical_pos = "phrase"
+        elif "noun" in pos:
+            canonical_pos = "noun"
+        elif "verb" in pos:
+            canonical_pos = "verb"
+        elif "adj" in pos:
+            canonical_pos = "adjective"
+        elif "adv" in pos:
+            canonical_pos = "adverb"
+        else:
+            continue
+
+        raw_frame = LinguisticEngine._derive_cloze_slot_frame_raw(
+            example_text=example,
+            final_target=base_target,
+            base_word=base_target,
+            canonical_pos=canonical_pos,
+        )
+        if raw_frame:
+            is_ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+                raw_frame, base_target, canonical_pos
+            )
+            if not is_ok:
+                details.append(
+                    {
+                        "lemma": lemma,
+                        "pos": pos,
+                        "example": example,
+                        "raw_frame": raw_frame,
+                        "reasons": reasons,
+                        "severity": "warning",
+                    }
+                )
+        elif " " not in base_target and not LinguisticEngine.text_contains_form(example, base_target):
+            defects.append(
+                f"[vocabulary-example] '[[{lemma}]]' Example Usage does not contain target word: '{example[:70]}...'"
+            )
+            details.append(
+                {
+                    "lemma": lemma,
+                    "pos": pos,
+                    "example": example,
+                    "raw_frame": None,
+                    "reasons": ["target word not found in Example Usage"],
+                    "severity": "error",
+                }
+            )
+
+    return defects, details
+
+
 def audit_summary_markdown(
     summary_text: str, normalized_source: str
 ) -> Tuple[List[str], Dict[str, Any]]:
@@ -368,6 +534,85 @@ def audit_summary_markdown(
         "has_questions": has_questions,
     }
     return defects, stats
+
+
+def audit_vocabulary_slot_frames(
+    items: List[Dict[str, Any]],
+) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """0-token pre-check of Example Usage slot slicing and target-word attestation."""
+    from .linguistics import LinguisticEngine
+
+    defects: List[str] = []
+    details: List[Dict[str, Any]] = []
+
+    for item in items:
+        lemma = (item.get("lemma") or "").strip()
+        pos = re.sub(r"\s+", " ", (item.get("pos") or "").strip().lower())
+        example = (item.get("example") or "").strip()
+        if not lemma or not pos or not example:
+            continue
+
+        base_target = re.sub(r"\s*\([^)]*\)", "", lemma).strip()
+        if not base_target:
+            continue
+
+        if " " in base_target or pos in (
+            "phrasal verb",
+            "phrasal_verb",
+            "set phrase",
+            "set_phrase",
+            "idiom",
+            "collocation",
+        ):
+            canonical_pos = "phrase"
+        elif "noun" in pos:
+            canonical_pos = "noun"
+        elif "verb" in pos:
+            canonical_pos = "verb"
+        elif "adj" in pos:
+            canonical_pos = "adjective"
+        elif "adv" in pos:
+            canonical_pos = "adverb"
+        else:
+            continue
+
+        raw_frame = LinguisticEngine._derive_cloze_slot_frame_raw(
+            example_text=example,
+            final_target=base_target,
+            base_word=base_target,
+            canonical_pos=canonical_pos,
+        )
+        if raw_frame:
+            is_ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+                raw_frame, base_target, canonical_pos
+            )
+            if not is_ok:
+                details.append(
+                    {
+                        "lemma": lemma,
+                        "pos": pos,
+                        "example": example,
+                        "raw_frame": raw_frame,
+                        "reasons": reasons,
+                        "severity": "warning",
+                    }
+                )
+        elif " " not in base_target and not LinguisticEngine.text_contains_form(example, base_target):
+            defects.append(
+                f"[vocabulary-example] '[[{lemma}]]' Example Usage does not contain target word: '{example[:70]}...'"
+            )
+            details.append(
+                {
+                    "lemma": lemma,
+                    "pos": pos,
+                    "example": example,
+                    "raw_frame": None,
+                    "reasons": ["target word not found in Example Usage"],
+                    "severity": "error",
+                }
+            )
+
+    return defects, details
 
 
 def audit_mindmap_json(mindmap_path: Path) -> Tuple[List[str], Dict[str, Any]]:
@@ -438,6 +683,85 @@ def audit_mindmap_json(mindmap_path: Path) -> Tuple[List[str], Dict[str, Any]]:
     return defects, stats
 
 
+def audit_vocabulary_slot_frames(
+    items: List[Dict[str, Any]],
+) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """0-token pre-check of Example Usage slot slicing and target-word attestation."""
+    from .linguistics import LinguisticEngine
+
+    defects: List[str] = []
+    details: List[Dict[str, Any]] = []
+
+    for item in items:
+        lemma = (item.get("lemma") or "").strip()
+        pos = re.sub(r"\s+", " ", (item.get("pos") or "").strip().lower())
+        example = (item.get("example") or "").strip()
+        if not lemma or not pos or not example:
+            continue
+
+        base_target = re.sub(r"\s*\([^)]*\)", "", lemma).strip()
+        if not base_target:
+            continue
+
+        if " " in base_target or pos in (
+            "phrasal verb",
+            "phrasal_verb",
+            "set phrase",
+            "set_phrase",
+            "idiom",
+            "collocation",
+        ):
+            canonical_pos = "phrase"
+        elif "noun" in pos:
+            canonical_pos = "noun"
+        elif "verb" in pos:
+            canonical_pos = "verb"
+        elif "adj" in pos:
+            canonical_pos = "adjective"
+        elif "adv" in pos:
+            canonical_pos = "adverb"
+        else:
+            continue
+
+        raw_frame = LinguisticEngine._derive_cloze_slot_frame_raw(
+            example_text=example,
+            final_target=base_target,
+            base_word=base_target,
+            canonical_pos=canonical_pos,
+        )
+        if raw_frame:
+            is_ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+                raw_frame, base_target, canonical_pos
+            )
+            if not is_ok:
+                details.append(
+                    {
+                        "lemma": lemma,
+                        "pos": pos,
+                        "example": example,
+                        "raw_frame": raw_frame,
+                        "reasons": reasons,
+                        "severity": "warning",
+                    }
+                )
+        elif " " not in base_target and not LinguisticEngine.text_contains_form(example, base_target):
+            defects.append(
+                f"[vocabulary-example] '[[{lemma}]]' Example Usage does not contain target word: '{example[:70]}...'"
+            )
+            details.append(
+                {
+                    "lemma": lemma,
+                    "pos": pos,
+                    "example": example,
+                    "raw_frame": None,
+                    "reasons": ["target word not found in Example Usage"],
+                    "severity": "error",
+                }
+            )
+
+    return defects, details
+
+
 def match_definition_to_sense(current_def: str, candidates: List[Dict[str, Any]]) -> int:
     """Find the candidate index that best matches the current definition."""
     def _toks(s: str) -> Set[str]:
@@ -460,13 +784,23 @@ def match_definition_to_sense(current_def: str, candidates: List[Dict[str, Any]]
     return best_idx
 
 
+def _def_jaccard(a: str, b: str) -> float:
+    """Compute token-level Jaccard overlap between two definitions."""
+    wa = set(re.findall(r"\b[a-z]{3,}\b", (a or "").lower()))
+    wb = set(re.findall(r"\b[a-z]{3,}\b", (b or "").lower()))
+    if not wa or not wb:
+        return 0.0
+    return len(wa & wb) / max(1, len(wa | wb))
+
+
 def cure_vocabulary_item(
     vocab_text: str,
     lemma: str,
     new_definition: str,
     new_example: Optional[str] = None,
+    new_pos: Optional[str] = None,
 ) -> str:
-    """In-place update for a single vocabulary item definition and example in markdown."""
+    """In-place update for a single vocabulary item definition, example, and optional POS in markdown."""
     pattern = rf"(##\s+\[\[{re.escape(lemma)}\]\].*?)(?=\n##\s+\[\[|\Z)"
     m = re.search(pattern, vocab_text, re.DOTALL)
     if not m:
@@ -474,6 +808,15 @@ def cure_vocabulary_item(
 
     blk = m.group(1)
     new_blk = blk
+    if new_pos and new_pos.strip():
+        clean_pos = new_pos.strip()
+        new_blk = re.sub(
+            rf"^(##\s+\[\[{re.escape(lemma)}\]\]\s+)(?:phrasal\s+verb|set\s+phrase|[a-z_]+)",
+            lambda mo: mo.group(1) + clean_pos,
+            new_blk,
+            count=1,
+            flags=re.MULTILINE | re.IGNORECASE,
+        )
     new_blk = re.sub(
         r"(-\s+\*\*Definition\*\*:\s*)(.*?)(?=\n-|\n\n|\Z)",
         lambda mo: mo.group(1) + new_definition,
@@ -516,16 +859,84 @@ def audit_vocabulary_wsd_semantic(
 
     for item in items:
         lemma = item.get("lemma", "").strip()
-        pos = item.get("pos", "").strip()
+        pos = re.sub(r"\s+", " ", (item.get("pos") or "").strip().lower())
         quote = item.get("quote", "").strip()
         current_def = item.get("definition", "").strip()
 
         if not lemma or not quote:
             continue
 
-        cand_pool = LinguisticEngine.build_top_k_vocab_candidates(
-            lemma, quote, pos=pos or None, k=12, discourse_context=discourse_context
+        is_multiword = (" " in lemma) or (
+            pos in ("phrasal verb", "phrasal_verb", "set phrase", "set_phrase", "idiom", "collocation")
         )
+        has_cross_pos_homograph_pool = False
+
+        if is_multiword:
+            expr_type = pos.replace(" ", "_") if pos else "expression"
+            cand_pool = LinguisticEngine.build_top_k_expression_candidates(
+                lemma, quote, k=6, expr_type=expr_type
+            )
+            if cand_pool and current_def:
+                best_overlap = max(
+                    _def_jaccard(current_def, str(c.get("definition") or ""))
+                    for c in cand_pool
+                )
+                if best_overlap < 0.15:
+                    cand_pool = list(cand_pool) + [
+                        {
+                            "definition": current_def,
+                            "pos": pos or expr_type,
+                            "score": 0.0,
+                            "is_current_unmatched": True,
+                        }
+                    ]
+        else:
+            cand_pool = LinguisticEngine.build_top_k_vocab_candidates(
+                lemma, quote, pos=pos or None, k=12, discourse_context=discourse_context
+            )
+            is_locked_np = (
+                pos == "noun"
+                and bool(
+                    quote
+                    and re.search(
+                        rf"\b(?:from|of|in|on|at|with|by|for|into|between|among|the|a|an|this|that|these|those|my|your|his|her|its|our|their)\s+{re.escape(lemma)}(?=\s*(?:[,.;:!?)\"']|$|\b(?:that|which|who|whom|whose|of|in|on|at|to|for|with|by|from|as|and|or|but|is|are|was|were|has|have|had|will|would|can|could|may|might|should|must)\b))",
+                        quote.lower(),
+                    )
+                )
+            )
+            if (
+                cand_pool
+                and pos
+                and quote
+                and not is_locked_np
+                and re.search(rf"\b{re.escape(lemma)}\b", quote.lower())
+            ):
+                ld_ent_h = LinguisticEngine.get_ldoce_entry(lemma)
+                dict_poses_h = LinguisticEngine._extract_dict_poses(ld_ent_h) if ld_ent_h else set()
+                if len(dict_poses_h) > 1:
+                    seen_sigs = {
+                        (str(c.get("pos") or "").strip().lower(), str(c.get("definition") or "").strip().lower())
+                        for c in cand_pool
+                    }
+                    cross_cands = []
+                    for alt_p in sorted(dict_poses_h):
+                        if LinguisticEngine._pos_code(alt_p) == LinguisticEngine._pos_code(pos):
+                            continue
+                        alt_top = LinguisticEngine.build_top_k_vocab_candidates(
+                            lemma, quote, pos=alt_p, k=1, discourse_context=discourse_context
+                        )
+                        for ac in alt_top:
+                            sig = (
+                                str(ac.get("pos") or "").strip().lower(),
+                                str(ac.get("definition") or "").strip().lower(),
+                            )
+                            if sig not in seen_sigs:
+                                seen_sigs.add(sig)
+                                cross_cands.append(ac)
+                    if cross_cands:
+                        cand_pool = cand_pool[:8] + cross_cands
+                        has_cross_pos_homograph_pool = True
+
         if len(cand_pool) <= 1:
             # Monosemous / single candidate: 0-token instant pass
             continue
@@ -537,9 +948,11 @@ def audit_vocabulary_wsd_semantic(
         top_conf = str(top_c.get("confidence") or "").strip().lower()
 
         is_top_symbolically_locked = (
-            top_conf == "high"
-            and top_margin >= 15.0
-            and top_score >= 25.0
+            not is_multiword
+            and not has_cross_pos_homograph_pool
+            and top_conf == "high"
+            and top_margin >= 30.0
+            and top_score >= 50.0
         )
 
         if is_top_symbolically_locked:
@@ -553,7 +966,11 @@ def audit_vocabulary_wsd_semantic(
         else:
             try:
                 chosen_idx = LinguisticEngine.disambiguate_via_llm(
-                    lemma, quote, cand_pool, discourse_context=discourse_context, target_pos=pos or None
+                    lemma,
+                    quote,
+                    cand_pool,
+                    discourse_context=discourse_context,
+                    target_pos=None if (is_multiword or has_cross_pos_homograph_pool) else (pos or None),
                 )
             except Exception as e:
                 logger.warning("WSD disambiguation error for '%s': %s", lemma, e)
@@ -584,10 +1001,14 @@ def audit_vocabulary_wsd_semantic(
         curr_sp = str(curr_cand.get("signpost") or "").lower()
         curr_reg_blob = f"{curr_cand_def} {curr_gram} {curr_sp}".lower()
 
-        # Gate 0: Part-of-Speech Invariant
+        # Gate 0: Part-of-Speech Invariant (skipped for multi-word expressions & joint multi-POS homograph arbitration)
         curr_p = LinguisticEngine._pos_code(curr_cand.get("pos") or pos)
         chosen_p = LinguisticEngine._pos_code(chosen_cand.get("pos"))
-        if curr_p and chosen_p and curr_p != chosen_p:
+        is_cross_pos_homograph_correction = (
+            has_cross_pos_homograph_pool
+            and bool(curr_p and chosen_p and curr_p != chosen_p)
+        )
+        if not is_multiword and not is_cross_pos_homograph_correction and curr_p and chosen_p and curr_p != chosen_p:
             logger.debug(
                 "Rejecting LLM WSD defect for '%s': target context is %s but LLM suggested %s sense",
                 lemma, curr_p, chosen_p,
@@ -608,7 +1029,8 @@ def audit_vocabulary_wsd_semantic(
 
         # Gate 1: Symbolic Score Superiority Invariant
         # Current sense has a decisive symbolic advantage (>= 15.0 score points) over LLM's chosen candidate.
-        if curr_score >= chosen_score + 15.0:
+        skip_gate1 = is_cross_pos_homograph_correction or (is_multiword and bool(curr_cand.get("is_current_unmatched")))
+        if not skip_gate1 and curr_score >= chosen_score + 15.0:
             logger.debug(
                 "Rejecting LLM WSD defect for '%s': curr_score (%.1f) >= chosen_score (%.1f) + 15.0",
                 lemma, curr_score, chosen_score,
@@ -673,7 +1095,7 @@ def audit_vocabulary_wsd_semantic(
 
         # Gate 4: Noun Countability & Determiner Invariant
         gate4_triggered = False
-        if any(np in eff_pos for np in ("noun", "n")):
+        if not is_multiword and any(np in eff_pos for np in ("noun", "n")):
             # Indefinite article: "a/an [adj] lemma" requires countable/singular sense
             if re.search(rf"\b(?:a|an)\s+(?:[a-z-]+\s+)?{re.escape(lemma)}\b", quote, re.IGNORECASE):
                 if "[uncountable]" in chosen_gram and "[countable]" not in chosen_gram and "[singular]" not in chosen_gram:
@@ -714,7 +1136,7 @@ def audit_vocabulary_wsd_semantic(
             continue
 
         # Gate 5: Verb Transitivity & Object Government Invariant
-        if any(vp in eff_pos for vp in ("verb", "v")):
+        if not is_multiword and any(vp in eff_pos for vp in ("verb", "v")):
             nlp = LinguisticEngine.get_spacy()
             if nlp:
                 doc = nlp(quote)
@@ -761,7 +1183,7 @@ def audit_vocabulary_wsd_semantic(
 
         # Gate 6: Selectional Restriction & Animacy Invariant
         # Screen out LLM hallucinations that confuse human persons with inanimate printed media, artifacts, or substances.
-        if any(np in eff_pos for np in ("noun", "n")):
+        if not is_multiword and any(np in eff_pos for np in ("noun", "n")):
             chosen_is_person = bool(re.match(r"^(?:someone|a person|somebody)\s+(?:who|whose|that|with)\b", chosen_cand_def, re.I)) or any(
                 k in chosen_cand_def.lower() for k in ("someone whose job is", "a person whose job is", "someone who entertains", "someone who performs", "person who", "entertainer who")
             )
@@ -794,23 +1216,38 @@ def audit_vocabulary_wsd_semantic(
                 continue
 
         chosen_ex = (chosen_cand.get("examples") or [""])[0]
+        new_pos_val: Optional[str] = None
+        if is_cross_pos_homograph_correction:
+            cp_raw = str(chosen_cand.get("pos") or "").strip().lower()
+            for k_p, v_p in (
+                ("adv", "adverb"),
+                ("noun", "noun"),
+                ("verb", "verb"),
+                ("adj", "adjective"),
+                ("prep", "preposition"),
+                ("conj", "conjunction"),
+            ):
+                if k_p in cp_raw or cp_raw == k_p[0]:
+                    new_pos_val = v_p
+                    break
 
         defects.append(
             f"[vocabulary-wsd] '{lemma}' definition misaligned: current='{curr_cand_def[:45]}...', "
             f"context requires Sense #{chosen_idx + 1} '{chosen_cand_def[:45]}...'"
         )
-        cures.append(
-            {
-                "lemma": lemma,
-                "quote": quote,
-                "current_def": curr_cand_def,
-                "chosen_idx": chosen_idx,
-                "chosen_def": chosen_cand_def,
-                "chosen_example": chosen_ex,
-                "new_definition": chosen_cand_def,
-                "new_example": chosen_ex,
-            }
-        )
+        cure_entry: Dict[str, Any] = {
+            "lemma": lemma,
+            "quote": quote,
+            "current_def": curr_cand_def,
+            "chosen_idx": chosen_idx,
+            "chosen_def": chosen_cand_def,
+            "chosen_example": chosen_ex,
+            "new_definition": chosen_cand_def,
+            "new_example": chosen_ex,
+        }
+        if new_pos_val:
+            cure_entry["new_pos"] = new_pos_val
+        cures.append(cure_entry)
 
     return defects, cures, overruled
 
@@ -1108,6 +1545,9 @@ def audit_unit_extractions(
                 v_text = vocab_file.read_text(encoding="utf-8")
                 v_defects, v_stats = audit_vocabulary_markdown(v_text, norm_source)
                 all_defects.extend(v_defects)
+                slot_defects, slot_details = audit_vocabulary_slot_frames(v_stats.get("items", []))
+                v_stats["slot_frame_issues"] = slot_details
+                all_defects.extend(slot_defects)
                 stats["vocabulary"] = v_stats
             except Exception as e:
                 all_defects.append(f"[vocabulary] Read error: {e}")
@@ -1162,7 +1602,7 @@ def audit_unit_extractions(
     # Optional Level 2 LLM semantic check (WSD context alignment & Grammar verification)
     cured_items: List[str] = []
     all_overruled: List[Dict[str, Any]] = []
-    if enable_llm and not all_defects:
+    if enable_llm:
         v_items = stats.get("vocabulary", {}).get("items", [])
         if (not art_f or art_f == "vocabulary") and v_items and vocab_file.is_file():
             wsd_res = audit_vocabulary_wsd_semantic(
@@ -1187,6 +1627,7 @@ def audit_unit_extractions(
                         cure["lemma"],
                         cure["new_definition"],
                         cure["new_example"],
+                        new_pos=cure.get("new_pos"),
                     )
                     cured_items.append(cure["lemma"])
                 vocab_file.write_text(cur_text, encoding="utf-8")

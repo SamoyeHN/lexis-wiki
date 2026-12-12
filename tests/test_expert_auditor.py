@@ -1108,6 +1108,90 @@ class TestIntegrityGate(unittest.TestCase):
         )
         self.assertEqual(QuizTranslationMixin._format_diff_pair(""), ("", ""))
 
+    def _make_single_item_comprehension_quiz(self):
+        return {
+            "title": "Listening Check",
+            "questions": [
+                {
+                    "question": "Why did Aria call Ryan?",
+                    "options": [
+                        "To discuss life in space",
+                        "To request a change to their scheduled meeting",
+                        "To submit the final paper",
+                        "To complain about the faculty",
+                    ],
+                    "correct_answer_index": 0,
+                    "category": "Main Idea",
+                    "explanation": "Option A is correct.",
+                }
+            ],
+        }
+
+    def test_blind_solver_definite_divergence_synthesizes_repair_cure_for_listening(self):
+        quiz_data = self._make_single_item_comprehension_quiz()
+        judge_resp = {
+            "summary_verdict": "All good",
+            "questions": [
+                {
+                    "item_index": 1,
+                    "blind_solved_index": 1,
+                    "confidence": "Definite",
+                    "single_fit_valid": True,
+                    "diagnostic_feedback": "Aria asks to push back the Tuesday meeting.",
+                    "distractors": [
+                        {"option_text": "To discuss life in space", "trap_type": "Plausible Out-of-Scope Intrusion"},
+                        {"option_text": "To request a change to their scheduled meeting", "trap_type": "None (Correct Answer)"},
+                        {"option_text": "To submit the final paper", "trap_type": "Plausible Out-of-Scope Intrusion"},
+                        {"option_text": "To complain about the faculty", "trap_type": "Speaker Attribution Swap"},
+                    ],
+                    "pedagogical_score": 95,
+                    "triage_action": "PASS",
+                    "cured_question": None,
+                }
+            ],
+        }
+        with patch("librarian.expert_auditor.LLMClient") as mock_llm:
+            mock_inst = MagicMock()
+            mock_inst.chat.return_value = judge_resp
+            mock_llm.return_value = mock_inst
+
+            report = ExpertAuditor.audit_quiz("Aria: Could we push it back?", quiz_data, quiz_type="listening")
+            self.assertIsNotNone(report)
+            self.assertEqual(report["blind_solve_confident_divergences"], 1)
+            q_audit = report["questions"][0]
+            self.assertEqual(q_audit["triage_action"], "REPAIR")
+            self.assertIsNotNone(q_audit["cured_question"])
+            self.assertEqual(q_audit["cured_question"]["correct_answer_index"], 1)
+            self.assertIn("To request a change to their scheduled meeting", q_audit["cured_question"]["explanation"])
+            self.assertNotIn("Option A is correct", q_audit["cured_question"]["explanation"])
+
+    def test_blind_solver_definite_divergence_does_not_swap_key_for_vocabulary(self):
+        quiz_data = self._make_single_item_comprehension_quiz()
+        judge_resp = {
+            "summary_verdict": "Divergence",
+            "questions": [
+                {
+                    "item_index": 1,
+                    "blind_solved_index": 1,
+                    "confidence": "Definite",
+                    "single_fit_valid": True,
+                    "diagnostic_feedback": "Double key or wrong target.",
+                    "distractors": [],
+                    "pedagogical_score": 85,
+                    "triage_action": "PASS",
+                    "cured_question": None,
+                }
+            ],
+        }
+        with patch("librarian.expert_auditor.LLMClient") as mock_llm:
+            mock_inst = MagicMock()
+            mock_inst.chat.return_value = judge_resp
+            mock_llm.return_value = mock_inst
+
+            report = ExpertAuditor.audit_quiz("Sample stem ____", quiz_data, quiz_type="vocabulary")
+            self.assertIsNotNone(report)
+            self.assertIsNone(report["questions"][0]["cured_question"])
+
 
 if __name__ == "__main__":
     unittest.main()
