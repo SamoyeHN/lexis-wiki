@@ -105,6 +105,33 @@
   - **Symbolic Layer (High-Precision Explicit Anchor Recall only)**: Implemented 3 high-certainty explicit discourse signals in `quiz_reading_models.py`, `quiz_reading_graph.py`, and `quiz_reading_blueprints.py`: (1) `conventional_wisdom_spans` (`conventional wisdom`, `widely believed`, `traditionally`, `it is often assumed`), (2) final-paragraph `recommendation_spans` (`should`, `ought to`, `suggest that`, `recommend`, `instead of ...ing`), and (3) `empirical_finding_spans` (`study`/`research`/`findings` + `found`/`revealed`/`concluded`).
   - **Neural Layer (Implicit Paradox & Underlying Logic Synthesis)**: Do NOT write brittle regex rules to guess implicit cross-sentence paradoxes or unstated logical premises (enthymemes). Instead, lock dense argumentative paragraphs symbolically and delegate implicit contrast / underlying-logic item synthesis (with concrete entity-anchored stems and ~8–10 word parallel options) to the LLM, gated by L2 blind-solve validation.
 - [x] **Golden Set End-to-End Regression Suite**: Curated 5 canonical units spanning CEFR levels (A1-C1) and diverse genres, integrated `re-audit --target extraction`, added `lexis golden-set` E2E benchmark command and parameterized test suite (`tests/test_golden_set_e2e.py`, `tests/test_audit_extraction.py`) verifying 25 handouts and all extractions with zero defects.
+- [x] **Architectural Foundation SSOT & Concurrency Upgrades (2026-12-12, `1853dce`, `1c73c9d`)**:
+  - **Markdown Prompt SSOT**: Deleted hardcoded fallback `templates` dict in `librarian/prompts.py`; `librarian/prompts/*.md` is now the sole prompt source of truth (`sync_factory_from_code()` only syncs `.json` schemas).
+  - **Structured `QADefect` Retry Tickets**: Added `QADefect` dataclass and `build_qa_tickets_from_defects()` in `librarian/qa_ticket.py`, emitted structured `audit["defects"]` with 0-based `item_index` and `field` from `librarian/evaluator_core/{scorer_pedagogy_quiz,scorer_pedagogy,log_auditor}.py`, and prioritized them in `librarian/llm_core/chat_executor.py`.
+  - **Thread-Local Read-Only SQLite Connections**: Added `_LinguisticEngineMeta` with `threading.local()` + `_conn_epoch` per-thread `?mode=ro` SQLite connections and `_close_all_ldoce_conns()` across `librarian/linguistics.py` and `librarian/linguistics_core/{pedlex_core,pedlex_dist}.py`.
+  - **Lossless Unit JSON SSOT**: Added atomic `_update_unit_json()` writing `extractions/<Unit>_data.json` alongside `.md` exports in `librarian/processor_core/syllabus_and_markdown.py`, and updated `_load_wiki_data()` to prefer `<Unit>_data.json` with legacy `.md` fallback.
+- [ ] **Incremental Composition Refactoring of `LinguisticEngine` (按需渐进抽离 Mixin 为组合服务，绝不一口气大重写)**:
+  - **触发原则（Trigger-Driven）**：1–2 行的局部修复直接修补并补充回归测试，不触发抽离；满足以下任一信号时顺手抽离对应服务：
+    1. **结构性改动**：同一 Bug 或新需求需修改该域 $\ge 2$ 个方法，或需新增策略/阶段；
+    2. **测试阻力大**：编写单测时被迫加载完整 `LinguisticEngine`、清理全局类缓存或挂载 438MB 真实 `pedlex.db`；
+    3. **跨 Mixin 状态串台**：`self._xxx` 跨多个 Mixin 文件隐式共享，难以追踪定义与副作用。
+  - **各服务的抽离时机与方法**:
+
+    | 目标服务 | 触发时机 | 抽离方法与边界 |
+    | :--- | :--- | :--- |
+    | `GrammarExtractor(nlp, profiles)` *(推荐首个样板)* | 下次遇到语法提取结构性 Bug 或新增语法能力 | 收拢 `extraction_grammar.py` + `grammar_patterns.py`，显式注入 `nlp` 与 `grammar_profiles`；`LinguisticEngine` 保留原 `classmethod` 一行转发壳；补充 2–3 个不依赖全局状态与 `pedlex.db` 的纯单测 |
+    | `LexiconStore(db_path)` | 重启 ESP 赛道（需并存 `pedlex.db` + `pedlex_esp.db`）或遇到词库缓存/连接隔离问题 | 将 `pedlex_core.py` 线程局部只读连接与查询缓存收拢为实例状态，支持多库实例并存及微缩 SQLite 注入；`LinguisticEngine` 通过默认单例委托兼容 |
+    | `DistractorEngine(lexicon_store, rules)` | 下次对词汇/短语干扰项策略做结构性大改 | 组合 `distractor_*` Mixin，显式依赖 `LexiconStore` + `linguistic_rules`，剥离隐式 `cls._xxx` 访问 |
+    | `WsdEngine(lexicon_store, nlp, llm_arbiter)` | 下次升级 WSD 消歧管线或需独立评测 WSD 模块 | 收拢 `wsd_*` Mixin，显式注入 `LexiconStore`、`nlp` 与可选 1-token LLM 仲裁回调 |
+    | 稳定模块（如 `quiz_frames_slot_slicing.py`） | **无真实痛点不动** | 沿用 `按需微调、不盲目大拆` 策略 |
+
+  - **零破坏落地纪律**：每次 PR 只抽 1 个服务；`LinguisticEngine` 保留原 `classmethod` 转发壳以保证外部调用零改动；新服务在 `__init__` 显式注入依赖、禁止读写类级全局属性；随 PR 同步补全独立轻量单测。
+- [ ] **Pipeline Boundary Strong Typing & Silent Exception Cleanup (边界强类型化 & 清理静默吞异常)**:
+  - **现状**：管线跨模块仍传递大量非类型化 `dict`，且 `librarian/` 中仍存在约 171 处静默 `except Exception: pass/return`。
+  - **时机与方法（Boy Scout 渐进治理）**：每次修改管线边界或抽离组合服务时顺手执行：(1) 为该边界补全 `TypedDict` / `@dataclass` 契约（如 `UnitExtractionData`、`GrammarItem`、`VocabBlueprint`）；(2) 清理触及文件内的宽泛 `except Exception`——预期外部/降级异常收窄为具体异常类型并记录结构化 `logger.warning`，内部逻辑错误直接 fail-fast。
+- [ ] **Hermetic Unit Tests vs. Live-PedLex Benchmark Stratification (单测与真实词库基准分层)**:
+  - **现状**：部分单元测试仍强耦合本地 438MB `librarian/data/pedlex.db` 与 `~/nltk_data`，词库迭代易导致误报且阻碍轻量 CI 运行。
+  - **时机与方法**：(1) 在 `pyproject.toml` 注册 pytest markers（如 `live_pedlex`、`benchmark`），拆分纯逻辑单测与真实词库基准测试；(2) 后续每次抽离新服务（如 `GrammarExtractor`、`LexiconStore`）或修复核心 Bug 时，优先基于微缩内存/fixture SQLite 或 stub 编写 Hermetic 单测，真实 `pedlex.db` 仅用于 `live_pedlex` 基准验证层。
 - [ ] **Agent Skill & MCP Cloud Service Packaging (Pending / Cost Feasibility)**:
   - **Context**: Inbound interest (e.g., Agensi.io marketplace, Claude Code, Cursor/Windsurf tool calling) to package `lexis-wiki`'s neuro-symbolic quiz/wiki generator and psychometric gates as callable remote skills.
   - **Bottleneck & Cost Constraint**: Hosting cloud-accessible endpoints requires dedicated VPS/container servers with Python runtime, `spaCy` transformer models, and ~400MB `pedlex.db` SQLite memory mapping, entailing non-trivial ongoing server rental/maintenance expenses.
