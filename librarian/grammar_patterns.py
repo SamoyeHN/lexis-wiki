@@ -134,7 +134,7 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
         "category": "Rhetoric & Emphasis",
         "priority": 93,
         "name": "Correlative Coordination (Not only... but also)",
-        "formula": "not only + [A] + but (also) + [B]",
+        "formula": "[S] + not only + [VP], but (also) + [VP]",
         "tree_patterns": [
             [
                 {"RIGHT_ID": "anchor_root", "RIGHT_ATTRS": {}},
@@ -162,7 +162,7 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
         "category": "Rhetoric & Emphasis",
         "priority": 91,
         "name": "Resultative Degree Constructions (So + Adj / Such + NP + that ...)",
-        "formula": "so + [Adj/Adv] + that + [Result Clause]",
+        "formula": "[S] + [be/V] + so + [Adj/Adv] + that + [Result Clause]",
         "tree_patterns": [
             [
                 {"RIGHT_ID": "head_pred", "RIGHT_ATTRS": {"POS": {"IN": ["ADJ", "ADV"]}}},
@@ -190,7 +190,7 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
         "category": "Rhetoric & Emphasis",
         "priority": 84,
         "name": "Excessive Degree Result Infinitive (Too ... to ...)",
-        "formula": "too + [Adj/Adv] + (for sb) + to + [VP]",
+        "formula": "[S] + [be/V] + too + [Adj/Adv] + (for sb) + to + [VP]",
         "tree_patterns": [
             [
                 {"RIGHT_ID": "head_mod", "RIGHT_ATTRS": {"POS": {"IN": ["ADJ", "ADV"]}}},
@@ -366,7 +366,7 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
         "category": "Cohesion & Framing",
         "priority": 80,
         "name": "Shell Noun Complement Clause",
-        "formula": "[Shell Noun] + that [Proposition Clause]",
+        "formula": "[S] + [V] + the [Shell Noun] + that + [Proposition Clause]",
         "tree_patterns": [
             [
                 {"RIGHT_ID": "shell_noun", "RIGHT_ATTRS": {"POS": "NOUN"}},
@@ -632,7 +632,7 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
         "category": "Information Packaging",
         "priority": 88,
         "name": "With Absolute / Compound Construction",
-        "formula": "with + [NP] + [Participle/Adj/PrepP]",
+        "formula": "[S] + [VP], with + [NP] + [Participle/Adj/PrepP]",
         "tree_patterns": [
             [
                 {"RIGHT_ID": "with_prep", "RIGHT_ATTRS": {"LOWER": "with", "DEP": "prep"}},
@@ -1545,8 +1545,8 @@ class GrammarPatternEngine:
                 head_mod = next((t for t in tokens if t.pos_ in ("ADJ", "ADV") and t.lower_ != "too"), None)
                 to_tok = next((t for t in tokens if t.lower_ == "to" and t.dep_ == "aux"), None)
                 if head_mod and to_tok and any(t.lower_ == "for" for t in doc[head_mod.i + 1 : to_tok.i]):
-                    return "too + [Adj/Adv] + for [sb] + to + [VP]"
-                return "too + [Adj/Adv] + to + [VP]"
+                    return "[S] + [be/V] + too + [Adj/Adv] + for [sb] + to + [VP]"
+                return "[S] + [be/V] + too + [Adj/Adv] + to + [VP]"
             elif pattern_id == "purpose_clausal":
                 if any(t.lower_ == "order" for t in tokens):
                     return "[Main Clause] + in order that + [Purpose Clause]"
@@ -1560,8 +1560,8 @@ class GrammarPatternEngine:
                 if has_such:
                     if doc and doc[0].lower_ == "such":
                         return "Such + [be] + [NP] + that + [Result Clause]"
-                    return "such + [NP] + that + [Result Clause]"
-                return "so + [Adj/Adv] + that + [Result Clause]"
+                    return "[S] + [be/V] + such + [NP] + that + [Result Clause]"
+                return "[S] + [be/V] + so + [Adj/Adv] + that + [Result Clause]"
             elif pattern_id == "concession_clausal":
                 no_tok = next((t for t in tokens if t.lower_ == "no"), None)
                 matter_tok = next((t for t in tokens if t.lower_ == "matter"), None)
@@ -1717,7 +1717,7 @@ class GrammarPatternEngine:
                 first_w = inv_tok.text.capitalize() if inv_tok else "Had"
                 return f"{first_w} + [Subject] + [VP], [Main Clause]"
             elif pattern_id == "with_compound_construction":
-                return "with + [NP] + [Participle/Adj/PrepP]"
+                return "[S] + [VP], with + [NP] + [Participle/Adj/PrepP]"
             elif pattern_id == "absolute_construction":
                 return "[NP] + [V-ing / V-ed Phrase], [Main Subject] + [Main VP]"
         except (AttributeError, IndexError, TypeError, ValueError):

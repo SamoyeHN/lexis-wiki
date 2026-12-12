@@ -55,7 +55,10 @@ def test_recall_upgrades_detect_separated_appositive_causative_modal_and_neither
     assert LinguisticEngine.generate_cobuild_formula(s_neith, category="Rhetoric & Emphasis") == "neither + [NP/VP] + nor + [NP/VP]"
 
     s_so = "But the first people who were like ourselves lived so long ago that even their sagas, if they had any, are forgotten."
-    assert LinguisticEngine.generate_cobuild_formula(s_so, category="Rhetoric & Emphasis") == "so + [Adj/Adv] + that + [Result Clause]"
+    assert LinguisticEngine.generate_cobuild_formula(s_so, category="Rhetoric & Emphasis") == "[S] + [be/V] + so + [Adj/Adv] + that + [Result Clause]"
+
+    s_such = "The exhibition was such a massive event that it attracted thousands of visitors."
+    assert LinguisticEngine.generate_cobuild_formula(s_such, category="Rhetoric & Emphasis") == "[S] + [be/V] + such + [NP] + that + [Result Clause]"
 
 
 def test_profile_mapping_and_new_precision_and_inversion_guards():
@@ -133,3 +136,25 @@ def test_grammar_extraction_finite_passive_no_matter_and_nonrestrictive_who():
     )
     assert ", who " in imit_who.lower(), imit_who
     assert ", which " not in imit_who.lower(), imit_who
+
+
+def test_pattern_id_deterministic_profile_routing_immune_to_quote_crosstalk():
+    """Passing pattern_id must deterministically select profile_key regardless of adversarial quote/formula prose."""
+    adversarial_quote = "Although he spoke as though despite everything, which made them leave."
+    expected = {
+        "manner_analogy_as_if": "manner_similarity_clause",
+        "fronted_negative_inversion": "fronted_negative_inversion",
+        "inverted_conditional_subjunctive": "inverted_conditional_subjunctive",
+        "antithesis_not_but": "antithesis_parallelism",
+        "with_compound_construction": "with_absolute_adjunct",
+        "absolute_construction": "absolute_construction",
+        "nonfinite_participial_adjunct": "participial_adjunct",
+    }
+    for pat_id, expected_pkey in expected.items():
+        prof = LinguisticEngine.match_cobuild_grammar_profile(
+            "unrelated formula",
+            adversarial_quote,
+            category="Information Packaging",
+            pattern_id=pat_id,
+        )
+        assert prof.get("profile_key") == expected_pkey, (pat_id, prof.get("profile_key"))

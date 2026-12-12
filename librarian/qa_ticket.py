@@ -139,6 +139,12 @@ _FIELD_RULES: Tuple[Tuple[Tuple[str, ...], str, str], ...] = (
      "Keep idiomatic_translation untouched and rewrite flawed_translation so it shares >= 85% of the "
      "same words while mutating only the single prescribed grammar/lexical locus (never append extra "
      "prepositional phrases or stack prepositions before to-infinitives)."),
+    (("punctuation-only contrast",),
+     "flawed_translation",
+     "idiomatic_translation and flawed_translation currently have identical words and differ only by "
+     "punctuation (such as an optional comma). Keep idiomatic_translation untouched and rewrite "
+     "flawed_translation so it shares >= 85% of the same words while introducing a genuine syntactic or "
+     "lexical error at the prescribed trap locus — never merely add or remove a comma."),
     (("post-comma adjunct must use a passive past participle",),
      "idiomatic_translation",
      "idiomatic_translation violates the target grammar formula ([Subject] + [VP], [V-ed Phrase]) by "
@@ -166,6 +172,7 @@ _QUOTED_RE = re.compile(r"['\u2018\"]([^'’\"]{4,})['’\"]")
 
 _CONTENT_FIELDS: Tuple[str, ...] = (
     "quoted_sentence", "quote", "source_sentence", "question",
+    "translated_sentence", "idiomatic_translation", "flawed_translation",
     "pattern_formula", "definition", "explanation", "imitation_example",
 )
 
@@ -180,10 +187,12 @@ def detect_array_key(parsed: Optional[Dict[str, Any]]) -> str:
 
 
 def _snippet_from_flag(flag: str) -> Optional[str]:
-    """Extract the longest quoted multi-word span in a flag for locating an item."""
+    """Extract the longest quoted multi-word or CJK span in a flag for locating an item."""
     for span in sorted(_QUOTED_RE.findall(flag), key=len, reverse=True):
         candidate = span.strip().rstrip(".… ").lower()
-        if len(candidate) >= 8 and " " in candidate:
+        if len(candidate) >= 8 and (
+            " " in candidate or any("\u4e00" <= ch <= "\u9fff" for ch in candidate)
+        ):
             return candidate
     return None
 
@@ -233,6 +242,13 @@ def locate_item(flag: str, items: Sequence[Any]) -> Optional[int]:
             for field in _NAME_FIELDS:
                 value = item.get(field)
                 if isinstance(value, str) and value.strip().lower()[:4] == needle[:4]:
+                    return index
+        for index, item in enumerate(items):
+            if not isinstance(item, dict):
+                continue
+            for field in _CONTENT_FIELDS:
+                value = str(item.get(field) or "").lower()
+                if needle in value or (len(needle) >= 15 and needle[:15] in value):
                     return index
     snippet = _snippet_from_flag(flag)
     if snippet:

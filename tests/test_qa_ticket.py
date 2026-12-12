@@ -319,6 +319,27 @@ class TestEvaluatorFlagCoverage(unittest.TestCase):
             "quoted_sentence",
         )
 
+    def test_punctuation_only_contrast_flag_locates_chinese_translation_item(self):
+        parsed = {
+            "questions": [
+                {
+                    "translated_sentence": "许多年轻人选择在城市工作，而他们的父母更倾向于让他们留在家乡。",
+                    "idiomatic_translation": "Many young people choose to work in cities, while their parents prefer them to stay in their hometowns.",
+                    "flawed_translation": "Many young people choose to work in cities while their parents prefer them to stay in their hometowns.",
+                    "diagnostic_critique": "Missing comma before while.",
+                }
+            ]
+        }
+        flag = (
+            "❌ Quiz item '许多年轻人选择在城市工作，而他们的父母更倾向于让他': "
+            "Comparative translation defect — punctuation-only contrast "
+            "(idiomatic_translation and flawed_translation have identical words and differ only by an optional comma, not a grammatical error)"
+        )
+        tickets = build_qa_tickets([flag], task_name="quiz_translation", parsed=parsed)
+        self.assertEqual(len(tickets), 1)
+        self.assertIn("`questions[0].flawed_translation`", tickets[0])
+        self.assertIn("comma", tickets[0].lower())
+        self.assertTrue(ticket_is_repairable(tickets[0]), tickets[0])
 
         self.assertEqual(tickets_for_flags([], task_name="quiz_vocabulary", parsed=QUIZ_PARSED), "")
 

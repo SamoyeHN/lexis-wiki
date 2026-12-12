@@ -556,6 +556,8 @@ class ExtractionRunnerMixin:
                 setattr(g_item, "category", it.get("category", "Information Packaging"))
                 if "syntax_topic" in it:
                     setattr(g_item, "syntax_topic", it["syntax_topic"])
+                if it.get("profile_id"):
+                    setattr(g_item, "profile_id", it["profile_id"])
                 g_items_list.append(g_item)
             det_grammar_data = GrammarExtraction(
                 title=f"{file_stem.replace('_', ' ')} Grammar",

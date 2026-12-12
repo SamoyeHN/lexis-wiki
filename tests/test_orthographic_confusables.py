@@ -169,3 +169,20 @@ def test_orthographic_confusables_reject_noisy_suffix_and_length_mismatches():
     )
     assert "refreshment" not in eq_dists
     assert sum(1 for v in eq_meta.values() if v == "orthographic_confusable") <= 1
+
+
+def test_principle_blocks_person_paronym_and_academic_discipline_crossover():
+    assert LinguisticEngine.is_noun_ontology_compatible("principle", "princess") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("principle", "geology") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("physics", "geology") is True
+
+    dists = LinguisticEngine.generate_vocab_distractors(
+        "principle",
+        pos="noun",
+        context_anchor="physics",
+        definition="a rule which explains the way something such as a machine works, or which explains a natural force in the universe",
+        passage_level="B2",
+    )
+    assert len(dists) == 3
+    assert "princess" not in dists
+    assert "geology" not in dists

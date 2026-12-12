@@ -98,20 +98,24 @@ class QuizSanitizerMixin:
                     ped_func = str(item.get("pedagogical_function") or "").strip()
                     mistakes = str(item.get("common_mistakes") or "").strip()
                     topic_name = str(item.get("syntax_topic") or item.get("name") or "").strip()
+                    profile_id = str(item.get("profile_id") or item.get("profile_key") or "").strip()
                 else:
                     raw_formula = str(getattr(item, "pattern_formula", "") or "").strip()
                     ped_func = str(getattr(item, "pedagogical_function", "") or "").strip()
                     mistakes = str(getattr(item, "common_mistakes", "") or "").strip()
                     topic_name = str(getattr(item, "syntax_topic", "") or getattr(item, "name", "") or "").strip()
+                    profile_id = str(getattr(item, "profile_id", "") or getattr(item, "profile_key", "") or "").strip()
                 norm_formula = cls.normalize_grammar_formula(raw_formula)
                 name = topic_name or norm_formula or raw_formula or "Grammar Pattern"
                 if ":" in name and not topic_name:
                     name = name.split(":", 1)[0].strip()
+                pid_line = f"- **Profile ID**: {profile_id}\n" if profile_id else ""
                 blocks.append(
                     f"## [[{name}]]\n"
                     f"- **Pattern Formula**: {norm_formula}\n"
                     f"- **Pedagogical Function**: {ped_func}\n"
-                    f"- **Common Mistakes**: {mistakes}"
+                    f"- **Common Mistakes**: {mistakes}\n"
+                    f"{pid_line}".rstrip()
                 )
                 summary = f"* {name}"
                 if norm_formula:

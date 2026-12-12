@@ -450,9 +450,9 @@ class ExtractionGrammarMixin:
                 return "[Subject] + not only + [VP], but also + [VP]"
             # Resultative so/such ... that
             if re.search(r"\bsuch\s+(?:a\s+|an\s+)?[a-z-]{3,}(?:\s+[a-z-]{3,}){0,2}\s+that\b", text_lower):
-                return "such + [NP] + that + [Result Clause]"
+                return "[S] + [be/V] + such + [NP] + that + [Result Clause]"
             if re.search(r"\bso\s+[a-z-]{2,}(?:\s+[a-z-]{2,}){0,2}\s+that\b", text_lower):
-                return "so + [Adj/Adv] + that + [Result Clause]"
+                return "[S] + [be/V] + so + [Adj/Adv] + that + [Result Clause]"
 
         # 2. Logic & Stance
         if cat == "Logic & Stance" or not cat:
@@ -717,6 +717,7 @@ class ExtractionGrammarMixin:
                             "sid": sid,
                             "quote": sent_clean,
                             "category": cat,
+                            "pattern_id": str(match_item.get("id") or ""),
                             "pattern_formula": formula,
                         })
                 if (
@@ -756,7 +757,13 @@ class ExtractionGrammarMixin:
             formula_str = item["pattern_formula"]
             quote_str = item["quote"]
             cat_str = item["category"]
-            prof = cls.match_cobuild_grammar_profile(formula_str, quote_str, category=cat_str, cefr_band=band)
+            prof = cls.match_cobuild_grammar_profile(
+                formula_str,
+                quote_str,
+                category=cat_str,
+                cefr_band=band,
+                pattern_id=item.get("pattern_id"),
+            )
             base_prio = float(prof.get("priority", 70))
             prof_key = prof.get("profile_key", "")
 
@@ -822,7 +829,11 @@ class ExtractionGrammarMixin:
 
         def _get_prof_key(item: Dict[str, str]) -> str:
             prof = cls.match_cobuild_grammar_profile(
-                item["pattern_formula"], item["quote"], category=item["category"], cefr_band=band
+                item["pattern_formula"],
+                item["quote"],
+                category=item["category"],
+                cefr_band=band,
+                pattern_id=item.get("pattern_id"),
             )
             return str(prof.get("profile_key") or "")
 
@@ -963,7 +974,8 @@ class ExtractionGrammarMixin:
         formula: str,
         quote: str,
         category: str = "",
-        cefr_band: str = "B1_B2"
+        cefr_band: str = "B1_B2",
+        pattern_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Deterministically matches a mined syntax formula and quote to the most specific
@@ -1027,6 +1039,67 @@ class ExtractionGrammarMixin:
         q_lower = (quote or "").lower()
         c_lower = (category or "").lower()
 
+        # Tier 0: Deterministic pattern_id -> profile_key lookup (immune to quote/prose cross-talk)
+        pid_clean = str(pattern_id or "").strip()
+        if pid_clean:
+            _PATTERN_ID_TO_PROFILE = {
+                "cleft_it_be_relcl": "cleft_focus",
+                "pseudo_cleft_what_be": "cleft_focus",
+                "fronted_negative_inversion": "fronted_negative_inversion",
+                "inverted_conditional_subjunctive": "inverted_conditional_subjunctive",
+                "antithesis_not_but": "antithesis_parallelism",
+                "resultative_so_such_that": "resultative_so_such_that",
+                "causal_clausal": "explanatory_causal_clause",
+                "manner_analogy_as_if": "manner_similarity_clause",
+                "propositional_encapsulation_which": "propositional_encapsulation_which",
+                "shell_noun_complement": "appositive_complement_that",
+                "evaluative_dummy_it_subject": "dummy_it_extraposition",
+                "preparatory_object_it_clause": "object_complement_adj",
+                "complex_transitive_adj_complement": "object_complement_adj",
+                "causative_bare_infinitive": "causative_bare_infinitive",
+                "parataxis_verb_stacking": "parataxis_verb_stacking",
+                "correlative_comparative_as_as": "correlative_comparative_as_as",
+                "passive_voice_agentless": "passive_voice_agentless",
+                "correlative_comparative_the_the": "proportional_comparative",
+                "with_compound_construction": "with_absolute_adjunct",
+                "absolute_construction": "absolute_construction",
+                "inanimate_subject_packaging": "inanimate_subject_packaging",
+                "inanimate_causation_enablement": "inanimate_causation_enablement",
+                "purpose_clausal": "purpose_infinitive_adjunct",
+                "mandative_subjunctive": "epistemic_stance_hedging",
+            }
+            resolved_key = _PATTERN_ID_TO_PROFILE.get(pid_clean)
+            if resolved_key is None:
+                if pid_clean == "correlative_not_only_but_also":
+                    resolved_key = "fronted_negative_inversion" if "aux" in f_lower else "correlative_parallelism"
+                elif pid_clean == "concession_clausal":
+                    resolved_key = (
+                        "subordinate_contrastive_while"
+                        if ((", while" in f_lower or "whereas" in f_lower) and "although" not in f_lower)
+                        else "subordinate_concessive"
+                    )
+                elif pid_clean == "conditional_clausal":
+                    resolved_key = (
+                        "conditional_clause_as_long_as"
+                        if any(k in f_lower for k in ("as long as", "so long as", "provided"))
+                        else "conditional_clause_if"
+                    )
+                elif pid_clean == "nonfinite_participial_adjunct":
+                    if ", [v-ing" in f_lower:
+                        resolved_key = "participial_adjunct_post_ving"
+                    elif ", [v-ed" in f_lower:
+                        resolved_key = "participial_adjunct_post_ved"
+                    else:
+                        resolved_key = "participial_adjunct"
+                elif pid_clean in ("non_restrictive_relative_clause", "piedpipe_prep_rel"):
+                    resolved_key = (
+                        "relative_clause_elaborative"
+                        if any(k in f_lower for k in (", which", ", who", ", ["))
+                        else "relative_clause_restrictive"
+                    )
+            if resolved_key and resolved_key in profiles:
+                return _resolve_profile(resolved_key)
+
         # 0. Explicit formula-first routing so formula and profile never diverge when a quote contains multiple clauses
         if any(f_lower.startswith(p) for p in ("had + [subject]", "were + [subject]", "should + [subject]")) or re.match(r"^(?:had|were|should)\s+(?:i|you|he|she|it|we|they|the\b|a\b|an\b|this\b|that\b|these\b|those\b|[a-z]+)\s+(?:not\s+)?(?:been|had|known|done|to\b|[a-z]+ed\b)", q_lower.strip()):
             if "inverted_conditional_subjunctive" in profiles:
@@ -1036,8 +1109,8 @@ class ExtractionGrammarMixin:
         if f_lower.startswith("with + [np]"):
             return _resolve_profile("with_absolute_adjunct")
         if f_lower.startswith("[np] + [v-ing") or f_lower.startswith("[np] + [v-ed") or "nominative absolute" in f_lower:
-            if "nominative_absolute" in profiles:
-                return _resolve_profile("nominative_absolute")
+            if "absolute_construction" in profiles:
+                return _resolve_profile("absolute_construction")
         if any(f_lower.startswith(p) for p in ("although +", "though +", "even though +", "even if +", "while +", "whereas +", "despite +", "in spite of +", "much as +", "albeit +", "notwithstanding +")):
             return _resolve_profile("subordinate_concessive")
         if any(f_lower.startswith(p) for p in ("because +", "since +", "because/since", "because/since/as")):
@@ -1391,7 +1464,8 @@ class ExtractionGrammarMixin:
                 formula,
                 quote,
                 category=cat,
-                cefr_band=resolved_band
+                cefr_band=resolved_band,
+                pattern_id=s.get("pattern_id"),
             )
 
             prof_name = profile.get("name", "Syntactic Pattern")
@@ -1468,6 +1542,7 @@ class ExtractionGrammarMixin:
                 "pattern_formula": formula,
                 "category": prof_cat,
                 "syntax_topic": prof_name,
+                "profile_id": str(profile.get("profile_key") or ""),
                 "pedagogical_function": ped_func,
                 "imitation_example": imitation,
                 "common_mistakes": clean_mistake,

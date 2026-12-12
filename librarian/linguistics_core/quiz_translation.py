@@ -656,6 +656,22 @@ class QuizTranslationMixin:
         name = str(gram_item.get("name") or "Target Grammar Pattern").strip()
         formula = str(gram_item.get("formula") or name).strip()
         mistakes = str(gram_item.get("common_mistakes") or "").strip()
+        prof_id = str(gram_item.get("profile_id") or gram_item.get("profile_key") or "").strip()
+
+        # Tier 1: O(1) Profile ID lookup from declarative grammar_profiles.json (zero cross-talk)
+        profiles = cls.get_grammar_profiles_data().get("profiles", {})
+        if prof_id and prof_id in profiles:
+            t_trap = profiles[prof_id].get("translation_trap")
+            if isinstance(t_trap, dict) and t_trap.get("flaw_label") and t_trap.get("corruption_step"):
+                return dict(t_trap)
+
+        # Tier 2: Exact canonical profile name lookup (backward-compatible for legacy grammar.md)
+        name_low_exact = name.lower()
+        for _pid, _prof in profiles.items():
+            if str(_prof.get("name") or "").strip().lower() == name_low_exact:
+                t_trap = _prof.get("translation_trap")
+                if isinstance(t_trap, dict) and t_trap.get("flaw_label") and t_trap.get("corruption_step"):
+                    return dict(t_trap)
 
         m_topic = re.search(r"(?:Grammar\s+Warning\s*)?\(([^)]+)\)", mistakes, re.IGNORECASE)
         warn_topic = m_topic.group(1).strip() if m_topic else ""
@@ -663,7 +679,33 @@ class QuizTranslationMixin:
         name_form_low = f"{name} {formula}".lower()
         form_low = formula.lower()
 
-        if any(k in header_low for k in ("although", "even though", "though")) and "despite" not in header_low:
+        if (
+            "contrastive" in header_low
+            and ("while" in header_low or "whereas" in header_low)
+            and "although" not in header_low
+            and "concessive" not in header_low
+        ):
+            return {
+                "flaw_label": "Contrastive 'While / Whereas' Parallelism Trap (omitting the contrasting subject or collapsing the second clause into a dangling 'while + V-ing' fragment)",
+                "corruption_step": "omitting the contrasting subject in the 'while / whereas' clause (e.g., '*, while preferring to stay*' instead of ', while their parents prefer to stay') or inserting a redundant coordinating conjunction ('*, while ... but ...*'), NEVER merely dropping a comma",
+                "constraint_note": "use ', while / whereas + [Subject] + [Finite Verb]' with two complete parallel clauses",
+                "zh_cue": "……，而……",
+            }
+        if "as if" in header_low or "as though" in header_low:
+            return {
+                "flaw_label": "Manner / Analogy Clause Trap ('as if / as though' tense or '*like* + finite clause' clash)",
+                "corruption_step": "replacing 'as if / as though' with informal '*like*' before a formal counterfactual clause or using an ungrammatical present indicative where past subjunctive 'were' is required (e.g., '*as if he is the boss*' in a counterfactual context)",
+                "constraint_note": "use 'as if / as though + [Subject] + [Subjunctive/Past Verb]' for counterfactual manner",
+                "zh_cue": "仿佛/好像……一样",
+            }
+        if (
+            any(k in name_form_low for k in ("although", "even though"))
+            or (
+                any(k in header_low for k in ("although", "even though", "though"))
+                and "as though" not in header_low
+                and "despite" not in name_form_low
+            )
+        ):
             return {
                 "flaw_label": "L1 Conjunction Redundancy (`Although ... but ...` double conjunction)",
                 "corruption_step": "adding redundant `but` before the main clause in an `Although / Even though` sentence",
@@ -718,6 +760,15 @@ class QuizTranslationMixin:
                 "constraint_note": "followed by NP / V-ing / the fact that, NOT a bare finite clause",
                 "zh_cue": "尽管...，...",
             }
+        if "nominative absolute" in name_form_low or (
+            "absolute" in name_form_low and "with" not in name_form_low
+        ):
+            return {
+                "flaw_label": "Nominative Absolute Finite-Verb / Voice Trap ('[NP] + *finite verb*, [Main Clause]' comma splice)",
+                "corruption_step": "replacing the non-finite participle in '[NP] + [V-ing/V-ed], [Main Clause]' with a finite verb creating a comma splice (e.g., '*Weather permits, ...*' or '*The work was finished, ...*')",
+                "constraint_note": "use '[NP] + [V-ing / V-ed], [Main Subject] + [Main VP]' with a non-finite participle",
+                "zh_cue": "……之后/在……的情况下，……",
+            }
         if (
             "resultative particip" in name_form_low
             or "post-positioned present particip" in name_form_low
@@ -746,7 +797,12 @@ class QuizTranslationMixin:
             "causative" in header_low
             or "bare infinitive" in header_low
             or "bare verb" in header_low
-            or bool(re.search(r"\b(?:let|make|have)\s*\+\s*\[", form_low))
+            or (
+                bool(re.search(r"\b(?:let|make|have)\s*\+\s*\[", form_low))
+                and "object complement" not in name_form_low
+                and "[noun" not in form_low
+                and "[adj" not in form_low
+            )
         ):
             return {
                 "flaw_label": "Causative Infinitive Trap (`let/make/have + Object + *to do*` instead of bare infinitive)",
@@ -764,6 +820,13 @@ class QuizTranslationMixin:
                 "corruption_step": "confusing `so + [Adj/Adv] + that` with `such + [NP] + that` (or dropping `a/an` before a singular countable noun)",
                 "constraint_note": "use `so + Adj/Adv + that` and `such + (a/an) + Adj + Noun + that`",
                 "zh_cue": "如此……以至于……",
+            }
+        if "inverted conditional" in name_form_low or form_low.startswith("had/were/should"):
+            return {
+                "flaw_label": "Inverted Conditional Subjunctive Trap (keeping redundant '*If*' with inverted auxiliary or failing to invert 'Had / Were / Should + [Subject]')",
+                "corruption_step": "retaining redundant '*If*' before the inverted auxiliary (e.g., '*If had we known...*') or failing to invert 'Had / Were / Should + [Subject]' (e.g., '*We had known, we would have...')",
+                "constraint_note": "omit 'If' and invert 'Had / Were / Should + [Subject] + [VP], [Main Clause]'",
+                "zh_cue": "倘若/要是……，就会……",
             }
         if (
             (
@@ -844,6 +907,22 @@ class QuizTranslationMixin:
                 "constraint_note": "use `with + [NP] + [V-ing / V-ed]` (NEVER a finite verb like `is/are/was/were` inside the `with`-phrase)",
                 "zh_cue": "随着…… / 在……的情况下，……",
             }
+        if "purpose" in name_form_low and (
+            "infinitive" in name_form_low or "in order to" in form_low or "so as to" in form_low
+        ):
+            return {
+                "flaw_label": "Purpose Infinitive Trap ('*for + V-ing*' or '*in order to + finite clause*' instead of 'in order to / so as to + [Base Verb]')",
+                "corruption_step": "replacing 'in order to / so as to + [Base Verb]' with ungrammatical '*in order to + [Subject] + [Verb]*' or '*so as to not + [Verb]*' (misplaced 'not' after 'to')",
+                "constraint_note": "use 'in order (not) to / so as (not) to + [Base Verb]'",
+                "zh_cue": "为了（不）……",
+            }
+        if ("means" in name_form_low and "by" in name_form_low) or "by + [v-ing]" in form_low:
+            return {
+                "flaw_label": "Prepositional Means Gerund Trap ('*by + [Base Verb / to-V]*' instead of 'by + [V-ing]')",
+                "corruption_step": "using a bare base verb or 'to'-infinitive after the preposition 'by' (e.g., '*by reduce costs*' or '*by to reduce costs*' instead of 'by reducing costs')",
+                "constraint_note": "use gerund 'by + [V-ing]' (NEVER bare verb or 'to'-infinitive after 'by')",
+                "zh_cue": "通过做……",
+            }
         if any(k in header_low for k in ("particip", "v-ing", "v-ed", "adjunct", "having +")):
             return {
                 "flaw_label": "Non-Finite Participial Adjunct Trap (ungrammatical finite verb or passive-agent voice clash)",
@@ -896,6 +975,17 @@ class QuizTranslationMixin:
                 "zh_cue": "正是/……是必要的",
             }
         if (
+            "object complement" in name_form_low
+            or "complex transitive" in name_form_low
+            or "complex-transitive" in name_form_low
+        ) and ("[noun" in form_low or "noun phrase" in name_form_low):
+            return {
+                "flaw_label": "Nominal Object Complement Trap (inserting redundant '*as*' or '*to be*' after 'elect / name / make / call + [Object] + [Noun]')",
+                "corruption_step": "inserting redundant '*as*' or '*to be*' before the bare nominal object complement (e.g., '*elected her as the chairperson*' or '*called him as a pioneer*' instead of 'elected her chairperson')",
+                "constraint_note": "place the nominal complement directly after 'elect/name/make/call + [Object]' without redundant 'as'",
+                "zh_cue": "选举/任命/称呼某人为……",
+            }
+        if (
             any(k in header_low for k in ("preparatory", "object complement", "complex-transitive", "complex transitive"))
             or bool(re.search(r"\b(?:find|make|keep|consider|think|deem)\s*\+\s*\[(?:np|it|object)\]\s*\+\s*\[adj", form_low))
         ):
@@ -924,6 +1014,27 @@ class QuizTranslationMixin:
                 "constraint_note": "use a period or semicolon before `However, / Therefore,` when linking two independent clauses",
                 "zh_cue": "然而/因此，……",
             }
+        if "epistemic" in name_form_low or ("stance" in name_form_low and "that" in form_low):
+            return {
+                "flaw_label": "Reporting / Stance Verb Complementation Trap ('*suggest / insist / argue + [Object] + to-V*' instead of 'that'-clause)",
+                "corruption_step": "using ungrammatical '[Object] + to-infinitive' after 'suggest / insist / argue / explain' (e.g., '*suggest the committee to adopt*' instead of 'suggest that the committee adopt')",
+                "constraint_note": "follow 'suggest / indicate / argue / insist' with a 'that'-clause (NEVER '[Object] + to-do')",
+                "zh_cue": "研究表明/建议……",
+            }
+        if "proportional" in name_form_low or "the + [comparative]" in form_low:
+            return {
+                "flaw_label": "Proportional Comparative Word-Order & Tense Trap ('The + [Comparative] ..., the + [Comparative] ...')",
+                "corruption_step": "inserting '*will*' in the first 'The more ...' arm or breaking fronted comparative word order (e.g., '*The more you will practice, ...*' or '*The more you work hard, ...*' instead of 'The harder you work, ...')",
+                "constraint_note": "front both comparatives in 'The + [Comparative] + [S] + [V], the + [Comparative] + [S] + [V]' without 'will' in the first arm",
+                "zh_cue": "越……，就越……",
+            }
+        if "antithesis" in name_form_low or ("not [" in form_low and "but [" in form_low):
+            return {
+                "flaw_label": "Antithesis Parallelism Trap ('not [A], but [B]' mismatched grammatical categories)",
+                "corruption_step": "breaking parallel constituent structure across 'not [A], but [B]' (e.g., mixing a prepositional phrase with a bare NP or dropping the repeated preposition/clause marker across 'not ... but ...')",
+                "constraint_note": "keep identical syntactic categories on both sides of 'not [A], but [B]'",
+                "zh_cue": "不是……，而是……",
+            }
 
         clean_warn = re.sub(r"^(?:Grammar\s+Warning\s*)?\([^)]*\)\s*:?\s*", "", mistakes, flags=re.IGNORECASE).strip()
         if clean_warn:
@@ -933,12 +1044,18 @@ class QuizTranslationMixin:
                 clean_warn,
             )
             short_warn = parts[0].strip().rstrip(":;,./ ")
-            # Strip trailing ', or ...' clause if it pushes the label past 100 chars
-            if len(short_warn) > 95 and ", or " in short_warn:
+            # Strip trailing ', or ...' clause if it pushes the label past 120 chars
+            if len(short_warn) > 120 and ", or " in short_warn:
                 short_warn = short_warn.split(", or ")[0].strip()
-            topic_label = f"{warn_topic}: {short_warn}" if warn_topic and warn_topic.lower() not in short_warn.lower() else short_warn
-            if len(topic_label) > 120:
-                topic_label = topic_label[:120].rsplit(" ", 1)[0].rstrip(",;:./ ")
+            topic_label = (
+                f"{warn_topic}: {short_warn}"
+                if warn_topic and warn_topic.lower() not in short_warn.lower()
+                else short_warn
+            )
+            if len(topic_label) > 160 and len(short_warn) <= 140:
+                topic_label = short_warn
+            if len(topic_label) > 160:
+                topic_label = topic_label[:160].rsplit(" ", 1)[0].rstrip(",;:./ ")
             # Balance or strip any unclosed quotes and parentheses
             if topic_label.count("'") % 2 == 1:
                 topic_label = topic_label.rstrip("'/ ") + "'"
@@ -1159,12 +1276,14 @@ class QuizTranslationMixin:
                     explicit_form = str(git.get("formula") or git.get("pattern_formula") or "").strip()
                     ped_f = str(git.get("pedagogical_function") or "").strip()
                     mist = str(git.get("common_mistakes") or git.get("mistakes") or "").strip()
+                    prof_id = str(git.get("profile_id") or git.get("profile_key") or "").strip()
                 else:
                     explicit_topic = str(getattr(git, "syntax_topic", "") or getattr(git, "name", "") or "").strip()
                     raw_f = str(getattr(git, "pattern_formula", "") or explicit_topic or "").strip()
                     explicit_form = str(getattr(git, "formula", "") or getattr(git, "pattern_formula", "") or "").strip()
                     ped_f = str(getattr(git, "pedagogical_function", "") or "").strip()
                     mist = str(getattr(git, "common_mistakes", "") or getattr(git, "mistakes", "") or "").strip()
+                    prof_id = str(getattr(git, "profile_id", "") or getattr(git, "profile_key", "") or "").strip()
                 if not raw_f:
                     continue
                 if explicit_topic and explicit_form and explicit_topic != explicit_form:
@@ -1178,6 +1297,7 @@ class QuizTranslationMixin:
                     "formula": g_form,
                     "pedagogical_function": ped_f,
                     "common_mistakes": mist,
+                    "profile_id": prof_id,
                 })
         elif isinstance(grammar_content, str) and grammar_content.strip():
             g_blocks = re.split(r"(?=^##\s*\[\[)", grammar_content.strip(), flags=re.MULTILINE)
@@ -1192,11 +1312,14 @@ class QuizTranslationMixin:
                 ped_f = m_gp.group(1).strip() if m_gp else ""
                 m_gm = re.search(r"-\s*\*\*Common Mistakes\*\*:\s*(.*)", gb, re.IGNORECASE)
                 mist = m_gm.group(1).strip() if m_gm else ""
+                m_pid = re.search(r"-\s*\*\*Profile\s+ID\*\*:\s*`?([a-z0-9_]+)`?", gb, re.IGNORECASE)
+                prof_id = m_pid.group(1).strip() if m_pid else ""
                 grammar_items.append({
                     "name": g_name,
                     "formula": g_form,
                     "pedagogical_function": ped_f,
                     "common_mistakes": mist,
+                    "profile_id": prof_id,
                 })
 
         # Fallback grammar pool if none provided
@@ -1207,30 +1330,35 @@ class QuizTranslationMixin:
                     "formula": "Although / Even though + Subject + Verb, Main Clause",
                     "pedagogical_function": "Frames a contrast between an obstacle and an outcome.",
                     "common_mistakes": "Grammar Warning (CONCESSIVE CONNECTIVES): Never pair 'Although / Even though' with 'but' in the same sentence.",
+                    "profile_id": "subordinate_concessive",
                 },
                 {
                     "name": "Explanatory Causal Clause",
                     "formula": "Because / Since + [Cause Clause], [Main Clause]",
                     "pedagogical_function": "Connects an empirical justification to an outcome without correlative conjunctions.",
                     "common_mistakes": "Grammar Warning (L1 Double Conjunction Calque): Never pair 'Because' or 'Since' with 'so' in the same sentence.",
+                    "profile_id": "explanatory_causal_clause",
                 },
                 {
                     "name": "Inanimate Subject Propositional Packaging",
                     "formula": "[Inanimate/Abstract Subject] + [reveal/demonstrate/show] + that + [Clause]",
                     "pedagogical_function": "Packages empirical findings into an authoritative inanimate subject.",
                     "common_mistakes": "Grammar Warning (Inanimate Subject vs. Circumstantial Fronting): Do NOT revert to 'Through [study], researchers found...'.",
+                    "profile_id": "inanimate_subject_packaging",
                 },
                 {
                     "name": "Inanimate Causation and Enablement",
                     "formula": "[Inanimate Subject] + enable/allow/permit + [Object] + to + [VP]",
                     "pedagogical_function": "Expresses causal enablement with an inanimate instrument as grammatical subject.",
                     "common_mistakes": "Grammar Warning (Instrumental Fronting vs. Inanimate Causation): Do NOT use 'With [Tool], people can...'.",
+                    "profile_id": "inanimate_causation_enablement",
                 },
                 {
                     "name": "Hierarchical Participial Subordination",
                     "formula": "[V-ing / Having V-ed Phrase], [Subject] + [V2] and [V3]",
                     "pedagogical_function": "Subordinates the initial sequential action into a fronted participial adjunct ('V-ing... / Having V-ed...'), creating a two-tier syntactic hierarchy instead of flat Chinese parataxis.",
                     "common_mistakes": "Grammar Warning (Parataxis Verb-Stacking vs. Hierarchical Participle): Learners frequently produce literal L1 transfer by chaining coordinate verbs flatly: '[INCORRECT: The researchers entered the lab, sanitized their equipment, and commenced the experiment -> CORRECT: Entering the lab, the researchers sanitized their equipment and commenced the experiment].' (Note: Subordinate the preparatory action into a fronted participle 'V-ing...' to establish hypotactic hierarchy).",
+                    "profile_id": "parataxis_verb_stacking",
                 },
             ]
 
@@ -1269,10 +1397,35 @@ class QuizTranslationMixin:
             valid_syn_items.append(g_copy)
 
         # 4. Decouple Word & Syntax: Balance Syntactic L1 items and Lexical Collocation items
-        # Dynamic Quota Allocation: If unit lacks sufficient authentic lexical traps for its CEFR level,
-        # backfill 100% of remaining quota smoothly to Unit Grammar Structure items (zero forced catalog supplements).
+        # Dynamic Quota Allocation + Lexical/Syntactic deduplication:
+        # Never test a lexical error-trap word that is already a syntactic trigger in the selected grammar items.
+        _GRAMMAR_TRIGGER_WORDS = frozenset({
+            "although", "though", "whereas", "while", "despite", "because", "since",
+            "unless", "suggest", "insist", "argue", "explain", "enable", "allow",
+            "permit", "make", "let", "have", "such", "however", "therefore",
+            "nevertheless", "which", "that", "not", "only", "neither", "nor",
+            "both", "too", "elect", "call", "name",
+        })
         effective_count = max(1, target_count)
-        target_lex_count = min(len(valid_lex_items), max(0, effective_count // 2))
+        max_lex_quota = max(0, effective_count // 2)
+        deduped_lex_items = list(valid_lex_items)
+        for _ in range(2):
+            est_syn_count = effective_count - min(len(deduped_lex_items), max_lex_quota)
+            syn_triggers: Set[str] = set()
+            for g_it in valid_syn_items[:est_syn_count]:
+                syn_blob = " ".join([
+                    str(g_it.get("formula") or ""),
+                    str((g_it.get("syn_info") or {}).get("constraint_note") or ""),
+                    str((g_it.get("syn_info") or {}).get("flaw_label") or ""),
+                ]).lower()
+                syn_triggers.update(set(re.findall(r"\b[a-z]{3,}\b", syn_blob)) & _GRAMMAR_TRIGGER_WORDS)
+            deduped_lex_items = [
+                v_it for v_it in valid_lex_items
+                if v_it["word"].strip().lower() not in syn_triggers
+                and cls.lemma_of(v_it["word"].strip().lower()) not in syn_triggers
+            ]
+
+        target_lex_count = min(len(deduped_lex_items), max_lex_quota)
         target_syn_count = effective_count - target_lex_count
 
         final_items: List[Dict[str, Any]] = []
@@ -1284,7 +1437,7 @@ class QuizTranslationMixin:
                 s_i += 1
                 final_items.append({"type": "syntactic", "grammar_item": g_cand})
             elif l_i < target_lex_count:
-                v_cand = valid_lex_items[l_i % len(valid_lex_items)]
+                v_cand = deduped_lex_items[l_i % len(deduped_lex_items)]
                 l_i += 1
                 final_items.append({"type": "lexical", "vocab_item": v_cand})
             else:
@@ -1309,7 +1462,6 @@ class QuizTranslationMixin:
 
         # 6. Build Single-Point Minimal-Pair Corruption Operator & Micro-Task Blueprint
         blueprints: List[Dict[str, Any]] = []
-        cefr_upper = str(cefr_level or "B2").upper()
 
         for idx, it in enumerate(final_items, 1):
             corr_slot = balanced_slots[idx - 1]
@@ -1328,23 +1480,18 @@ class QuizTranslationMixin:
                 prescribed_flaw_type = syn_info["flaw_label"]
                 primary_corruption = syn_info["corruption_step"]
                 gram_constraint = f" ({syn_info['constraint_note']})" if syn_info.get("constraint_note") else ""
-                critique_focus = (
-                    f"explaining the prescribed syntactic flaw above and confirming the `{g_name}` structure"
-                )
 
                 zh_cue_str = syn_info.get("zh_cue", "")
-                zh_cue_guide = f" (e.g. expressing an idea such as: \"{zh_cue_str}\")" if zh_cue_str else ""
+                zh_cue_part = f' (cue: "{zh_cue_str}")' if zh_cue_str else ""
 
                 micro_task_lines = [
                     f"### Item {idx} Specification ###",
-                    f"- Focus Type: Syntactic L1 Negative Transfer Trap",
-                    f"- Target Grammar Pattern: {target_grammar_display}",
-                    f"- Prescribed Flaw Type: {prescribed_flaw_type}",
-                    f"- 🎯 Micro-Task for LLM:",
-                    f"  1. `translated_sentence`: Write a natural, polished, and idiomatic {target_language} sentence{zh_cue_guide} expressing a complete thought that naturally requires `{g_name}`. (Do NOT invent convoluted reverse-translationese; make it sound authentic to native {target_language} speakers).",
-                    f"  2. `idiomatic_translation`: Translate into natural CEFR {cefr_upper} English faithfully applying `{g_formula}`{gram_constraint}.",
-                    f"  3. `flawed_translation`: Keep the sentence nearly identical as a Minimal Pair (≥85% shared wording), ONLY introducing the prescribed syntactic flaw ({primary_corruption}).",
-                    f"  4. `diagnostic_critique`: Contrast the two versions by {critique_focus}.",
+                    f"- Focus: Syntactic | Pattern: {target_grammar_display}",
+                    f"- Trap: {prescribed_flaw_type}",
+                    "- 🎯 Micro-Task for LLM:",
+                    f"  - `translated_sentence`: Natural {target_language} sentence{zh_cue_part} expressing `{g_name}`.",
+                    f"  - `idiomatic_translation`: Apply `{g_formula}`{gram_constraint}.",
+                    f"  - `flawed_translation` (Minimal Pair): Introduce ONLY: {primary_corruption}.",
                 ]
                 micro_task_block = "\n".join(micro_task_lines)
 
@@ -1384,18 +1531,16 @@ class QuizTranslationMixin:
                 primary_corruption = lex_info["corruption_step"]
 
                 lex_zh_cue = (lex_trap.get("zh_cue") or lex_info.get("zh_cue") or "") if isinstance(lex_trap, dict) else (lex_info.get("zh_cue") or "")
-                zh_cue_guide = f" (e.g. expressing an idea such as: \"{lex_zh_cue}\")" if lex_zh_cue else ""
+                zh_cue_part = f' (cue: "{lex_zh_cue}")' if lex_zh_cue else ""
 
                 micro_task_lines = [
                     f"### Item {idx} Specification ###",
-                    f"- Focus Type: Lexical Collocation & Valency L1 Trap",
-                    f"- Target Collocation / Lexical Frame: {word} ({pos}) — \"{defn}\" -> `{frame_line}`",
-                    f"- Prescribed Flaw Type: {prescribed_flaw_type}",
-                    f"- 🎯 Micro-Task for LLM:",
-                    f"  1. `translated_sentence`: Write a natural, polished, and idiomatic {target_language} sentence{zh_cue_guide} requiring the specific meaning and context of `{req_frame}` (matching the idiomatic usage above).",
-                    f"  2. `idiomatic_translation`: Translate into natural CEFR {cefr_upper} English using `{req_frame}` in its idiomatic usage above (NOT the flawed pattern).",
-                    f"  3. `flawed_translation`: Keep the sentence nearly identical as a Minimal Pair (≥85% shared wording), ONLY introducing the prescribed flaw: {primary_corruption}.",
-                    f"  4. `diagnostic_critique`: Contrast the two versions in 2–3 sentences, explaining the prescribed flaw on `{word}` above and why the idiomatic version is preferred.",
+                    f"- Focus: Lexical | Target: `{word}` ({pos}) — \"{defn}\" -> `{frame_line}`",
+                    f"- Trap: {prescribed_flaw_type}",
+                    "- 🎯 Micro-Task for LLM:",
+                    f"  - `translated_sentence`: Natural {target_language} sentence{zh_cue_part} requiring `{req_frame}`.",
+                    f"  - `idiomatic_translation`: Use `{req_frame}` in its idiomatic usage above.",
+                    f"  - `flawed_translation` (Minimal Pair): Introduce ONLY: {primary_corruption}.",
                 ]
                 micro_task_block = "\n".join(micro_task_lines)
 

@@ -211,7 +211,7 @@ class _SlotSlicingContext:
                 continue
             if t.lemma_.lower() not in pat_set and t.text.lower() not in pat_set:
                 continue
-            lo, hi = (t.i, self.t_start_i) if t.i < self.t_start_i else (self.t_end_i, t.i + 1)
+            lo, hi = (t.i + 1, self.t_start_i) if t.i < self.t_start_i else (self.t_end_i, t.i)
             if any(
                 mid.text in (",", ";", ":", "(", ")", "—", "–", ".", "!", "?")
                 or mid.pos_ in ("SCONJ", "CCONJ")
@@ -835,7 +835,7 @@ class QuizFramesSlotSlicingMixin:
                     ext_left, ext_right = pat_left, pat_right
                     for k in range(max(0, ctx.t_start_i - 5), min(len(doc), ctx.t_end_i + 6)):
                         if doc[k].is_alpha and doc[k].text.lower() in res_words:
-                            lo, hi = (k, ctx.t_start_i) if k < ctx.t_start_i else (ctx.t_end_i, k + 1)
+                            lo, hi = (k + 1, ctx.t_start_i) if k < ctx.t_start_i else (ctx.t_end_i, k)
                             if not any(
                                 mid.text in (",", ";", ":", "(", ")", "—", "–", ".", "!", "?")
                                 or mid.pos_ in ("SCONJ", "CCONJ")
@@ -2690,6 +2690,25 @@ class QuizFramesSlotSlicingMixin:
                 _span_5b = ctx.render_contiguous_span(ctx.t_start_i, _np_end)
                 if _span_5b:
                     return _span_5b
+        # 5b2. Focusing/stance adverb immediately before a subordinating clause marker ('precisely because ...', 'especially when ...')
+        if ctx.t_tok.i + 1 < len(ctx.doc):
+            _nxt = ctx.doc[ctx.t_tok.i + 1]
+            _nxt_low = _nxt.text.lower()
+            if (
+                _nxt.is_alpha
+                and not _nxt.text[:1].isupper()
+                and not ctx.is_forbidden(_nxt.lemma_.lower())
+                and (
+                    _nxt.pos_ == "SCONJ"
+                    or _nxt.dep_ == "mark"
+                    or _nxt_low in (
+                        "because", "when", "where", "why", "how", "what",
+                        "if", "although", "though", "while", "since",
+                        "unless", "until", "before", "after",
+                    )
+                )
+            ):
+                return f"... ____ {_nxt_low}"
         # 5c. Immediately following adjective (`looked vaguely familiar` -> `... ____ familiar`) or adjacent modified head (`Adv + Adj/Verb` or `Verb + Adv`)
         if (
             ctx.t_tok.i + 1 < len(ctx.doc)
@@ -2717,9 +2736,13 @@ class QuizFramesSlotSlicingMixin:
             ctx.t_tok.i > 0
             and ctx.doc[ctx.t_tok.i - 1].is_alpha
             and ctx.doc[ctx.t_tok.i - 1].pos_ == "ADV"
+            and ctx.doc[ctx.t_tok.i - 1].tag_ not in ("RBR", "RBS")
             and (ctx.doc[ctx.t_tok.i - 1].head == ctx.t_tok or ctx.t_tok.head == ctx.doc[ctx.t_tok.i - 1])
             and not ctx.is_forbidden(ctx.doc[ctx.t_tok.i - 1].lemma_.lower())
-            and ctx.doc[ctx.t_tok.i - 1].text.lower() not in ("not", "never", "also", "even", "just", "only")
+            and ctx.doc[ctx.t_tok.i - 1].text.lower() not in (
+                "not", "never", "also", "even", "just", "only",
+                "more", "less", "most", "least",
+            )
         ):
             return f"... {ctx.doc[ctx.t_tok.i - 1].text.lower()} ____"
         # 5e. `Verb + Object (Pronoun/NP) + Clause-Final Adverb` ('We must stop him somehow.' -> '... stop someone ____', 'handle the chemical responsibly' -> '... handle something ____')

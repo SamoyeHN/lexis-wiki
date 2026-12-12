@@ -696,6 +696,27 @@ class DistractorGuardsValencyMixin:
                 if "noun.time" not in t_lfs and c0_lf == "noun.time" and not (c_lfs & t_lfs):
                     return False
 
+                def _is_discipline_syn(syn) -> bool:
+                    if not hasattr(syn, "hypernym_paths"):
+                        return False
+                    for path in syn.hypernym_paths():
+                        for h in path:
+                            for lm in (h.lemmas() or []):
+                                if str(lm).lower().replace("_", " ") in ("discipline", "knowledge domain"):
+                                    return True
+                    return False
+
+                t_is_disc = any(_is_discipline_syn(s) for s in t_syns_wn[:2])
+                c0_is_disc = _is_discipline_syn(c_syns_wn[0])
+                if not t_is_disc and c0_is_disc:
+                    return False
+                if (
+                    t_syns_wn
+                    and _is_discipline_syn(t_syns_wn[0])
+                    and not any(_is_discipline_syn(s) for s in c_syns_wn[:2])
+                ):
+                    return False
+
         if not t_raw.endswith("s") and c_raw.endswith("s") and hasattr(cls, "get_ldoce_entry"):
             c_ent_n = cls.get_ldoce_entry(c_raw) or {}
             c_senses_n = [

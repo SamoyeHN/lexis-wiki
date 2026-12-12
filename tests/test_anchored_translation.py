@@ -948,6 +948,159 @@ class TestAnchoredTranslation(unittest.TestCase):
         )
         self.assertIn("Facing X", part["corruption_step"])
 
+        contrastive_while = LinguisticEngine._resolve_translation_syntactic_trap(
+            {
+                "name": "Subordinate Contrastive Clauses (while / whereas)",
+                "formula": "[S] + [VP], while + [S]",
+                "common_mistakes": (
+                    "Grammar Warning (Contrastive 'While / Whereas' Punctuation & Parallelism): "
+                    "Learners frequently confuse contrastive ', while' with temporal 'while' or omit the contrasting subject."
+                ),
+            }
+        )
+        self.assertFalse(contrastive_while["flaw_label"].rstrip(")").endswith("with"))
+        self.assertIn("omitting the contrasting subject", contrastive_while["corruption_step"])
+        self.assertIn("NEVER merely dropping a comma", contrastive_while["corruption_step"])
+
+        bps = LinguisticEngine.build_translation_micro_task_blueprints(
+            vocab_content=[
+                {
+                    "word": "severe",
+                    "part_of_speech": "adj",
+                    "definition": "very bad or serious",
+                }
+            ],
+            grammar_content=[
+                {
+                    "syntax_topic": "Resultative Degree Constructions (So + Adj / Such + NP + that ...)",
+                    "pattern_formula": "[S] + [be/V] + such + [NP] + that + [Result Clause]",
+                    "common_mistakes": "Grammar Warning (So vs. Such): confusing so and such",
+                }
+            ],
+            target_count=1,
+            cefr_level="B2",
+        )
+        self.assertTrue(bps)
+        block = bps[0]["micro_task_block"]
+        self.assertIn("[S] + [be/V] + such + [NP] + that + [Result Clause]", block)
+        self.assertNotIn("reverse-translationese", block)
+        self.assertNotIn("≥85% shared wording", block)
+
+    def test_all_grammar_profiles_route_cleanly_without_p0_hijack(self):
+        import json
+        from pathlib import Path
+        from librarian.linguistics import LinguisticEngine
+
+        profiles_path = Path(__file__).resolve().parent.parent / "librarian" / "data" / "grammar_profiles.json"
+        profiles = json.loads(profiles_path.read_text(encoding="utf-8")).get("profiles", {})
+
+        routed = {}
+        for pid, prof in profiles.items():
+            cm = ((prof.get("tiers") or {}).get("B1_B2") or {}).get("common_mistakes", "")
+            routed[pid] = LinguisticEngine._resolve_translation_syntactic_trap(
+                {
+                    "name": prof.get("name", ""),
+                    "formula": prof.get("pattern_formula", ""),
+                    "common_mistakes": cm,
+                }
+            )
+
+        expected_prefixes = {
+            "manner_similarity_clause": "Manner / Analogy Clause Trap",
+            "subordinate_concessive": "L1 Conjunction Redundancy (`Although",
+            "absolute_construction": "Nominative Absolute Finite-Verb",
+            "object_complement_noun": "Nominal Object Complement Trap",
+            "inverted_conditional_subjunctive": "Inverted Conditional Subjunctive Trap",
+            "purpose_infinitive_adjunct": "Purpose Infinitive Trap",
+            "prepositional_means_by_ving": "Prepositional Means Gerund Trap",
+            "epistemic_stance_hedging": "Reporting / Stance Verb Complementation Trap",
+            "proportional_comparative": "Proportional Comparative Word-Order & Tense Trap",
+            "antithesis_parallelism": "Antithesis Parallelism Trap",
+        }
+        for pid, prefix in expected_prefixes.items():
+            self.assertIn(pid, routed)
+            self.assertTrue(
+                routed[pid]["flaw_label"].startswith(prefix),
+                f"{pid} routed to {routed[pid]['flaw_label']!r}, expected prefix {prefix!r}",
+            )
+            self.assertTrue(routed[pid].get("zh_cue"), f"{pid} missing zh_cue")
+
+    def test_grammar_profiles_translation_trap_schema_and_profile_id_isolation(self):
+        import json
+        from pathlib import Path
+        from librarian.linguistics import LinguisticEngine
+
+        profiles_path = Path(__file__).resolve().parent.parent / "librarian" / "data" / "grammar_profiles.json"
+        profiles = json.loads(profiles_path.read_text(encoding="utf-8")).get("profiles", {})
+        self.assertGreaterEqual(len(profiles), 37)
+
+        # 1. Every profile must define complete translation_trap and isolate 100% by profile_id
+        for pid, prof in profiles.items():
+            t_trap = prof.get("translation_trap")
+            self.assertIsInstance(t_trap, dict, f"{pid} missing translation_trap")
+            for k in ("flaw_label", "corruption_step", "constraint_note", "zh_cue"):
+                self.assertTrue(str(t_trap.get(k) or "").strip(), f"{pid}.translation_trap.{k} is empty")
+            resolved = LinguisticEngine._resolve_translation_syntactic_trap(
+                {
+                    "profile_id": pid,
+                    "name": "Adversarial Synthetic Name",
+                    "formula": "although despite make v-ing",
+                    "common_mistakes": "despite as though comma splice",
+                }
+            )
+            self.assertEqual(resolved, t_trap, f"profile_id={pid} leaked or cross-talked!")
+
+        # 2. Markdown Profile ID parsing in build_translation_micro_task_blueprints
+        md_grammar = (
+            "## [[Adversarial Unrelated Title]]\n"
+            "- **Pattern Formula**: [S] + [VP], as if + [S]\n"
+            "- **Pedagogical Function**: Analogy\n"
+            "- **Common Mistakes**: although despite comma splice\n"
+            "- **Profile ID**: manner_similarity_clause\n"
+        )
+        bps = LinguisticEngine.build_translation_micro_task_blueprints(
+            vocab_content=[{"word": "fascinate", "part_of_speech": "verb", "definition": "attract"}],
+            grammar_content=md_grammar,
+            target_count=1,
+            cefr_level="B2",
+        )
+        self.assertEqual(len(bps), 1)
+        self.assertEqual(
+            bps[0]["flaw_type"],
+            profiles["manner_similarity_clause"]["translation_trap"]["flaw_label"],
+        )
+
+        # 3. Lexical/syntactic deduplication: 'suggest' in syntactic track suppresses 'suggest' in lexical track
+        bps_dedup = LinguisticEngine.build_translation_micro_task_blueprints(
+            vocab_content=[
+                {
+                    "word": "suggest",
+                    "part_of_speech": "verb",
+                    "definition": "to tell someone your ideas about what they should do",
+                    "example": "I suggest that you wait.",
+                },
+                {
+                    "word": "abolish",
+                    "part_of_speech": "verb",
+                    "definition": "to officially end a law, system, or institution",
+                    "example": "Slavery was abolished in 1865.",
+                },
+            ],
+            grammar_content=[
+                {
+                    "syntax_topic": "Epistemic Stance & Clausal Hedging",
+                    "pattern_formula": "[Evidence] + suggest + that + [Clause]",
+                    "profile_id": "epistemic_stance_hedging",
+                }
+            ],
+            target_count=2,
+            cefr_level="B2",
+        )
+        lex_words = [b["target_keyword"] for b in bps_dedup if b["focus_type"] == "lexical"]
+        self.assertNotIn("suggest", lex_words)
+        self.assertIn("abolish", lex_words)
+
+
 
 if __name__ == "__main__":
     import dataclasses

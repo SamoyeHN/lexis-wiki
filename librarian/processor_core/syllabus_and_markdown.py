@@ -741,7 +741,8 @@ class SyllabusAndMarkdownMixin:
                         "pedagogical_function",
                         "imitation_example",
                         "common_mistakes",
-                        "cefr_level"
+                        "cefr_level",
+                        "profile_id"
                     ],
                     "vocabulary": [
                         "definition",
@@ -774,6 +775,7 @@ class SyllabusAndMarkdownMixin:
                     "part_of_speech": "Part of Speech",
                     "word_cefr_level": "Word CEFR Level",
                     "cefr_level": "CEFR Level",
+                    "profile_id": "Profile ID",
                     "collocations": "Collocations",
                     "pattern": "Pattern",
                     "grammar_usage": "Grammar & Usage",

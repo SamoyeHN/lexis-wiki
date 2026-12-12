@@ -989,6 +989,11 @@ class DistractorVocabAssemblyMixin:
                         ):
                             continue
                         if wn_pos == "n":
+                            if not (
+                                cls.is_noun_ontology_compatible(clean_target, p_word, target_synsets=target_synsets)
+                                or cls.is_cross_ontology_derivational_noun_pair(clean_target, p_word)
+                            ):
+                                continue
                             if target_strictly_uncountable and cls._is_primarily_countable_noun(p_word):
                                 if sum(1 for s in safe_distractors if cls._is_primarily_countable_noun(s)) >= 1:
                                     continue
@@ -1047,6 +1052,11 @@ class DistractorVocabAssemblyMixin:
                         )
                         replace_idx = -1
                         if wn_pos == "n" and can_replace_coord:
+                            if not (
+                                cls.is_noun_ontology_compatible(clean_target, best_p_word, target_synsets=target_synsets)
+                                or cls.is_cross_ontology_derivational_noun_pair(clean_target, best_p_word)
+                            ):
+                                continue
                             if target_strictly_uncountable and cls._is_primarily_countable_noun(best_p_word):
                                 c_indices = [idx for idx, s in enumerate(safe_distractors) if cls._is_primarily_countable_noun(s)]
                                 if len(c_indices) >= 1:

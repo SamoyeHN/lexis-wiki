@@ -877,3 +877,68 @@ def test_regular_plural_nouns_and_amod_participle_exact_headword_guard():
     assert "dried" in by_w_amod
 
 
+def test_adverb_clause_anchor_and_comparative_rbr_exclusion():
+    from librarian.linguistics import LinguisticEngine
+    from librarian.linguistics_core.quiz_frames_slot_slicing import _SlotSlicingContext
+
+    sent = (
+        "Women in these jobs are paid less precisely because "
+        "most of the jobs are held by women rather than men."
+    )
+    frame_plain = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        sent, "precisely", "precisely", "adv"
+    )
+    frame_pat = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        sent, "precisely", "precisely", "adv", best_pattern="precisely because"
+    )
+    assert frame_plain == "... ____ because"
+    assert frame_pat == "... ____ because"
+
+    # pattern_anchor_bounds must not self-reject SCONJ/CCONJ anchors like 'because'
+    nlp = LinguisticEngine.get_spacy()
+    if nlp is not None:
+        doc = nlp(sent)
+        ctx = _SlotSlicingContext(
+            engine_cls=LinguisticEngine,
+            nlp=nlp,
+            doc=doc,
+            ex_clean=sent,
+            ft_low="precisely",
+            bw_low="precisely",
+            t_forms={"precisely"},
+            canonical_pos="adv",
+            anchor=None,
+            anchor_type=None,
+            is_copula_adj=False,
+            is_attributive_only_adj=False,
+            is_plural_noun=False,
+            is_pure_uncountable_target=False,
+            is_target_strictly_countable=False,
+            is_singular_only_noun=False,
+            has_mixed_vc_initials=False,
+            has_uncountable_contrast_foil=False,
+            verb_form_tag=None,
+            forbidden_words=None,
+            patient_ontology_slot=None,
+            best_pattern="precisely because",
+            t_start_i=7,
+            t_end_i=8,
+            t_tok=doc[7],
+        )
+        assert ctx.pattern_anchor_bounds() == (7, 9)
+
+    # Comparative RBR ('less' / 'more') before an adverb must not yield '... less ____' or '... more ____'
+    for comp_sent in (
+        "She spoke less carefully during the second interview.",
+        "He reacted more calmly when the alarm sounded.",
+    ):
+        adv_word = "carefully" if "carefully" in comp_sent else "calmly"
+        comp_word = "less" if "less" in comp_sent else "more"
+        frame_comp = LinguisticEngine.derive_cloze_slot_frame_from_example(
+            comp_sent, adv_word, adv_word, "adv"
+        )
+        if frame_comp:
+            assert f"{comp_word} ____" not in frame_comp.lower(), frame_comp
+
+
+
