@@ -841,6 +841,30 @@ def test_long_idiom_cannot_attest_truncated_two_word_verb_prep():
     assert all((s.get("phrase") or "").lower() != "know in" for s in skels), skels
 
 
+def test_conj_adj_on_passive_verb_drops_coordinated_verb():
+    """Adjective coordinated with a passive/lexical verb (`were cut off or unintelligible`) must drop `cut` and keep `were`."""
+    fr_unint = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Radio transmissions were often cut off or unintelligible.",
+        "unintelligible",
+        "unintelligible",
+        "adj",
+    )
+    assert fr_unint is not None
+    assert "cut" not in fr_unint.split(), fr_unint
+    assert "were ____" in fr_unint, fr_unint
+
+    fr_unus = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The old radio was damaged and unusable.",
+        "unusable",
+        "unusable",
+        "adj",
+    )
+    assert fr_unus is not None
+    assert "damaged" not in fr_unus.split(), fr_unus
+    assert "was ____" in fr_unus, fr_unus
+
+
+
 
 
 

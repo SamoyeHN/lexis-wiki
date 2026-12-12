@@ -1267,25 +1267,44 @@ class QuizFramesSlotSlicingMixin:
             "in", "of", "to", "for", "with", "about", "at", "on", "from", "by", "into", "over", "towards", "against"
         ) and eff_head.dep_ != "amod":
             prep_child = ctx.doc[ctx.t_end_i]
+        is_verb_conj_with_be = (
+            eff_head.dep_ == "conj"
+            and eff_head.head is not None
+            and eff_head.head.pos_ == "VERB"
+            and eff_head.head.i < ctx.t_start_i
+            and any(c.dep_ in ("aux", "auxpass") and c.lemma_.lower() == "be" and c.i < eff_head.head.i for c in eff_head.head.children)
+        )
         if (
             ctx.is_copula_adj
             or ctx.anchor_type == "verb_copula"
             or (prep_child is not None and eff_head.dep_ != "amod")
             or eff_head.dep_ in ("acomp", "oprd", "xcomp", "ccomp")
+            or is_verb_conj_with_be
         ):
             cop_word = ctx.anchor.lower() if (ctx.anchor_type == "verb_copula" and ctx.anchor) else "be"
             gov_v = None
             if eff_head.head and eff_head.head.pos_ in ("AUX", "VERB") and eff_head.head.i < ctx.t_start_i:
-                raw_cop = eff_head.head.text.lower()
-                cop_word = cls._COP_CONTRACTION_MAP.get(raw_cop, raw_cop)
-                gov_v = eff_head.head
-                _gov_auxs = sorted(
-                    [c for c in gov_v.children if c.dep_ in ("aux", "auxpass") and c.i < gov_v.i],
-                    key=lambda c: c.i,
-                )
-                if _gov_auxs:
-                    _aux_str = " ".join(cls._COP_CONTRACTION_MAP.get(a.text.lower(), a.text.lower()) for a in _gov_auxs)
-                    cop_word = f"{_aux_str} {cop_word}"
+                if eff_head.dep_ == "conj" and eff_head.head.pos_ == "VERB":
+                    _gov_auxs = sorted(
+                        [c for c in eff_head.head.children if c.dep_ in ("aux", "auxpass") and c.i < eff_head.head.i],
+                        key=lambda c: c.i,
+                    )
+                    if _gov_auxs and _gov_auxs[-1].lemma_.lower() == "be":
+                        cop_word = " ".join(
+                            cls._COP_CONTRACTION_MAP.get(a.text.lower(), a.text.lower()) for a in _gov_auxs
+                        )
+                        gov_v = eff_head.head
+                else:
+                    raw_cop = eff_head.head.text.lower()
+                    cop_word = cls._COP_CONTRACTION_MAP.get(raw_cop, raw_cop)
+                    gov_v = eff_head.head
+                    _gov_auxs = sorted(
+                        [c for c in gov_v.children if c.dep_ in ("aux", "auxpass") and c.i < gov_v.i],
+                        key=lambda c: c.i,
+                    )
+                    if _gov_auxs:
+                        _aux_str = " ".join(cls._COP_CONTRACTION_MAP.get(a.text.lower(), a.text.lower()) for a in _gov_auxs)
+                        cop_word = f"{_aux_str} {cop_word}"
             else:
                 for c in list(eff_head.children) + list(ctx.t_tok.children):
                     if c.dep_ in ("cop", "aux", "auxpass") and c.i < ctx.t_start_i:
@@ -1295,7 +1314,7 @@ class QuizFramesSlotSlicingMixin:
                         break
 
             obj_slot = ""
-            if gov_v is not None and gov_v.pos_ == "VERB":
+            if gov_v is not None and gov_v.pos_ == "VERB" and eff_head.dep_ != "conj":
                 interv_obj = next(
                     (
                         c for c in gov_v.children
