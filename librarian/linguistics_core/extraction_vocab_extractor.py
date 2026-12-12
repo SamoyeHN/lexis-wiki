@@ -422,21 +422,61 @@ class ExtractionVocabExtractorMixin:
                 cand_pool = cls.build_top_k_vocab_candidates(
                     w, matching_sent, pos=pos, k=12, discourse_context=discourse_ctx
                 ) if matching_sent else []
+                is_locked_np = (
+                    str(pos or "").strip().lower() == "noun"
+                    and bool(
+                        matching_sent
+                        and re.search(
+                            rf"\b(?:from|of|in|on|at|with|by|for|into|between|among|the|a|an|this|that|these|those|my|your|his|her|its|our|their)\s+{re.escape(w)}\b",
+                            matching_sent.lower(),
+                        )
+                    )
+                )
+                if (
+                    cand_pool
+                    and enable_llm_disambiguation
+                    and pos
+                    and matching_sent
+                    and not is_locked_np
+                    and re.search(rf"\b{re.escape(w)}\b", matching_sent.lower())
+                ):
+                    ld_ent_h = cls.get_ldoce_entry(w)
+                    dict_poses_h = cls._extract_dict_poses(ld_ent_h) if ld_ent_h else set()
+                    if len(dict_poses_h) > 1:
+                        seen_sigs = {
+                            (str(c.get("pos") or "").strip().lower(), str(c.get("definition") or "").strip().lower())
+                            for c in cand_pool
+                        }
+                        cross_cands = []
+                        for alt_p in sorted(dict_poses_h):
+                            if cls._pos_code(alt_p) == cls._pos_code(pos):
+                                continue
+                            alt_top = cls.build_top_k_vocab_candidates(
+                                w, matching_sent, pos=alt_p, k=1, discourse_context=discourse_ctx
+                            )
+                            for ac in alt_top:
+                                sig = (str(ac.get("pos") or "").strip().lower(), str(ac.get("definition") or "").strip().lower())
+                                if sig not in seen_sigs:
+                                    seen_sigs.add(sig)
+                                    cross_cands.append(ac)
+                        if cross_cands:
+                            cand_pool = cand_pool[:8] + cross_cands
                 if cand_pool:
                     chosen = None
                     if len(cand_pool) > 1 and enable_llm_disambiguation:
+                        pool_has_multi_pos = len({cls._pos_code(c.get("pos")) for c in cand_pool if c.get("pos")}) > 1
                         chosen_idx = cls.disambiguate_via_llm(
-                            w, matching_sent, cand_pool, discourse_context=discourse_ctx, target_pos=pos
+                            w,
+                            matching_sent,
+                            cand_pool,
+                            discourse_context=discourse_ctx,
+                            target_pos=None if pool_has_multi_pos else pos,
                         )
                         if 0 <= chosen_idx < len(cand_pool):
                             chosen = cand_pool[chosen_idx]
                         elif pos and re.search(rf"\b{re.escape(w)}\b", matching_sent.lower()):
                             # Cross-POS retry is only permitted when the surface token is in base uninflected form
                             # and not syntactically locked to a prepositional/determiner noun phrase ('from drones')
-                            is_locked_np = (
-                                str(pos).strip().lower() == "noun"
-                                and bool(re.search(rf"\b(?:from|of|in|on|at|with|by|for|into|between|among|the|a|an|this|that|these|those|my|your|his|her|its|our|their)\s+{re.escape(w)}\b", matching_sent.lower()))
-                            )
                             if not is_locked_np:
                                 cand_pool_all = cls.build_top_k_vocab_candidates(
                                     w, matching_sent, pos=None, k=8, discourse_context=discourse_ctx
@@ -445,12 +485,15 @@ class ExtractionVocabExtractorMixin:
                                     c for c in cand_pool_all
                                     if str(c.get("pos") or "").strip().lower() != str(pos).strip().lower()
                                 ] or cand_pool_all
-                                if alt_pool and alt_pool != cand_pool and len(alt_pool) > 1:
-                                    retry_idx = cls.disambiguate_via_llm(
-                                        w, matching_sent, alt_pool, discourse_context=discourse_ctx
-                                    )
-                                    if 0 <= retry_idx < len(alt_pool):
-                                        chosen = alt_pool[retry_idx]
+                                if alt_pool and alt_pool != cand_pool:
+                                    if len(alt_pool) == 1:
+                                        chosen = alt_pool[0]
+                                    else:
+                                        retry_idx = cls.disambiguate_via_llm(
+                                            w, matching_sent, alt_pool, discourse_context=discourse_ctx
+                                        )
+                                        if 0 <= retry_idx < len(alt_pool):
+                                            chosen = alt_pool[retry_idx]
                         if chosen is None:
                             logger.info(
                                 f"  [DROP_WSD_REJECTED] '{w}' rejected by WSD arbitration in [{matching_sid}], advancing to next candidate."

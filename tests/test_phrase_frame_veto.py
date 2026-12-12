@@ -219,3 +219,49 @@ def test_light_verb_collocation_stress_regressions():
         "have an impact on", "collocation", "Sleep deprivation can have an impact on memory.", enable_llm_disambiguation=False
     )
     assert any(k in d_imp.lower() for k in ("effect", "influence")), d_imp
+
+
+def test_homograph_joint_pos_and_sense_llm_arbitration():
+    """Uninflected multi-POS homographs must include cross-POS candidates and allow 1-token LLM to correct mistagged POS."""
+    def _pick_adj(_w, _sent, pool, **_kwargs):
+        if _w == "minute":
+            assert _kwargs.get("target_pos") is None
+            poses = {LE._pos_code(c.get("pos")) for c in pool}
+            assert {"n", "adj"} <= poses, poses
+            for i, c in enumerate(pool):
+                if LE._pos_code(c.get("pos")) == "adj":
+                    return i
+        return 0
+
+    with patch.object(LE, "disambiguate_via_llm", side_effect=_pick_adj):
+        items_min = LE.extract_deterministic_vocabulary(
+            "The microscope revealed minute cracks across the metal surface.",
+            syllabus_vocab=["minute"],
+            target_count=5,
+            enable_llm_disambiguation=True,
+        )
+    min_item = next((it for it in items_min if it["word"] == "minute"), None)
+    assert min_item is not None, items_min
+    assert min_item["part_of_speech"] == "adjective", min_item
+    assert "extremely small" in min_item["definition"].lower(), min_item
+
+    def _pick_noun(_w, _sent, pool, **_kwargs):
+        if _w == "refuse":
+            assert _kwargs.get("target_pos") is None
+            poses = {LE._pos_code(c.get("pos")) for c in pool}
+            assert {"v", "n"} <= poses, poses
+            for i, c in enumerate(pool):
+                if LE._pos_code(c.get("pos")) == "n":
+                    return i
+        return 0
+
+    with patch.object(LE, "disambiguate_via_llm", side_effect=_pick_noun):
+        items_ref = LE.extract_deterministic_vocabulary(
+            "Municipal trucks collect household refuse every Tuesday morning.",
+            target_count=10,
+            enable_llm_disambiguation=True,
+        )
+    ref_item = next((it for it in items_ref if it["word"] == "refuse"), None)
+    assert ref_item is not None, items_ref
+    assert ref_item["part_of_speech"] == "noun", ref_item
+    assert "waste" in ref_item["definition"].lower(), ref_item

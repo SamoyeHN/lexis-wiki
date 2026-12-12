@@ -172,6 +172,12 @@ class WsdArbitrationMixin:
                 f"You MUST select a candidate sense matching this exact part of speech ({eff_pos_target}). "
                 f"NEVER choose a verb definition for a noun context or a noun definition for a verb context.\n"
             )
+        elif len(unique_poses) > 1:
+            pos_constraint_instruction = (
+                f"- GRAMMATICAL PART-OF-SPEECH CHECK: Candidates span multiple parts of speech ({', '.join(sorted(unique_poses))}). "
+                f"First verify how '{item_name}' functions syntactically in the target sentence, "
+                f"and ONLY select a candidate whose (pos) tag matches that grammatical role.\n"
+            )
 
         prompt = (
             f"{context_section}"
@@ -185,7 +191,7 @@ class WsdArbitrationMixin:
             f"Reply with ONLY the single capital letter ({letters[0]}-{letters[-1]}):"
         )
 
-        cache_raw = f"{active_model}|v6|{item_name.strip().lower()}|{eff_pos_target}|{sentence.strip()}|{ctx_clean}|{'||'.join(cand_sig_parts)}"
+        cache_raw = f"{active_model}|v7|{item_name.strip().lower()}|{eff_pos_target}|{sentence.strip()}|{ctx_clean}|{'||'.join(cand_sig_parts)}"
         cache_key = hashlib.sha1(cache_raw.encode("utf-8")).hexdigest()
 
         active_session = getattr(cls._wsd_session_local, "session", None)
