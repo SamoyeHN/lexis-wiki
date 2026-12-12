@@ -864,6 +864,18 @@ def test_conj_adj_on_passive_verb_drops_coordinated_verb():
     assert "was ____" in fr_unus, fr_unus
 
 
+def test_trailing_prep_phrase_before_gerund_preserves_vbg_slot():
+    """Trailing-preposition phrases followed by a VBG gerund must preserve the gerund slot rather than projecting its pronoun object as 'someone'."""
+    fr = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Health education will play a part in preparing us for old age.",
+        "play a part in",
+        "play a part in",
+        "collocation",
+    )
+    assert fr is not None
+    assert fr == "... will ____ preparing [someone]", fr
+
+
 
 
 

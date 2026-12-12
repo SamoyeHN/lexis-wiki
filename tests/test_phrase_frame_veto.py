@@ -293,3 +293,21 @@ def test_cross_genre_pat_on_the_back_date_back_and_hyphen_cefr_gates():
     )
     date_back_hits = [e["word"] for e in exprs if "date back" in e["word"].lower()]
     assert len(date_back_hits) <= 1, date_back_hits
+
+    d_imp_part, ex_imp_part, _ = LE.expression_definition_evidence(
+        "play an important part in",
+        "collocation",
+        "Custom plays an important part in shaping human behaviour.",
+        enable_llm_disambiguation=False,
+    )
+    assert "involved in it" in d_imp_part.lower(), d_imp_part
+    assert ex_imp_part == "Pictures play an important part in publishing.", ex_imp_part
+
+    d_big_part, ex_big_part, _ = LE.expression_definition_evidence(
+        "play a big part in",
+        "collocation",
+        "Custom plays a big part in shaping human behaviour.",
+        enable_llm_disambiguation=False,
+    )
+    assert "involved in it" in d_big_part.lower(), d_big_part
+    assert ex_big_part, ex_big_part

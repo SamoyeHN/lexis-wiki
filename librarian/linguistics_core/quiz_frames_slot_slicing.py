@@ -1016,7 +1016,14 @@ class QuizFramesSlotSlicingMixin:
                     return f"... {left_aux}____ {anim}"
                 # If the phrase ends with a transitive preposition ('set out on', 'catch up with', 'listen to', 'take pleasure in')
                 if last_w in ("with", "to", "for", "of", "into", "from", "on", "at", "about", "against", "upon", "over", "after") or (last_w == "in" and len(ft_toks) >= 3):
+                    if end_i < len(ctx.doc) and ctx.doc[end_i].tag_ == "VBG":
+                        gerund_tail = ctx.pobj_phrase(ctx.doc[end_i - 1])
+                        if gerund_tail:
+                            return f"... {left_aux}____ {gerund_tail.strip()}"
+                        return f"... {left_aux}____ [doing something]"
                     anim = ctx.patient_ontology_slot or cls._resolve_object_animacy_from_example(ctx.ex_clean, ctx.ft_low, default_tag="[sb/sth]")
+                    if anim and not anim.startswith("["):
+                        anim = f"[{anim}]"
                     return f"... {left_aux}____ {anim}"
                 # Check if the phrase starts with a verb and takes a direct object or prepositional complement right after `end_i`
                 if is_verbal_phrase and end_i < len(ctx.doc):

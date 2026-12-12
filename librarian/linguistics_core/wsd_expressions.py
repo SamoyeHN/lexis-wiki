@@ -1303,7 +1303,24 @@ class WsdExpressionsMixin:
 
         # Tier 2b: the sense that owns the unit - as its own grammar pattern, or as the
         # sense a PHRASES row named for it was filed under.
+        stripped_key = ""
         owner = cls._unit_owning_sense(key, context_sentence=context_sentence)
+        if not owner:
+            m_mod = re.match(
+                r"^([a-z]+)\s+(a|an|the|my|your|his|her|its|our|their)\s+([a-z]+)\s+([a-z]+)((?:\s+[a-z]+)*)$",
+                key,
+            )
+            if m_mod:
+                adj_cand = m_mod.group(3)
+                adj_ent = cls.get_ldoce_entry(adj_cand)
+                is_adj_mod = bool(
+                    (cls._wordnet_pos(adj_cand) & {"a", "s"})
+                    or (adj_ent and "adjective" in [str(p).lower() for p in (adj_ent.get("all_poses") or [adj_ent.get("pos")])])
+                )
+                if is_adj_mod:
+                    det_norm = "an" if m_mod.group(2) in ("a", "an") and m_mod.group(4)[0] in "aeiou" else ("a" if m_mod.group(2) in ("a", "an") else m_mod.group(2))
+                    stripped_key = f"{m_mod.group(1)} {det_norm} {m_mod.group(4)}{m_mod.group(5)}"
+                    owner = cls._unit_owning_sense(stripped_key, context_sentence=context_sentence)
         if owner:
             _host, sense, source = owner
             definition = cls.format_ldoce_definition(sense) or str(sense.get("definition") or "").strip()
@@ -1430,6 +1447,8 @@ class WsdExpressionsMixin:
                     except Exception:
                         pass
                     found_ex = cls._unit_example(key, pool)
+                    if not found_ex and stripped_key:
+                        found_ex = cls._unit_example(stripped_key, pool, allow_modifier=True)
                     if not found_ex and bare_q:
                         found_ex = cls._unit_example(bare_q, pool)
                     if not found_ex and len(key_toks) == 3 and key_toks[0] in ("do", "make", "take", "give", "show", "have", "play", "pay", "put", "keep", "get"):
