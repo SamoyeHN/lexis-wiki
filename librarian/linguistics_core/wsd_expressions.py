@@ -193,7 +193,18 @@ class WsdExpressionsMixin:
                 and not (is_passive_k and re.search(rf"\b{re.escape(key_toks_0[-1])}\s+(?:doing\s+|somebody\b|sb\b)", re.sub(r"[()\[\]]+", " ", str(text).lower())))
             }
             is_caus_adj_k = len(key_toks_0) == 2 and key_toks_0[0] in ("make", "keep", "find", "leave", "remain", "stay", "fall")
-            ordered_hosts_0 = list(reversed(hosts)) if is_caus_adj_k else list(hosts)
+            _LIGHT_VERBS = frozenset({
+                "take", "make", "do", "give", "have", "get", "put", "pay", "keep",
+                "hold", "lose", "show", "play", "bring", "draw", "catch", "set", "run",
+            })
+            _TRAILING_PREPS = frozenset({
+                "in", "of", "to", "on", "for", "with", "at", "from", "about",
+                "into", "by", "over", "upon", "against", "towards", "toward", "under", "through",
+            })
+            if is_caus_adj_k:
+                ordered_hosts_0 = list(reversed(hosts))
+            else:
+                ordered_hosts_0 = [h for h in hosts if h not in _LIGHT_VERBS] + [h for h in hosts if h in _LIGHT_VERBS]
             keys_0 = {key} | cls._declared_unit_spellings(key)
             for host in ordered_hosts_0:
                 entry = cls.get_ldoce_entry(host)
@@ -206,6 +217,31 @@ class WsdExpressionsMixin:
                         u_str = u.get("phrase") if isinstance(u, dict) else str(u or "")
                         if u_str and bool(keys_0 & cls._declared_unit_spellings(u_str)):
                             return (host, sense, "sense_pattern")
+            if len(key_toks_0) >= 3 and key_toks_0[-1] in _TRAILING_PREPS:
+                stem_key = " ".join(key_toks_0[:-1])
+                stem_keys = {stem_key} | cls._declared_unit_spellings(stem_key)
+                trail_prep = key_toks_0[-1]
+                stem_fallback = None
+                for host in ordered_hosts_0:
+                    entry = cls.get_ldoce_entry(host)
+                    if not entry:
+                        continue
+                    for sense in entry.get("senses") or []:
+                        if not isinstance(sense, dict) or not str(sense.get("definition") or "").strip():
+                            continue
+                        for u in sense.get("units") or []:
+                            u_str = u.get("phrase") if isinstance(u, dict) else str(u or "")
+                            if u_str and bool(stem_keys & cls._declared_unit_spellings(u_str)):
+                                pat_ex_blob = " ".join(
+                                    [str(p) for p in (sense.get("patterns") or [])]
+                                    + [str(e) for e in (sense.get("examples") or [])]
+                                ).lower()
+                                if re.search(rf"\b{re.escape(trail_prep)}\b", pat_ex_blob):
+                                    return (host, sense, "sense_pattern")
+                                if stem_fallback is None:
+                                    stem_fallback = (host, sense, "sense_pattern")
+                if stem_fallback is not None:
+                    return stem_fallback
             matching_cands = []
             for host in ordered_hosts_0:
                 entry = cls.get_ldoce_entry(host)
@@ -278,8 +314,11 @@ class WsdExpressionsMixin:
             ]
             if colloc_hits:
                 tokens_k = key.split()
-                # Prefer the head noun (right-hand host for noun-noun compounds) if its entry owns the collocation
-                ordered_colloc_hosts = list(reversed(hosts)) if len(tokens_k) == 2 else list(hosts)
+                # Prefer the head noun (right-hand host for noun-noun compounds) and non-light-verb hosts
+                if len(tokens_k) == 2:
+                    ordered_colloc_hosts = list(reversed(hosts))
+                else:
+                    ordered_colloc_hosts = [h for h in hosts if h not in _LIGHT_VERBS] + [h for h in hosts if h in _LIGHT_VERBS]
                 for host in ordered_colloc_hosts:
                     entry = cls.get_ldoce_entry(host)
                     if not entry:
@@ -309,7 +348,8 @@ class WsdExpressionsMixin:
                         u_idx = cls._lock_sense(mock_e, quote=context_sentence)
                         if u_idx is not None and 0 <= u_idx < len(senses):
                             return (host, senses[u_idx], "sense_pattern")
-                    return (host, senses[0], "sense_pattern")
+                    if host not in _LIGHT_VERBS:
+                        return (host, senses[0], "sense_pattern")
 
             # Tier 2d: Multi-word light-verb / copular / prepositional frame composition
             # Handles:
@@ -914,6 +954,12 @@ class WsdExpressionsMixin:
                         hd_body = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", hd).strip()
                         if hd_body and not hd_body.lower().startswith(("someone who ", "a person who ")):
                             return f"{prefix_str}{k_low}: {hd_body}"
+            if (
+                "noun" in s_pos
+                and re.match(r"^(?:the|a|an)\s+", body_low)
+                and re.match(r"^(?:the\s+[a-z]+\s+over|all\s+over\s+the\s+[a-z]+|throughout\s+the\s+[a-z]+)$", k_low)
+            ):
+                return f"{prefix_str}in all parts of {defn_body}"
             if k_low.startswith(("make ", "leave ", "find ", "clear ", "create ")) and (
                 host in ("room", "space", "way", "place")
                 or body_low.startswith(("space ", "empty space ", "an area "))

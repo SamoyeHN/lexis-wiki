@@ -132,3 +132,64 @@ def test_stage2_1token_arbitration_resolves_isomorphic_literal_vs_idiom():
         )
         assert mock_arb_keep.called
         assert any(str(it.get("word") or "").lower() == "a good sport" for it in items_kept)
+
+
+def test_expression_wsd_and_have_got_to_regressions():
+    """Verify take part in, the world over, and have got to + V regressions."""
+    defn_tpi, _, _ = LE.expression_definition_evidence(
+        "take part in",
+        "collocation",
+        "By the time he is grown and able to take part in its activities, its habits are his habits.",
+    )
+    assert "involved in an activity" in defn_tpi.lower(), defn_tpi
+    assert "to move or go with" not in defn_tpi.lower(), defn_tpi
+
+    defn_two, _, _ = LE.expression_definition_evidence(
+        "the world over",
+        "collocation",
+        "Traditional custom, taken the world over, is a mass of detailed behaviour.",
+    )
+    assert defn_two.lower().startswith("in all parts of "), defn_two
+
+    skels_two = LE.mine_expression_skeletons(
+        "Traditional custom, taken the world over, is a mass of detailed behaviour.",
+        target_count=5,
+    )
+    for sk in skels_two:
+        if sk["phrase"].lower() == "the world over":
+            assert sk["pattern_formula"].lower() == "the world over", sk
+
+    skels_modal = LE.mine_expression_skeletons(
+        "It is no use doing what you like; you have got to like what you do.",
+        target_count=5,
+    )
+    assert all(sk["phrase"].lower() != "get to like" for sk in skels_modal), skels_modal
+
+    skels_idiom = LE.mine_expression_skeletons(
+        "After a while, I got to like him.",
+        target_count=5,
+    )
+    assert any(sk["phrase"].lower() == "get to like" for sk in skels_idiom), skels_idiom
+
+
+def test_vocab_card_collocations_block_cross_sense_and_ed_adj_leakage():
+    """Tier D cross_collocations must enforce sense_indices, align_status, and verb-vs-ed_adj POS guards."""
+    acc = LE.get_vocab_card_enrichment(
+        "accommodation",
+        pos="noun",
+        definition="an agreement between people or groups who have different views or opinions, that satisfies everyone",
+        quote="The life history of the individual is first and foremost an accommodation to the patterns and standards traditionally handed down in his community.",
+    )
+    acc_col = str(acc.get("collocations") or "").lower()
+    for bad in ("temporary accommodation", "self-catering", "sheltered", "hotel"):
+        assert bad not in acc_col, acc_col
+
+    sub = LE.get_vocab_card_enrichment(
+        "subdue",
+        pos="verb",
+        definition="to defeat or control a person or group, especially using force",
+        quote="But even the mosquito has been subdued by attention to drainage and by chemical sprays.",
+    )
+    sub_col = str(sub.get("collocations") or "").lower()
+    assert "lighting" not in sub_col, sub_col
+    assert "subdued/dim" not in sub_col, sub_col

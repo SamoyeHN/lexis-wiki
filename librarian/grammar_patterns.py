@@ -1676,7 +1676,7 @@ class GrammarPatternEngine:
                 else:
                     return f"[NP] + {pron_str} + [VP]"
             elif pattern_id == "nonfinite_participial_adjunct":
-                part = next((t for t in tokens if t.tag_ in ("VBG", "VBN")), None)
+                part = next((t for t in tokens if t.dep_ == "advcl" and t.tag_ in ("VBG", "VBN")), None)
                 if part:
                     has_having = any(c.dep_ in ("aux", "auxpass") and c.lower_ == "having" for c in part.children)
                     has_being = any(c.dep_ in ("aux", "auxpass") and c.lower_ == "being" for c in part.children)

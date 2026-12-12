@@ -302,6 +302,8 @@ class ExtractionGrammarMixin:
         _OBJ_VING_VERBS = {"have", "find", "spend", "waste", "get", "catch", "keep", "leave", "start", "stop", "prevent", "busy"}
         for token in doc:
             if token.dep_ == "advcl" and token.tag_ in ("VBG", "VBN"):
+                if any(c.dep_ in ("aux", "auxpass") and c.lower_ not in ("having", "being") for c in token.children):
+                    continue
                 # Exclude 'have trouble/difficulty/time V-ing' and 'spend/waste time V-ing' complement frames
                 if token.tag_ == "VBG" and token.head.lemma_.lower() in _OBJ_VING_VERBS and token.i > token.head.i:
                     if not any(t.text == "," for t in doc[token.head.i : token.i]):
@@ -593,6 +595,8 @@ class ExtractionGrammarMixin:
             # Participial adjunct (strictly requiring non-subject participle, comma boundary when post-positioned, verbal dependents, and actual main subject)
             for token in doc:
                 if token.dep_ == "advcl" and token.tag_ in ("VBG", "VBN"):
+                    if any(c.dep_ in ("aux", "auxpass") and c.lower_ not in ("having", "being") for c in token.children):
+                        continue
                     if token.tag_ == "VBG" and token.head and token.head.lemma_.lower() == "be":
                         continue
                     if token.i > token.head.i and not any(t.text == "," for t in doc[token.head.i : token.i]):
@@ -1208,7 +1212,7 @@ class ExtractionGrammarMixin:
             return _resolve_profile("adversative_concession")
         if ", while + " in f_lower or ", whereas + " in f_lower or (any(w in q_lower for w in (", while ", "; while ", ", whereas ", "; whereas ")) and not q_lower.startswith(("while ", "whereas ", "but while "))):
             return _resolve_profile("subordinate_contrastive_while")
-        if any(w in f_lower for w in ("although", "though", "while", "even if", "whereas")) or any(q_lower.startswith(w) for w in ("although ", "though ", "even though ", "even if ", "while ", "whereas ")):
+        if any(w in f_lower for w in ("although", "though", "while", "even if", "whereas", "no matter")) or any(q_lower.startswith(w) for w in ("although ", "though ", "even though ", "even if ", "while ", "whereas ", "no matter ")):
             return _resolve_profile("subordinate_concessive")
 
         # 14. Discourse transition: However / Nevertheless / Nonetheless / Conversely / Instead

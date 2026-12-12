@@ -103,3 +103,33 @@ def test_profile_mapping_and_new_precision_and_inversion_guards():
     s_as_inv = "Young as he is, he has great experience in this field."
     assert LinguisticEngine.classify_grammar_dependency(s_as_inv) == "Rhetoric & Emphasis"
     assert "[Adj/Adv/Noun] + as + [Subject]" in LinguisticEngine.generate_cobuild_formula(s_as_inv, category="Rhetoric & Emphasis")
+
+
+def test_grammar_extraction_finite_passive_no_matter_and_nonrestrictive_who():
+    """Finite passive clauses must not be mislabeled as V-ed adjuncts; No matter how & , who must match anchors."""
+    s_passive = "Broadly speaking, human beings may be divided into three classes: those who are toiled to death, those who are worried to death,and those who are bored to death."
+    formula_p = LinguisticEngine.generate_cobuild_formula(s_passive, category="Information Packaging")
+    assert "[V-ed Phrase]" not in formula_p, formula_p
+
+    s_nomatter = "Traditional custom, taken the world over, is a mass of detailed behaviour more astonishing than what any one person can ever evolve in individual actions, no matter how aberrant."
+    prof_nm = LinguisticEngine.match_cobuild_grammar_profile(
+        "No matter how + [S], [S] + [VP]",
+        s_nomatter,
+        category="Logic & Stance",
+    )
+    imit_nm, _ = LinguisticEngine._select_profile_variant(
+        prof_nm, s_nomatter, s_nomatter, set(), set(), formula="No matter how + [S], [S] + [VP]"
+    )
+    assert "no matter how" in imit_nm.lower(), imit_nm
+
+    s_who = "It is no use inviting the politician or the professional or business man, who has been working or worrying about serious things for six days, to work or worry about trifling things at the weekend."
+    prof_who = LinguisticEngine.match_cobuild_grammar_profile(
+        "[NP], who + [VP]",
+        s_who,
+        category="Cohesion & Framing",
+    )
+    imit_who, _ = LinguisticEngine._select_profile_variant(
+        prof_who, s_who, s_who, set(), set(), formula="[NP], who + [VP]"
+    )
+    assert ", who " in imit_who.lower(), imit_who
+    assert ", which " not in imit_who.lower(), imit_who

@@ -153,9 +153,20 @@ class ExtractionExpressionsSkeletonsMixin:
                                 continue
                         elif not any(t.pos_ in ("NOUN", "VERB", "ADJ") for t in span_t):
                             continue
-                        # Skip dummy-it openers ('it is possible', 'it is true', 'it is not uncommon') and modal 'have to + VERB'
+                        # Skip dummy-it openers ('it is possible', 'it is true', 'it is not uncommon') and modal 'have (got) to + VERB'
                         if (span_t[0].lower_ == "it" and span_t[1].lemma_.lower() == "be") or (
                             len(span_t) >= 3 and span_t[0].lemma_.lower() == "have" and span_t[1].lower_ == "to" and span_t[2].pos_ in ("VERB", "AUX")
+                        ) or (
+                            len(span_t) >= 3
+                            and span_t[0].lower_ == "got"
+                            and span_t[1].lower_ == "to"
+                            and span_t[2].pos_ in ("VERB", "AUX")
+                            and start_i > 0
+                            and w_toks[start_i - 1].pos_ in ("AUX", "VERB")
+                            and (
+                                w_toks[start_i - 1].lemma_.lower() == "have"
+                                or w_toks[start_i - 1].lower_ in ("have", "has", "had", "'ve", "'s", "'d", "haven't", "hasn't", "hadn't")
+                            )
                         ):
                             continue
                         # Must not start or end with a determiner/pronoun unless start is 'a'/'an'/'the' in a noun idiom
@@ -251,7 +262,7 @@ class ExtractionExpressionsSkeletonsMixin:
                                     final_formula = f"{p_formula} [sth/sb]"
                                 elif "somebody" in raw_u:
                                     final_formula = f"{p_formula} [sb]"
-                                else:
+                                elif any(c.dep_ in ("pobj", "pcomp") for c in span_t[-1].children) or any(w in raw_u for w in ("something", "sth")):
                                     final_formula = f"{p_formula} [sth]"
                             if not cls.is_pedagogical_expression(p_name) or not cls.is_pedagogical_expression(final_formula):
                                 continue

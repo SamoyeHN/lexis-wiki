@@ -267,6 +267,11 @@
           "common_mistakes": "Grammar Warning (Anaphoric Sentential ', which' vs. Free Relative 'what'): Learners frequently substitute 'what' for ', which' in sentential relative clauses or create ambiguous noun-vs-clause antecedents: \"The longitudinal trial yielded reproducible results across three continents, [INCORRECT: what confirms -> CORRECT: which confirms] the robustness of the protocol.\" (Note: 'What' means 'the thing(s) that' and cannot function as an anaphoric relative pronoun after a comma).",
           "variants": [
             {
+              "keywords": ["who", "politician", "author", "scientist", "scholar", "researcher", "critic", "philosopher"],
+              "imitation_example": "The senior epidemiologist, who had audited clinical protocols across three continents, cautioned against premature conclusions.",
+              "common_mistakes": "Grammar Warning (Non-Restrictive 'who' vs. 'that' & Comma Pairing): Learners frequently substitute 'that' for 'who' after a comma or drop the closing comma around an embedded non-restrictive clause: \"Dr. Chen, [INCORRECT: that directed the longitudinal audit -> CORRECT: who directed the longitudinal audit], published the revised guidelines.\" (Note: Non-restrictive clauses modifying a specific person require 'who/whom/whose' and must be enclosed by commas on both sides)."
+            },
+            {
               "keywords": ["who", "whom", "whose", "critic", "philosopher", "proponent", "advocate"],
               "imitation_example": "Early conservationists, many of whom were trained as field naturalists, laid the empirical groundwork for modern ecology.",
               "common_mistakes": "Grammar Warning (Quantifier + 'of whom / of which' in Non-Restrictive Clauses): Learners frequently write a comma splice with a personal pronoun ('many of them') instead of a relative pronoun ('many of whom/which'): \"The panel surveyed eighty toxicologists, [INCORRECT: most of them endorsed -> CORRECT: most of whom endorsed] the transition to computational screening.\" (Note: Without a coordinating conjunction like 'and', use 'of whom' or 'of which' to join a quantifying clause after a comma)."
@@ -700,6 +705,11 @@
               "keywords": ["even", "if", "though"],
               "imitation_example": "Even if the morning rain is heavy, the school volunteers still greet every student with a smile.",
               "common_mistakes": "Grammar Warning (Concessive 'Even if' Clauses): Learners frequently add 'but' in the main clause or use 'will' inside the 'even if' condition: \"Even if the task [INCORRECT: will be hard, but we -> CORRECT: is hard, we] will finish it together.\" (Note: Use present simple tense after 'even if' for future situations and never pair it with 'but')."
+            },
+            {
+              "keywords": ["no matter", "matter", "how", "what", "however"],
+              "imitation_example": "No matter how busy the week is, she always finds time to read before bed.",
+              "common_mistakes": "Grammar Warning ('No matter how' + Adjective & Redundant 'But'): Learners frequently insert 'much' before an ordinary adjective or add 'but' in the main clause: \"No matter [INCORRECT: how much hard -> CORRECT: how hard] the task is, we should keep trying.\" (Note: Place the adjective directly after 'no matter how' and never pair it with 'but')."
             }
           ]
         },
@@ -712,6 +722,11 @@
               "keywords": ["even", "if", "though"],
               "imitation_example": "Even if renewable battery storage remains expensive initially, municipal microgrids significantly improve long-term energy security.",
               "common_mistakes": "Grammar Warning ('Even if' vs. 'Even though' & Redundant 'But'): Learners frequently confuse hypothetical 'even if' with factual 'even though', or insert 'but' before the main clause: \"Even if a company secures generous seed funding, [INCORRECT: but it can still fail -> CORRECT: it can still fail] without disciplined cash-flow management.\" (Note: Never combine 'even if / even though' with 'but' in the same sentence)."
+            },
+            {
+              "keywords": ["no matter", "matter", "how", "what", "however"],
+              "imitation_example": "No matter how carefully a project is planned, unexpected delays can still arise during fieldwork.",
+              "common_mistakes": "Grammar Warning ('No matter how' + Adj/Adv & Redundant 'But'): Learners frequently add 'but' before the main clause or split the adjective away from 'how': \"No matter [INCORRECT: how the problem is complex, but -> CORRECT: how complex the problem is,] a systematic method will solve it.\" (Note: Keep the adjective/adverb immediately after 'no matter how' and omit 'but')."
             }
           ]
         },
@@ -724,6 +739,11 @@
               "keywords": ["even", "if", "though"],
               "imitation_example": "Even if synthetic organoid models cannot replicate every systemic endocrine interaction, they provide far more reliable human toxicity profiles than archaic rodent bioassays.",
               "common_mistakes": "Grammar Warning (Hypothetical 'Even if' vs. Factual 'Even though' in Academic Concession): Learners frequently use bare 'even' as a conjunction without 'if/though' or retain 'but' in the matrix clause: \"[INCORRECT: Even the initial clinical parameters appear favorable, but researchers -> CORRECT: Even if the initial clinical parameters appear favorable, researchers] must verify longitudinal reproducibility.\" (Note: 'Even' is an adverb; attach 'if' or 'though' to form a subordinating conjunction, and omit 'but' from the matrix clause)."
+            },
+            {
+              "keywords": ["no matter", "matter", "how", "what", "however"],
+              "imitation_example": "No matter how aberrant an individual act may appear, it remains shaped by the underlying conventions of its community.",
+              "common_mistakes": "Grammar Warning ('No matter how' + Adj/Adv & Redundant 'But'): Learners frequently insert 'much' before a gradable adjective or add 'but' in the matrix clause: \"No matter [INCORRECT: how much aberrant the claim is, but -> CORRECT: how aberrant the claim is,] empirical evidence must govern the conclusion.\" (Note: Place the adjective or adverb directly after 'no matter how' and never pair it with 'but')."
             }
           ]
         }

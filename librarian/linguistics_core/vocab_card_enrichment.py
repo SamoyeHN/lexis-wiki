@@ -273,6 +273,7 @@ class VocabCardEnrichmentMixin:
             "made", "have", "much", "many", "something", "somebody", "someone", "particular",
             "especially", "usually", "often", "always", "never", "other", "another", "between",
             "through", "without", "within", "before", "after", "about", "because", "though",
+            "people", "person", "group", "groups", "place", "thing", "things",
         }
         if locked_sense and len(senses) > 1:
             l_signpost = str(locked_sense.get("signpost") or "")
@@ -471,18 +472,61 @@ class VocabCardEnrichmentMixin:
             for ph_obj in (entry.get("phrases") or []):
                 ph_str = ph_obj.get("phrase") or ph_obj.get("title") if isinstance(ph_obj, dict) else str(ph_obj or "")
                 ph_ctx = ""
+                ph_direct_link = False
                 if isinstance(ph_obj, dict):
+                    ph_s_idx = ph_obj.get("resolved_sense_idx")
+                    if ph_s_idx is not None and t_s_idx is not None:
+                        if int(ph_s_idx) != t_s_idx:
+                            continue
+                        ph_direct_link = True
                     ph_ctx = f"{ph_obj.get('resolved_definition') or ''} {' '.join(str(x) for x in (ph_obj.get('examples') or [])[:2])}"
-                _add_colloc(str(ph_str or ""), check_cross_sense=True, extra_context=ph_ctx, require_sense_overlap=(len(senses) > 1))
+                _add_colloc(
+                    str(ph_str or ""),
+                    check_cross_sense=not ph_direct_link,
+                    extra_context=ph_ctx,
+                    require_sense_overlap=(not ph_direct_link and len(senses) > 1),
+                )
                 if len(colloc_items) >= 5:
                     break
         if len(colloc_items) < 5 and not is_multi_pos and not is_ed_adj and allow_unindexed_tier_d:
             for cr_obj in (entry.get("cross_collocations") or []):
-                if isinstance(cr_obj, dict):
-                    cr_ctx = f"{cr_obj.get('gloss') or ''} {cr_obj.get('example') or ''}"
-                    _add_colloc(str(cr_obj.get("collocation") or ""), check_cross_sense=True, extra_context=cr_ctx)
-                    if len(colloc_items) >= 5:
-                        break
+                if not isinstance(cr_obj, dict):
+                    continue
+                if p_code == "v" and cr_obj.get("syntax_role") in ("ed_adj", "ing_adj", "other_pos"):
+                    continue
+                cr_s_indices = cr_obj.get("sense_indices")
+                if isinstance(cr_s_indices, list) and cr_s_indices and t_s_idx is not None:
+                    if t_s_idx not in cr_s_indices:
+                        continue
+                    cr_direct_link = True
+                else:
+                    cr_direct_link = False
+                if (
+                    not cr_direct_link
+                    and len(senses) > 1
+                    and str(cr_obj.get("align_status") or "").lower() == "uncertain_ambiguous"
+                ):
+                    continue
+                cr_str = str(cr_obj.get("collocation") or "").strip()
+                if p_code == "v" and cr_str:
+                    first_tok = cr_str.lower().split()[0].split("/")[0]
+                    if (
+                        first_tok != w_clean
+                        and first_tok.endswith(("ed", "ing"))
+                        and cls.form_matches(first_tok, w_clean)
+                    ):
+                        adj_ent = cls.get_ldoce_entry(first_tok)
+                        if adj_ent and "adjective" in (adj_ent.get("all_poses") or [adj_ent.get("pos")]):
+                            continue
+                cr_ctx = f"{cr_obj.get('gloss') or ''} {cr_obj.get('example') or ''}"
+                _add_colloc(
+                    cr_str,
+                    check_cross_sense=not cr_direct_link,
+                    extra_context=cr_ctx,
+                    require_sense_overlap=(not cr_direct_link and len(senses) > 1 and t_s_idx is not None and t_s_idx > 0),
+                )
+                if len(colloc_items) >= 5:
+                    break
 
         if colloc_items:
             out["collocations"] = "; ".join(colloc_items[:5])
