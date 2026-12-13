@@ -326,6 +326,7 @@ class QuizReadingBlueprintsMixin:
                 s for s in graph.sentence_pool
                 if s[0] != target_sec_idx
                 and s[1] not in used_anchors
+                and (s[2] or "").strip()[:1].isupper()
                 and not _DANGLING_ANAPHOR_RE.match((s[2] or "").strip())
                 and len(s[2].split()) >= 6
             ]
@@ -1631,29 +1632,27 @@ class QuizReadingBlueprintsMixin:
             task = bp.to_micro_task()
             d_lines = []
             for i, d in enumerate(task["prescribed_distractor_operators"], 1):
-                src_parts = []
-                if d.get("source_reference") and d["source_reference"] != "n/a":
-                    src_parts.append(f"[{d['source_reference']}]")
-                if d.get("source_text") and d["source_text"] != "n/a":
-                    st = d["source_text"].strip()
-                    if len(st) > 75:
-                        st = st[:72] + "..."
-                    src_parts.append(f'"{st}"')
-                src = f" (Reference: {' '.join(src_parts)})" if src_parts else ""
-                d_lines.append(f"     * Choice Trap {i} (`{d['operator']}`){src}: {d['instruction']}")
+                if d["operator"] == DistractorFallacyOperator.TRUE_BUT_IRRELEVANT.value:
+                    d_lines.append(
+                        f"     * Choice Trap {i} (`true_but_irrelevant`): State an accurate detail from a DIFFERENT paragraph (NOT Paragraph {task['paragraph']}) that does not answer this question."
+                    )
+                else:
+                    clean_inst = re.sub(r"\s*\[S-\d+\]", "", str(d["instruction"])).strip()
+                    d_lines.append(f"     * Choice Trap {i} (`{d['operator']}`): {clean_inst}")
             distractor_block = "\n".join(d_lines)
 
             sec_title = task.get("section_title", "")
             has_custom_title = bool(sec_title and not re.match(r"^paragraph\s+\d+$", sec_title, re.IGNORECASE))
             sec_header = f' (Section: "{sec_title}")' if has_custom_title else ""
+            clean_para_target = re.sub(r"\s*\[S-\d+\]", "", str(task["paraphrase_target"])).strip()
 
             block = (
                 f"### Item {task['item_index']} Specification ###\n"
                 f"- **Discourse Skill**: `{task['skill_type']}` ({task['tier']} tier)\n"
                 f"- **Target Paragraph**: Paragraph {task['paragraph']}{sec_header}\n"
-                f"- **Anchor Sentence [{task['anchor_id']}]**: \"{task['anchor_text']}\"\n"
+                f"- **Anchor Sentence**: \"{task['anchor_text']}\"\n"
                 f"- **Question Stem Guide (Adapt for Natural Phrasing)**: \"{task['question_stem']}\"\n"
-                f"- **Paraphrase Target**: {task['paraphrase_target']}\n"
+                f"- **Paraphrase Target**: {clean_para_target}\n"
                 f"- **Prescribed Distractor Operators**:\n"
                 f"{distractor_block}"
             )

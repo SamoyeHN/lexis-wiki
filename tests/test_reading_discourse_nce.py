@@ -435,3 +435,25 @@ def test_l1_reading_gate_rejects_vague_template_stem_and_dangling_anaphor():
     assert not ok_a
     assert any(d.get("code") == "dangling_anaphor_option" for d in defects_a)
 
+
+def test_reading_prompt_places_passage_first_and_strips_internal_sentence_ids():
+    import pathlib
+
+    prompt_md = pathlib.Path("librarian/prompts/reading_quiz.md").read_text(encoding="utf-8")
+    assert prompt_md.index("PASSAGE:") < prompt_md.index("DISCOURSE COMPREHENSION BLUEPRINTS & MICRO-TASKS:")
+
+    text = (
+        "If a nation is essentially disunited, it is left to the government to hold it together. "
+        "Where the cost of government is high, resources for development are correspondingly low.\n\n"
+        "An enterprise has to incur certain costs and expenses in order to stay in business. "
+        "It will be low because it will be necessary to have only one man looking after each job.\n\n"
+        "It is precisely the same with a nation. "
+        "But if a nation is disunited, the government must watch, check, and control the people accordingly."
+    )
+    bps = LinguisticEngine.build_discourse_blueprints(text, count=5, cefr_level="B1")
+    formatted = LinguisticEngine.format_reading_micro_task_blueprints(bps)
+    assert "[S-" not in formatted
+    assert "(Reference:" not in formatted
+    assert "from a DIFFERENT paragraph (NOT Paragraph" in formatted
+
+

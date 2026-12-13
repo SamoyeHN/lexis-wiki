@@ -26,8 +26,8 @@ Create a reading comprehension assessment calibrated to the curriculum level ({c
 5. **Explanation**:
    - `explanation`: State the exact text evidence for the correct answer, and contrastively explain why each distractor fails. You may refer to choices using standard option labels ('Option A', 'Option B', 'Option C', 'Option D') and/or by quoting their specific wording.
 
-DISCOURSE COMPREHENSION BLUEPRINTS & MICRO-TASKS:
-{reading_blueprints_block}
-
 PASSAGE:
 {passage_content}
+
+DISCOURSE COMPREHENSION BLUEPRINTS & MICRO-TASKS:
+{reading_blueprints_block}

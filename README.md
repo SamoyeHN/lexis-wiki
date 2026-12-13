@@ -190,16 +190,20 @@ Settings can be changed on the fly in the Web Dashboard or inside `wiki_config.j
 | `api_key` | `str` | API key (for cloud OpenAI-compatible endpoints) | `""` or `"sk-..."` |
 | `model` | `str` | Primary generation & WSD arbitration model | `"gemma4:12b"` / `"qwen2.5:7b"` |
 | `enable_expert_audit` | `bool` | Enable Level 2 LLM-as-a-Judge quality verification | `false` |
-| `judge_model` | `str` | Independent auditor model for Level 2 verification | `"gemma4:27b"` / `"mistral-small3.2:24b"` |
+| `judge_model` | `str` | Independent cross-family auditor model for Level 2 verification | `"qwen3.8:27b"` / `"mistral-small3.2:24b"` |
 | `tts_engine` | `str` | TTS backend for listening quizzes (`kokoro` or `edge`) | `"edge"` |
 
 ### 💡 Hardware & VRAM Guidelines
 - **Standard Laptop / 8GB–12GB VRAM (e.g. RTX 3060 / 4060 / 4070)**:
-  - Run 7B–12B models (`qwen2.5:7b`, `llama3.1:8b`, `gemma4:12b`) with `max_parallel: 1`. Fast and reliable.
+  - Run 7B–12B dense models (`qwen2.5:7b`, `llama3.1:8b`, `gemma4:12b`) with `max_parallel: 1`. Fast and reliable.
 - **High-End Desktop / 24GB+ VRAM (e.g. RTX 3090 / 4090)**:
-  - Run 27B–32B models or enable Level 2 expert judge audits locally.
+  - Run 24B–32B dense models or enable Level 2 expert judge audits locally.
 - **No Dedicated GPU**:
   - Simply enter any cloud API key (OpenAI, DeepSeek, Qwen, etc.) in the dashboard settings to run seamlessly in the cloud.
+- **Prefer Dense Models (MoE Not Recommended)**:
+  - Sparse MoE models with small active parameter counts (e.g., `gemma4:26b-a4b`) tend to lose strict JSON schema adherence and distractor-operator precision during multi-item quiz generation. Prefer **dense** checkpoints (`gemma4:12b`, `qwen2.5:7b`/`14b`, `qwen3.8:27b`, `mistral-small3.2:24b`).
+- **Cross-Family Level-2 Judge (`judge_model`)**:
+  - `judge_model` should belong to a **different model family** from the active generation `model` — do not just pick a larger checkpoint from the same series (e.g., pair `gemma4:12b` with `qwen3.8:27b` or `mistral-small3.2:24b`, rather than `gemma4:12b` + `gemma4:27b`). Independent model families prevent shared blind spots during blind-solve L2 audits.
 
 ---
 
