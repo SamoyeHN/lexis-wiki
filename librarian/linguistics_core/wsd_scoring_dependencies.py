@@ -423,10 +423,19 @@ class WsdScoringDependenciesMixin:
                         # Section 7.3: Deep Passive Projection
                         # In passive voice, the surface subject (nsubjpass) is the underlying semantic object (deep_dobj),
                         # and the prepositional 'by' agent is the underlying semantic subject (deep_nsubj).
-                        is_passive = (
-                            any(c.dep_ in ("auxpass", "aux:pass") for c in tok.children) or
-                            any(c.dep_ in ("nsubjpass", "nsubj:pass") for c in tok.children)
+                        has_own_auxpass = any(c.dep_ in ("auxpass", "aux:pass") for c in tok.children)
+                        has_conj_auxpass = (
+                            tok.dep_ == "conj"
+                            and tok.head is not None
+                            and any(c.dep_ in ("auxpass", "aux:pass") for c in tok.head.children)
                         )
+                        has_get_passive = (
+                            tok.tag_ == "VBN"
+                            and tok.head is not None
+                            and tok.head.lemma_.lower() == "get"
+                            and tok.dep_ in ("acomp", "xcomp", "ccomp", "auxpass")
+                        )
+                        is_passive = has_own_auxpass or has_conj_auxpass or has_get_passive
                         is_progressive = (
                             tok.tag_ == "VBG"
                             and (

@@ -288,6 +288,17 @@ def vet_sense_unit_frame(
     )
     frs = [str(p) for p in (sense.get("patterns") or [])] + [str(u) for u in (sense.get("units") or [])]
 
+    # S0: missing required host headword before preposition-initial fragment (e.g. 'of a shock' from 'something of a shock')
+    if kt and kt[0] in _PREPS and host not in kt:
+        host_low = host.lower()
+        host_prefixed = any(
+            _clean_frame(r[3]).startswith(f"{host_low} ")
+            for r in su_only.get(key, [])
+            if r[0] == host and r[1] == sense_idx
+        )
+        if host_prefixed and not (start > 0 and obs[start - 1] == host_low):
+            hard.append(f"S0 missing required host headword {host!r} before preposition-initial fragment {key!r}")
+
     # S1: corroboration check (key in sense's own patterns/units/examples)
     corrob = any(key in f.lower() or f.lower() in key for f in frs if f) or any(
         key in str(e).lower() for e in (sense.get("examples") or [])

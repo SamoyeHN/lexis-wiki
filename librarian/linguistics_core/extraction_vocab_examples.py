@@ -44,7 +44,14 @@ class ExtractionVocabExamplesMixin:
                 return False
             if is_multi:
                 if pos_low in ("phrasal verb", "verb") and u_key:
-                    v_head = u_key.split()[0]
+                    u_parts = u_key.split()
+                    v_head = u_parts[0]
+                    if len(u_parts) == 2 and re.search(
+                        rf"\b{re.escape(u_parts[0])}-{re.escape(u_parts[1])}\b", e_norm
+                    ) and not re.search(
+                        rf"\b{re.escape(u_parts[0])}\w*\s+{re.escape(u_parts[1])}\b", e_norm
+                    ):
+                        return False
                     if re.search(rf"\b(?:a|an|the|this|that|each|every|one|another)\s+(?:\w+\s+)?{re.escape(v_head)}\b", e_norm):
                         return False
                     if check_pos and cls.determine_contextual_pos(v_head, ex_clean) == "noun":
@@ -111,6 +118,17 @@ class ExtractionVocabExamplesMixin:
             if not cls.text_contains_form(ex_clean, clean_target):
                 return False
             if check_pos and pos_low in ("noun", "verb", "adjective", "adverb"):
+                if pos_low == "noun" and re.search(
+                    rf"\b(?:made|make|makes|making|let|lets|heard|saw|felt|watched)\s+(?:the\s+|a\s+|an\s+|his\s+|her\s+|my\s+|their\s+)?(?:\w+\s+){{1,3}}{re.escape(clean_low)}\s*[.!?,;]?$",
+                    e_norm,
+                ):
+                    _ent_n_v = cls.get_ldoce_entry(clean_low)
+                    if _ent_n_v and any(
+                        cls._pos_code(sn.get("pos") or _ent_n_v.get("pos")) == "v"
+                        for sn in (_ent_n_v.get("senses") or [])
+                        if isinstance(sn, dict)
+                    ):
+                        return False
                 ex_pos = cls.determine_contextual_pos(clean_target, ex_clean)
                 if ex_pos and ex_pos in ("noun", "verb", "adjective", "adverb") and ex_pos != pos_low:
                     return False
@@ -421,14 +439,26 @@ class ExtractionVocabExamplesMixin:
                 for ex in (s.get("examples") or []):
                     if ex:
                         cand_pool.append(str(ex).strip())
+            _pos_sense_ids = {id(s) for s in pos_senses}
+            _pos_sense_idxs = {i for i, s in enumerate(entry_senses) if id(s) in _pos_sense_ids}
             for cc in (entry.get("cross_collocations") or []):
                 if isinstance(cc, dict) and cc.get("example"):
+                    if cc.get("pos") and target_p and cls._pos_code(cc.get("pos")) != target_p:
+                        continue
+                    _cc_si = cc.get("sense_indices")
+                    if isinstance(_cc_si, list) and _cc_si and _pos_sense_idxs and not (set(_cc_si) & _pos_sense_idxs):
+                        continue
                     cand_pool.append(str(cc["example"]).strip())
             if isinstance(entry.get("collocations"), dict):
                 for _c_list in entry["collocations"].values():
                     if isinstance(_c_list, list):
                         for cc in _c_list:
                             if isinstance(cc, dict) and cc.get("example"):
+                                if cc.get("pos") and target_p and cls._pos_code(cc.get("pos")) != target_p:
+                                    continue
+                                _cc_si = cc.get("sense_indices")
+                                if isinstance(_cc_si, list) and _cc_si and _pos_sense_idxs and not (set(_cc_si) & _pos_sense_idxs):
+                                    continue
                                 if cls._pos_code(pos_low) == "v" and (
                                     cc.get("syntax_role") in ("ed_adj", "ing_adj", "other_pos")
                                     or (cc.get("source") == "corpus" and cc.get("syntax_role") == "passive_vbn")

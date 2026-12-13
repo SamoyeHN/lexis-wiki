@@ -932,9 +932,18 @@ class GrammarPatternEngine:
                 ):
                     continue
                 if string_id == "concession_clausal" and mark_tok and mark_tok.lemma_.lower() == "while" and sub_v and sub_v.tag_ in ("VBG", "VBN"):
-                    has_be_aux = any(c.dep_ == "aux" and c.lemma_ == "be" for c in sub_v.children)
-                    preceded_by_comma = (mark_tok.i > 0 and doc[mark_tok.i - 1].text in (",", ";", "—", "-"))
-                    if main_v and mark_tok.i > main_v.i and has_be_aux and not preceded_by_comma:
+                    is_active_prog = (
+                        sub_v.tag_ == "VBG"
+                        and any(c.dep_ == "aux" and c.lemma_.lower() == "be" for c in sub_v.children)
+                    )
+                    is_passive_prog = (
+                        sub_v.tag_ == "VBN"
+                        and any(
+                            c.dep_ in ("aux", "auxpass") and c.lemma_.lower() == "be" and c.tag_ == "VBG"
+                            for c in sub_v.children
+                        )
+                    )
+                    if is_active_prog or is_passive_prog:
                         continue
                 if string_id == "concession_clausal":
                     no_tok = next((t for t in tokens if t.lower_ == "no"), None)
