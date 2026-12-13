@@ -1633,9 +1633,14 @@ class QuizReadingBlueprintsMixin:
             d_lines = []
             for i, d in enumerate(task["prescribed_distractor_operators"], 1):
                 if d["operator"] == DistractorFallacyOperator.TRUE_BUT_IRRELEVANT.value:
-                    d_lines.append(
-                        f"     * Choice Trap {i} (`true_but_irrelevant`): State an accurate detail from a DIFFERENT paragraph (NOT Paragraph {task['paragraph']}) that does not answer this question."
-                    )
+                    if task.get("skill_type") == "macro_gist":
+                        d_lines.append(
+                            f"     * Choice Trap {i} (`true_but_irrelevant`): State a minor local detail from one paragraph that does not capture the main idea of the whole passage."
+                        )
+                    else:
+                        d_lines.append(
+                            f"     * Choice Trap {i} (`true_but_irrelevant`): State an accurate detail from a DIFFERENT paragraph (NOT Paragraph {task['paragraph']}) that does not answer this question."
+                        )
                 else:
                     clean_inst = re.sub(r"\s*\[S-\d+\]", "", str(d["instruction"])).strip()
                     d_lines.append(f"     * Choice Trap {i} (`{d['operator']}`): {clean_inst}")
@@ -1645,6 +1650,26 @@ class QuizReadingBlueprintsMixin:
             has_custom_title = bool(sec_title and not re.match(r"^paragraph\s+\d+$", sec_title, re.IGNORECASE))
             sec_header = f' (Section: "{sec_title}")' if has_custom_title else ""
             clean_para_target = re.sub(r"\s*\[S-\d+\]", "", str(task["paraphrase_target"])).strip()
+            anchor_txt = str(task.get("anchor_text") or "").strip()
+            if anchor_txt:
+                clean_para_target = re.sub(
+                    rf":\s*['\"]{re.escape(anchor_txt)}['\"]",
+                    lambda _m: " the above anchor sentence",
+                    clean_para_target,
+                )
+                clean_para_target = re.sub(
+                    rf"['\"]{re.escape(anchor_txt)}['\"]",
+                    lambda _m: "the above anchor sentence",
+                    clean_para_target,
+                )
+            clean_para_target = re.sub(
+                r"\s*\([^)]*(?:3-gram|verbatim copying|\d+\s+to\s+\d+\s+words)[^)]*\)",
+                "",
+                clean_para_target,
+                flags=re.IGNORECASE,
+            )
+            clean_para_target = re.sub(r" {2,}", " ", clean_para_target).strip()
+            clean_para_target = re.sub(r"\s+\.", ".", clean_para_target).replace("..", ".")
 
             block = (
                 f"### Item {task['item_index']} Specification ###\n"

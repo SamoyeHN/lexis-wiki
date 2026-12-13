@@ -454,6 +454,16 @@ def test_reading_prompt_places_passage_first_and_strips_internal_sentence_ids():
     formatted = LinguisticEngine.format_reading_micro_task_blueprints(bps)
     assert "[S-" not in formatted
     assert "(Reference:" not in formatted
+    assert "3-gram" not in formatted
+    assert "zero 3-gram" not in formatted.lower()
+    assert "the above anchor sentence" in formatted
     assert "from a DIFFERENT paragraph (NOT Paragraph" in formatted
+    assert "minor local detail from one paragraph" in formatted
+
+    item_blocks = [blk for blk in formatted.split("### Item ") if blk.strip()]
+    for blk in item_blocks[1:]:
+        anchor_line = [ln for ln in blk.splitlines() if ln.startswith("- **Anchor Sentence**: ")][0]
+        anchor_val = anchor_line.split(": ", 1)[1].strip('"')
+        assert blk.count(anchor_val) == 1
 
 
