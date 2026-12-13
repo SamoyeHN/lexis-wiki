@@ -222,9 +222,10 @@ class VocabCardEnrichmentMixin:
                     if not (p_code == "v" and re.search(rf"\b(?:a|an|the|to a)\s+{re.escape(w_clean)}\b", str(u).lower()))
                 ]
             ))
+            cleaned_pats = [_clean_pattern_text(p) for p in raw_pats_and_units]
             pats = [
-                _clean_pattern_text(p) for p in raw_pats_and_units
-                if _clean_pattern_text(p) and _clean_pattern_text(p).lower() != w_clean
+                cp for cp in cleaned_pats
+                if cp and cp.lower() != w_clean and cls.text_contains_form(cp, w_clean)
             ]
             if pats:
                 pattern_parts.append(f"*{pats[0]}*")
@@ -328,6 +329,8 @@ class VocabCardEnrichmentMixin:
         def _add_colloc(cand_str: str, check_cross_sense: bool = False, extra_context: str = "", require_sense_overlap: bool = False) -> None:
             c_s = _clean_pattern_text(cand_str)
             if not c_s or " " not in c_s or "..." in c_s:
+                return
+            if not cls.text_contains_form(c_s, w_clean):
                 return
             c_low = c_s.lower()
             if c_low == w_clean or c_low in (f"the {w_clean}", f"a {w_clean}", f"an {w_clean}"):

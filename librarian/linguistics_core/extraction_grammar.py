@@ -1147,7 +1147,7 @@ class ExtractionGrammarMixin:
             return _resolve_profile("participial_adjunct")
         if "passive" in f_lower or ("[be/modal be]" in f_lower and "[v-ed]" in f_lower):
             return _resolve_profile("passive_voice_agentless")
-        if any(p in f_lower for p in ("in order to +", "so as to +", "to + [vp], [subject]")):
+        if any(p in f_lower for p in ("in order to +", "so as to +", "so that +", "[purpose clause]", "to + [vp], [subject]")):
             return _resolve_profile("purpose_infinitive_adjunct")
         if f_lower.startswith("to + [vp] + [v"):
             if "infinitive_subject_nominalization" in profiles:
@@ -1172,7 +1172,8 @@ class ExtractionGrammarMixin:
             return _resolve_profile("dummy_it_extraposition")
         if "focal element" in f_lower or "cleft" in f_lower:
             return _resolve_profile("cleft_focus")
-        if re.search(r"\bit(?:'s|\s+(?:was|is))\s+.*?\b(?:that|who)\b", q_lower):
+        q_no_purpose = re.sub(r"\b(?:so|in\s+order)\s+that\b", " ", q_lower)
+        if re.search(r"\bit(?:'s|\s+(?:was|is))\s+.*?\b(?:that|who)\b", q_no_purpose):
             return _resolve_profile("cleft_focus")
 
         # 2. Correlative Parallelism: not only... but also
@@ -1268,7 +1269,7 @@ class ExtractionGrammarMixin:
             return _resolve_profile("dummy_it_extraposition")
 
         # 10. Purpose Infinitive Adjuncts (In order to / So as to / To + [VP]) & Infinitive Subject
-        if any(p in f_lower for p in ("in order to +", "so as to +", "to + [vp], [subject]")):
+        if any(p in f_lower for p in ("in order to +", "so as to +", "so that +", "[purpose clause]", "to + [vp], [subject]")):
             return _resolve_profile("purpose_infinitive_adjunct")
         if f_lower.startswith("to + [vp] + [v"):
             if "infinitive_subject_nominalization" in profiles:

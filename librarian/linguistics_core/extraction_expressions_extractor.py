@@ -179,23 +179,34 @@ class ExtractionExpressionsExtractorMixin:
                                 "pos": "literal",
                                 "examples": [],
                             }]
-                        use_pv_none = bool(
+                        is_passive_set_phrase = bool(
+                            expr_type == "set phrase"
+                            and re.match(
+                                r"^be\s+[a-z]+(?:ed|en|t|n)\s+(?:with|by|in|on|at|to|for|of|from|up|out|off|over)\b",
+                                formula.lower(),
+                            )
+                        )
+                        use_none_arbitration = bool(
                             enable_llm_disambiguation
-                            and expr_type == "phrasal verb"
+                            and (expr_type == "phrasal verb" or is_passive_set_phrase)
                             and not any(c.get("pos") == "literal" for c in pool)
                         )
                         chosen = None
-                        if (len(pool) > 1 or use_pv_none) and enable_llm_disambiguation:
+                        if (len(pool) > 1 or use_none_arbitration) and enable_llm_disambiguation:
                             chosen_idx = cls.disambiguate_via_llm(
                                 formula,
                                 quote,
                                 pool,
                                 discourse_context=discourse_ctx,
-                                allow_none=use_pv_none,
+                                allow_none=use_none_arbitration,
                                 none_label=(
-                                    "Literal compositional meaning of the verb + directional/spatial adverb (NOT an idiomatic phrasal verb sense)"
-                                    if use_pv_none
-                                    else None
+                                    "Literal passive voice or part of a larger/different idiom (NOT this specific set phrase sense)"
+                                    if is_passive_set_phrase
+                                    else (
+                                        "Literal compositional meaning of the verb + directional/spatial adverb (NOT an idiomatic phrasal verb sense)"
+                                        if expr_type == "phrasal verb"
+                                        else None
+                                    )
                                 ),
                             )
                             if 0 <= chosen_idx < len(pool):
