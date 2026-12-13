@@ -192,23 +192,9 @@ class ExtractionExpressionsExtractorMixin:
                                 "pos": "literal",
                                 "examples": [],
                             }]
-                        is_passive_set_phrase = bool(
-                            expr_type == "set phrase"
-                            and re.match(
-                                r"^be\s+[a-z]+(?:ed|en|t|n)\s+(?:with|by|in|on|at|to|for|of|from|up|out|off|over)\b",
-                                formula.lower(),
-                            )
-                        )
-                        is_spatial_prep_set_phrase = bool(
-                            expr_type == "set phrase"
-                            and re.match(
-                                r"^(?:on|in|at|under|over|by|to|from|into|out of|behind|below|above|near|between)\s+(?:the|a|an)\s+[a-z]+$",
-                                norm_form,
-                            )
-                        )
                         use_none_arbitration = bool(
                             enable_llm_disambiguation
-                            and (expr_type == "phrasal verb" or is_passive_set_phrase or is_spatial_prep_set_phrase)
+                            and expr_type in ("phrasal verb", "set phrase", "idiom")
                             and not any(c.get("pos") == "literal" for c in pool)
                         )
                         chosen = None
@@ -220,16 +206,12 @@ class ExtractionExpressionsExtractorMixin:
                                 discourse_context=discourse_ctx,
                                 allow_none=use_none_arbitration,
                                 none_label=(
-                                    "Literal passive voice or part of a larger/different idiom (NOT this specific set phrase sense)"
-                                    if is_passive_set_phrase
+                                    "None of the above — literal verb + directional/spatial adverb (NOT an idiomatic phrasal verb sense)"
+                                    if expr_type == "phrasal verb"
                                     else (
-                                        "Literal spatial or physical prepositional phrase (NOT a figurative or idiomatic set phrase)"
-                                        if is_spatial_prep_set_phrase
-                                        else (
-                                            "Literal compositional meaning of the verb + directional/spatial adverb (NOT an idiomatic phrasal verb sense)"
-                                            if expr_type == "phrasal verb"
-                                            else None
-                                        )
+                                        "None of the above — literal compositional meaning of the individual words (NOT an idiom)"
+                                        if expr_type == "idiom"
+                                        else "None of the above — none of these dictionary senses fit how the words are used here"
                                     )
                                 ),
                             )

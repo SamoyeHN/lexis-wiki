@@ -681,6 +681,7 @@ class ExtractionVocabCandidatesMixin:
         ]
         senses = non_ptr_senses if non_ptr_senses else raw_senses
 
+        explicit_target_p = cls._pos_code(pos) if pos else None
         target_pos = pos or (entry.get("pos") if entry else None)
         target_p = cls._pos_code(target_pos)
         q_low = (quote or "").lower()
@@ -865,8 +866,13 @@ class ExtractionVocabCandidatesMixin:
                 sp_code = cls._pos_code(s_obj.get("pos"))
                 if not sp_code:
                     return True
-                if target_p and target_p in all_sense_poses:
-                    if cls._sense_matches_pos(s_obj, target_p):
+                eff_target_allowed = (
+                    explicit_target_p
+                    and explicit_target_p in all_sense_poses
+                    and (not morph_poses or explicit_target_p in morph_poses)
+                )
+                if eff_target_allowed:
+                    if cls._sense_matches_pos(s_obj, explicit_target_p):
                         return True
                     # Allow cross-POS sense ONLY if it declares an explicit multi-word pattern/unit matching the quote
                     for u_it in (s_obj.get("units") or []):
@@ -878,6 +884,9 @@ class ExtractionVocabCandidatesMixin:
                         if p_str and " " in p_str and cls.match_typed_slot_pattern(p_str, quote, headword=w_low_clean):
                             return True
                     return False
+                if explicit_target_p and morph_poses and explicit_target_p not in morph_poses:
+                    allowed_poses = morph_poses | {explicit_target_p}
+                    return sp_code in allowed_poses or any(cls._sense_matches_pos(s_obj, ap) for ap in allowed_poses)
                 if not morph_poses:
                     return not has_pos_match or cls._sense_matches_pos(s_obj, target_p)
                 return sp_code in morph_poses or any(cls._sense_matches_pos(s_obj, mp) for mp in morph_poses)
@@ -943,60 +952,9 @@ class ExtractionVocabCandidatesMixin:
                                 ):
                                     pv_sense_map_p[s_idx_p] = p_words
 
-                q_morph_num: List[str] = []
-                q_has_count_det = False
-                q_is_pred = False
-                q_is_attr = False
-                q_has_dobj = False
-                q_is_passive = False
-                q_has_adv_or_prep_comp = False
-                if quote and len(non_idiom_trace) > 1:
-                    try:
-                        nlp_p = cls.get_spacy()
-                        doc_p = nlp_p(cls._strip_lexical_quotes(quote))
-                        m_toks = [
-                            t for t in doc_p
-                            if t.lemma_.lower() == target_w_clean_p or t.text.lower() == target_w_clean_p
-                            or cls.form_matches(t.text.lower(), target_w_clean_p)
-                            or cls.form_matches(t.lemma_.lower(), target_w_clean_p)
-                            or (headword_tokens_p and (t.lemma_.lower() in headword_tokens_p or t.text.lower() in headword_tokens_p))
-                        ]
-                        if m_toks:
-                            mt = m_toks[0]
-                            if mt.pos_ == "NOUN":
-                                q_morph_num = list(mt.morph.get("Number") or [])
-                                q_has_count_det = any(
-                                    ch.dep_ in ("det", "nummod")
-                                    and ch.lemma_.lower() in ("a", "an", "one", "two", "three", "many", "few", "several", "each", "every", "another", "both")
-                                    for ch in mt.children
-                                )
-                            if mt.dep_ in ("acomp", "oprd") or (
-                                mt.head != mt
-                                and mt.head.lemma_.lower() in ("be", "become", "seem", "feel", "get", "remain", "stay", "grow", "turn", "appear", "look", "sound")
-                                and mt.dep_ != "amod"
-                            ):
-                                q_is_pred = True
-                            elif mt.dep_ == "amod" and mt.head.pos_ in ("NOUN", "PROPN") and mt.i < mt.head.i:
-                                q_is_attr = True
-                            if mt.pos_ == "VERB" or "v" in morph_poses:
-                                q_is_passive = any(c.dep_ in ("auxpass", "aux:pass", "nsubjpass", "nsubj:pass") for c in mt.children)
-                                q_has_dobj = any(c.dep_ in ("dobj", "obj") for c in mt.children) or q_is_passive
-                                q_has_adv_or_prep_comp = any(
-                                    c.dep_ in ("prep", "prt", "npadvmod")
-                                    or (c.dep_ == "advmod" and c.i > mt.i)
-                                    for c in mt.children
-                                )
-                    except Exception:
-                        pass
-
-                def _is_grammatically_hard_pruned_sense(s_idx_c: int, sc_c: float) -> bool:
-                    if sc_c <= -40.0:
-                        return True
+                def _is_grammatically_hard_pruned_sense(s_idx_c: int, _sc_c: float) -> bool:
                     s_c = senses[s_idx_c]
                     s_p_c = cls._pos_code(s_c.get("pos")) or target_p
-                    s_gram_c = (s_c.get("grammar") or "").lower()
-                    s_reg_c = (s_c.get("register") or "").lower()
-                    s_sp_c = (s_c.get("signpost") or "").lower()
                     s_defn_c = (s_c.get("definition") or "").lower()
 
                     # 1. Missing mandatory phrasal verb particle (or prefix-shorter phrasal verb pollution, e.g. 'get away' for 'get away with')
@@ -1025,98 +983,12 @@ class ExtractionVocabCandidatesMixin:
                         if m_pv_def and not any(cls.form_matches(tok_q, m_pv_def.group(1)) for tok_q in q_seq_prune):
                             return True
 
-                    # 2. Noun countability, number & verbal idiom unit hard clash (only for noun senses)
+                    # 2. Verbal idiom unit hard clash (only for single-word noun senses)
                     if s_p_c == "n":
                         if " " not in target_w_clean_p and s_c.get("units") and s_defn_c.strip().startswith(("to ", "if ", "used ")):
                             return True
-                        if (("Plur" in q_morph_num and not target_w_clean_p.endswith("s")) or q_has_count_det) and "[uncountable]" in s_gram_c and "[countable]" not in s_gram_c:
-                            return True
-                        if ("Plur" in q_morph_num and not target_w_clean_p.endswith("s")) and "[singular]" in s_gram_c and "[countable]" not in s_gram_c and "[plural]" not in s_gram_c:
-                            return True
-                        if ("Sing" in q_morph_num or q_has_count_det) and "[plural]" in s_gram_c and "[singular]" not in s_gram_c and "[countable]" not in s_gram_c:
-                            return True
 
-                    # 3. Adjective syntactic slot hard clash (only for adjective senses)
-                    if s_p_c == "adj":
-                        if q_is_pred and "[only before noun]" in s_gram_c:
-                            s_ex_pat_c = " ".join(list(s_c.get("examples") or []) + list(s_c.get("patterns") or [])).lower()
-                            s_ex_toks_c = {w for w in re.findall(r"\b[a-z]{4,}\b", s_ex_pat_c) if w != target_w_clean_p}
-                            if not any(cls.form_matches(tok_q, w_ex) for tok_q in q_seq_prune for w_ex in s_ex_toks_c):
-                                return True
-                        if q_is_attr and ("[not before noun]" in s_gram_c or "[never before noun]" in s_gram_c):
-                            return True
-
-                    # 4. Verb transitivity & mandatory locative/prepositional complement clash (only for verb senses)
-                    if s_p_c == "v":
-                        if q_has_dobj and "[intransitive]" in s_gram_c and not re.search(r"(?<!in)transitive", s_gram_c):
-                            return True
-                        if "always + adverb/preposition" in s_gram_c and not q_has_adv_or_prep_comp:
-                            if not (q_has_dobj and re.search(r",\s*transitive\b", s_gram_c)):
-                                return True
-
-                    # 5. Spoken register gate in non-dialogue narrative
-                    if "spoken" in s_reg_c or "[spoken]" in s_gram_c:
-                        is_dialogue = any(qc in (quote or "") for qc in ('"', "'", "“", "”", "‘", "’"))
-                        if not is_dialogue:
-                            return True
-
-                    # 6. Specialized domain gate (medical / law / technical) without domain triggers
-                    is_med = s_reg_c == "medical" or "[medical]" in s_gram_c or s_sp_c in ("illness", "medical", "disease")
-                    if is_med and not any(w in q_low for w in (
-                        "illness", "disease", "symptom", "patient", "doctor", "hospital", "medicine",
-                        "syndrome", "fever", "pain", "clinic", "clinical", "infection", "treatment",
-                        "suffer", "suffered", "suffering", "mild", "severe", "fatal", "heart", "brain",
-                        "blood", "attack", "paralyz", "recover", "health"
-                    )):
-                        return True
-                    is_law = s_reg_c in ("law", "legal") or "[law]" in s_gram_c or "[legal]" in s_gram_c or s_sp_c in ("law", "legal", "court")
-                    if is_law and not any(w in q_low for w in (
-                        "court", "judge", "jury", "trial", "lawyer", "attorney", "lawsuit", "legal", "statute", "prosecution", "defendant", "verdict"
-                    )):
-                        return True
-                    domain_ctx_low = f"{q_low} {str(discourse_context or '').lower()}"
-                    primary_is_tech = bool(
-                        senses
-                        and (
-                            str(senses[0].get("register") or "").strip().lower() == "technical"
-                            or "[technical]" in str(senses[0].get("grammar") or "").lower()
-                        )
-                    )
-                    is_tech = (
-                        s_reg_c in ("chemistry", "physics", "biology", "computing")
-                        or (not primary_is_tech and s_reg_c == "technical" and s_idx_c > 0)
-                        or any(tag in s_gram_c for tag in ("[chemistry]", "[physics]", "[computing]"))
-                        or (not primary_is_tech and "[technical]" in s_gram_c and s_idx_c > 0)
-                        or s_sp_c in ("chemistry", "physics", "technical", "chemical")
-                    )
-                    if is_tech and not any(w in domain_ctx_low for w in (
-                        "chemical", "acid", "substance", "atom", "molecule", "reaction", "physics",
-                        "laboratory", "voltage", "circuit", "alkali", "gas", "metal", "compound",
-                        "technology", "technological", "scientific", "science", "engineering",
-                        "robot", "robotics", "inventor", "inventors", "technician", "technicians",
-                        "experiment", "printing", "device", "machine", "software", "hardware",
-                        "digital", "electronic", "electronics", "computer"
-                    )):
-                        return True
-                    is_grammar_meta = (
-                        s_reg_c in ("grammar", "linguistics")
-                        or "[grammar]" in s_gram_c
-                        or s_sp_c in ("grammar", "linguistics")
-                    )
-                    if is_grammar_meta and not any(w in q_low for w in (
-                        "grammar", "grammatical", "sentence", "verb", "noun", "adjective", "adverb",
-                        "pronoun", "preposition", "clause", "phrase", "tense", "plural", "singular",
-                        "syntax", "linguistic", "linguistics", "conjugat", "inflect"
-                    )):
-                        return True
-
-                    # 6b. Weather/elements domain restriction in WordNet/PedLex glosses ('(of the elements) ...')
-                    if s_defn_c.strip().startswith(("(of the elements)", "(of weather)", "(of wind")) and not any(
-                        w in q_low for w in ("storm", "wind", "rain", "wave", "sea", "weather", "element", "sky", "tempest", "gale")
-                    ):
-                        return True
-
-                    # 7. Cross-reference inflection or variant stub
+                    # 3. Cross-reference inflection or variant stub
                     if re.match(r"^(?:(?:the\s+)?(?:past\s+participle|past\s+tense|present\s+participle|plural|comparative|superlative)\s+of\b|=)", s_defn_c.strip()):
                         return True
 

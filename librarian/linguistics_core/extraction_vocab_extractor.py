@@ -443,24 +443,52 @@ class ExtractionVocabExtractorMixin:
                         )
                     )
                 )
+                if is_locked_np:
+                    try:
+                        doc_np = cls.get_spacy()(cls._strip_lexical_quotes(matching_sent))
+                        m_np = [t for t in doc_np if t.text.lower() == w or t.lemma_.lower() == w]
+                        if m_np and all(t.dep_ in ("amod", "compound") for t in m_np):
+                            is_locked_np = False
+                    except Exception:
+                        pass
+                surf_toks_h = (
+                    [
+                        t for t in re.findall(r"\b[a-z]+(?:-[a-z]+)*\b", matching_sent.lower())
+                        if t == w or cls.form_matches(t, w)
+                    ]
+                    if matching_sent
+                    else []
+                )
                 if (
                     cand_pool
                     and enable_llm_disambiguation
                     and pos
                     and matching_sent
                     and not is_locked_np
-                    and re.search(rf"\b{re.escape(w)}\b", matching_sent.lower())
+                    and surf_toks_h
                 ):
                     ld_ent_h = cls.get_ldoce_entry(w)
                     dict_poses_h = cls._extract_dict_poses(ld_ent_h) if ld_ent_h else set()
                     if len(dict_poses_h) > 1:
+                        if w in surf_toks_h:
+                            compat_alt_pos_codes = {cls._pos_code(p) for p in dict_poses_h if p}
+                        else:
+                            compat_alt_pos_codes = set()
+                            for st_h in surf_toks_h:
+                                if st_h.endswith(("ed", "ing")):
+                                    compat_alt_pos_codes.update({"v", "adj"})
+                                elif st_h.endswith("s"):
+                                    compat_alt_pos_codes.update({"n", "v"})
+                                elif st_h.endswith(("er", "est")):
+                                    compat_alt_pos_codes.update({"adj", "adv"})
                         seen_sigs = {
                             (str(c.get("pos") or "").strip().lower(), str(c.get("definition") or "").strip().lower())
                             for c in cand_pool
                         }
                         cross_cands = []
                         for alt_p in sorted(dict_poses_h):
-                            if cls._pos_code(alt_p) == cls._pos_code(pos):
+                            alt_p_code = cls._pos_code(alt_p)
+                            if alt_p_code == cls._pos_code(pos) or alt_p_code not in compat_alt_pos_codes:
                                 continue
                             alt_top = cls.build_top_k_vocab_candidates(
                                 w, matching_sent, pos=alt_p, k=1, discourse_context=discourse_ctx

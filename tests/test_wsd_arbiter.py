@@ -170,3 +170,110 @@ def test_wsd_prompt_includes_concise_pos_hint_for_multi_grammatical_pos():
     assert "- Match the grammatical role of 'record' in the sentence (noun, verb)." in prompts[0]
     assert "- 'record' is used as a noun here; choose a matching sense." in prompts[1]
 
+
+def test_esteem_inflected_ed_not_locked_to_mistagged_noun_pos():
+    sent = (
+        "Cities like Birmingham, Liverpool, Bristol and Manchester had their own universities, "
+        "but these were not as esteemed as Oxbridge and in 1963 a new wave of universities was founded."
+    )
+    cands_mistagged = LinguisticEngine.build_top_k_vocab_candidates("esteem", sent, pos="noun")
+    assert len(cands_mistagged) >= 2
+    poses_mistagged = {str(c.get("pos") or "").strip().lower() for c in cands_mistagged}
+    assert "verb" in poses_mistagged
+    defs_mistagged = " ".join(str(c.get("definition") or "").lower() for c in cands_mistagged)
+    assert "respect and admire" in defs_mistagged
+
+    cands_open = LinguisticEngine.build_top_k_vocab_candidates("esteem", sent, pos=None)
+    assert any(
+        str(c.get("pos") or "").strip().lower() == "verb"
+        and "respect and admire" in str(c.get("definition") or "").lower()
+        for c in cands_open
+    )
+
+
+def test_cross_pos_recall_supports_inflected_s_forms_via_extractor():
+    prompts = []
+
+    sent = "Officials have repeated claims that the new policy disputes older findings."
+    orig_disamb = LinguisticEngine.disambiguate_via_llm.__func__
+
+    @classmethod
+    def spy_disamb(cls, item_name, sentence, candidates, **kwargs):
+        prompts.append((item_name, [str(c.get("pos") or "").lower() for c in candidates]))
+        return 0
+
+    LinguisticEngine.disambiguate_via_llm = spy_disamb
+    try:
+        LinguisticEngine.extract_deterministic_vocabulary(
+            sent,
+            syllabus_vocab=["dispute"],
+            target_count=1,
+            enable_llm_disambiguation=True,
+        )
+    finally:
+        LinguisticEngine.disambiguate_via_llm = classmethod(orig_disamb)
+
+    dispute_calls = [p for p in prompts if p[0].lower() == "dispute"]
+    assert dispute_calls, "Expected inflected 'disputes' to trigger Cross-POS recall and WSD arbitration"
+    assert {"noun", "verb"}.issubset(set(dispute_calls[0][1]))
+
+
+def test_soft_constraints_retained_for_llm_while_missing_particle_pruned():
+    # 1. 'obtain' retains both verb senses (soft transitivity does not hide sense 1 from WsdArbiter)
+    cands_obtain = LinguisticEngine.build_top_k_vocab_candidates(
+        "obtain",
+        "If no other safe supply can be obtained, tap water is generally safe to drink.",
+        pos="verb",
+        k=8,
+    )
+    assert len(cands_obtain) == 2
+    assert "to get something" in cands_obtain[0]["definition"].lower()
+
+    # 2. 'fascination' after 'an' still retains [uncountable] senses rather than dropping them
+    cands_fasc = LinguisticEngine.build_top_k_vocab_candidates(
+        "fascination",
+        "This organic process is of an indescribable fascination.",
+        pos="noun",
+        k=8,
+    )
+    assert len(cands_fasc) >= 2
+
+    # 3. Missing phrasal verb particles ('pipe down', 'pipe in', 'pipe up') ARE still hard-pruned
+    cands_pipe = LinguisticEngine.build_top_k_vocab_candidates(
+        "pipe",
+        "Water is piped from the reservoir to the town.",
+        pos="verb",
+        k=12,
+    )
+    defs_pipe = " ".join(str(c.get("definition") or "").lower() for c in cands_pipe)
+    assert "pipe down" not in defs_pipe
+    assert "suddenly say something" not in defs_pipe
+
+
+def test_is_locked_np_does_not_block_prenominal_modifiers():
+    calls = []
+    sent = "Security officers inspected a suspect package left near the gate."
+    orig_disamb = LinguisticEngine.disambiguate_via_llm.__func__
+
+    @classmethod
+    def spy_disamb(cls, item_name, sentence, candidates, **kwargs):
+        calls.append((item_name, [str(c.get("pos") or "").lower() for c in candidates]))
+        return 0
+
+    LinguisticEngine.disambiguate_via_llm = spy_disamb
+    try:
+        LinguisticEngine.extract_deterministic_vocabulary(
+            sent,
+            syllabus_vocab=["suspect"],
+            target_count=1,
+            enable_llm_disambiguation=True,
+        )
+    finally:
+        LinguisticEngine.disambiguate_via_llm = classmethod(orig_disamb)
+
+    suspect_calls = [c for c in calls if c[0].lower() == "suspect"]
+    assert suspect_calls, "Expected 'a suspect package' not to lock 'suspect' away from WsdArbiter"
+    assert "adjective" in suspect_calls[0][1]
+
+
+

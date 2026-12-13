@@ -193,7 +193,7 @@ class WsdArbiter:
                 )
 
         none_instruction = (
-            f"- If none of the idiomatic senses fit and the words only carry their ordinary literal meaning, reply with {none_letter}.\n"
+            f"- If none of the listed senses fit how '{item_name}' is used in the target sentence, reply with {none_letter}.\n"
             if none_letter
             else ""
         )
@@ -208,7 +208,7 @@ class WsdArbiter:
         )
 
         cache_raw = (
-            f"{active_model}|v9|{item_name.strip().lower()}|{eff_pos_target}|"
+            f"{active_model}|v10|{item_name.strip().lower()}|{eff_pos_target}|"
             f"{allow_none}|{none_label or ''}|{sentence.strip()}|{ctx_clean}|{'||'.join(cand_sig_parts)}"
         )
         cache_key = hashlib.sha1(cache_raw.encode("utf-8")).hexdigest()

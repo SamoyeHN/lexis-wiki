@@ -341,18 +341,16 @@ class TestVocabularyWSD:
         assert skels[0].get("anchor_source") != "quote"
 
     def test_symbolic_hard_pruning_in_candidate_pool(self):
-        """Symbolic Hard Pruning eliminates grammatically incompatible senses from Top-K candidate pools,
-        converting unambiguous polysemous words directly to the 0-token single-candidate fast path
-        and resolving near-tie traps (e.g. a/an vs [uncountable], predicative vs [only before noun],
-        direct object vs [intransitive], and [always + adverb/preposition] without locative complement)."""
-        # 1. Indefinite article 'a/an' vs [uncountable]: 'sentiment' and 'innovation'
+        """Stage-1 symbolic scoring ranks grammatically aligned senses at Top-1 (for offline fallback)
+        while preserving polysemous candidates for WsdArbiter and strictly hard-pruning missing phrasal particles."""
+        # 1. Indefinite article 'a/an' vs [uncountable]: 'sentiment' and 'innovation' rank countable at Top-1
         cands_sentiment = LinguisticEngine.build_top_k_vocab_candidates(
             "sentiment",
             pos="noun",
             quote="It's a sentiment shared by many college students.",
             k=4,
         )
-        assert len(cands_sentiment) == 1
+        assert len(cands_sentiment) >= 1
         assert "[uncountable]" not in cands_sentiment[0]["definition"].lower()
 
         cands_innovation = LinguisticEngine.build_top_k_vocab_candidates(
@@ -361,27 +359,27 @@ class TestVocabularyWSD:
             quote="Wait and Shake, an innovation not from its famous survival training course, has become popular.",
             k=4,
         )
-        assert len(cands_innovation) == 1
+        assert len(cands_innovation) >= 1
         assert "[uncountable]" not in cands_innovation[0]["definition"].lower()
 
-        # 2. Singular noun with 'a' vs [plural]: 'ethic'
+        # 2. Singular noun with 'a' vs [plural]: 'ethic' ranks non-plural at Top-1
         cands_ethic = LinguisticEngine.build_top_k_vocab_candidates(
             "ethic",
             pos="noun",
             quote="They are known as loyal employees with a strong work ethic.",
             k=4,
         )
-        assert len(cands_ethic) == 1
+        assert len(cands_ethic) >= 1
         assert "[plural]" not in (cands_ethic[0]["raw_sense"].get("grammar") or "").lower()
 
-        # 3. Predicative slot vs [only before noun]: 'accustomed' & 'conventional'
+        # 3. Predicative slot vs [only before noun]: 'accustomed' & 'conventional' rank predicative at Top-1
         cands_accustomed = LinguisticEngine.build_top_k_vocab_candidates(
             "accustomed",
             pos="adjective",
             quote="Today's young people are accustomed to using smartphones.",
             k=4,
         )
-        assert len(cands_accustomed) == 1
+        assert len(cands_accustomed) >= 1
 
         cands_conventional = LinguisticEngine.build_top_k_vocab_candidates(
             "conventional",
@@ -389,7 +387,7 @@ class TestVocabularyWSD:
             quote="Their work style is not conventional either.",
             k=4,
         )
-        assert len(cands_conventional) == 1
+        assert len(cands_conventional) >= 1
         assert "[only before noun]" not in (cands_conventional[0]["raw_sense"].get("grammar") or "").lower()
 
         # 4. Transitive direct object vs [intransitive] & missing phrasal particle: 'endure' & 'shrug'
@@ -399,7 +397,7 @@ class TestVocabularyWSD:
             quote="They are willing to endure hardship for the future.",
             k=4,
         )
-        assert len(cands_endure) == 1
+        assert len(cands_endure) >= 1
         assert "[intransitive]" not in (cands_endure[0]["raw_sense"].get("grammar") or "").lower()
 
         cands_shrug = LinguisticEngine.build_top_k_vocab_candidates(
@@ -420,8 +418,7 @@ class TestVocabularyWSD:
         )
         assert len(cands_conduct) >= 1
         assert "carry out a particular activity" in cands_conduct[0]["definition"].lower()
-        for c in cands_conduct:
-            assert "always + adverb/preposition" not in (c["raw_sense"].get("grammar") or "").lower()
+        assert "always + adverb/preposition" not in (cands_conduct[0]["raw_sense"].get("grammar") or "").lower()
 
     def test_disambiguate_via_llm_zero_fallback_and_session_logging(self, monkeypatch, tmp_path):
         """Step 3: disambiguate_via_llm must never silently fall back to index 0 (Candidate A)
@@ -530,7 +527,7 @@ class TestVocabularyWSD:
         assert "greatness" not in [it["word"] for it in extracted_with_syl]
         assert "decipher" in [it["word"] for it in extracted_with_syl]
 
-        # 3. 'object' in non-grammar context prunes [GRAMMAR] meta-senses ('direct object', 'indirect object')
+        # 3. 'object' in non-grammar context ranks physical thing sense at Top-1 ahead of [GRAMMAR] meta-senses
         cands_object = LinguisticEngine.build_top_k_vocab_candidates(
             "object",
             "They uncovered a strange stone object buried in the wall.",
@@ -538,9 +535,9 @@ class TestVocabularyWSD:
             k=6,
         )
         assert len(cands_object) >= 1
-        for c in cands_object:
-            sp_low = str(c.get("signpost") or (c.get("raw_sense") or {}).get("signpost") or "").lower()
-            assert sp_low != "grammar"
+        top_sp_low = str(cands_object[0].get("signpost") or (cands_object[0].get("raw_sense") or {}).get("signpost") or "").lower()
+        assert top_sp_low != "grammar"
+        assert "thing" in str(cands_object[0].get("definition") or "").lower()
 
     def test_llm_preflight_ensure_available_circuit_breaker(self, monkeypatch, tmp_path):
         """Step 3: llm.ensure_available fails fast and logs LLM_OFFLINE / MODEL_NOT_FOUND when service or model is unavailable."""
