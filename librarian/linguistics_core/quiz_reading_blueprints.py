@@ -12,9 +12,11 @@ from .quiz_reading_models import (
     DiscourseItemBlueprint,
     DiscourseRelationType,
     DistractorFallacyOperator,
+    EXPLICIT_CONTRAST_REGEX,
     PrescribedDistractor,
     ReadingDistractorSpec,
     ReadingItemBlueprint,
+    STRONG_STANCE_REGEX,
 )
 
 logger = logging.getLogger("librarian.linguistics")
@@ -161,9 +163,9 @@ class QuizReadingBlueprintsMixin:
                     )
                 else:
                     ex_stem = (
-                        f'In the "{ex_title}" section, why does the author give this example?'
+                        f'In the "{ex_title}" section, why does the author mention [the specific example from the anchor sentence]?'
                         if has_custom_ex
-                        else f"In Paragraph {anchor[0]}, why does the author give this example?"
+                        else f"In Paragraph {anchor[0]}, why does the author mention [the specific example from the anchor sentence]?"
                     )
                 ex_para = (
                     f"State the point the author wants to show with the example in [{anchor[1]}]: '{anchor[2]}' "
@@ -179,9 +181,9 @@ class QuizReadingBlueprintsMixin:
                     )
                 else:
                     ex_stem = (
-                        f'In the "{ex_title}" section, what does the author intend to illustrate by giving this example?'
+                        f'In the "{ex_title}" section, what does the author intend to illustrate by mentioning [the specific example from the anchor sentence]?'
                         if has_custom_ex
-                        else f"In Paragraph {anchor[0]}, what does the author intend to illustrate by giving this example?"
+                        else f"In Paragraph {anchor[0]}, what does the author intend to illustrate by mentioning [the specific example from the anchor sentence]?"
                     )
                 ex_para = (
                     f"Explain the communicative purpose of the example in [{anchor[1]}]: '{anchor[2]}' "
@@ -197,9 +199,9 @@ class QuizReadingBlueprintsMixin:
                     )
                 else:
                     ex_stem = (
-                        f'In the "{ex_title}" section, what is the rhetorical purpose of introducing this example?'
+                        f'In the "{ex_title}" section, what is the rhetorical purpose of citing [the specific example from the anchor sentence]?'
                         if has_custom_ex
-                        else f"In Paragraph {anchor[0]}, what is the rhetorical purpose of introducing this example?"
+                        else f"In Paragraph {anchor[0]}, what is the rhetorical purpose of citing [the specific example from the anchor sentence]?"
                     )
                 ex_para = (
                     f"Synthesize the rhetorical function of the example in [{anchor[1]}]: '{anchor[2]}' "
@@ -562,15 +564,15 @@ class QuizReadingBlueprintsMixin:
                 skill_type_2 = DiscourseRelationType.CAUSAL_CHAIN
                 if c_topic:
                     causal_stem = (
-                        f'In the "{c_title}" section, why does the main event or outcome regarding {c_topic} happen?'
+                        f'In the "{c_title}" section, what reason or result is explained regarding {c_topic}?'
                         if has_custom_c
-                        else f"According to Paragraph {causal_anchor[0]}, why does the main event or outcome regarding {c_topic} happen?"
+                        else f"According to Paragraph {causal_anchor[0]}, what reason or result is explained regarding {c_topic}?"
                     )
                 else:
                     causal_stem = (
-                        f'In the "{c_title}" section, why does the specific action or outcome in the anchor sentence happen? (Name the specific subject/action from the anchor sentence in your stem.)'
+                        f'In the "{c_title}" section, what reason or result is explained in the anchor sentence? (Name the specific subject/action from the anchor sentence and ask for either the reason OR the result, not both.)'
                         if has_custom_c
-                        else f"According to Paragraph {causal_anchor[0]}, why does the specific action or outcome in the anchor sentence happen? (Name the specific subject/action from the anchor sentence in your stem.)"
+                        else f"According to Paragraph {causal_anchor[0]}, what reason or result is explained in the anchor sentence? (Name the specific subject/action from the anchor sentence and ask for either the reason OR the result, not both.)"
                     )
                 causal_para_target = (
                     f"Simply explain the reason or result stated in anchor [{causal_anchor[1]}]: '{causal_anchor[2]}' "
@@ -641,9 +643,9 @@ class QuizReadingBlueprintsMixin:
                     )
                 else:
                     causal_stem = (
-                        f'In the "{c_title}" section, what reason accounts for [the specific behavior or attitude in the anchor sentence]?'
+                        f'In the "{c_title}" section, what cause or outcome is explained regarding [the specific behavior, process, or outcome in the anchor sentence]?'
                         if has_custom_c
-                        else f"According to Paragraph {causal_anchor[0]}, what reason accounts for [the specific behavior or attitude in the anchor sentence]?"
+                        else f"According to Paragraph {causal_anchor[0]}, what cause or outcome is explained regarding [the specific behavior, process, or outcome in the anchor sentence]?"
                     )
                 causal_para_target = (
                     f"Reformulate the precise cause-and-effect chain in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
@@ -827,23 +829,36 @@ class QuizReadingBlueprintsMixin:
                     ]
             else:
                 item3_skill = DiscourseRelationType.RHETORICAL_CONTRAST
+                is_explicit_contrast = bool(EXPLICIT_CONTRAST_REGEX.search(contrast_anchor[2]))
                 if is_foundational:
-                    if cnt_topic:
-                        contrast_stem = (
-                            f'In the "{cnt_title}" section, what difference or contrast is pointed out concerning {cnt_topic}?'
-                            if has_custom_cnt
-                            else f"In Paragraph {contrast_anchor[0]}, what difference or contrast is pointed out concerning {cnt_topic}?"
+                    if is_explicit_contrast:
+                        if cnt_topic:
+                            contrast_stem = (
+                                f'In the "{cnt_title}" section, what difference or contrast is pointed out concerning {cnt_topic}?'
+                                if has_custom_cnt
+                                else f"In Paragraph {contrast_anchor[0]}, what difference or contrast is pointed out concerning {cnt_topic}?"
+                            )
+                        else:
+                            contrast_stem = (
+                                f'In the "{cnt_title}" section, what difference or contrast is pointed out regarding [the two compared items or views in the anchor sentence]?'
+                                if has_custom_cnt
+                                else f"In Paragraph {contrast_anchor[0]}, what difference or contrast is pointed out regarding [the two compared items or views in the anchor sentence]?"
+                            )
+                        contrast_para_target = (
+                            f"Express the difference or comparison in anchor [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                            "in simple words (5 to 10 words, zero 3-gram verbatim copying)."
                         )
                     else:
+                        f_target = cnt_topic or "[the specific situation or claim in the anchor sentence]"
                         contrast_stem = (
-                            f'In the "{cnt_title}" section, what difference or contrast is pointed out?'
+                            f'In the "{cnt_title}" section, what main point does the author make regarding {f_target}?'
                             if has_custom_cnt
-                            else f"In Paragraph {contrast_anchor[0]}, what difference or contrast is pointed out?"
+                            else f"In Paragraph {contrast_anchor[0]}, what main point does the author make regarding {f_target}?"
                         )
-                    contrast_para_target = (
-                        f"Express the difference or comparison in anchor [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
-                        "in simple words (5 to 10 words, zero 3-gram verbatim copying)."
-                    )
+                        contrast_para_target = (
+                            f"State the main point the author emphasizes despite the concession/turn in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                            "in simple words (5 to 10 words, zero 3-gram verbatim copying)."
+                        )
                     contrast_distractors = [
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.OPPOSITE_FACT,
@@ -864,22 +879,34 @@ class QuizReadingBlueprintsMixin:
                         ),
                     ]
                 elif is_intermediate:
-                    if cnt_topic:
-                        contrast_stem = (
-                            f'In the "{cnt_title}" section, what contrast does the author draw concerning {cnt_topic}?'
-                            if has_custom_cnt
-                            else f"In Paragraph {contrast_anchor[0]}, what contrast does the author draw concerning {cnt_topic}?"
+                    if is_explicit_contrast:
+                        if cnt_topic:
+                            contrast_stem = (
+                                f'In the "{cnt_title}" section, what contrast does the author draw concerning {cnt_topic}?'
+                                if has_custom_cnt
+                                else f"In Paragraph {contrast_anchor[0]}, what contrast does the author draw concerning {cnt_topic}?"
+                            )
+                        else:
+                            contrast_stem = (
+                                f'In the "{cnt_title}" section, what contrast does the author draw between [the two compared items or views in the anchor sentence]?'
+                                if has_custom_cnt
+                                else f"In Paragraph {contrast_anchor[0]}, what contrast does the author draw between [the two compared items or views in the anchor sentence]?"
+                            )
+                        contrast_para_target = (
+                            f"Paraphrase the contrastive or concessive relationship established in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                            "(8 to 14 words, zero 3-gram verbatim copying)."
                         )
                     else:
+                        i_target = cnt_topic or "[the specific claim or situation in the anchor sentence]"
                         contrast_stem = (
-                            f'In the "{cnt_title}" section, what contrast does the author draw?'
+                            f'In the "{cnt_title}" section, what key point or qualification does the author emphasize regarding {i_target}?'
                             if has_custom_cnt
-                            else f"In Paragraph {contrast_anchor[0]}, what contrast does the author draw?"
+                            else f"In Paragraph {contrast_anchor[0]}, what key point or qualification does the author emphasize regarding {i_target}?"
                         )
-                    contrast_para_target = (
-                        f"Paraphrase the contrastive or concessive relationship established in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
-                        "(8 to 14 words, zero 3-gram verbatim copying)."
-                    )
+                        contrast_para_target = (
+                            f"Paraphrase the key point emphasized across the concessive turn in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                            "(8 to 14 words, zero 3-gram verbatim copying)."
+                        )
                     contrast_distractors = [
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.POLARITY_INVERSION,
@@ -900,22 +927,34 @@ class QuizReadingBlueprintsMixin:
                         ),
                     ]
                 else:
-                    if cnt_topic:
-                        contrast_stem = (
-                            f'In the "{cnt_title}" section, what distinction or contrast does the author draw regarding {cnt_topic}?'
-                            if has_custom_cnt
-                            else f"In Paragraph {contrast_anchor[0]}, what distinction or contrast does the author draw regarding {cnt_topic}?"
+                    if is_explicit_contrast:
+                        if cnt_topic:
+                            contrast_stem = (
+                                f'In the "{cnt_title}" section, what distinction or contrast does the author draw regarding {cnt_topic}?'
+                                if has_custom_cnt
+                                else f"In Paragraph {contrast_anchor[0]}, what distinction or contrast does the author draw regarding {cnt_topic}?"
+                            )
+                        else:
+                            contrast_stem = (
+                                f'In the "{cnt_title}" section, what distinction or contrast does the author draw regarding [the two compared items or views in the anchor sentence]?'
+                                if has_custom_cnt
+                                else f"In Paragraph {contrast_anchor[0]}, what distinction or contrast does the author draw regarding [the two compared items or views in the anchor sentence]?"
+                            )
+                        contrast_para_target = (
+                            f"Synthesize the concession/contrast in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                            "(10 to 16 words, zero 3-gram verbatim copying)."
                         )
                     else:
+                        a_target = cnt_topic or "[the specific claim or situation in the anchor sentence]"
                         contrast_stem = (
-                            f'In the "{cnt_title}" section, what distinction or contrast does the author draw regarding [the specific group, claim, or situation in the anchor sentence]?'
+                            f'In the "{cnt_title}" section, what central qualification or point does the author underscore regarding {a_target}?'
                             if has_custom_cnt
-                            else f"In Paragraph {contrast_anchor[0]}, what distinction or contrast does the author draw regarding [the specific group, claim, or situation in the anchor sentence]?"
+                            else f"In Paragraph {contrast_anchor[0]}, what central qualification or point does the author underscore regarding {a_target}?"
                         )
-                    contrast_para_target = (
-                        f"Synthesize the concession/contrast in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
-                        "(10 to 16 words, zero 3-gram verbatim copying)."
-                    )
+                        contrast_para_target = (
+                            f"Synthesize the author's main point across the concessive qualification in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
+                            "(10 to 16 words, zero 3-gram verbatim copying)."
+                        )
                     contrast_distractors = [
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.POLARITY_INVERSION,
@@ -1124,6 +1163,7 @@ class QuizReadingBlueprintsMixin:
                 re.I,
             )
         )
+        is_strong_stance = bool(has_modality and STRONG_STANCE_REGEX.search(modality_anchor[2]))
 
         if not has_modality:
             skill_type_5 = DiscourseRelationType.FACTUAL_MECHANISM
@@ -1212,7 +1252,7 @@ class QuizReadingBlueprintsMixin:
             modality_distractors = [
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.EXTREME_WORD,
-                    blueprint_instruction="Turn the tentative recommendation or possibility into an absolute requirement or certainty (e.g. asserting that riders always suffer injuries or must obey strict mandates), avoiding cartoonish phrasing.",
+                    blueprint_instruction="Turn the tentative recommendation or possibility into an absolute requirement or certainty (e.g. using 'always', 'never', or 'must' to overstate a tentative claim), avoiding cartoonish phrasing.",
                     target_misconception="Turning a tentative recommendation into a mandatory rule or certainty.",
                 ),
                 ReadingDistractorSpec(
@@ -1321,6 +1361,13 @@ class QuizReadingBlueprintsMixin:
                         if has_custom_m
                         else f"Which statement accurately characterizes the view or finding presented in Paragraph {modality_anchor[0]}?"
                     )
+            elif is_strong_stance:
+                m_target = m_topic or "[the specific event or claim in the anchor sentence]"
+                modality_stem = (
+                    f'According to the "{m_title}" section, what attitude or evaluation does the author express regarding {m_target}?'
+                    if has_custom_m
+                    else f"According to Paragraph {modality_anchor[0]}, what attitude or evaluation does the author express regarding {m_target}?"
+                )
             elif m_topic:
                 modality_stem = (
                     f'According to the "{m_title}" section, what cautious view does the author express regarding {m_topic}?'
@@ -1333,17 +1380,30 @@ class QuizReadingBlueprintsMixin:
                     if has_custom_m
                     else f"According to Paragraph {modality_anchor[0]}, what cautious view does the author express regarding [the specific topic or claim in the anchor sentence]?"
                 )
-            modality_para_target = (
-                f"Synthesize the view or finding attributed to {attr_source} in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
-                "(10 to 16 words, zero 3-gram verbatim copying)."
-                if attr_source
-                else f"Synthesize the author's hedged assessment in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
-                "(10 to 16 words, zero 3-gram verbatim copying)."
+            if attr_source:
+                modality_para_target = (
+                    f"Synthesize the view or finding attributed to {attr_source} in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
+                    "(10 to 16 words, zero 3-gram verbatim copying)."
+                )
+            elif is_strong_stance and not is_attributed_modality:
+                modality_para_target = (
+                    f"Synthesize the author's evaluative stance or conclusion in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
+                    "(10 to 16 words, zero 3-gram verbatim copying)."
+                )
+            else:
+                modality_para_target = (
+                    f"Synthesize the author's hedged assessment in [{modality_anchor[1]}]: '{modality_anchor[2]}' "
+                    "(10 to 16 words, zero 3-gram verbatim copying)."
+                )
+            mod_esc_instruction = (
+                "Overstate the author's evaluation into an absolute, universal claim unsupported by the text."
+                if (not attr_source and not is_attributed_modality and is_strong_stance)
+                else "Upgrade the cautious hypothetical into an unassailable empirical fact (e.g. 'indisputably proves')."
             )
             modality_distractors = [
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                    blueprint_instruction="Upgrade the cautious hypothetical into an unassailable empirical fact (e.g. 'indisputably proves').",
+                    blueprint_instruction=mod_esc_instruction,
                     target_misconception="Treating speculative hypotheses as empirical verities.",
                 ),
                 ReadingDistractorSpec(

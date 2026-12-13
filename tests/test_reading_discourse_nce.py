@@ -7,6 +7,7 @@ from librarian.linguistics import LinguisticEngine
 from librarian.linguistics_core.quiz_reading_models import (
     DiscourseRelationType,
     DistractorFallacyOperator,
+    INFERENCE_TRIGGER_REGEX,
 )
 
 
@@ -273,3 +274,95 @@ def test_topic_np_skips_partitive_bulk_and_quantifier_little():
     stems = [bp.question_stem_prompt.lower() for bp in bps]
     assert not any("the bulk" in s for s in stems), stems
     assert not any("the little grammar" in s for s in stems), stems
+
+
+def test_concessive_but_does_not_emit_contrast_stem_while_explicit_contrast_does():
+    concessive_text = (
+        "Training elephants requires clear rules and consistent daily routines across every stage.\n\n"
+        "Because young elephants feel anxious near new handlers, trainers start with quiet feeding. "
+        "Caregivers keep loud noises away from the stalls during the first week.\n\n"
+        "Such extreme cases must probably be taken with a grain of salt, "
+        "but they do underline the general principle that the relationship between elephant "
+        "and mahout is the key to successful training. "
+        "Handlers check rope tension every morning before walking to the yard.\n\n"
+        "Each trainer carries a wooden staff while guiding animals to the river."
+    )
+    bps_conc = LinguisticEngine.build_discourse_blueprints(
+        concessive_text, count=5, cefr_level="B2"
+    )
+    rc_conc = [
+        bp for bp in bps_conc if bp.skill_type == DiscourseRelationType.RHETORICAL_CONTRAST
+    ]
+    assert len(rc_conc) == 1
+    stem_conc = rc_conc[0].question_stem_prompt.lower()
+    assert "what contrast" not in stem_conc
+    assert "what difference or contrast" not in stem_conc
+    assert "key point or qualification" in stem_conc
+
+    explicit_contrast_text = (
+        "Modern power grids balance renewable generation across interconnected regional stations.\n\n"
+        "Because transmission lines lose voltage over long distances, engineers place transformers nearby.\n\n"
+        "Solar batteries store daytime sunlight reliably, whereas wind output varies across hours. "
+        "Operators log hourly turbine output from coastal weather towers.\n\n"
+        "Maintenance crews inspect copper cables across rural substations every autumn."
+    )
+    bps_exp = LinguisticEngine.build_discourse_blueprints(
+        explicit_contrast_text, count=5, cefr_level="B2"
+    )
+    rc_exp = [
+        bp for bp in bps_exp if bp.skill_type == DiscourseRelationType.RHETORICAL_CONTRAST
+    ]
+    assert len(rc_exp) == 1
+    assert "contrast" in rc_exp[0].question_stem_prompt.lower()
+
+
+def test_strong_evaluative_modality_does_not_claim_cautious_view_and_no_hardcoded_riders():
+    strong_text = (
+        "Inspectors examined older steel bridges after winter floods weakened northern highways.\n\n"
+        "Because salt water corroded several main joints, crews closed two outer lanes early.\n\n"
+        "City engineers installed fresh sensors along concrete arches instead of waiting for spring.\n\n"
+        "Crews photographed every concrete pillar along the river bank from dawn until noon.\n\n"
+        "Unfortunately, the tragic collapse was disturbing and convinced inspectors that delayed repairs failed commuters.\n\n"
+        "Officials scheduled permanent steel reinforcement across nearby crossings throughout the region."
+    )
+    bps_c1 = LinguisticEngine.build_discourse_blueprints(
+        strong_text, count=5, cefr_level="C1"
+    )
+    mod_c1 = [
+        bp for bp in bps_c1 if bp.skill_type == DiscourseRelationType.MODALITY_HEDGING
+    ]
+    assert len(mod_c1) == 1
+    assert "attitude or evaluation" in mod_c1[0].question_stem_prompt.lower()
+    assert "cautious view" not in mod_c1[0].question_stem_prompt.lower()
+
+    bps_a2 = LinguisticEngine.build_discourse_blueprints(
+        strong_text, count=5, cefr_level="A2"
+    )
+    mod_a2 = [
+        bp for bp in bps_a2 if bp.skill_type == DiscourseRelationType.MODALITY_HEDGING
+    ]
+    assert len(mod_a2) == 1
+    for d in mod_a2[0].distractors:
+        assert "riders" not in d.blueprint_instruction.lower()
+
+
+def test_inference_trigger_regex_excludes_low_signal_literal_words():
+    assert not INFERENCE_TRIGGER_REGEX.search("Trains carry passengers without luggage this year.")
+    assert not INFERENCE_TRIGGER_REGEX.search("An inexpensive budget plan helps new readers.")
+    assert INFERENCE_TRIGGER_REGEX.search("This technique is no longer used unless tested.")
+    assert INFERENCE_TRIGGER_REGEX.search("Only recently did engineers find the leak.")
+
+
+def test_example_function_fallback_avoids_bare_this_example():
+    text = (
+        "Early steam engines needed constant cleaning and skilled daily care in factories.\n\n"
+        "Because coal dust clogged narrow valves, workers brushed the pipes every evening.\n\n"
+        "For example, older pistons often overheat during long shifts at textile mills.\n\n"
+        "Foremen checked water gauges every hour before starting heavy looms."
+    )
+    for lvl in ("A2", "B2", "C1"):
+        bps = LinguisticEngine.build_discourse_blueprints(text, count=5, cefr_level=lvl)
+        rf_bps = [bp for bp in bps if bp.skill_type == DiscourseRelationType.RHETORICAL_FUNCTION]
+        assert len(rf_bps) >= 1
+        for bp in rf_bps:
+            assert "this example" not in bp.question_stem_prompt.lower()

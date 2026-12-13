@@ -172,6 +172,11 @@ CONTRAST_CONNECTIVES_REGEX = re.compile(
     re.IGNORECASE,
 )
 
+EXPLICIT_CONTRAST_REGEX = re.compile(
+    r"\b(?:whereas|in contrast|on the other hand|by contrast|compared with|compared to|unlike|instead of|the former\b.*?\bthe latter)\b",
+    re.IGNORECASE,
+)
+
 MODALITY_HEDGES_REGEX = re.compile(
     r"\b(might|may|could\s+(?:be|have|prove|mean|lead|result|cause|become|affect|change|threaten|explain|indicate|suggest)"
     r"|suggests|likely|potentially|indicates|appears to|seems|arguably|largely|typically"
@@ -180,8 +185,13 @@ MODALITY_HEDGES_REGEX = re.compile(
     re.IGNORECASE,
 )
 
+STRONG_STANCE_REGEX = re.compile(
+    r"\b(?:convinced|obliged to|must have|can't have|cannot have|should have|disturbing|surprising|remarkable|tragic|fortunate|fortunately|unfortunately)\b",
+    re.IGNORECASE,
+)
+
 INFERENCE_TRIGGER_REGEX = re.compile(
-    r"\b(this year|instead of|no longer|used to|no more|inexpensive|budget|prevent.*from|without|despite|unable to"
+    r"\b(instead of|no longer|used to|no more|prevent.*from|despite|unable to"
     r"|must have|unless|neither\b.*?\bnor|even if|only recently|not until)\b",
     re.IGNORECASE,
 )
@@ -226,6 +236,7 @@ __all__ = [
     "DistractorFallacyOperator",
     "EMPIRICAL_FINDING_REGEX",
     "EXAMPLE_FUNCTION_REGEX",
+    "EXPLICIT_CONTRAST_REGEX",
     "INFERENCE_TRIGGER_REGEX",
     "MODALITY_HEDGES_REGEX",
     "PrescribedDistractor",
@@ -233,4 +244,5 @@ __all__ = [
     "ReadingDistractorSpec",
     "ReadingEvaluationResult",
     "ReadingItemBlueprint",
+    "STRONG_STANCE_REGEX",
 ]
