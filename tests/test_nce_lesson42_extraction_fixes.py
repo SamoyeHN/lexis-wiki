@@ -126,3 +126,49 @@ def test_passive_set_phrase_triggers_allow_none_arbitration(monkeypatch):
     )
     assert any("be taken with" in str(name).lower() and allow for name, allow in seen_calls)
     assert all("be taken with" not in str(e.get("word") or "").lower() for e in exprs)
+
+
+def test_vocab_selection_rerank_preserves_full_passage_marks_awl_and_filters_a1_a2(monkeypatch):
+    import json
+    from librarian.llm import LLMClient
+
+    captured_messages = []
+
+    def fake_chat(self, messages, **kwargs):
+        captured_messages.append(messages)
+        return json.dumps({"selected": ["component", "horizontal"]})
+
+    monkeypatch.setattr(LLMClient, "chat", fake_chat)
+
+    filler_words = [
+        "vibration", "apparatus", "slumber", "longitudinal", "transverse",
+        "rotate", "waken", "wriggle", "situate", "quake",
+        "rigid", "interior", "delicate", "devise", "unstable",
+        "particle", "precisely", "interval", "severe", "principle",
+        "underline", "assign", "undertake", "soothe", "economical",
+    ]
+    cands = [
+        {"word": "everyday", "pos": "adjective", "cefr": "A1"},
+        {"word": "metal", "pos": "noun", "cefr": "A2"},
+        {"word": "component", "pos": "noun", "cefr": "B2"},
+        {"word": "horizontal", "pos": "adjective", "cefr": "B2"},
+    ] + [{"word": w, "pos": "noun", "cefr": "B2"} for w in filler_words]
+
+    long_passage = ("Opening scientific background sentence. " * 90) + " TAIL_MARKER_PARAGRAPH"
+    assert len(long_passage) > 3000
+
+    res = LinguisticEngine._rerank_vocab_candidates_via_llm(
+        long_passage,
+        cands,
+        target_count=20,
+        passage_cefr="B2",
+        enable_llm_selection=True,
+    )
+    assert len(captured_messages) == 1
+    user_msg = captured_messages[0][1]["content"]
+    assert "TAIL_MARKER_PARAGRAPH" in user_msg
+    assert "component (noun, B2, AWL)" in user_msg
+    assert "everyday" not in user_msg
+    assert "metal" not in user_msg
+    assert [r["word"] for r in res[:2]] == ["component", "horizontal"]
+    assert len(res) == len(cands)
