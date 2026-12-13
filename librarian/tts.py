@@ -12,6 +12,59 @@ from .config import config
 
 logger = logging.getLogger("librarian.tts")
 
+
+def _estimate_mp3_duration_seconds(mp3_bytes: bytes) -> float:
+    """Estimate exact duration in seconds by walking MPEG Layer III frame headers."""
+    if not mp3_bytes:
+        return 0.0
+    n = len(mp3_bytes)
+    pos = 0
+    if n >= 10 and mp3_bytes[:3] == b"ID3":
+        tag_size = (
+            ((mp3_bytes[6] & 0x7F) << 21)
+            | ((mp3_bytes[7] & 0x7F) << 14)
+            | ((mp3_bytes[8] & 0x7F) << 7)
+            | (mp3_bytes[9] & 0x7F)
+        )
+        pos = 10 + tag_size
+
+    sr_table = {
+        3: (44100, 48000, 32000),
+        2: (22050, 24000, 16000),
+        0: (11025, 12000, 8000),
+    }
+    br_table_v1 = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0)
+    br_table_v2 = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0)
+
+    total_sec = 0.0
+    frames = 0
+    while pos + 4 <= n:
+        if mp3_bytes[pos] != 0xFF or (mp3_bytes[pos + 1] & 0xE0) != 0xE0:
+            pos += 1
+            continue
+        ver = (mp3_bytes[pos + 1] >> 3) & 0x03
+        layer = (mp3_bytes[pos + 1] >> 1) & 0x03
+        br_idx = (mp3_bytes[pos + 2] >> 4) & 0x0F
+        sr_idx = (mp3_bytes[pos + 2] >> 2) & 0x03
+        pad = (mp3_bytes[pos + 2] >> 1) & 0x01
+        if ver == 1 or layer != 1 or br_idx in (0, 15) or sr_idx == 3:
+            pos += 1
+            continue
+        sr = sr_table[ver][sr_idx]
+        kbps = (br_table_v1 if ver == 3 else br_table_v2)[br_idx]
+        samples = 1152 if ver == 3 else 576
+        frame_len = ((samples // 8) * (kbps * 1000)) // sr + pad
+        if frame_len < 4:
+            pos += 1
+            continue
+        total_sec += samples / sr
+        frames += 1
+        pos += frame_len
+
+    if frames > 0:
+        return round(total_sec, 4)
+    return round(n / 6000.0, 4)
+
 KOKORO_RELEASE_BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 KOKORO_MODEL_FILENAME = "kokoro-v1.0.int8.onnx"
 KOKORO_VOICES_FILENAME = "voices-v1.0.bin"
@@ -591,6 +644,7 @@ class TTSService:
         speaker_1_gender=None,
         speaker_2_gender=None,
         return_binary=False,
+        return_turn_timings: bool = False,
     ):
         """
         Processes a full dialogue script with dual-speaker support (Female Voice A + Male Voice B).
@@ -640,11 +694,13 @@ class TTSService:
                 voice_idx += 1
 
         combined_audio = b""
+        turn_timings = []
 
         if engine == "kokoro":
             import numpy as np
             pcm_segments = []
             sample_rate = 24000
+            cursor = 0.0
             for i, turn in enumerate(script):
                 speaker = turn.get("speaker", "Unknown")
                 text = turn.get("text", "").strip()
@@ -658,6 +714,11 @@ class TTSService:
                     if pcm_segments:
                         # Insert 350ms natural conversational pause between speakers
                         pcm_segments.append(np.zeros(int(0.35 * sample_rate), dtype=np.float32))
+                        cursor += 0.35
+                    t_start = cursor
+                    t_dur = len(samples) / float(sample_rate)
+                    cursor += t_dur
+                    turn_timings.append({"turn": i + 1, "start": round(t_start, 3), "end": round(cursor, 3)})
                     pcm_segments.append(samples)
                 else:
                     print(f"      ! Failed to generate audio for turn {i+1}")
@@ -705,12 +766,26 @@ class TTSService:
                 turn_binaries = [self._fetch_edge_native(txt, vc) or b"" for _, txt, vc in turn_tasks]
 
             pause_mp3 = self._get_silent_mp3_bytes(0.35)
-            non_empty_turns = [b for b in turn_binaries if b]
+            pause_dur = _estimate_mp3_duration_seconds(pause_mp3) if pause_mp3 else 0.0
+            non_empty_turns = []
+            cursor = 0.0
+            for idx_t, t_bin in enumerate(turn_binaries):
+                if not t_bin:
+                    continue
+                if non_empty_turns and pause_mp3:
+                    cursor += pause_dur
+                t_start = cursor
+                t_dur = _estimate_mp3_duration_seconds(t_bin)
+                cursor += t_dur
+                turn_timings.append({"turn": idx_t + 1, "start": round(t_start, 3), "end": round(cursor, 3)})
+                non_empty_turns.append(t_bin)
             if non_empty_turns:
                 combined_audio = pause_mp3.join(non_empty_turns) if pause_mp3 else b"".join(non_empty_turns)
 
         if combined_audio:
             if return_binary:
+                if return_turn_timings:
+                    return combined_audio, turn_timings
                 return combined_audio
 
             if output_dir and file_prefix:

@@ -194,14 +194,25 @@ def synthesize_quiz_audio(
         script_dicts = [dataclasses.asdict(t) for t in quiz_obj.script]
 
     try:
-        audio_binary = tts_service.process_script(
+        tts_res = tts_service.process_script(
             script_dicts,
             return_binary=True,
             speaker_1=s1,
             speaker_2=s2,
             speaker_1_gender=g1,
             speaker_2_gender=g2,
+            return_turn_timings=True,
         )
+        turn_timings = None
+        if isinstance(tts_res, tuple):
+            audio_binary, turn_timings = tts_res
+        else:
+            audio_binary = tts_res
+        if turn_timings:
+            if isinstance(quiz_obj, dict):
+                quiz_obj["turn_timings"] = turn_timings
+            else:
+                setattr(quiz_obj, "turn_timings", turn_timings)
         if audio_binary:
             b64_str = base64.b64encode(audio_binary).decode("utf-8")
             return f"data:audio/mp3;base64,{b64_str}"

@@ -32,6 +32,7 @@ class QuizPromptContext:
     vocab_sense_map: Dict[str, str] = dataclasses.field(default_factory=dict)
     has_prescribed_options: bool = False
     blueprint_specs: List[Dict[str, Any]] = dataclasses.field(default_factory=list)
+    listening_turn_specs: List[Dict[str, Any]] = dataclasses.field(default_factory=list)
 
 
 def _build_vocabulary_context(
@@ -500,6 +501,7 @@ def _build_listening_context(
     if isinstance(listening_bp, dict) and listening_bp.get("combined_prompt_block"):
         ctx.kwargs["vocabulary_content"] = listening_bp["combined_prompt_block"]
         ctx.blueprint_specs = listening_bp.get("questions") or []
+        ctx.listening_turn_specs = listening_bp.get("turn_specs") or []
         ctx.has_prescribed_options = True
 
 

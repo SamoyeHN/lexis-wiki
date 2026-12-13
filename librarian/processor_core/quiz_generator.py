@@ -240,9 +240,22 @@ class QuizGeneratorMixin(
                 audit_callback=audit_callback,
             )
 
-            # 5. TTS for Listening Quiz (Base64 Embedding)
+            # 5. TTS for Listening Quiz (Base64 Embedding) & Role-Play English Cues
             audio_url = None
             if template_name == "listening":
+                if prompt_ctx.listening_turn_specs:
+                    turn_cues = [
+                        {
+                            "turn": int(t.get("turn_number", idx + 1)),
+                            "move": str(t.get("move_name") or ""),
+                            "cue": str(t.get("pragmatic_function") or ""),
+                        }
+                        for idx, t in enumerate(prompt_ctx.listening_turn_specs)
+                    ]
+                    if isinstance(quiz_obj, dict):
+                        quiz_obj["turn_cues"] = turn_cues
+                    else:
+                        setattr(quiz_obj, "turn_cues", turn_cues)
                 audio_url = synthesize_quiz_audio(
                     quiz_obj,
                     default_s1=prompt_ctx.kwargs.get("speaker_1_name", ""),
