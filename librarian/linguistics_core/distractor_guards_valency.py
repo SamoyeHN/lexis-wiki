@@ -643,6 +643,42 @@ class DistractorGuardsValencyMixin:
                 if "noun.time" not in t_lfs and c0_lf == "noun.time" and not (c_lfs & t_lfs):
                     return False
 
+                _abstract_lfs = {
+                    "noun.cognition", "noun.attribute", "noun.state", "noun.feeling",
+                    "noun.motive", "noun.relation", "noun.act", "noun.process", "noun.phenomenon",
+                }
+                _physical_lfs = {
+                    "noun.artifact", "noun.object", "noun.substance", "noun.food", "noun.location",
+                }
+                t_pure_abstract = bool(t0_lf in _abstract_lfs and not (t_lfs & _physical_lfs))
+                t_pure_physical = bool(
+                    t0_lf in _physical_lfs
+                    and not any(s.lexfile() in _abstract_lfs for s in t_syns_wn[:2] if hasattr(s, "lexfile"))
+                )
+                if t_pure_abstract and c0_lf in _physical_lfs and not (c_lfs & _abstract_lfs):
+                    return False
+                if t_pure_physical and c0_lf in _abstract_lfs and not (c_lfs & _physical_lfs):
+                    return False
+                if (
+                    t_pure_abstract
+                    and c0_lf == "noun.communication"
+                    and not (c_lfs & _abstract_lfs)
+                    and hasattr(cls, "get_ldoce_entry")
+                ):
+                    c_ent_comm = cls.get_ldoce_entry(c_raw) or {}
+                    c_senses_comm = [
+                        sn for sn in (c_ent_comm.get("senses") or [])
+                        if not sn.get("pos") or cls._pos_code(sn.get("pos")) == "n"
+                    ] or (c_ent_comm.get("senses") or [])
+                    if c_senses_comm:
+                        c0_def = str(c_senses_comm[0].get("definition") or "").strip().lower()
+                        if re.match(
+                            r"^(?:a|an)\s+(?:(?:small|large|flat|thin|printed|official|written|long|short)\s+)*"
+                            r"(?:sheet|piece|length|page|strip|card|copy|book|booklet|paper|machine|device|tool|object|container)\b",
+                            c0_def,
+                        ):
+                            return False
+
                 def _is_discipline_syn(syn) -> bool:
                     if not hasattr(syn, "hypernym_paths"):
                         return False

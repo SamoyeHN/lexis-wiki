@@ -186,3 +186,12 @@ def test_principle_blocks_person_paronym_and_academic_discipline_crossover():
     assert len(dists) == 3
     assert "princess" not in dists
     assert "geology" not in dists
+    assert "printout" not in dists
+
+
+def test_abstract_and_physical_artifact_nouns_isolated():
+    assert LinguisticEngine.is_noun_ontology_compatible("principle", "printout") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("principle", "hammer") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("hammer", "principle") is False
+    assert LinguisticEngine.is_noun_ontology_compatible("principle", "hypothesis") is True
+    assert LinguisticEngine.is_noun_ontology_compatible("principle", "trial") is True
