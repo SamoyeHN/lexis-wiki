@@ -4,6 +4,7 @@ Unified Extraction Pipeline facade composing source hygiene, grammar, expression
 
 from .extraction_source import ExtractionSourceMixin
 from .extraction_grammar import ExtractionGrammarMixin
+from .grammar_extractor import GrammarExtractor
 from .extraction_expressions import (
     ExtractionExpressionsCandidatesMixin,
     ExtractionExpressionsExtractorMixin,
@@ -23,6 +24,7 @@ __all__ = [
     "ExtractionExpressionsMixin",
     "ExtractionExpressionsSkeletonsMixin",
     "ExtractionGrammarMixin",
+    "GrammarExtractor",
     "ExtractionPipelineMixin",
     "ExtractionSourceMixin",
     "ExtractionVocabCandidatesMixin",

@@ -127,7 +127,7 @@
 
     | 目标服务 | 触发时机 | 抽离方法与边界 |
     | :--- | :--- | :--- |
-    | `GrammarExtractor(nlp, profiles)` *(推荐首个样板)* | 下次遇到语法提取结构性 Bug 或新增语法能力 | 收拢 `extraction_grammar.py` + `grammar_patterns.py`，显式注入 `nlp` 与 `grammar_profiles`；`LinguisticEngine` 保留原 `classmethod` 一行转发壳；补充 2–3 个不依赖全局状态与 `pedlex.db` 的纯单测 |
+    | `✅ GrammarExtractor(nlp, profiles)` *(首个样板，2026-12-13 已抽离)* | 下次遇到语法提取结构性 Bug 或新增语法能力 | 已收拢为独立服务 [grammar_extractor.py](file:///home/byteuser/projects/lexis-wiki/librarian/linguistics_core/grammar_extractor.py)（显式注入 `nlp` 与 `profiles`，收窄 5 处 `except Exception`）；`ExtractionGrammarMixin` 保留薄转发壳；附独立 Hermetic 单测 [test_grammar_extractor.py](file:///home/byteuser/projects/lexis-wiki/tests/test_grammar_extractor.py) |
     | `LexiconStore(db_path)` | 重启 ESP 赛道（需并存 `pedlex.db` + `pedlex_esp.db`）或遇到词库缓存/连接隔离问题 | 将 `pedlex_core.py` 线程局部只读连接与查询缓存收拢为实例状态，支持多库实例并存及微缩 SQLite 注入；`LinguisticEngine` 通过默认单例委托兼容 |
     | `DistractorEngine(lexicon_store, rules)` | 下次对词汇/短语干扰项策略做结构性大改 | 组合 `distractor_*` Mixin，显式依赖 `LexiconStore` + `linguistic_rules`，剥离隐式 `cls._xxx` 访问 |
     | `WsdEngine(lexicon_store, nlp, wsd_arbiter)` | 下次升级 Stage-1 WSD 打分管线或需独立评测 Stage-1 模块 | Stage-2 仲裁已独立抽离为 `WsdArbiter`；按需再收拢 `wsd_scoring_*` Mixin 为无类状态服务；`wsd_scoring_dependencies.py`（WordNet supersense 启发式）与 `contextual_pos.py`（野生课文 POS 补丁）现已冻结扩张，语义消歧统一交由 `WsdArbiter` 裁决 |
