@@ -260,19 +260,27 @@ def test_proposer_skips_protected_frames_and_survives_llm_errors():
         raise RuntimeError("Ollama offline")
 
     sk_partitive = _make_skeleton("piece", anchor_type="partitive")
-    sk_post_prep = _make_skeleton("access", frame="... ____ to clean water ...")
-    sk_normal = _make_skeleton("receipt", frame="Keep a ____ before leaving.")
+    sk_valency = _make_skeleton(
+        "access",
+        frame="... ____ to clean water ...",
+        mechanisms={"entry": "preposition_valency"},
+    )
+    sk_normal = _make_skeleton(
+        "receipt",
+        frame="Keep a ____ of the receipt.",
+        anchor_type="prep",
+    )
 
     assert (
         NounDistractorProposer(engine, llm_client=broken_llm).propose_for_skeletons(
-            [sk_partitive, sk_post_prep, sk_normal], enabled=True
+            [sk_partitive, sk_valency, sk_normal], enabled=True
         )
         == 0
     )
     assert sk_normal["prescribed_options"] == ["receipt", "refusal", "margin", "debt"]
 
     eligible = NounDistractorProposer(engine, llm_client=broken_llm)._collect_eligible(
-        [sk_partitive, sk_post_prep, sk_normal], "B2"
+        [sk_partitive, sk_valency, sk_normal], "B2"
     )
     assert [e["target_word"] for e in eligible] == ["receipt"]
     assert "llm_noun_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS

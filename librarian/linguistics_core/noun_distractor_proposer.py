@@ -40,7 +40,7 @@ ALLOWED_BAND_MAP: Dict[str, str] = {
 }
 
 _PROTECTED_ANCHOR_TYPES = frozenset(CXN_ANCHOR_TYPES) | frozenset(
-    {"partitive", "discourse", "correlative", "quantifier", "prep"}
+    {"partitive", "discourse", "correlative", "quantifier"}
 )
 
 _PROTECTED_MECHANISM_FRAGMENTS = (
@@ -51,11 +51,6 @@ _PROTECTED_MECHANISM_FRAGMENTS = (
     "quantifier_collocation_contrast",
     "noun_taxonomy_sibling",
     "noun_latin_root",
-)
-
-_POST_BLANK_PREP_RE = re.compile(
-    r"_{2,}\s+(?:to\s+\[verb\]|(?:to|into|upon|against|with|from|for|of|in|on|at)\b)",
-    re.IGNORECASE,
 )
 
 _SG_DETERMINER_RE = re.compile(
@@ -187,8 +182,6 @@ class NounDistractorProposer:
                 continue
 
             frame = str(sk.get("cloze_slot_frame") or "").strip()
-            if frame and _POST_BLANK_PREP_RE.search(frame):
-                continue
 
             base_w = str(sk.get("base_headword") or self.engine.lemma_of(tw.lower())).strip().lower()
             is_plural = bool(self.engine.is_morphological_plural_noun(tw))
