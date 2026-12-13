@@ -1330,6 +1330,56 @@ class TestRequiredStemFrameOrderGate(unittest.TestCase):
         flagged_good, msgs_good = WikiProcessor.audit_quiz_integrity(good_quiz)
         self.assertEqual(flagged_good, [], msgs_good)
 
+    def test_listening_l1_gate_flags_empty_script_turn(self):
+        from librarian.processor import WikiProcessor
+
+        listening_payload = {
+            "title": "Lab Prep",
+            "script": [
+                {"speaker": "Aria", "text": "Could we use the simulation lab before the deadline?"},
+                {"speaker": "Ryan", "text": "Sure, we just need to check the schedule first."},
+                {"speaker": "Aria", "text": "Does the schedule require mission control sign-off beforehand?"},
+                {"speaker": "Ryan", "text": ""},
+                {"speaker": "Aria", "text": "Good catch, let's build that into our timeline."},
+                {"speaker": "Ryan", "text": "Sounds good, I can verify that on Friday."},
+            ],
+            "questions": [
+                {
+                    "question": "Why does Aria mention the simulation lab?",
+                    "options": [
+                        "To run early checks before the deadline",
+                        "To cancel the experiment permanently",
+                        "To complain about equipment costs",
+                        "To reschedule Friday's team meeting",
+                    ],
+                    "correct_answer_index": 0,
+                    "category": "Detail",
+                    "explanation": "Option A reflects what Aria says in her opening question.",
+                }
+            ],
+        }
+        _, gate_msgs = WikiProcessor.audit_listening_integrity(listening_payload, cefr_level="B1")
+        self.assertTrue(
+            any("Listening Script Gate: Turn 4" in m for m in gate_msgs),
+            f"Expected empty Turn 4 to be flagged by audit_listening_integrity, got: {gate_msgs}",
+        )
+
+        res = LogEvaluator.evaluate_log({
+            "log_name": "test_listening_empty_turn.log",
+            "task": "Unit_quiz_listening_JSON_MODE",
+            "model": "test-model",
+            "status": "SUCCESS",
+            "user_prompt": "Generate listening quiz",
+            "parsed_json": listening_payload,
+            "raw_response": json.dumps(listening_payload),
+        })
+        self.assertLess(res["composite_score"], 80.0)
+        self.assertEqual(res["status"], "REVIEW_NEEDED")
+        self.assertTrue(
+            any("Listening Script Gate: Turn 4" in f for f in res["flags"]),
+            res["flags"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

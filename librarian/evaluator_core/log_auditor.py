@@ -34,6 +34,7 @@ from .eval_helpers import (
     _extract_items,
     _extract_json,
     _extract_target_skeletons,
+    find_short_listening_script_turns,
 )
 
 
@@ -319,6 +320,21 @@ class LogEvaluator:
         pedagogy_score, f3 = _score_pedagogy(items, task_type, user_prompt=effective_prompt, defects=defects)
         uniqueness_score, f4 = _score_uniqueness(items, task_type, user_prompt=effective_prompt)
         flags.extend(f1 + f2 + f3 + f4)
+        if task_type == "quiz" and isinstance(parsed, dict) and isinstance(parsed.get("script"), list):
+            for turn_idx, word_count, _turn_preview in find_short_listening_script_turns(parsed["script"]):
+                turn_msg = f"❌ Listening Script Gate: Turn {turn_idx} is empty or too short ({word_count} words)"
+                flags.append(turn_msg)
+                defects.append(
+                    dataclasses.asdict(
+                        QADefect(
+                            field=f"script[{turn_idx - 1}].text",
+                            message=turn_msg,
+                            repair_hint="Provide natural spoken dialogue text (>= 3 words) for every speaker turn; never leave a blank line.",
+                            item_index=None,
+                            code="empty_script_turn",
+                        )
+                    )
+                )
 
         # Dimension scores & weights map
         dim_results = [

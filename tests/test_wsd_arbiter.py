@@ -285,4 +285,37 @@ def test_wordnet_selectional_restriction_penalty_is_soft_capped():
     assert score == -25.0
 
 
+def test_plural_headword_merges_singular_lemma_into_wsd_pool():
+    calls = []
+    sent = "It is a world of red sandy deserts (hence its name -- the Red Planet), cloudless skies, savage sandstorms."
+    orig_disamb = LinguisticEngine.disambiguate_via_llm.__func__
+
+    @classmethod
+    def spy_disamb(cls, item_name, sentence, candidates, **kwargs):
+        defs = [str(c.get("definition") or "") for c in candidates]
+        calls.append((item_name, defs))
+        for idx, d in enumerate(defs):
+            if "sand" in d.lower() or "dry" in d.lower() or "rain" in d.lower():
+                return idx
+        return 0
+
+    LinguisticEngine.disambiguate_via_llm = spy_disamb
+    try:
+        items = LinguisticEngine.extract_deterministic_vocabulary(
+            sent,
+            syllabus_vocab=["deserts"],
+            target_count=1,
+            enable_llm_disambiguation=True,
+        )
+    finally:
+        LinguisticEngine.disambiguate_via_llm = classmethod(orig_disamb)
+
+    desert_calls = [c for c in calls if c[0].lower() == "deserts"]
+    assert desert_calls, "Expected plural 'deserts' to merge singular 'desert' into WsdArbiter pool"
+    joined_defs = " || ".join(desert_calls[0][1]).lower()
+    assert "to be punished" in joined_defs
+    assert "sand" in joined_defs or "dry" in joined_defs
+    assert items and items[0]["word"] == "desert"
+
+
 

@@ -152,7 +152,26 @@ FATAL_QA_FLAGS = (
     "Audit truncated early",
     "Comparative translation defect",
     "Minimal-Pair contract violation",
+    "Listening Script Gate",
 )
+
+
+def find_short_listening_script_turns(
+    script_items: Any, min_words: int = 3
+) -> List[Tuple[int, int, str]]:
+    """Return `(1-based turn_idx, word_count, stripped_preview)` for empty/too-short turns."""
+    if not isinstance(script_items, list):
+        return []
+    offenders: List[Tuple[int, int, str]] = []
+    for turn_idx, item in enumerate(script_items, 1):
+        t_str = (
+            str(item.get("text", "") if isinstance(item, dict) else getattr(item, "text", ""))
+            .strip()
+        )
+        t_words = re.findall(r"[A-Za-z0-9]+(?:'[A-Za-z]+)?", t_str)
+        if len(t_words) < min_words:
+            offenders.append((turn_idx, len(t_words), t_str))
+    return offenders
 
 # Module-level irregular verbs mapping (avoids re-allocation on every item)
 COMMON_IRREGULARS = {

@@ -517,6 +517,31 @@ class ExtractionVocabExtractorMixin:
                                 cand_pool = list(cand_pool) + [
                                     dict(bc, _promoted_headword=base_v) for bc in base_cands
                                 ]
+                    if (
+                        w.endswith("s")
+                        and " " not in w
+                        and "-" not in w
+                        and len(w) >= 4
+                        and matching_sent
+                    ):
+                        base_s = (cls.lemma_of(w) or "").strip().lower()
+                        if base_s and base_s != w and cls.get_pedlex_entry(base_s):
+                            base_s_cands = cls.build_top_k_vocab_candidates(
+                                base_s, matching_sent, pos=pos, k=4, discourse_context=discourse_ctx
+                            )
+                            if base_s_cands:
+                                seen_sigs_s = {
+                                    (str(c.get("pos") or "").strip().lower(), str(c.get("definition") or "").strip().lower())
+                                    for c in cand_pool
+                                }
+                                extra_base_cands = []
+                                for bc in base_s_cands:
+                                    sig_s = (str(bc.get("pos") or "").strip().lower(), str(bc.get("definition") or "").strip().lower())
+                                    if sig_s not in seen_sigs_s:
+                                        seen_sigs_s.add(sig_s)
+                                        extra_base_cands.append(dict(bc, _promoted_headword=base_s))
+                                if extra_base_cands:
+                                    cand_pool = list(cand_pool) + extra_base_cands
                     chosen = None
                     if len(cand_pool) > 1 and enable_llm_disambiguation:
                         pool_has_multi_pos = len({cls._pos_code(c.get("pos")) for c in cand_pool if c.get("pos")}) > 1

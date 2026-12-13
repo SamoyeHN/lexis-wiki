@@ -16,6 +16,7 @@ from ..config import config
 from ..llm import llm
 from ..prompts import Prompts
 from ..linguistics import LinguisticEngine
+from ..evaluator_core.eval_helpers import find_short_listening_script_turns
 
 logger = logging.getLogger("librarian.processor")
 
@@ -904,6 +905,10 @@ class QuizIntegrityGatesMixin:
         if script_items is not None and isinstance(script_items, list):
             if len(script_items) < 4:
                 defect_messages.append(f"Listening Script Gate: Dialogue script contains fewer than 4 turns ({len(script_items)} turns).")
+            for turn_idx, word_count, turn_preview in find_short_listening_script_turns(script_items):
+                defect_messages.append(
+                    f"Listening Script Gate: Turn {turn_idx} is empty or too short ({word_count} words): '{turn_preview}'."
+                )
             # Always merge dialogue turn words into clean_script_words so script vocabulary is licensed
             turn_texts = []
             for item in script_items:
