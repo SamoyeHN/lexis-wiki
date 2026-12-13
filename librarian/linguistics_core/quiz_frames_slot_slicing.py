@@ -854,8 +854,55 @@ class QuizFramesSlotSlicingMixin:
                         and all(re.search(rf"\b{re.escape(w)}\b", widened.lower()) for w in res_words)
                         and cls.validate_cloze_slot_frame_roundtrip(widened, final_target, canonical_pos)[0]
                     ):
-                        return widened
-        return result
+                        return cls._resolve_dangling_leading_of(widened, ctx)
+        return cls._resolve_dangling_leading_of(result, ctx)
+
+    _LIGHT_OF_QUANTIFIERS = frozenset({
+        "lot", "lots", "plenty", "kind", "sort", "type", "bit", "couple", "bunch",
+        "number", "amount", "deal", "handful", "majority", "minority", "rest", "part",
+        "one", "some", "most", "many", "all", "none", "both", "each", "either", "neither", "half",
+    })
+
+    @classmethod
+    def _resolve_dangling_leading_of(
+        cls, frame: Optional[str], ctx: _SlotSlicingContext
+    ) -> Optional[str]:
+        """Eliminate dangling leading `... of ` frames by projecting the governing head (`N1 + of + PP`) or stripping quantifier `of `."""
+        if not frame or not frame.lower().startswith("... of "):
+            return frame
+        of_tok = next(
+            (
+                ctx.doc[idx]
+                for idx in range(ctx.t_start_i - 1, max(-1, ctx.t_start_i - 6), -1)
+                if ctx.doc[idx].text.lower() == "of"
+            ),
+            None,
+        )
+        if of_tok is not None and not ctx.has_intervening_blocker(of_tok, ctx.t_tok):
+            of_head = of_tok.head
+            if (
+                of_head is not None
+                and of_head != of_tok
+                and of_head.i < of_tok.i
+                and of_head.pos_ in ("NOUN", "ADJ", "VERB")
+                and of_head.is_alpha
+                and of_head.lemma_.lower() not in cls._LIGHT_OF_QUANTIFIERS
+                and of_head.ent_type_ not in ("PERSON", "GPE", "ORG", "NORP")
+                and not ctx.is_forbidden(of_head.lemma_.lower())
+                and not ctx.has_intervening_blocker(of_head, of_tok)
+            ):
+                head_det = (
+                    f"{ctx.doc[of_head.i - 1].text.lower()} "
+                    if (
+                        of_head.i > 0
+                        and ctx.doc[of_head.i - 1].text.lower() in ("a", "an", "the")
+                        and ctx.doc[of_head.i - 1].head == of_head
+                    )
+                    else ""
+                )
+                return f"... {head_det}{of_head.text.lower()} {frame[4:]}"
+        stripped = f"... {frame[7:]}"
+        return stripped if stripped.strip() != "... ____" else frame
 
     @classmethod
     def _slice_phrase_slot(cls, ctx: _SlotSlicingContext) -> Optional[str]:

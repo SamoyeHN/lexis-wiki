@@ -876,6 +876,38 @@ def test_trailing_prep_phrase_before_gerund_preserves_vbg_slot():
     assert fr == "... will ____ preparing [someone]", fr
 
 
+def test_dangling_leading_of_resolves_to_head_plus_of_pp_or_strips_quantifier():
+    """Substantive N1 + of + PP preserves N1 (`standards of waste ____`, `a glass of ____ mineral water`);
+    light quantifiers (`a lot of`) never trigger `... of ` frames."""
+    f_disp = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Most countries have improved their standards of waste disposal.",
+        "disposal",
+        "disposal",
+        "noun",
+        is_pure_uncountable_target=True,
+    )
+    assert f_disp == "... standards of waste ____"
+
+    f_carb = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "I'd like a glass of carbonated mineral water, please.",
+        "carbonated",
+        "carbonated",
+        "adj",
+    )
+    assert f_carb == "... a glass of ____ mineral water"
+
+    f_val = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "She gave him a lot of valuable advice.",
+        "valuable",
+        "valuable",
+        "adj",
+    )
+    assert f_val is not None
+    assert not f_val.lower().startswith("... of ")
+    assert "a lot of" not in f_val.lower()
+
+
+
 
 
 

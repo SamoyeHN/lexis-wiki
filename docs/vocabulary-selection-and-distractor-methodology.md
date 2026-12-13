@@ -104,35 +104,41 @@ In educational assessment, word meaning, syntactic function, and pedagogical dis
                                       │
                                       ▼
            ┌──────────────────────────────────────────────────────┐
-           │ 3. Dictionary POS Attestation Hard Gate              │
-           │    - Does pedlex entry contain senses for this POS?  │
-           │      YES ──► Lock to this POS block                  │
-           │      NO  ──► Check secondary POS attested in entry  │
+           │ 3. Morphological & Cross-POS Candidate Recall Gate   │
+           │    - Base or inflected form agrees with spaCy POS?   │
+           │      YES (+ locked NP head) ──► Rank target POS block │
+           │      Base / pre-nominal modifier / -ed,-ing,-s clash │
+           │      ──► Retain compatible cross-POS senses for LLM  │
            └──────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 3. Two-Stage Neuro-Symbolic WSD & Domain Register Penalty
+## 3. Two-Stage Neuro-Symbolic WSD & Ranking Signals
 
 ### 3.1 Two-Stage Sense Disambiguation Architecture
-- **Stage 1 — Symbolic Candidate Gating & Lemmatization Hygiene (0ms / 0 tokens)**:
-  - Filters `pedlex.db` and WordNet (`oewn:2025+`) using POS hard gates (cross-homograph resolution `word_1`..`word_6`), `<gram>` slot constraints (`[only before noun]`, `[uncountable]`), register/attitude tags (`[spoken]`, `[disapproving]`), conditional-subject ontology gates, and syntactic pattern intersection.
+- **Stage 1 — Symbolic Top-$K$ Ranking, Structural Hard Pruning & Lemmatization Hygiene (0ms / 0 tokens)**:
+  - Ranks `pedlex.db` and WordNet (`oewn:2025+`) senses via Stage-1 scoring (`wsd_scoring_gates.py`), ordering the best candidate first for both Top-$K$ display and offline (`enable_llm_disambiguation=False`) fallback.
+  - **Strict Structural Hard Pruning Only (Zero Soft-Heuristic Deletions)**: Soft `<gram>`, `[spoken]`, `[disapproving]`, and domain-register penalties (`sc <= -40`) NO LONGER hard-prune candidates out of the pool. Only 3 100%-deterministic structural invariants eliminate candidates upstream:
+    1. Missing mandatory phrasal verb particle (e.g. `pipe down` / `take off` when the particle does not appear in the sentence);
+    2. Verbal idiom units attached to single-word noun headwords (`"to ..."`, `"if ..."`, `"used ..."`);
+    3. Morphological cross-reference stubs (`"= ..."`, `"past participle of ..."`).
   - **Delexical / Light-Verb Stopword Filtering (`_DELEXICAL_META_STOPWORDS`)**: All light verbs (`give/gave/given`, `get/got/gotten`, `take/took/taken`, `make/made`, `go/went/gone`, `come/came`, `say/said`, `see/saw/seen`) are excluded from `meta_stopwords` so high-frequency light verbs never inflate PedLex definition, example, or cue overlap scores.
   - **Morphological Round-Trip Lemmatization Guard**: Verifies spaCy `-ing`/`-ed` verb lemmas against `inflected_forms(lemma)` and auto-repairs CVC-doubling vs. silent-`e` mis-lemmatizations (`hoping → hope`, `taping → tape`, `staring → stare`).
-  - Monosemous entries (`len(cand_pool) == 1`) lock instantaneously at 0 token cost.
-- **Stage 2 — 1-Token Local LLM Arbitration (All Polysemous Cases, `len(cand_pool) > 1`)**:
-  - Every polysemous candidate pool (`len(cand_pool) > 1`, when `enable_llm_disambiguation=True`) routes through Stage 2 without letting heuristic Stage 1 margins bypass arbitration.
-  - Formats Top-$K$ ($K \le 4$) candidate senses — surfacing lexicographic `[SIGNPOST]` cues, `<gram>` tags, and syntactic patterns — alongside passage context into a 100-token prompt resolved via a 1-token (`A`/`B`/`C`/`D`) local LLM call (~0.35s/word). Zero free-generation authority.
+  - Only truly monosemous / post-structural-pruning single-sense entries (`len(cand_pool) == 1` with `allow_none=False`) resolve at 0 token cost.
+- **Stage 2 — `WsdArbiter` 1-Token Local LLM Arbitration (`len(cand_pool) > 1` or `allow_none=True`)**:
+  - Delegated to the standalone, dependency-injected **`WsdArbiter`** service (`librarian/linguistics_core/wsd_arbiter.py`): every polysemous vocabulary pool ($K \le 12$, up to 8 base POS + cross-POS candidates) and multi-word expression pool ($K \le 6$) routes through Stage 2 without letting Stage-1 score margins bypass arbitration.
+  - Uses a streamlined **Direct-over-Instruct** prompt (`v10`, 1–2 instruction lines, no contradictory `"Prefer core general senses"` prior bias): surfaces `[SIGNPOST]`, `<gram>`, `[Pattern: ...]`, and example cues alongside `>>...<<` context; emits a concise grammatical role check ONLY when candidates span $\ge 2$ genuine grammatical POS tags (ignoring meta-tags like `collocation` / `literal`); and resolves in a single capital letter (`A–T`, ~0.25–0.35s/item) with zero free-generation authority.
+  - **Unified Neutral `allow_none`**: All `phrasal verb`, `set phrase`, and `idiom` expressions enable `allow_none=True` with neutral phrasing so literal compositional phrasing or domain-mismatched terms are rejected cleanly rather than forced into idiomatic definitions.
 
-### 3.2 Universal Domain Register Penalty
-Unless the passage explicitly contains verified domain anchor tokens (e.g., *doctor, patient, hospital, disease* for medical), narrow specialized senses receive immediate penalties (-35 to -80 points):
+### 3.2 Domain Register & Pragmatic Ranking Signals (Non-Pruned)
+Unless the passage contains verified domain anchor tokens (e.g., *doctor, patient, hospital, disease* for medical), narrow specialized or marked senses receive Stage-1 **ranking penalties** (-35 to -60 points) so general senses rank first in offline mode, while **remaining inside the Top-$K$ pool for `WsdArbiter`** when `enable_llm_disambiguation=True`:
 - `[medical]` / `[medicine]` (e.g., *present* = show symptoms)
 - `[politics]` / `[parliament]` (e.g., *stand for* = run for parliament)
 - `[law]` / `[legal]`
 - `[nautical]` / `[military]`
 - `[railroad]` / `[transport]` (e.g., *online* = on a regular train route)
-- Secondary `[technical]` senses (`s_idx > 0`) lacking scientific/technological triggers.
+- Secondary `[technical]` senses (`s_idx > 0`), `[spoken]`, and `[disapproving]` senses (allowing authentic technical passages like `"concentration of 50-70 per cent"` or `"longitudinal vibrations"` to reach `WsdArbiter` cleanly).
 
 ---
 
