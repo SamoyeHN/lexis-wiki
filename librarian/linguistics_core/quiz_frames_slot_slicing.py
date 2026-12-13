@@ -495,6 +495,25 @@ class QuizFramesSlotSlicingMixin:
             reasons.append("pronoun-only frame (missing governing verb/anchor)")
         if pos == "verb" and re.search(r"\b(?:the|a|an|a\(n\)|their|his|her|its|our|my)\s+_{2,}\b", f_low):
             reasons.append("verb target directly after determiner")
+        if pos == "verb" and " " not in tw and tw.isalpha():
+            tw_low_v = tw.lower()
+            _INVARIANT_VBN_VERBS = frozenset({
+                "bet", "bid", "broadcast", "burst", "cast", "cost", "cut", "fit",
+                "forecast", "found", "ground", "hit", "hurt", "let", "offset",
+                "outbid", "preset", "put", "quit", "read", "reset", "rid", "set",
+                "shed", "shut", "split", "spread", "sublet", "thrust", "upset",
+                "wed", "wound", "become", "come", "overcome", "run", "outrun",
+            })
+            if (
+                not tw_low_v.endswith("ing")
+                and tw_low_v not in _INVARIANT_VBN_VERBS
+                and cls.lemma_of(tw_low_v) == tw_low_v
+                and re.search(
+                    r"\b(?:is|are|was|were|be|been|being|has|have|had|was/were|is/are|has/have)\s+(?:(?:not|never|also|already|always|often|still|rapidly|gradually|slowly|quickly)\s+)?_{2,}\b",
+                    f_low,
+                )
+            ):
+                reasons.append("participle auxiliary before base-form verb")
         if pos == "noun" and re.match(r"^(?:\.\.\.\s*)?to\s+_{2,}\b", f_low):
             reasons.append("noun target directly after bare 'to'")
         if pos == "noun" and " " not in tw and cls.is_morphological_plural_noun(tw):
@@ -1925,8 +1944,19 @@ class QuizFramesSlotSlicingMixin:
                 bridge_toks = [t.text.lower() for t in ctx.doc[ctx.t_tok.head.i : ctx.t_tok.i] if (t.is_alpha or "'" in t.text) and not ctx.is_forbidden(t.lemma_.lower())]
                 if 1 <= len(bridge_toks) <= 3:
                     xcomp_bridge = " ".join(bridge_toks) + " "
+        _participle_aux_toks = frozenset({
+            "has", "have", "had", "is", "are", "was", "were", "be", "been", "being",
+            "'s", "'ve", "'re", "'m",
+        })
+        _modal_aux_toks = frozenset({
+            "will", "would", "can", "could", "may", "might", "should", "must",
+            "'ll", "'d", "shall",
+        })
+        _skip_subj_clause = False
+        _mid_aux_override = None
         if subj_c is not None and not ctx.is_forbidden(subj_c.lemma_.lower()):
             mid_aux = left_aux
+            aux_span: List[str] = []
             if (not mid_aux or mid_aux.strip().lower() in ("be", "been")) and not xcomp_bridge and subj_c.i + 1 < ctx.t_tok.i:
                 aux_span = [
                     t.text.lower()
@@ -1938,6 +1968,22 @@ class QuizFramesSlotSlicingMixin:
                         (tok_s if tok_s.startswith("'") or tok_s == "n't" else f" {tok_s}")
                         for tok_s in aux_span
                     ).strip() + " "
+            _mid_toks_low = set(re.findall(r"'?[a-z]+", mid_aux.lower())) if mid_aux else set()
+            if not xcomp_bridge and ctx.verb_form_tag in (None, "VB") and (_mid_toks_low & _participle_aux_toks):
+                _modals_kept = [t for t in aux_span if t in _modal_aux_toks]
+                if _modals_kept:
+                    _mid_aux_override = " ".join(_modals_kept) + " "
+                else:
+                    _skip_subj_clause = True
+            elif (
+                not xcomp_bridge
+                and ctx.verb_form_tag in ("VBD", "VBZ")
+                and (_mid_toks_low & (_participle_aux_toks | _modal_aux_toks | {"to"}))
+            ):
+                _skip_subj_clause = True
+            if _mid_aux_override is not None:
+                mid_aux = _mid_aux_override
+        if subj_c is not None and not ctx.is_forbidden(subj_c.lemma_.lower()) and not _skip_subj_clause:
             post_adv = ""
             if ctx.t_tok.i + 1 < len(ctx.doc):
                 nxt_t = ctx.doc[ctx.t_tok.i + 1]

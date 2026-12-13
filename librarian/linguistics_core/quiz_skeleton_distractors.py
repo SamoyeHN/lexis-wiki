@@ -963,10 +963,12 @@ class QuizSkeletonDistractorsMixin:
                 anchor, anchor_type = alt_anchor, (alt_type or "collocation")
                 ldoce_pattern_example = alt_ex
                 prep_obj = None
+                quote_shown_prep = False
             else:
                 anchor, anchor_type = None, "collocation"
                 prep_obj = None
                 ldoce_pattern_example = None
+                quote_shown_prep = False
             ldoce_cloze_frame = None
 
         # If Step 5 re-anchoring changed the anchor after Step 3 (including clearing anchor to None),

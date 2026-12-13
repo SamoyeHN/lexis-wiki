@@ -163,13 +163,19 @@ class QuizSkeletonAnchorsMixin:
                             if child.i <= tok.i:
                                 continue  # Post-head linear constraint
                             child_pobj = None
+                            raw_child_pobj = None
                             has_pcomp_vbg = any(pc.dep_ == "pcomp" or pc.tag_ == "VBG" for pc in child.children)
                             for pchild in child.children:
-                                if pchild.dep_ in ("pobj", "pcomp") and pchild.lemma_.lower() not in cls._ANCHOR_STOPWORDS:
-                                    child_pobj = pchild.lemma_.lower()
+                                if pchild.dep_ in ("pobj", "pcomp"):
+                                    raw_child_pobj = pchild.lemma_.lower()
+                                    if raw_child_pobj not in cls._ANCHOR_STOPWORDS:
+                                        child_pobj = raw_child_pobj
                                     break
-                            if child_pobj is not None and (prep_tok, child_pobj) in cls._ADJUNCT_PREP_PAIRS:
-                                continue  # Fixed adjunct / interjection (e.g. 'for example')
+                            if raw_child_pobj is not None and (
+                                (prep_tok, raw_child_pobj) in cls._ADJUNCT_PREP_PAIRS
+                                or (prep_tok == "in" and raw_child_pobj in ("way", "manner"))
+                            ):
+                                continue  # Fixed adjunct / interjection (e.g. 'for example', 'in this way')
                             if (
                                 child_pobj in (
                                     "morning", "afternoon", "evening", "night", "midnight", "noon", "day", "week",
@@ -432,7 +438,7 @@ class QuizSkeletonAnchorsMixin:
                             if eb.get("prep"):
                                 ocd_prep_tokens.add(eb["prep"])
                     else:
-                        for lp in cls.get_ldoce_preps(w_lower):
+                        for lp in cls.get_ldoce_preps(w_lower, pos=canonical_pos):
                             ocd_prep_tokens.add(lp)
 
                     for tok in doc:
@@ -443,11 +449,17 @@ class QuizSkeletonAnchorsMixin:
                                     if ocd_prep_tokens and prep_word not in ocd_prep_tokens:
                                         continue
                                     pobj_tok = None
+                                    raw_pobj_tok = None
                                     for pchild in child.children:
-                                        if pchild.dep_ == "pobj" and pchild.pos_ != "PRON" and pchild.lemma_.lower() not in cls._ANCHOR_STOPWORDS and pchild.lemma_.lower() != w_lower:
-                                            pobj_tok = pchild.lemma_.lower()
+                                        if pchild.dep_ == "pobj":
+                                            raw_pobj_tok = pchild.lemma_.lower()
+                                            if pchild.pos_ != "PRON" and raw_pobj_tok not in cls._ANCHOR_STOPWORDS and raw_pobj_tok != w_lower:
+                                                pobj_tok = raw_pobj_tok
                                             break
-                                    if pobj_tok is not None and (prep_word, pobj_tok) in cls._ADJUNCT_PREP_PAIRS:
+                                    if raw_pobj_tok is not None and (
+                                        (prep_word, raw_pobj_tok) in cls._ADJUNCT_PREP_PAIRS
+                                        or (prep_word == "in" and raw_pobj_tok in ("way", "manner"))
+                                    ):
                                         continue
                                     if prep_word in ("over", "for", "in", "at") and pobj_tok in (
                                         "morning", "afternoon", "evening", "night", "midnight", "noon",

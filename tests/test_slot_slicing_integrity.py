@@ -907,6 +907,71 @@ def test_dangling_leading_of_resolves_to_head_plus_of_pp_or_strips_quantifier():
     assert "a lot of" not in f_val.lower()
 
 
+def test_participle_auxiliary_guard_for_base_verb_and_vbg_preservation():
+    """Base-form verb targets (e.g. 'decline') must never inherit participle auxiliaries ('has been ____'),
+    while '-ing' targets ('declining') and invariant VBNs ('cut') remain valid."""
+    ok_base, reasons_base = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+        "... her health has been ____", "decline", "verb"
+    )
+    assert not ok_base
+    assert any("participle auxiliary" in r for r in reasons_base)
+
+    ok_vbg, reasons_vbg = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+        "... her health has been ____", "declining", "verb"
+    )
+    assert ok_vbg and not reasons_vbg
+
+    ok_inv, reasons_inv = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
+        "... the budget was ____", "cut", "verb"
+    )
+    assert ok_inv and not reasons_inv
+
+    fr_vb = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Her health has been declining progressively for several months.",
+        "decline",
+        "decline",
+        "verb",
+        verb_form_tag="VB",
+    )
+    assert not fr_vb or "has been" not in fr_vb.lower()
+
+    fr_vbg = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Her health has been declining progressively for several months.",
+        "declining",
+        "decline",
+        "verb",
+        verb_form_tag="VBG",
+    )
+    assert fr_vbg == "... her health has been ____ progressively"
+
+
+def test_decline_in_this_way_does_not_fabricate_prep_in_and_reconciles_to_vbg():
+    """Free adjunct 'decline in this way' must not create a spurious verb+prep anchor 'in',
+    so the skeleton properly reconciles `decline` -> `declining` (`VBG`) matching `has been ____`."""
+    items = [
+        {
+            "word": "decline",
+            "part_of_speech": "verb",
+            "definition": "to become gradually worse in quality",
+            "quote": (
+                "It is one of the most unpleasant discoveries which we all make that we must decline in this way, "
+                "and this happens at a rate which differs little from person to person."
+            ),
+            "example_usage": "Her health has been declining progressively for several months.",
+        }
+    ]
+    skels = LinguisticEngine.build_precomputed_target_skeletons(items, target_count=1, passage_level="B2")
+    assert len(skels) == 1
+    skel = skels[0]
+    assert skel["cloze_slot_frame"] != "... ____ in"
+    assert skel["target_word"] == "declining"
+    assert skel["verb_form_tag"] == "VBG"
+    assert "has been ____" in str(skel["cloze_slot_frame"]).lower()
+    assert all(str(opt).lower().endswith("ing") for opt in skel["prescribed_options"]), skel["prescribed_options"]
+
+
+
+
 
 
 
