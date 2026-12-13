@@ -276,4 +276,13 @@ def test_is_locked_np_does_not_block_prenominal_modifiers():
     assert "adjective" in suspect_calls[0][1]
 
 
+def test_wordnet_selectional_restriction_penalty_is_soft_capped():
+    score = LinguisticEngine._score_adjective_selectional_restriction(
+        "acute",
+        "an acute angle is less than 90 degrees",
+        "crisis",
+    )
+    assert score == -25.0
+
+
 

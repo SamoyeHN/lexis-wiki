@@ -51,8 +51,6 @@ class _SlotSlicingContext:
         d_l = (det_str or "").strip().lower()
         if not d_l:
             return ""
-        if d_l.endswith("'s") or d_l.endswith("’s"):
-            return "their"
         if self.canonical_pos == "noun":
             if d_l in ("my", "your", "our"):
                 return "[someone's]"
@@ -338,7 +336,9 @@ class _SlotSlicingContext:
                         if det_c is not None:
                             d_txt = det_c.text.strip().lower()
                             if d_txt.endswith("'s") or d_txt.endswith("’s") or (det_c.dep_ == "poss" and det_c.pos_ in ("NOUN", "PROPN")):
-                                v_parts.append("their")
+                                surf = self.det_surface(det_c, head_tok=pcomp_obj)
+                                if surf:
+                                    v_parts.append(surf)
                             elif d_txt in ("a", "an", "the", "this", "that", "these", "those", "some", "any", "my", "your", "his", "her", "its", "our", "their"):
                                 v_parts.append(d_txt)
                         mod_cs = [
@@ -368,7 +368,9 @@ class _SlotSlicingContext:
         if det_c is not None:
             d_txt = det_c.text.strip().lower()
             if d_txt.endswith("'s") or d_txt.endswith("’s") or (det_c.dep_ == "poss" and det_c.pos_ in ("NOUN", "PROPN")):
-                parts.append("their")
+                surf = self.det_surface(det_c, head_tok=pobj)
+                if surf:
+                    parts.append(surf)
             elif d_txt in ("a", "an", "the", "this", "that", "these", "those", "some", "any", "my", "your", "his", "her", "its", "our", "their"):
                 parts.append(d_txt)
         mod_cs = [
@@ -2244,7 +2246,7 @@ class QuizFramesSlotSlicingMixin:
             if det_tok is not None:
                 raw_d = det_tok.text.strip().lower()
                 if raw_d.endswith("'s") or raw_d.endswith("’s") or (det_tok.dep_ == "poss" and det_tok.pos_ in ("NOUN", "PROPN", "ADJ")):
-                    det_for_amod = "their"
+                    det_for_amod = ctx.det_surface(det_tok, head_tok=ctx.t_tok)
                 elif raw_d in ("a", "an"):
                     if ctx.is_pure_uncountable_target or ctx.is_plural_noun:
                         det_for_amod = ""

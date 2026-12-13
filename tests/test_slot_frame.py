@@ -941,4 +941,85 @@ def test_adverb_clause_anchor_and_comparative_rbr_exclusion():
             assert f"{comp_word} ____" not in frame_comp.lower(), frame_comp
 
 
+def test_possessive_collocations_preserve_noun_possessive_instead_of_their():
+    from librarian.linguistics import LinguisticEngine
+    from librarian.linguistics_core.quiz_frames_slot_slicing import _SlotSlicingContext
+
+    nlp = LinguisticEngine.get_spacy()
+    assert nlp is not None
+
+    for sent, head_word, expected_poss in (
+        ("The report's findings were published yesterday.", "findings", "the report's"),
+        ("A child's early development depends on care.", "development", "a child's"),
+    ):
+        doc = nlp(sent)
+        head_tok = next(t for t in doc if t.text.lower() == head_word)
+        poss_tok = next(t for t in head_tok.children if t.dep_ == "poss")
+        ctx = _SlotSlicingContext(
+            engine_cls=LinguisticEngine,
+            nlp=nlp,
+            doc=doc,
+            ex_clean=sent,
+            ft_low=head_word,
+            bw_low=head_word,
+            t_forms={head_word},
+            canonical_pos="noun",
+            anchor=None,
+            anchor_type=None,
+            is_copula_adj=False,
+            is_attributive_only_adj=False,
+            is_plural_noun=False,
+            is_pure_uncountable_target=False,
+            is_target_strictly_countable=False,
+            is_singular_only_noun=False,
+            has_mixed_vc_initials=False,
+            has_uncountable_contrast_foil=False,
+            verb_form_tag=None,
+            forbidden_words=None,
+            patient_ontology_slot=None,
+            t_tok=head_tok,
+        )
+        assert ctx.normalize_det(poss_tok.text, det_tok_obj=poss_tok) == expected_poss
+        assert ctx.normalize_det("report's") == "report's"
+
+    doc_person = nlp("John's initiative helped the entire project.")
+    init_tok = next(t for t in doc_person if t.text.lower() == "initiative")
+    john_tok = next(t for t in init_tok.children if t.dep_ == "poss")
+    if john_tok.ent_type_ == "PERSON":
+        ctx_p = _SlotSlicingContext(
+            engine_cls=LinguisticEngine,
+            nlp=nlp,
+            doc=doc_person,
+            ex_clean=doc_person.text,
+            ft_low="initiative",
+            bw_low="initiative",
+            t_forms={"initiative"},
+            canonical_pos="noun",
+            anchor=None,
+            anchor_type=None,
+            is_copula_adj=False,
+            is_attributive_only_adj=False,
+            is_plural_noun=False,
+            is_pure_uncountable_target=False,
+            is_target_strictly_countable=False,
+            is_singular_only_noun=False,
+            has_mixed_vc_initials=False,
+            has_uncountable_contrast_foil=False,
+            verb_form_tag=None,
+            forbidden_words=None,
+            patient_ontology_slot=None,
+            t_tok=init_tok,
+        )
+        assert ctx_p.det_surface(john_tok, head_tok=init_tok) == "[someone's]"
+
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The company's profit rose sharply after the reform.",
+        "profit",
+        "profit",
+        "noun",
+    )
+    if frame:
+        assert "their" not in frame.lower(), frame
+
+
 

@@ -122,8 +122,8 @@ class WsdScoringDependenciesMixin:
             except Exception:
                 pass
 
-            # 3. Selectional restriction clash
-            return -80.0
+            # 3. Selectional restriction clash (soft ranking signal only; WsdArbiter owns final semantic arbitration)
+            return -25.0
         else:
             # Open-class prototypical exemplars (e.g. "building or garden", "bread or cake", "illness or disease")
             proto_tokens = [
@@ -784,7 +784,7 @@ class WsdScoringDependenciesMixin:
                                     if any(k in s_defn or k in sp for k in ("liquid", "substance", "solid", "food", "eat", "drink", "cook")):
                                         score += 45
                                 if "noun.body" not in obj_supersenses and "part of your body" in s_defn:
-                                    score -= 40
+                                    score -= 20
                                 if "noun.communication" in obj_supersenses or "noun.possession" in obj_supersenses:
                                     if any(k in s_defn for k in ("give", "award", "prize", "gift", "medal", "money", "present", "degree")):
                                         score += 40
@@ -1292,7 +1292,7 @@ class WsdScoringDependenciesMixin:
                                     if any(k in s_defn for k in ("for some reason", "unclear reason", "cannot explain", "not clear why")):
                                         score += 35
                                     elif any(k in s_defn for k in ("by some means", "using a method", "by what means")):
-                                        score -= 55
+                                        score -= 25
             except Exception:
                 pass
 
