@@ -372,13 +372,8 @@ class QuizIntegrityGatesMixin:
                     key_forms = {key_opt} | set(LinguisticEngine.inflected_forms(key_opt))
                     matched = bool(target_forms & key_forms) or (key_opt in target) or (target in key_opt)
                     if not matched:
-                        # Neuro-symbolic multi-word / slot alignment check
-                        nlp = LinguisticEngine.get_spacy()
-                        doc_t = nlp(target)
-                        doc_k = nlp(key_opt)
-                        ignored_tokens = {"'s", "’s", "one", "someone", "somebody", "something", "sb", "sth"}
-                        core_t = [t.lemma_ for t in doc_t if t.pos_ not in ("PRON", "DET") and t.text not in ignored_tokens]
-                        core_k = [t.lemma_ for t in doc_k if t.pos_ not in ("PRON", "DET") and t.text not in ignored_tokens]
+                        core_t = LinguisticEngine.core_content_lemmas(target)
+                        core_k = LinguisticEngine.core_content_lemmas(key_opt)
                         if core_t and core_t == core_k:
                             matched = True
                     if not matched:
@@ -423,11 +418,7 @@ class QuizIntegrityGatesMixin:
         passage_norm = re.sub(r'\s+', ' ', passage_text.lower()) if passage_text else ""
         clean_passage_words = set(re.findall(r"\b[a-zA-Z]{3,}\b", passage_text.lower())) if passage_text else set()
         if passage_text:
-            try:
-                nlp = LinguisticEngine.get_spacy()
-                clean_passage_words |= {t.lemma_.lower() for t in nlp(passage_text) if t.is_alpha and len(t.lemma_) >= 3}
-            except (ValueError, TypeError, AttributeError, RuntimeError):
-                pass
+            clean_passage_words |= LinguisticEngine.extract_text_lemmas(passage_text, min_len=3)
         cefr_upper = str(cefr_level or "B2").upper()
         meta_whitelist = {
             "according", "paragraph", "passage", "infer", "inferred", "inference",
@@ -1072,11 +1063,7 @@ class QuizIntegrityGatesMixin:
         headword_whitelist = cls._expand_headword_whitelist(unit_headwords)
         clean_passage_words = set(re.findall(r"\b[a-zA-Z]{3,}\b", passage_text.lower())) if passage_text else set()
         if passage_text:
-            try:
-                nlp = LinguisticEngine.get_spacy()
-                clean_passage_words |= {t.lemma_.lower() for t in nlp(passage_text) if t.is_alpha and len(t.lemma_) >= 3}
-            except (ValueError, TypeError, AttributeError, RuntimeError):
-                pass
+            clean_passage_words |= LinguisticEngine.extract_text_lemmas(passage_text, min_len=3)
         meta_whitelist = {
             "speaker", "transcript", "statement", "mention", "discuss", "indicate", "imply", "conclude",
             "sentence", "translation", "english", "chinese", "option", "correct", "flawed", "idiomatic"

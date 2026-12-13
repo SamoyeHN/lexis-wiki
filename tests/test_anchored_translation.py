@@ -777,8 +777,8 @@ class TestAnchoredTranslation(unittest.TestCase):
         lex_bps = [b for b in bps if b.get("focus_type") == "lexical" and b.get("target_keyword") == "fascinate"]
         self.assertTrue(lex_bps, f"Expected lexical blueprint for fascinate, got: {bps}")
         bp = lex_bps[0]
-        self.assertIn("Dolphins are fascinating me.", bp["flaw_type"])
-        self.assertIn("are fascinating -> fascinate", bp["micro_task_block"])
+        self.assertIn("Dolphins are fascinating me", bp["flaw_type"])
+        self.assertIn("use `fascinate`, NOT `are fascinating`", bp["micro_task_block"])
         self.assertIn("progressive", bp["micro_task_block"])
 
     def test_reverse_indexed_common_error_corpus_and_a_an_trivia_exclusion(self):
@@ -805,7 +805,7 @@ class TestAnchoredTranslation(unittest.TestCase):
         )
         lex_bps = [b for b in bps if b.get("focus_type") == "lexical" and b.get("target_keyword") == "abolish"]
         self.assertTrue(lex_bps, f"Expected lexical blueprint for abolish, got: {bps}")
-        self.assertIn("abandoned -> abolished", lex_bps[0]["micro_task_block"])
+        self.assertIn("use `abolished`, NOT `abandoned`", lex_bps[0]["micro_task_block"])
 
     def test_interchangeable_traps_disabled_frame_reset_and_grammar_isolation(self):
         """
@@ -857,8 +857,8 @@ class TestAnchoredTranslation(unittest.TestCase):
         rec_bps = [b for b in bps if b.get("focus_type") == "lexical" and b.get("target_keyword") == "recently"]
         self.assertTrue(rec_bps, f"Expected lexical blueprint for recently, got: {bps}")
         self.assertEqual(rec_bps[0]["required_lexical_frame"], "recently")
-        self.assertIn("using the collocation `recently`", rec_bps[0]["micro_task_block"])
-        self.assertNotIn("using the collocation `More recently`", rec_bps[0]["micro_task_block"])
+        self.assertIn("Use `recently` in its idiomatic usage above.", rec_bps[0]["micro_task_block"])
+        self.assertNotIn("More recently", rec_bps[0]["micro_task_block"])
 
         dummy_proc = SimpleNamespace(
             _sanitize_vocab_for_quiz=WikiProcessor._sanitize_vocab_for_quiz,

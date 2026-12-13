@@ -412,8 +412,6 @@ class ExtractionRunnerMixin:
                                 existing_expr_tokens.add(sup_clean)
                                 logger.info(f"✨ Backfilled genuine expression from text: '{sup['word']}' ({sup.get('definition_source')})")
 
-                    _DELEXICAL_LIGHT_VERBS = {"give", "make", "take", "have", "do", "get"}
-                    _nlp_delex = LinguisticEngine.get_spacy()
                     for e_row in e_items_list:
                         _e_atoms = self.expression_constituent_atoms(e_row.word)
                         for atom in _e_atoms:
@@ -421,22 +419,11 @@ class ExtractionRunnerMixin:
                             shipped_parent_by_atom.setdefault(atom, e_row.word)
                             if e_row.quoted_sentence:
                                 shipped_parent_quotes.setdefault(atom, set()).add(e_row.quoted_sentence.strip())
-                        if e_row.quoted_sentence and _nlp_delex and _e_atoms:
-                            _doc_e = _nlp_delex(e_row.quoted_sentence)
-                            for _tok in _doc_e:
-                                if _tok.lemma_.lower() in _e_atoms or _tok.text.lower() in _e_atoms:
-                                    _head = _tok.head
-                                    if (
-                                        _head is not None
-                                        and _head != _tok
-                                        and _head.pos_ == "VERB"
-                                        and _head.lemma_.lower() in _DELEXICAL_LIGHT_VERBS
-                                        and _tok.dep_ in ("dobj", "obj", "attr", "oprd", "acomp", "nsubjpass", "nsubj:pass", "pobj")
-                                    ):
-                                        _lv = _head.lemma_.lower()
-                                        shipped_atoms.add(_lv)
-                                        shipped_parent_by_atom.setdefault(_lv, f"{_lv} {e_row.word}")
-                                        shipped_parent_quotes.setdefault(_lv, set()).add(e_row.quoted_sentence.strip())
+                        if e_row.quoted_sentence and _e_atoms:
+                            for _lv in LinguisticEngine.find_governing_light_verbs(e_row.quoted_sentence, _e_atoms):
+                                shipped_atoms.add(_lv)
+                                shipped_parent_by_atom.setdefault(_lv, f"{_lv} {e_row.word}")
+                                shipped_parent_quotes.setdefault(_lv, set()).add(e_row.quoted_sentence.strip())
 
                     det_expressions_data = ExpressionsExtraction(
                         title=f"{file_stem.replace('_', ' ')} Expressions",
@@ -486,13 +473,8 @@ class ExtractionRunnerMixin:
                                     )
                                     continue
 
-                            e = LinguisticEngine.get_pedlex_entry(w_clean)
-                            has_pedlex = bool(e and e.get("senses"))
-                            if not has_pedlex:
-                                wn_mod = LinguisticEngine.get_wordnet()
-                                has_pedlex = bool(wn_mod and wn_mod.synsets(w_clean))
-                            if not has_pedlex:
-                                logger.info(f"🚫 [Lexicon Gate] Dropped syllabus candidate '{w_clean}' because it has no standalone Pedagogical Lexicon or WordNet entry.")
+                            if not LinguisticEngine.has_lexicon_entry(w_clean):
+                                logger.info(f"🚫 [Lexicon Gate] Dropped syllabus candidate '{w_clean}' because it has no standalone Pedagogical Lexicon entry.")
                                 continue
                             cleaned_syllabus_vocab.append(w_clean)
 

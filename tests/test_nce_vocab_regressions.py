@@ -686,3 +686,21 @@ def test_confusable_derivational_clusters_harvest_false_friends():
         for o in LinguisticEngine.generate_vocab_distractors("conscience", pos="noun", passage_level="C1")
     }
     assert consc_opts & {"consciousness", "consensus"}, consc_opts
+
+
+def test_processor_core_has_no_raw_spacy_or_wordnet_calls():
+    """Architectural gate: processor_core must never call get_spacy/get_wordnet directly."""
+    from pathlib import Path
+
+    proc_dir = Path(__file__).resolve().parent.parent / "librarian" / "processor_core"
+    forbidden = ("get_spacy(", "get_wordnet(", "_wordnet_pos(")
+    for py_path in sorted(proc_dir.glob("*.py")):
+        src = py_path.read_text(encoding="utf-8")
+        for pat in forbidden:
+            assert pat not in src, f"{py_path.name} still calls {pat}"
+
+
+def test_has_lexicon_entry_strict_pedlex_when_available():
+    """When PedLex is active, has_lexicon_entry strictly requires PedLex senses without WordNet fallback."""
+    assert LinguisticEngine.has_lexicon_entry("concern") is True
+    assert LinguisticEngine.has_lexicon_entry("nonexistent_zxqv_word") is False

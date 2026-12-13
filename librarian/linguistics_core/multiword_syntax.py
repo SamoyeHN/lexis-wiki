@@ -496,3 +496,61 @@ class MultiwordSyntaxMixin:
                 phrasal_verbs.append(pv)
 
         return list(dict.fromkeys(phrasal_verbs))
+
+    @classmethod
+    def find_governing_light_verbs(cls, sentence: str, constituent_atoms: Set[str]) -> Set[str]:
+        """Return delexical light verbs directly governing any atom token in sentence."""
+        if not sentence or not constituent_atoms:
+            return set()
+        nlp = cls.get_spacy()
+        if nlp is None:
+            return set()
+        light_verbs = {"give", "make", "take", "have", "do", "get"}
+        obj_deps = ("dobj", "obj", "attr", "oprd", "acomp", "nsubjpass", "nsubj:pass", "pobj")
+        found: Set[str] = set()
+        for tok in nlp(sentence):
+            if tok.lemma_.lower() in constituent_atoms or tok.text.lower() in constituent_atoms:
+                head = tok.head
+                if (
+                    head is not None
+                    and head != tok
+                    and head.pos_ == "VERB"
+                    and head.lemma_.lower() in light_verbs
+                    and tok.dep_ in obj_deps
+                ):
+                    found.add(head.lemma_.lower())
+        return found
+
+    @classmethod
+    def core_content_lemmas(cls, text: str) -> List[str]:
+        """Return non-pronominal, non-determiner lemmas excluding generic placeholder tokens."""
+        if not text:
+            return []
+        nlp = cls.get_spacy()
+        if nlp is None:
+            return []
+        ignored_tokens = {"'s", "’s", "one", "someone", "somebody", "something", "sb", "sth"}
+        return [t.lemma_ for t in nlp(text) if t.pos_ not in ("PRON", "DET") and t.text not in ignored_tokens]
+
+    @classmethod
+    def extract_text_lemmas(cls, text: str, min_len: int = 3) -> Set[str]:
+        """Extract lowercase alphabetic lemmas of at least `min_len` characters from text."""
+        if not text:
+            return set()
+        nlp = cls.get_spacy()
+        if nlp is None:
+            return set()
+        return {t.lemma_.lower() for t in nlp(text) if t.is_alpha and len(t.lemma_) >= min_len}
+
+    @classmethod
+    def has_finite_verb(cls, text: str) -> bool:
+        """Return True if text contains at least one finite verb or modal auxiliary."""
+        if not text:
+            return False
+        nlp = cls.get_spacy()
+        if nlp is None:
+            return False
+        return any(
+            tok.pos_ in ("VERB", "AUX") and tok.tag_ in ("VBD", "VBZ", "VBP", "MD")
+            for tok in nlp(text)
+        )

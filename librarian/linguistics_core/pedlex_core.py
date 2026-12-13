@@ -673,6 +673,18 @@ class PedlexCoreMixin:
         return cls.get_ldoce_entry(word)
 
     @classmethod
+    def has_lexicon_entry(cls, word: str) -> bool:
+        """Return True if headword exists in PedLex (or WordNet only when PedLex is disabled/absent)."""
+        w_clean = str(word or "").strip().lower()
+        if not w_clean:
+            return False
+        if not cls._is_pedlex_disabled() and cls._ensure_ldoce_conn():
+            e = cls.get_pedlex_entry(w_clean)
+            return bool(e and e.get("senses"))
+        wn_mod = cls.get_wordnet()
+        return bool(wn_mod and wn_mod.synsets(w_clean))
+
+    @classmethod
     def get_ldoce_entry(cls, word: str) -> Optional[Dict[str, Any]]:
         """
         Retrieves full pedagogical lexicon entry for the given headword from SQLite.

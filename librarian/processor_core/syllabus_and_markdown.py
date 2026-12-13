@@ -176,7 +176,6 @@ class SyllabusAndMarkdownMixin:
 
         lines = text.split("\n")
         n = len(lines)
-        nlp = None  # lazy load spaCy only if block matches line criteria
 
         extracted_words: List[str] = []
         is_list_line = [False] * n
@@ -225,17 +224,8 @@ class SyllabusAndMarkdownMixin:
 
                 block_len = block_end - block_start
                 if block_len >= 5:
-                    # Check for finite verbs using spaCy to ensure it's not a short poem / dialogue
                     block_text = "\n".join(lines[block_start:block_end])
-                    if nlp is None:
-                        nlp = LinguisticEngine.get_spacy()
-                    doc = nlp(block_text)
-                    # Finite verbs have pos_ == "VERB" and tag_ in ("VBD", "VBZ", "VBP", "MD")
-                    finite_verbs = [
-                        token for token in doc
-                        if token.pos_ in ("VERB", "AUX") and token.tag_ in ("VBD", "VBZ", "VBP", "MD")
-                    ]
-                    if not finite_verbs:
+                    if not LinguisticEngine.has_finite_verb(block_text):
                         # Genuine non-prose word list!
                         for idx in range(block_start, block_end):
                             is_list_line[idx] = True
