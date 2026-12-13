@@ -8,6 +8,7 @@ import re
 import zlib
 from typing import Any, Dict, List, Optional, Set
 
+from .noun_distractor_proposer import NounDistractorProposer
 from .quiz_skeleton_context import SkeletonContext
 
 
@@ -198,6 +199,14 @@ class QuizSkeletonBuilderMixin:
 
         # Balance single-word headwords vs multi-word expressions (e.g. 100% single words by default)
         skeletons = cls._balance_single_and_multi_word(skeletons, target_count=target_count, multi_word_ratio=multi_word_ratio)
+
+        # Batched LLM noun distractor proposal (context + countability + 4-gate symbolic funnel)
+        NounDistractorProposer(cls).propose_for_skeletons(
+            skeletons,
+            passage_level=eff_passage,
+            batch_target_words=batch_target_words,
+            enabled=enable_llm_rerank,
+        )
 
         # Single-construct SEMANTIC_ANTONYM batched LLM distractor rerank (strict subset & anti-recycling locks)
         cls._rerank_semantic_distractors_via_llm(

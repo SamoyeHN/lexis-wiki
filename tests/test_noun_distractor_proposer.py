@@ -1,0 +1,278 @@
+"""Hermetic unit tests for batched NounDistractorProposer and its 4 symbolic gates."""
+
+from librarian.linguistics_core import quiz_distractor_rerank
+from librarian.linguistics_core.noun_distractor_proposer import NounDistractorProposer
+
+
+class _StubEngine:
+    def __init__(self, *, disable_ldoce=False):
+        self.disable_ldoce = disable_ldoce
+        self.ldoce_entries = {
+            "receipt": {"pos": "noun", "pos_all": "noun"},
+            "catalogue": {"pos": "noun", "pos_all": "noun"},
+            "ticket": {"pos": "noun", "pos_all": "noun"},
+            "invoice": {"pos": "noun", "pos_all": "noun"},
+            "voucher": {"pos": "noun", "pos_all": "noun"},
+            "label": {"pos": "noun", "pos_all": "noun"},
+            "luggage": {"pos": "noun", "pos_all": "noun"},
+            "equipment": {"pos": "noun", "pos_all": "noun"},
+            "clothing": {"pos": "noun", "pos_all": "noun"},
+            "jewellery": {"pos": "noun", "pos_all": "noun"},
+            "passport": {"pos": "noun", "pos_all": "noun"},
+            "dilemma": {"pos": "noun", "pos_all": "noun"},
+            "incident": {"pos": "noun", "pos_all": "noun"},
+            "proposal": {"pos": "noun", "pos_all": "noun"},
+            "procedure": {"pos": "noun", "pos_all": "noun"},
+            "constraint": {"pos": "noun", "pos_all": "noun"},
+            "objective": {"pos": "noun", "pos_all": "noun"},
+            "resource": {"pos": "noun", "pos_all": "noun"},
+            "deadline": {"pos": "noun", "pos_all": "noun"},
+            "shelter": {"pos": "noun", "pos_all": "noun"},
+            "factory": {"pos": "noun", "pos_all": "noun"},
+            "probe": {"pos": "verb", "pos_all": "verb|noun"},
+        }
+        self.uncountables = {"luggage", "equipment", "clothing", "jewellery", "guidance", "information"}
+        self.cefr_fail = {"invoice", "rareword"}
+        self.synonyms = {"receipt": {"voucher"}, "voucher": {"receipt"}}
+        self.double_keys = {("dilemma", "challenge")}
+        self.cefr_map = {"receipt": "B1", "luggage": "A2", "dilemma": "C1", "constraint": "C1"}
+
+    def _is_ldoce_disabled(self):
+        return self.disable_ldoce
+
+    def get_ldoce_entry(self, word):
+        return self.ldoce_entries.get(word.lower())
+
+    def lemma_of(self, word):
+        w = word.lower()
+        return w[:-1] if w.endswith("s") and w[:-1] in self.ldoce_entries else w
+
+    def is_morphological_plural_noun(self, word):
+        w = word.lower()
+        return w.endswith("s") and w[:-1] in self.ldoce_entries
+
+    def _lexicon_profile(self, word):
+        lvl = self.cefr_map.get(word.lower(), "B2")
+        return (True, False, lvl, word.lower())
+
+    def _is_primarily_uncountable_noun(self, word):
+        return word.lower() in self.uncountables
+
+    def _is_primarily_countable_noun(self, word):
+        return word.lower() not in self.uncountables
+
+    def are_same_word_family(self, w1, w2):
+        return False
+
+    def shares_derivational_root(self, w1, w2):
+        return False
+
+    def can_pluralize_noun_distractor(self, word):
+        return word.lower() not in self.uncountables
+
+    def pluralize_noun(self, word):
+        return f"{word}s"
+
+    def is_cefr_compliant_distractor(self, candidate, target, passage_level=None):
+        base = candidate[:-1] if candidate.endswith("s") and candidate[:-1] in self.ldoce_entries else candidate
+        return base.lower() not in self.cefr_fail
+
+    def get_synonyms(self, word):
+        return self.synonyms.get(word.lower(), set())
+
+    def double_key_collision(self, target, distractor, anchor=None, anchor_type=None, pos=None, quote=None):
+        return ((target.lower(), distractor.lower()) in self.double_keys, "stub")
+
+
+def _make_skeleton(
+    word="receipt",
+    *,
+    frame="Keep a ____ in case of return.",
+    quote="Keep a receipt in case you need to return the item.",
+    definition="a piece of paper showing payment",
+    options=None,
+    anchor_type="collocation",
+    mechanisms=None,
+):
+    opts = options or [word, "refusal", "margin", "debt"]
+    return {
+        "target_word": word,
+        "base_headword": word.rstrip("s") if word == "constraints" else word,
+        "part_of_speech": "noun",
+        "anchor_type": anchor_type,
+        "context_anchor": None,
+        "definition": definition,
+        "authentic_example": quote,
+        "cloze_slot_frame": frame,
+        "prescribed_options": opts,
+        "correct_answer_index": 0,
+        "distractor_mechanisms": mechanisms or {o: "ldoce_thesaurus" for o in opts[1:]},
+        "micro_task": f"- Required Stem Frame: {frame}\n- Prescribed Options: [{', '.join(opts)}]",
+    }
+
+
+def test_proposer_applies_four_gates_and_syncs_an_and_micro_task():
+    engine = _StubEngine()
+    calls = []
+
+    def stub_llm(messages):
+        calls.append(messages)
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "receipt",
+                    "siblings": [
+                        {"word": "voucher"},      # rejected: synonym collision
+                        {"word": "invoice"},      # rejected: CEFR fail
+                        {"word": "madeupword"},   # rejected: not LDOCE noun
+                        {"word": "guidance"},     # rejected: uncountable for countable target
+                        {"word": "envelope_no"},  # rejected: non-alpha underscore
+                        {"word": "ticket"},       # PASS #1 (consonant initial)
+                        {"word": "catalogue"},    # PASS #2
+                        {"word": "objective"},    # rejected: leaked batch_target_word
+                        {"word": "label"},        # PASS #3
+                    ],
+                }
+            ]
+        }
+
+    sk = _make_skeleton(
+        "receipt",
+        frame="Keep a ____ before leaving.",
+        quote="Keep a receipt before leaving.",
+    )
+    proposer = NounDistractorProposer(engine, llm_client=stub_llm)
+    updated = proposer.propose_for_skeletons(
+        [sk],
+        passage_level="B1",
+        batch_target_words={"objective"},
+        enabled=True,
+    )
+
+    assert updated == 1
+    assert len(calls) == 1
+    assert "Keep a ____ before leaving." in calls[0][1]["content"]
+    assert sk["prescribed_options"] == ["receipt", "ticket", "catalogue", "label"]
+    assert all(m == "llm_noun_taxonomy" for m in sk["distractor_mechanisms"].values())
+
+    # Now verify mixed vowel/consonant triggers `a(n)` normalization in frame & micro_task
+    engine2 = _StubEngine()
+
+    def stub_llm_vowel(_msgs):
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "dilemma",
+                    "siblings": [
+                        {"word": "challenge"},  # rejected: double_key_collision
+                        {"word": "incident"},   # vowel initial -> triggers a(n)
+                        {"word": "proposal"},
+                        {"word": "procedure"},
+                    ],
+                }
+            ]
+        }
+
+    sk2 = _make_skeleton("dilemma", frame="They faced a ____ today.", quote="They faced a dilemma today.")
+    updated2 = NounDistractorProposer(engine2, llm_client=stub_llm_vowel).propose_for_skeletons(
+        [sk2], passage_level="C1", enabled=True
+    )
+    assert updated2 == 1
+    assert sk2["prescribed_options"] == ["dilemma", "incident", "proposal", "procedure"]
+    assert sk2["cloze_slot_frame"] == "They faced a(n) ____ today."
+    assert "- Required Stem Frame: They faced a(n) ____ today." in sk2["micro_task"]
+    assert "- Prescribed Options: [dilemma, incident, proposal, procedure]" in sk2["micro_task"]
+
+
+def test_proposer_uk_spelling_norm_and_partial_symbolic_blending():
+    engine = _StubEngine()
+
+    def stub_llm(_msgs):
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "luggage",
+                    "siblings": [
+                        {"word": "passport"},  # rejected: countable for uncountable target
+                        {"word": "jewelry"},   # normalized to UK `jewellery` -> PASS #1
+                        {"word": "equipment"}, # PASS #2
+                    ],
+                }
+            ]
+        }
+
+    sk = _make_skeleton(
+        "luggage",
+        frame="Do not leave ____ unattended.",
+        quote="Do not leave luggage unattended.",
+        options=["luggage", "clothing", "guidance", "information"],
+    )
+    updated = NounDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
+        [sk], passage_level="A2", enabled=True
+    )
+    assert updated == 1
+    # 2 LLM survivors + top symbolic fallback (`clothing`)
+    assert sk["prescribed_options"] == ["luggage", "jewellery", "equipment", "clothing"]
+    assert sk["distractor_mechanisms"]["jewellery"] == "llm_noun_taxonomy"
+    assert sk["distractor_mechanisms"]["equipment"] == "llm_noun_taxonomy"
+
+
+def test_proposer_plural_inflection_and_pos_all_recovery():
+    engine = _StubEngine()
+
+    def stub_llm(_msgs):
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "constraint",
+                    "siblings": [
+                        {"word": "equipment"}, # rejected: cannot pluralize uncountable
+                        {"word": "objective"},
+                        {"word": "resource"},
+                        {"word": "deadline"},
+                    ],
+                }
+            ]
+        }
+
+    sk = _make_skeleton(
+        "constraints",
+        frame="New ____ limit the design.",
+        quote="New constraints limit the design.",
+    )
+    updated = NounDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
+        [sk], passage_level="C1", enabled=True
+    )
+    assert updated == 1
+    assert sk["prescribed_options"] == ["constraints", "objectives", "resources", "deadlines"]
+    # Verify pos_all ("verb|noun") recognizes `probe` as LDOCE noun
+    assert NounDistractorProposer(engine)._is_ldoce_noun("probe") is True
+
+
+def test_proposer_skips_protected_frames_and_survives_llm_errors():
+    engine = _StubEngine()
+
+    def broken_llm(_msgs):
+        raise RuntimeError("Ollama offline")
+
+    sk_partitive = _make_skeleton("piece", anchor_type="partitive")
+    sk_post_prep = _make_skeleton("access", frame="... ____ to clean water ...")
+    sk_normal = _make_skeleton("receipt", frame="Keep a ____ before leaving.")
+
+    assert (
+        NounDistractorProposer(engine, llm_client=broken_llm).propose_for_skeletons(
+            [sk_partitive, sk_post_prep, sk_normal], enabled=True
+        )
+        == 0
+    )
+    assert sk_normal["prescribed_options"] == ["receipt", "refusal", "margin", "debt"]
+
+    eligible = NounDistractorProposer(engine, llm_client=broken_llm)._collect_eligible(
+        [sk_partitive, sk_post_prep, sk_normal], "B2"
+    )
+    assert [e["target_word"] for e in eligible] == ["receipt"]
+    assert "llm_noun_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS
