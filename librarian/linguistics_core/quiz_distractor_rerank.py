@@ -26,6 +26,7 @@ _PROTECTED_MECHANISM_FRAGMENTS = (
     "orthographic_paronym",
     "llm_noun_taxonomy",
     "llm_adj_taxonomy",
+    "llm_adv_taxonomy",
 )
 
 _PROTECTED_ANCHOR_TYPES = frozenset(CXN_ANCHOR_TYPES) | frozenset(

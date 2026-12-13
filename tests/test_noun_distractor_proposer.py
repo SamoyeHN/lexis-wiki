@@ -40,8 +40,21 @@ class _StubEngine:
             "dependable": {"pos": "adjective", "pos_all": "adjective"},
             "secure": {"pos": "adjective", "pos_all": "adjective|verb"},
             "analogous": {"pos": "adjective", "pos_all": "adjective"},
+            "mild": {"pos": "adjective", "pos_all": "adjective"},
+            "gentle": {"pos": "adjective", "pos_all": "adjective"},
+            "quiet": {"pos": "adjective", "pos_all": "adjective"},
+            "partial": {"pos": "adjective", "pos_all": "adjective"},
+            "bare": {"pos": "adjective", "pos_all": "adjective"},
+            "scarce": {"pos": "adjective", "pos_all": "adjective"},
+            "slight": {"pos": "adjective", "pos_all": "adjective"},
+            "very": {"pos": "adverb", "pos_all": "adverb"},
+            "fiercely": {"pos": "adverb", "pos_all": "adverb"},
+            "wholly": {"pos": "adverb", "pos_all": "adverb"},
+            "seldom": {"pos": "adverb", "pos_all": "adverb"},
+            "thus": {"pos": "adverb", "pos_all": "adverb"},
         }
         self._PREDICATIVE_ONLY_ADJS = {"afraid", "asleep", "alive"}
+        self.function_words = {"thus", "however"}
         self.uncountables = {"luggage", "equipment", "clothing", "jewellery", "guidance", "information"}
         self.cefr_fail = {"invoice", "rareword"}
         self.synonyms = {"receipt": {"voucher"}, "voucher": {"receipt"}}
@@ -93,6 +106,9 @@ class _StubEngine:
 
     def double_key_collision(self, target, distractor, anchor=None, anchor_type=None, pos=None, quote=None):
         return ((target.lower(), distractor.lower()) in self.double_keys, "stub")
+
+    def is_function_word(self, word):
+        return word.lower() in self.function_words
 
 
 def _make_skeleton(
@@ -377,3 +393,86 @@ def test_proposer_handles_adjectives_participial_stems_and_position_gates():
     assert sk_analogous["prescribed_options"] == ["analogous", "refusal", "margin", "debt"]
     assert sk_aspiring["prescribed_options"] == ["aspiring", "refusal", "margin", "debt"]
     assert sk_grad["prescribed_options"] == ["impossible", "refusal", "margin", "debt"]
+    assert "llm_adv_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS
+
+
+def test_proposer_handles_adverbs_ly_stems_scalar_clash_and_inversion_protection():
+    engine = _StubEngine()
+
+    def stub_llm(_msgs):
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "fiercely",
+                    "siblings": [
+                        {"word": "mildly"},    # via LDOCE adj `mild`
+                        {"word": "gently"},    # via LDOCE adj `gentle` (-le -> -ly)
+                        {"word": "quietly"},   # via LDOCE adj `quiet`
+                        {"word": "partially"}, # via LDOCE adj `partial`
+                    ],
+                },
+                {
+                    "id": 2,
+                    "word": "wholly",
+                    "siblings": [
+                        {"word": "very"},       # rejected: scalar adverb modifying extreme adj `impossible`
+                        {"word": "roughlyly"},  # rejected: typo / not LDOCE adverb
+                        {"word": "partially"},
+                        {"word": "barely"},
+                        {"word": "scarcely"},
+                    ],
+                },
+            ]
+        }
+
+    # Add `gentle` as adverb entry or fix stem test with `quietly`, `mildly`, `barely`
+    sk_manner = _make_skeleton(
+        "fiercely",
+        pos="adverb",
+        frame="He stared ____ at the screen.",
+        quote="He stared fiercely at the screen.",
+        options=["fiercely", "gently", "violently", "badly"],
+    )
+    sk_degree = _make_skeleton(
+        "wholly",
+        pos="adv",
+        frame="It is ____ impossible to verify.",
+        quote="It is wholly impossible to verify.",
+        options=["wholly", "partially", "importantly", "wildly"],
+    )
+    sk_inv = _make_skeleton(
+        "seldom",
+        pos="adv",
+        frame="... ____ have i read ...",
+        quote="Seldom have I read such an essay.",
+    )
+    sk_func = _make_skeleton(
+        "thus",
+        pos="adv",
+        frame="... ____ reducing waste ...",
+        quote="Thus reducing waste across plants.",
+    )
+    sk_grad = _make_skeleton(
+        "virtually",
+        pos="adv",
+        frame="... ____ impossible ...",
+        quote="It was virtually impossible.",
+        anchor_type="gradability",
+    )
+
+    updated = NounDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
+        [sk_manner, sk_degree, sk_inv, sk_func, sk_grad],
+        passage_level="B2",
+        enabled=True,
+    )
+
+    assert updated == 2
+    assert sk_manner["prescribed_options"] == ["fiercely", "mildly", "gently", "quietly"]
+    assert all(m == "llm_adv_taxonomy" for m in sk_manner["distractor_mechanisms"].values())
+    assert sk_degree["prescribed_options"] == ["wholly", "partially", "barely", "scarcely"]
+    assert all(m == "llm_adv_taxonomy" for m in sk_degree["distractor_mechanisms"].values())
+    # Protected adverb skeletons untouched
+    assert sk_inv["prescribed_options"] == ["seldom", "refusal", "margin", "debt"]
+    assert sk_func["prescribed_options"] == ["thus", "refusal", "margin", "debt"]
+    assert sk_grad["prescribed_options"] == ["virtually", "refusal", "margin", "debt"]

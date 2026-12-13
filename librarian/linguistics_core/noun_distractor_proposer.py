@@ -1,4 +1,4 @@
-"""Pre-blueprint batched LLM noun & adjective distractor proposer gated by symbolic filters."""
+"""Pre-blueprint batched LLM noun, adjective & adverb distractor proposer gated by symbolic filters."""
 
 from __future__ import annotations
 
@@ -11,7 +11,11 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from librarian.config import config
 
-from .linguistic_rules_loader import get_predicative_only_adjs
+from .linguistic_rules_loader import (
+    get_gradability_rules,
+    get_negative_inversion_adverbs,
+    get_predicative_only_adjs,
+)
 from .quiz_skeleton_context import CXN_ANCHOR_TYPES
 
 logger = logging.getLogger("librarian.linguistics.noun_distractor_proposer")
@@ -51,6 +55,7 @@ _PROTECTED_MECHANISM_FRAGMENTS = (
     "valency_clash",
     "quantifier_collocation_contrast",
     "gradability",
+    "negative_inversion",
     "noun_taxonomy_sibling",
     "noun_latin_root",
 )
@@ -62,6 +67,11 @@ _ADJ_POST_BLANK_PREP_RE = re.compile(
 
 _ADJ_ATTRIBUTIVE_RE = re.compile(r"_{2,}\s+[a-z]{2,}", re.IGNORECASE)
 
+_ADV_INVERSION_SLOT_RE = re.compile(
+    r"_{2,}\s+(?:have|has|had|do|does|did|can|could|will|would|should|shall|may|might|must|is|are|was|were)\s+(?:i|you|we|they|he|she|it|there|the|a|an|[a-z]+)\b",
+    re.IGNORECASE,
+)
+
 _SG_DETERMINER_RE = re.compile(
     r"\b(?:a|an|a\(n\)|each|every|one)\s+_{2,}",
     re.IGNORECASE,
@@ -69,7 +79,7 @@ _SG_DETERMINER_RE = re.compile(
 
 _SYSTEM_PROMPT = (
     "You are an expert ESL lexicographer and psychometrician designing high-discrimination, "
-    "zero-double-key noun and adjective distractors calibrated strictly to CEFR bands, syntax, and sentence context."
+    "zero-double-key noun, adjective, and adverb distractors calibrated strictly to CEFR bands, syntax, and sentence context."
 )
 
 _USER_PROMPT_TEMPLATE = """For each test item below (`id`, `word`, `pos`, `cefr`, `allowed_distractor_cefr`, plus `countability` for nouns or `position` for adjectives, `sense_gloss`, `slot_sentence`), propose EXACTLY 8 single-word distractors of the SAME `pos` from the SAME thematic/discourse domain (ordered from best to weakest) that grammatically fit `____` in `slot_sentence` while producing a clearly FALSE or opposite meaning.
@@ -79,9 +89,10 @@ Hard rules for EVERY distractor:
 2. CEFR CALIBRATION: Must stay strictly within `allowed_distractor_cefr`.
 3. POS-SPECIFIC GRAMMAR & COLLOCATION:
    - If `pos` is `"noun"`: strictly match `countability` (`"uncountable"` vs `"countable"`) and fit the syntax around `____` naturally; never use generic out-of-domain fillers like "guidance" or "software".
-   - If `pos` is `"adj"`: if `position` is `"attributive"`, every candidate MUST be able to stand pre-nominally before a noun (never predicative-only words like afraid/asleep/alive) and collocate naturally with the following noun; if `"predicative"`, it must fit naturally in predicate position.
+   - If `pos` is `"adj"`: if `position` is `"attributive"`, every candidate MUST stand pre-nominally before a noun (never predicative-only words like afraid/asleep/alive) and collocate naturally with the following noun; if `"predicative"`, it must fit naturally in predicate position.
+   - If `pos` is `"adv"`: match the exact adverbial class (manner vs degree vs frequency vs stance) and position of `____`; avoid repeating the exact same distractors across multiple degree-adverb items in the same quiz, and respect adjective gradability (never pair `very`/`extremely` with extreme adjectives like `impossible`).
 4. ZERO DOUBLE-KEY SLOT TEST:
-   - For adjectives, prioritize strong polar opposites and mutually exclusive same-domain classifying/state peers.
+   - Prioritize strong polar opposites (especially for adjectives/adverbs) and mutually exclusive same-domain peers.
    - Mentally plug each candidate into `____` in `slot_sentence`; if it creates an ALSO-PLAUSIBLE, synonymous, or TRUE reading in context, REJECT IT.
    - NO synonyms, NO hypernyms, NO hyponyms.
 
@@ -102,7 +113,7 @@ Return ONLY valid JSON matching:
 
 
 class NounDistractorProposer:
-    """Proposes context- and syntax-aligned noun & adjective distractors in one batched LLM call."""
+    """Proposes context- and syntax-aligned noun, adjective & adverb distractors in one batched LLM call."""
 
     def __init__(
         self,
@@ -186,8 +197,29 @@ class NounDistractorProposer:
                     return True
         return False
 
+    def _is_ldoce_adv(self, w_clean: str) -> bool:
+        if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
+            return True
+        if self._entry_has_pos(self.engine.get_ldoce_entry(w_clean), ("adv", "adverb")):
+            return True
+        # Support standard -ly adverbs derived from attested LDOCE adjectives.
+        if w_clean.endswith("ly") and len(w_clean) >= 5:
+            stems = [w_clean[:-2], w_clean[:-1] + "e"]
+            if w_clean.endswith("ily"):
+                stems.append(w_clean[:-3] + "y")
+            elif w_clean.endswith("ally"):
+                stems.extend([w_clean[:-4] + "al", w_clean[:-4]])
+            for stem in stems:
+                if stem and self._entry_has_pos(self.engine.get_ldoce_entry(stem), ("adj", "adjective")):
+                    return True
+        return False
+
     def _is_ldoce_pos(self, w_clean: str, pos: str) -> bool:
-        return self._is_ldoce_adj(w_clean) if pos == "adj" else self._is_ldoce_noun(w_clean)
+        if pos == "adj":
+            return self._is_ldoce_adj(w_clean)
+        if pos == "adv":
+            return self._is_ldoce_adv(w_clean)
+        return self._is_ldoce_noun(w_clean)
 
     def _normalize_uk_spelling(self, w_clean: str, pos: str = "noun") -> str:
         if self._is_ldoce_pos(w_clean, pos):
@@ -199,6 +231,8 @@ class NounDistractorProposer:
             cands.append(w_clean[:-3] + "ise")
         if w_clean.endswith("ized"):
             cands.append(w_clean[:-4] + "ised")
+        if w_clean.endswith("izely"):
+            cands.append(w_clean[:-5] + "isely")
         if w_clean.endswith("or") and len(w_clean) > 4:
             cands.append(w_clean[:-2] + "our")
         if w_clean.endswith("er") and len(w_clean) > 4:
@@ -221,11 +255,14 @@ class NounDistractorProposer:
     ) -> List[Dict[str, Any]]:
         eligible: List[Dict[str, Any]] = []
         default_lvl = (passage_level or "B2").strip().upper()
+        neg_inv_advs: Optional[Set[str]] = None
 
         for sk_idx, sk in enumerate(skeletons):
             raw_pos = str(sk.get("part_of_speech") or "").strip().lower()
             if raw_pos in ("adj", "adjective"):
                 pos = "adj"
+            elif raw_pos in ("adv", "adverb"):
+                pos = "adv"
             elif raw_pos == "noun":
                 pos = "noun"
             else:
@@ -240,6 +277,8 @@ class NounDistractorProposer:
                 continue
             if pos == "adj" and anc_type in ("prep", "gradability"):
                 continue
+            if pos == "adv" and anc_type in ("gradability", "negative_inversion", "discourse"):
+                continue
 
             mechs = sk.get("distractor_mechanisms") or {}
             if any(
@@ -253,6 +292,14 @@ class NounDistractorProposer:
                 continue
 
             base_w = str(sk.get("base_headword") or self.engine.lemma_of(tw.lower())).strip().lower()
+            if pos == "adv":
+                if hasattr(self.engine, "is_function_word") and self.engine.is_function_word(base_w):
+                    continue
+                if neg_inv_advs is None:
+                    neg_inv_advs = {str(x).strip().lower() for x in get_negative_inversion_adverbs()}
+                if base_w in neg_inv_advs and frame and _ADV_INVERSION_SLOT_RE.search(frame):
+                    continue
+
             is_plural = pos == "noun" and bool(self.engine.is_morphological_plural_noun(tw))
             defn = str(sk.get("definition") or "").strip()
             quote = str(
@@ -277,13 +324,14 @@ class NounDistractorProposer:
                 "allowed_distractor_cefr": ALLOWED_BAND_MAP.get(t_lvl, ALLOWED_BAND_MAP["B2"]),
                 "sense_gloss": defn,
                 "slot_sentence": slot_sent,
+                "frame": frame,
                 "anchor": sk.get("context_anchor"),
                 "anchor_type": anc_type or "collocation",
                 "quote": quote,
             }
             if pos == "noun":
                 entry["countability"] = self._infer_countability(base_w, is_plural, frame, defn)
-            else:
+            elif pos == "adj":
                 entry["position"] = (
                     "attributive" if (frame and _ADJ_ATTRIBUTIVE_RE.search(frame)) else "predicative"
                 )
@@ -304,7 +352,7 @@ class NounDistractorProposer:
             }
             if e["pos"] == "noun":
                 item_d["countability"] = e["countability"]
-            else:
+            elif e["pos"] == "adj":
                 item_d["position"] = e["position"]
             payload_items.append(item_d)
 
@@ -344,6 +392,17 @@ class NounDistractorProposer:
         eff_passage = passage_level or entry["cefr"]
         pred_only = self._predicative_only_adjs() if pos == "adj" else set()
 
+        scalar_advs: Set[str] = set()
+        if pos == "adv":
+            grad = get_gradability_rules() or {}
+            extreme_adjs = {
+                str(x).strip().lower()
+                for x in (grad.get("extreme_limit_adjectives") or grad.get("non_gradable_extreme_adjs") or [])
+            }
+            slot_tokens = set(re.findall(r"[a-z]+", str(entry.get("frame") or "").lower()))
+            if slot_tokens & extreme_adjs:
+                scalar_advs = {str(x).strip().lower() for x in (grad.get("scalar_degree_adverbs") or [])}
+
         target_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(base_w) or ())}
 
         survivors: List[str] = []
@@ -377,8 +436,12 @@ class NounDistractorProposer:
                 if is_plural and not self.engine.can_pluralize_noun_distractor(w_clean):
                     continue
                 surface = self.engine.pluralize_noun(w_clean) if is_plural else w_clean
-            else:
+            elif pos == "adj":
                 if entry.get("position") == "attributive" and w_clean in pred_only:
+                    continue
+                surface = w_clean
+            else:
+                if scalar_advs and w_clean in scalar_advs:
                     continue
                 surface = w_clean
 
@@ -442,7 +505,7 @@ class NounDistractorProposer:
         for d in final_dists:
             batch_used[d.lower()] += 1
 
-        mech_tag = "llm_adj_taxonomy" if pos == "adj" else "llm_noun_taxonomy"
+        mech_tag = {"adj": "llm_adj_taxonomy", "adv": "llm_adv_taxonomy"}.get(pos, "llm_noun_taxonomy")
         surv_lows = {s.lower() for s in survivors}
         new_mechs = {
             d: (mech_tag if d.lower() in surv_lows else old_mechs.get(d, "symbolic_fallback"))
@@ -486,7 +549,7 @@ class NounDistractorProposer:
         batch_target_words: Optional[Set[str]] = None,
         enabled: Optional[bool] = None,
     ) -> int:
-        """Populate top noun & adjective distractor slots via one batched LLM proposal + symbolic gates."""
+        """Populate top noun, adjective & adverb distractors via one batched LLM proposal + symbolic gates."""
         if not skeletons or enabled is False:
             return 0
         if enabled is None:
@@ -502,7 +565,7 @@ class NounDistractorProposer:
         try:
             resp = self._call_llm(eligible)
         except Exception as exc:
-            logger.warning("Batched noun/adj distractor proposer skipped (fallback to symbolic): %s", exc)
+            logger.warning("Batched noun/adj/adv distractor proposer skipped (fallback to symbolic): %s", exc)
             return 0
 
         if not isinstance(resp, dict):
