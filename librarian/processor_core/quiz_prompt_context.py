@@ -353,17 +353,15 @@ def _build_listening_context(
 
     if cefr in ("A1", "A2", "A2+"):
         ctx.kwargs["dialogue_style_guidance"] = (
-            "Conversational, everyday social or campus service interactions (e.g. discussing schedules, course plans, making arrangements, or solving daily problems). "
-            "Keep speaker turns short and natural (8 to 15 words per turn), using accessible S1/S2 spoken phrasing and concrete dialogue markers."
+            "Conversational everyday social or service interaction using simple spoken phrasing, natural contractions, and clear dialogue markers. "
+            "Keep speaker turns short and natural (8 to 15 words per turn)."
         )
         ctx.kwargs["question_stem_guidance"] = (
-            f"Use direct, unambiguous question stems referring to {s1_name} and {s2_name} by name "
-            f"(e.g. 'What does {s1_name} want to do?', 'Why is {s2_name} concerned?'). "
-            "Avoid complex speculative or hypothetical framing."
+            f"Use direct, unambiguous question stems referring to {s1_name} and {s2_name} by name, "
+            "avoiding complex hypothetical framing."
         )
         ctx.kwargs["option_complexity_guidance"] = (
-            "strictly 12 words or fewer (ideally 3 to 8 words), using only basic everyday A1-A2 vocabulary "
-            "such as 'work hours', 'schedule', 'sign in', 'next', 'cold', 'rest', 'water', 'doctor'"
+            "strictly 12 words or fewer (ideally 3 to 8 words), using only high-frequency everyday A1-A2 vocabulary"
         )
         ctx.kwargs["skill_distribution_guidance"] = (
             "     * `Detail`: concrete facts, explicitly stated intentions, or direct causes.\n"
@@ -372,8 +370,8 @@ def _build_listening_context(
         )
     elif cefr in ("B1", "B1+"):
         ctx.kwargs["dialogue_style_guidance"] = (
-            "Everyday study-group, campus, or practical colleague conversation using natural spoken English and contractions (`I'm`, `we've`, `that's`). "
-            "Keep turns conversational and concise (10 to 16 words per turn), expressing clear opinions and practical suggestions without stiff formal jargon."
+            "Natural everyday campus, study, or practical peer interaction using conversational spoken English and natural contractions. "
+            "Keep turns concise (10 to 16 words per turn), expressing clear opinions and practical suggestions without stiff formal jargon."
         )
         ctx.kwargs["question_stem_guidance"] = (
             "Use clear question stems assessing explicit facts, speaker reasoning, and immediate deductions."
@@ -388,11 +386,10 @@ def _build_listening_context(
         )
     elif cefr == "B2":
         ctx.kwargs["dialogue_style_guidance"] = (
-            "Natural, idiomatic spoken discussion between peers, student and advisor, or colleagues (e.g. IELTS Section 3 / university project review). "
-            "Use high-frequency spoken English (S1/S2 vocabulary and natural contractions like `we've`, `that's`, `I'd`) at 15 to 22 words per turn (NEVER exceeding 28 words). "
-            "Anchor the conversation to concrete real-world details drawn directly from the unit's Macro Thematic Backdrop. "
-            "Difficulty at B2 comes from tracking pragmatic stance shifts, polite hedges, and conversational updates—NEVER from dense academic jargon. "
-            "DO NOT use essay connectors like 'furthermore', 'moreover', or 'in conclusion'; use spoken signposts like 'to be fair', 'the thing is', or 'on the flip side'."
+            "Natural, idiomatic spoken discussion between peers, student and advisor, or colleagues. "
+            "Use high-frequency spoken vocabulary and natural contractions at 15 to 22 words per turn (never exceeding 28 words). "
+            "Anchor the conversation to concrete real-world details drawn from the unit's Macro Thematic Backdrop. "
+            "Achieve B2 depth through pragmatic stance shifts, polite hedges, and conversational updates rather than written essay connectors or dense jargon."
         )
         ctx.kwargs["question_stem_guidance"] = (
             "Use clear, natural question stems testing speaker intention, stance shifts, and agreed next steps."
@@ -407,10 +404,8 @@ def _build_listening_context(
         )
     else:
         ctx.kwargs["dialogue_style_guidance"] = (
-            "Natural, substantive spoken discussion (university seminar, consultation, or peer exchange) grounded in the unit's Macro Thematic Backdrop. "
-            "Turns MUST be genuinely spoken at 18 to 25 words per turn (NEVER exceeding 30 words), anchored to concrete real-world details or examples drawn directly from that theme. "
-            "When theoretical terms appear, unpack them with an everyday spoken analogy. "
-            "NEVER use written essay connectors like 'furthermore', 'moreover', or 'in conclusion'; use natural spoken signposts like 'the bottom line is', 'to be fair', or 'having said that'."
+            "Natural, substantive spoken academic or advisory discussion grounded in the unit's Macro Thematic Backdrop. "
+            "Keep turns genuinely conversational at 18 to 25 words per turn (never exceeding 30 words), supported by concrete examples and natural spoken signposts rather than written essay connectors."
         )
         ctx.kwargs["question_stem_guidance"] = (
             "Use rigorous assessment stems testing speaker stance, implicit qualifications, and analytical deductions."

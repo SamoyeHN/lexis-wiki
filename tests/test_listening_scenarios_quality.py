@@ -418,8 +418,33 @@ class TestListeningScenariosQuality(unittest.TestCase):
         prompt_text = LISTENING_PROMPT_PATH.read_text(encoding="utf-8")
         self.assertIn("Grammatical Parallelism", prompt_text)
         self.assertIn("Zero Extreme-Absolute Giveaways", prompt_text)
-        self.assertIn("completely impossible", prompt_text)
-        self.assertIn("strictly forbidden", prompt_text)
+        self.assertIn("extreme absolutes", prompt_text)
+        self.assertIn("cartoonishly false", prompt_text)
+
+    def test_09_abstract_listening_prompt_and_turn4_detail_typing(self) -> None:
+        """Verify listening prompt stays abstract, grounded in script facts, and Turn 4 comparison is Detail."""
+        prompt_text = LISTENING_PROMPT_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("remote work pilot", prompt_text)
+        self.assertNotIn("completely impossible", prompt_text)
+        self.assertNotIn("be quite light", prompt_text)
+        self.assertIn("explicitly supported by what is stated in the generated dialogue", prompt_text)
+
+        bp = LinguisticEngine.build_listening_micro_task_blueprints(
+            vocab_content=[],
+            thematic_topic="The cost of government",
+            target_count=5,
+            cefr_level="B1",
+            forced_archetype_id="arch_02_enquiring_comparing_and_deciding",
+        )
+        block = bp["combined_prompt_block"]
+        self.assertNotIn("(e.g.,", block)
+        self.assertNotIn("faster vs.", block)
+        self.assertNotIn("Spoken Register Guard", block)
+        self.assertNotIn("Pragmatic Tip", block)
+        self.assertNotIn("Optional Plugin Chunks", block)
+
+        q_turn4 = [q for q in bp["questions"] if q.get("anchor_turn") == "Turn 4"][0]
+        self.assertEqual(q_turn4["target_skill"], "Detail")
 
 
 

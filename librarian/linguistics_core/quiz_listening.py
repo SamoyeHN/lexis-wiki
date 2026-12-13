@@ -817,7 +817,6 @@ class QuizListeningMixin:
         arch = selection.get("archetype") or {}
         traj = selection.get("trajectory") or {}
         scenario = selection.get("scenario") or {}
-        plugin = selection.get("plugin") or {}
         cefr_band = selection.get("cefr_band") or ("A1_A2" if cefr_upper in ("A1", "A2", "A2+") else "B1_C2")
 
         arch_id = str(arch.get("archetype_id") or "arch_01_arranging_and_rescheduling")
@@ -843,7 +842,7 @@ class QuizListeningMixin:
         if topic_clean:
             if cefr_band == "A1_A2":
                 state_machine_lines.append(
-                    f"- **Macro Thematic Backdrop / Physical Shell**: `{topic_clean}` (Physical shell only: use this domain strictly as an external physical anchor, such as a facility/building name, department title, or item label. The dialogue MUST remain 100% focused on concrete everyday communicative actions — directions, times, borrowing, dining, or simple arrangements. NEVER discuss abstract academic theories or corporate mechanisms in A1-B1 turns)."
+                    f"- **Macro Thematic Backdrop / Physical Shell**: `{topic_clean}` (Use strictly as an external setting/label anchor; keep the dialogue focused on concrete everyday communicative actions rather than abstract theory)."
                 )
             else:
                 state_machine_lines.append(
@@ -853,10 +852,9 @@ class QuizListeningMixin:
         if cefr_band == "B1_C2":
             state_machine_lines.append(
                 "- **SLA Concretization Mandate (Theme-Grounded Anchors)**:\n"
-                "  * Anchor the discussion to concrete, tangible details, activities, or personal examples drawn directly from the Macro Thematic Backdrop.\n"
-                "  * Keep turns between 18 and 25 words (NEVER exceeding 30 words). Use high-frequency S1/S2 spoken words and natural contractions.\n"
-                "  * BANNED pseudo-written connectors: NEVER use 'furthermore', 'moreover', 'in conclusion', or 'it is noteworthy that'. Use natural spoken signposts: 'the thing is', 'to be fair', 'on the flip side', 'the bottom line is'.\n"
-                "  * Circumlocution & Analogy: If an abstract theoretical concept appears, one speaker must briefly unpack it with an everyday analogy or concrete example."
+                "  * Anchor the discussion to concrete details, activities, or personal examples drawn from the Macro Thematic Backdrop.\n"
+                "  * Keep turns between 18 and 25 words (never exceeding 30 words), using natural spoken phrasing, contractions, and conversational signposts rather than formal essay connectors.\n"
+                "  * Unpack any abstract concept with a brief everyday example or analogy."
             )
         state_machine_lines.extend([
             f"- **Everyday Scenario Setting**: {sc_setting}",
@@ -938,8 +936,16 @@ class QuizListeningMixin:
                 else ""
             )
 
+            prag_func_clean = re.sub(
+                r"\s*\(\s*(?:e\.g\.|for example|such as)[^)]*\)",
+                "",
+                prag_func,
+                flags=re.IGNORECASE,
+            ).strip()
+            prag_func_clean = re.sub(r"\s+\.", ".", prag_func_clean)
+
             state_machine_lines.append(
-                f"- **Turn {t_num} ({spk_label} — {move_name})**: {prag_func} "
+                f"- **Turn {t_num} ({spk_label} — {move_name})**: {prag_func_clean} "
                 f"Flexible Spoken Patterns: {chunks_display}.{opt_display}"
             )
             turn_specs.append({
@@ -948,52 +954,10 @@ class QuizListeningMixin:
                 "phase": phase_label,
                 "move_name": move_name,
                 "strategy_name": move_name,
-                "pragmatic_function": prag_func,
+                "pragmatic_function": prag_func_clean,
                 "recommended_chunks": selected_chunks,
                 "optional_expressions": opt_exprs[:2],
             })
-
-        # Add Optional Micro-Move Conversational Plugin (Turns 3-6)
-        if isinstance(plugin, dict) and plugin.get("plugin_name"):
-            p_name = str(plugin.get("plugin_name"))
-            p_turns = plugin.get("compatible_turns") or [3, 4, 5, 6]
-            p_trigger = str(plugin.get("communicative_trigger") or "")
-            p_chunk_key = "a1_a2_chunks" if cefr_band == "A1_A2" else "b1_c2_chunks"
-            p_raw_chunks = plugin.get(p_chunk_key) or []
-            p_pats: List[str] = []
-            for pc in p_raw_chunks:
-                if isinstance(pc, dict) and pc.get("pattern"):
-                    p_pats.append(str(pc["pattern"]).strip())
-            if p_pats:
-                p_start = rng % len(p_pats)
-                p_chosen = (p_pats[p_start:] + p_pats[:p_start])[:3]
-                p_chunks_str = " / ".join(f'"{c}"' for c in p_chosen)
-                turns_str = ", ".join(str(t) for t in p_turns)
-                state_machine_lines.extend([
-                    f"\n#### 🧩 Compatible Micro-Move Plugin (Optional Enrichment for Turns {turns_str}) ####",
-                    f"- **Plugin**: `{p_name}` — {p_trigger}",
-                    f"- **Optional Plugin Chunks**: {p_chunks_str}",
-                ])
-
-        # Add Pragmatic Contrasts & Communication Tips
-        contrasts = traj.get("pragmatic_contrasts") or []
-        comm_tips = traj.get("communication_tips") or []
-        if contrasts or comm_tips:
-            state_machine_lines.append("\n#### 🛡️ Spoken Register & Pragmatic Guardrails ####")
-            for c_obj in contrasts[:2]:
-                if not isinstance(c_obj, dict):
-                    continue
-                sit = str(c_obj.get("situation") or "").strip()
-                pref = str(c_obj.get("prefer_authentic_spoken") or "").strip()
-                avoid = str(c_obj.get("avoid_stiff_or_blunt") or "").strip()
-                p_note = str(c_obj.get("pragmatic_note") or "").strip()
-                if pref and avoid:
-                    state_machine_lines.append(
-                        f"- **[Spoken Register Guard — {sit}]**: Prefer `{pref}` instead of stiff/blunt `{avoid}`. ({p_note})"
-                    )
-            for tip in comm_tips[:2]:
-                if str(tip).strip():
-                    state_machine_lines.append(f"- **[Pragmatic Tip]**: {str(tip).strip()}")
 
         # Build Deterministic Question Blueprints from trajectory's question_blueprint_template
         effective_q_count = max(1, int(target_count or 5))
@@ -1043,11 +1007,17 @@ class QuizListeningMixin:
 
             target_speaker = str(q_tmpl.get("target_speaker") or ("Speaker 1" if primary_turn % 2 == 1 else "Speaker 2"))
             raw_skill_label = str(q_tmpl.get("target_skill") or "Detail")
-            canonical_skill = _normalize_canonical_skill(raw_skill_label, q_idx)
             comp_focus = str(
                 q_tmpl.get("comprehension_focus")
                 or f"the key communicative point or decision around {anchor_turn_str}"
             )
+            canonical_skill = _normalize_canonical_skill(raw_skill_label, q_idx)
+            if "detail" in raw_skill_label.lower() and re.search(
+                r"\b(?:differ|difference|distinction|compare|comparison)\b",
+                comp_focus,
+                re.IGNORECASE,
+            ):
+                canonical_skill = "Detail"
             op_dict = q_tmpl.get("option_slot_operators") or {}
             corr_op_desc = str(
                 op_dict.get("correct_operator")
