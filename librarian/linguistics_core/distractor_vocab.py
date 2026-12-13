@@ -70,6 +70,7 @@ class DistractorVocabMixin(
                 exclude_words=exclude_words,
                 definition=definition,
                 quote=quote,
+                lazy_wordnet=not cls._is_pedlex_disabled(),
             )
 
             harvest_ctx = cls._harvest_vocab_candidates(wsd_ctx)

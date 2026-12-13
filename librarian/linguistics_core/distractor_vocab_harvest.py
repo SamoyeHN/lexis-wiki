@@ -1093,6 +1093,31 @@ class DistractorVocabHarvestMixin:
                 if len(tier0_ldoce_thesaurus) + len(tier0_oxford_topics) + len(tier0_orthographic_confusables) >= target_count * 2:
                     break
 
+        tier0_semantic_slots = (
+            len(tier0_phrase_slot_peers)
+            + len(tier0_compound_adj_peers)
+            + len(tier0_compound_noun_peers)
+            + len(tier0_adv_functional_peers)
+            + len(tier0_adv_derived_peers)
+            + len(tier0_ldoce_thesaurus)
+            + len(tier0_oxford_topics)
+            + min(len(sense_antonyms), 1)
+        )
+        if not wsd_ctx.get("_wordnet_wsd_loaded", True):
+            if cls._is_pedlex_disabled() or tier0_semantic_slots < target_count:
+                cls._populate_wordnet_wsd_fallback(wsd_ctx)
+                target_synsets = wsd_ctx["target_synsets"]
+                target_lfs_set = wsd_ctx["target_lfs_set"]
+                def_tokens = wsd_ctx["def_tokens"]
+                target_strictly_countable = wsd_ctx["target_strictly_countable"]
+                target_strictly_uncountable = wsd_ctx["target_strictly_uncountable"]
+                is_concrete_physical_noun = wsd_ctx["is_concrete_physical_noun"]
+                nlp = wsd_ctx["nlp"]
+                for _ant in wsd_ctx["sense_antonyms"]:
+                    if _ant not in sense_antonyms:
+                        sense_antonyms.append(_ant)
+                        seen.add(_ant)
+
         tier1_synonyms: List[str] = []
         tier2_satellites: List[str] = []
         tier3_attributes: List[str] = []

@@ -704,3 +704,56 @@ def test_has_lexicon_entry_strict_pedlex_when_available():
     """When PedLex is active, has_lexicon_entry strictly requires PedLex senses without WordNet fallback."""
     assert LinguisticEngine.has_lexicon_entry("concern") is True
     assert LinguisticEngine.has_lexicon_entry("nonexistent_zxqv_word") is False
+
+
+def test_vocab_distractors_lazy_wordnet_wsd_fallback():
+    """High-tier PedLex items skip secondary WordNet WSD; disabled/sparse cases trigger fallback."""
+    from unittest.mock import patch
+
+    calls = []
+    orig_fn = LinguisticEngine._populate_wordnet_wsd_fallback.__func__
+
+    @classmethod
+    def spy_fallback(cls, wsd_ctx):
+        calls.append(wsd_ctx["clean_target"])
+        return orig_fn(cls, wsd_ctx)
+
+    LinguisticEngine._populate_wordnet_wsd_fallback = spy_fallback
+    try:
+        # 1. Strong Tier-0 PedLex items should produce 3 distractors without invoking Phase 1B WordNet WSD
+        for w, p, defn in (
+            ("concern", "noun", "something that is important to you or that involves you"),
+            ("illustrate", "verb", "to make the meaning of something clearer by giving examples"),
+        ):
+            calls.clear()
+            dists = LinguisticEngine.generate_vocab_distractors(
+                w, pos=p, definition=defn, passage_level="B1"
+            )
+            assert len(dists) == 3, (w, dists)
+            assert calls == [], f"Expected lazy WordNet WSD skip for '{w}', got calls={calls}"
+
+        # 2. Abstract-noun ontology guard must still block physical artifacts even when WSD is skipped
+        calls.clear()
+        prin_dists = LinguisticEngine.generate_vocab_distractors(
+            "principle",
+            pos="noun",
+            definition="a moral rule or belief about what is right and wrong",
+            passage_level="B2",
+        )
+        assert len(prin_dists) == 3
+        for d in prin_dists:
+            assert LinguisticEngine.is_noun_ontology_compatible("principle", d)
+
+        # 3. Disabling PedLex forces WordNet WSD fallback
+        calls.clear()
+        with patch.object(LinguisticEngine, "_is_pedlex_disabled", return_value=True):
+            fb_dists = LinguisticEngine.generate_vocab_distractors(
+                "concern",
+                pos="noun",
+                definition="something that is important to you or that involves you",
+                passage_level="B1",
+            )
+            assert len(fb_dists) == 3
+            assert calls == ["concern"]
+    finally:
+        LinguisticEngine._populate_wordnet_wsd_fallback = classmethod(orig_fn)

@@ -176,6 +176,178 @@ class DistractorVocabWsdMixin:
         return False
 
     @classmethod
+    def _score_vocab_antonym_candidate(
+        cls,
+        al: str,
+        *,
+        priority_bonus: int,
+        clean_target: str,
+        wn_pos: Optional[str],
+        global_synonyms: Set[str],
+        same_pole_adj_similars: Set[str],
+        exclude_words: Set[str],
+        is_concrete_physical_noun: bool,
+        target_is_informal: bool,
+        target_lfs_set: Set[str],
+        wn: Any,
+    ) -> Optional[Tuple[str, int]]:
+        """Score and validate a candidate antonym; return `(antonym, priority)` or None."""
+        al = al.strip().lower()
+        if not (
+            al
+            and al not in global_synonyms
+            and al not in same_pole_adj_similars
+            and al != clean_target
+            and "_" not in al
+            and " " not in al
+            and "-" not in al
+            and cls.is_exact_pedlex_headword(al)
+            and cls._pos_ok(al, wn_pos=wn_pos)
+            and al not in exclude_words
+            and not cls._is_informal_or_slang_distractor(
+                al, wn_pos=wn_pos, target_is_informal=target_is_informal, target_lfs_set=target_lfs_set
+            )
+        ):
+            return None
+        if cls.is_cefr_compliant_distractor(al, clean_target):
+            cefr_penalty = 0
+        elif cls.is_bounded_antonym_cefr_compliant(al, clean_target):
+            cefr_penalty = 2
+        else:
+            return None
+        al_ent = cls.get_ldoce_entry(al)
+        if al_ent:
+            al_primary = (al_ent.get("pos") or "").lower()
+            al_poses = [p.lower() for p in al_ent.get("all_poses", [al_primary])]
+            if wn_pos == "n" and not any("noun" in p and "pronoun" not in p for p in al_poses):
+                return None
+            if wn_pos == "v" and not any("verb" in p for p in al_poses):
+                return None
+            if wn_pos == "a" and not any("adj" in p for p in al_poses):
+                return None
+            if wn_pos == "r" and not any("adv" in p for p in al_poses):
+                return None
+            if al_ent.get("kind") != "derived" and not any(
+                s.get("examples") or s.get("pattern_bundles") or s.get("patterns")
+                for s in (al_ent.get("senses") or [])
+            ):
+                is_morph_neg = any(
+                    al.startswith(p) and al[len(p):] == clean_target
+                    for p in ("un", "in", "im", "ir", "il", "non", "dis")
+                )
+                if not is_morph_neg:
+                    return None
+                cefr_penalty += 2
+        al_senses = (al_ent or {}).get("senses") or []
+        al_pos_senses = [
+            s for s in al_senses
+            if not wn_pos or not s.get("pos") or cls._pos_code(s.get("pos")) == {"n": "n", "v": "v", "a": "adj", "r": "adv"}.get(wn_pos, "")
+        ] or al_senses
+        if is_concrete_physical_noun and wn:
+            al_wn = wn.synsets(al, "n")
+            if (
+                al.endswith(("tion", "sion", "ness", "ment", "ity", "usal", "ance", "ence"))
+                or (al_wn and al_wn[0].lexfile() in ("noun.act", "noun.attribute", "noun.state", "noun.cognition", "noun.feeling", "noun.communication"))
+            ):
+                return None
+        _bad_ant_regs = ("old use", "old-fashioned", "biblical", "literary", "informal", "slang")
+        if al_pos_senses and (
+            any(r in str(al_pos_senses[0].get("register") or "").lower() for r in _bad_ant_regs)
+            or all(any(r in str(s.get("register") or "").lower() for r in _bad_ant_regs) for s in al_pos_senses)
+        ):
+            cefr_penalty += 3
+        if cls.is_exact_pedlex_headword(al):
+            prio = 0 - priority_bonus + cefr_penalty
+        elif cls.get_word_cefr(al) in ("A1", "A2", "B1", "B2", "C1") or any(
+            al.startswith(p) and cls.is_exact_pedlex_headword(al[len(p):])
+            for p in ("un", "in", "im", "ir", "il", "non", "dis")
+        ):
+            prio = 1 - priority_bonus + cefr_penalty
+        elif wn_pos in ("a", "r"):
+            prio = 2 - priority_bonus + cefr_penalty
+        else:
+            return None
+        return al, prio
+
+    @classmethod
+    def _lookup_wn_words(cls, wn: Any, clean_target: str, wn_pos: Optional[str]) -> List[Any]:
+        """Lightweight WordNet word lookup with hyphen/compound/lemma normalization."""
+        if not wn:
+            return []
+
+        def _fetch(form: str) -> List[Any]:
+            if wn_pos == "a":
+                return wn.words(form, pos="a") + wn.words(form, pos="s")
+            if wn_pos:
+                return wn.words(form, pos=wn_pos)
+            return wn.words(form)
+
+        words = _fetch(clean_target)
+        if not words:
+            alt_forms = []
+            if "-" in clean_target:
+                alt_forms.extend([clean_target.replace("-", ""), clean_target.replace("-", " "), clean_target.replace("-", "_")])
+            if " " in clean_target:
+                alt_forms.extend([clean_target.replace(" ", "-"), clean_target.replace(" ", "_")])
+            for alt in alt_forms:
+                words = _fetch(alt)
+                if words:
+                    break
+        if not words and ("-" in clean_target or " " in clean_target):
+            comp_parts = re.split(r"[\-\s]+", clean_target)
+            if len(comp_parts) >= 2 and comp_parts[-1]:
+                words = _fetch(comp_parts[-1])
+        if not words:
+            t_lemma = (cls.lemma_of(clean_target) or clean_target).lower()
+            if t_lemma != clean_target:
+                words = _fetch(t_lemma)
+        if words:
+            oewn_words = [w for w in words if getattr(w, "id", "").startswith("oewn-")]
+            if oewn_words:
+                words = oewn_words
+        return words
+
+    @classmethod
+    def _compute_noun_countability_flags(
+        cls,
+        clean_target: str,
+        wn_pos: Optional[str],
+        pedlex_matched_gram: str,
+        *,
+        bridged_concrete_plural_ics: bool = False,
+    ) -> Tuple[bool, bool]:
+        """Compute `(target_strictly_uncountable, target_strictly_countable)` from PedLex grammar flags."""
+        gram_low = pedlex_matched_gram
+        if wn_pos == "n" and not gram_low:
+            _t_ent_g = cls.get_ldoce_entry(clean_target) or {}
+            _t_sns_g = [
+                sn for sn in (_t_ent_g.get("senses") or [])
+                if not sn.get("pos") or cls._pos_code(sn.get("pos")) == "n"
+            ] or (_t_ent_g.get("senses") or [])
+            if _t_sns_g:
+                gram_low = str(_t_sns_g[0].get("grammar") or "").strip().lower()
+        target_strictly_uncountable = (
+            wn_pos == "n"
+            and (
+                ("uncountable" in gram_low and "countable" not in re.sub(r"\buncountable\b", "", gram_low))
+                or cls._is_primarily_uncountable_noun(clean_target)
+            )
+            and not bridged_concrete_plural_ics
+            and "plural" not in gram_low
+        )
+        target_strictly_countable = (
+            wn_pos == "n"
+            and not target_strictly_uncountable
+            and (
+                cls._is_primarily_countable_noun(clean_target)
+                or ("countable" in re.sub(r"\buncountable\b", "", gram_low) and "uncountable" not in gram_low)
+                or bridged_concrete_plural_ics
+            )
+            and ("uncountable" not in gram_low or bridged_concrete_plural_ics)
+        )
+        return target_strictly_uncountable, target_strictly_countable
+
+    @classmethod
     def _prepare_vocab_wsd_and_antonyms(
         cls,
         clean_target: str,
@@ -186,11 +358,11 @@ class DistractorVocabWsdMixin:
         exclude_words: Optional[Set[str]] = None,
         definition: Optional[str] = None,
         quote: Optional[str] = None,
+        lazy_wordnet: bool = False,
     ) -> Dict[str, Any]:
-        """Executes Phase 1: WSD, definition locking, and sense-locked antonym extraction."""
+        """Executes Phase 1A (PedLex-first context & antonyms) and optional lazy Phase 1B WordNet WSD."""
         wn = cls.get_wordnet()
 
-        # Map POS to WordNet tag ('n', 'v', 'a', 'r')
         if pos.startswith("adv") or pos == "r":
             wn_pos = "r"
         elif pos.startswith("v"):
@@ -202,72 +374,10 @@ class DistractorVocabWsdMixin:
         else:
             wn_pos = None
 
-        words = []
-        if wn:
-            if wn_pos == "a":
-                # In WordNet, adjectives are split into head adjectives ('a') and satellite adjectives ('s')
-                words = wn.words(clean_target, pos="a") + wn.words(clean_target, pos="s")
-            elif wn_pos:
-                words = wn.words(clean_target, pos=wn_pos)
-            else:
-                words = wn.words(clean_target)
-
-            # Morphological base lemma fallback (e.g. 'possessions' -> 'possession')
-            # and hyphenated/compound variant lookup (e.g. 'non-stop' -> 'nonstop')
-            # ensures inflectional and compound variants access the full semantic taxonomy
-            if not words:
-                alt_forms = []
-                if "-" in clean_target:
-                    alt_forms.extend([clean_target.replace("-", ""), clean_target.replace("-", " "), clean_target.replace("-", "_")])
-                if " " in clean_target:
-                    alt_forms.extend([clean_target.replace(" ", "-"), clean_target.replace(" ", "_")])
-                for alt in alt_forms:
-                    if wn_pos == "a":
-                        words = wn.words(alt, pos="a") + wn.words(alt, pos="s")
-                    elif wn_pos:
-                        words = wn.words(alt, pos=wn_pos)
-                    else:
-                        words = wn.words(alt)
-                    if words:
-                        break
-
-            if not words and ("-" in clean_target or " " in clean_target):
-                # Compound head word fallback: In English compounds (e.g. 'self-repair', 'decision-making'),
-                # the syntactic and semantic head is usually the second/last component ('repair', 'making').
-                comp_parts = re.split(r"[\-\s]+", clean_target)
-                if len(comp_parts) >= 2 and comp_parts[-1]:
-                    head_part = comp_parts[-1]
-                    if wn_pos == "a":
-                        words = wn.words(head_part, pos="a") + wn.words(head_part, pos="s")
-                    elif wn_pos:
-                        words = wn.words(head_part, pos=wn_pos)
-                    else:
-                        words = wn.words(head_part)
-
-            if not words:
-                nlp = cls.get_spacy()
-                t_lemma = nlp(clean_target)[0].lemma_.lower()
-                if t_lemma != clean_target:
-                    if wn_pos == "a":
-                        words = wn.words(t_lemma, pos="a") + wn.words(t_lemma, pos="s")
-                    elif wn_pos:
-                        words = wn.words(t_lemma, pos=wn_pos)
-                    else:
-                        words = wn.words(t_lemma)
-
-        if words:
-            oewn_words = [w for w in words if getattr(w, "id", "").startswith("oewn-")]
-            if oewn_words:
-                words = oewn_words
-
+        words = cls._lookup_wn_words(wn, clean_target, wn_pos)
         exclude_words = set(exclude_words or set())
-
-        _pos_ok = lambda lem: cls._pos_ok(lem, wn_pos=wn_pos)
-        _is_primarily_adj_or_verb = cls._is_primarily_adj_or_verb
-        _is_primarily_noun_or_adj_for_verb = cls._is_primarily_noun_or_adj_for_verb
-        # Collect global synonyms across ALL synsets of target to permanently ban them
         nlp = cls.get_spacy()
-        target_lemma = nlp(clean_target)[0].lemma_.lower()
+        target_lemma = (cls.lemma_of(clean_target) or clean_target).lower()
         global_synonyms: Set[str] = {clean_target, target_lemma}
         exclude_words.add(clean_target)
         exclude_words.add(target_lemma)
@@ -301,20 +411,160 @@ class DistractorVocabWsdMixin:
         for psyn in ped_ox_syns:
             if " " not in psyn:
                 global_synonyms.add(psyn)
-            # If bare-gloss synonym (e.g. 'luncheon' -> 'lunch'), also include its synonyms (e.g. 'dinner', 'banquet')
             if definition and psyn == re.sub(r"^\[.*?\]\s*", "", str(definition).strip().lower()):
                 sub_syns, _ = cls.get_pedlex_and_oxford_synonyms_antonyms(psyn, pos=pos)
                 for ss in sub_syns:
                     if " " not in ss:
                         global_synonyms.add(ss)
 
+        def_clean = re.sub(r"^\s*(?:\[[^\]]+\]\s*)+", "", definition or "").strip() if definition else ""
+        def_lower_stripped = def_clean.lower()
+        pedlex_units: Set[str] = set()
+        pedlex_signpost = ""
+        pedlex_matched_gram = ""
+        if wn_pos == "n" and definition:
+            _ld_ent = cls.get_ldoce_entry(clean_target) or {}
+            _ld_senses = [
+                sn for sn in (_ld_ent.get("senses") or [])
+                if not sn.get("pos") or cls._pos_code(sn.get("pos")) == "n"
+            ] or (_ld_ent.get("senses") or [])
+            _matched_sn = None
+            for _sn in _ld_senses:
+                _sn_def = re.sub(r"^\s*(?:\[[^\]]+\]\s*)+", "", str(_sn.get("definition") or "")).strip().lower()
+                if _sn_def and (_sn_def == def_lower_stripped or _sn_def in def_lower_stripped or def_lower_stripped in _sn_def):
+                    _matched_sn = _sn
+                    break
+            if _matched_sn is None and _ld_senses:
+                _matched_sn = _ld_senses[0]
+            if _matched_sn:
+                for _u in (_matched_sn.get("units") or []):
+                    if _u and isinstance(_u, str):
+                        pedlex_units.add(_u.strip().lower())
+                pedlex_signpost = str(_matched_sn.get("signpost") or "").strip().lower()
+                pedlex_matched_gram = str(_matched_sn.get("grammar") or "").strip().lower()
+
+        t_ent_reg = cls.get_ldoce_entry(clean_target) or {}
+        t_regs_all = " ".join(str(s.get("register") or "") for s in (t_ent_reg.get("senses") or [])).lower()
+        target_is_informal = any(r in t_regs_all for r in ("informal", "slang", "taboo")) or (
+            bool(definition) and any(r in definition.lower() for r in ("[informal]", "[slang]", "informal", "slang"))
+        )
+        target_strictly_uncountable, target_strictly_countable = cls._compute_noun_countability_flags(
+            clean_target, wn_pos, pedlex_matched_gram, bridged_concrete_plural_ics=False
+        )
+
+        raw_antonyms: List[Tuple[str, int]] = []
+        for ant_cand in ped_ox_ants:
+            scored_ant = cls._score_vocab_antonym_candidate(
+                ant_cand,
+                priority_bonus=3,
+                clean_target=clean_target,
+                wn_pos=wn_pos,
+                global_synonyms=global_synonyms,
+                same_pole_adj_similars=set(),
+                exclude_words=exclude_words,
+                is_concrete_physical_noun=False,
+                target_is_informal=target_is_informal,
+                target_lfs_set=set(),
+                wn=wn,
+            )
+            if scored_ant:
+                raw_antonyms.append(scored_ant)
+        for p1, p2 in (
+            ("on", "off"), ("off", "on"),
+            ("in", "out"), ("out", "in"),
+            ("up", "down"), ("down", "up"),
+            ("over", "under"), ("under", "over"),
+            ("pre", "post"), ("post", "pre"),
+        ):
+            if clean_target.startswith(p1) and len(clean_target) - len(p1) >= 4:
+                dual_cand = p2 + clean_target[len(p1):]
+                if cls.is_exact_pedlex_headword(dual_cand):
+                    scored_dual = cls._score_vocab_antonym_candidate(
+                        dual_cand,
+                        priority_bonus=3,
+                        clean_target=clean_target,
+                        wn_pos=wn_pos,
+                        global_synonyms=global_synonyms,
+                        same_pole_adj_similars=set(),
+                        exclude_words=exclude_words,
+                        is_concrete_physical_noun=False,
+                        target_is_informal=target_is_informal,
+                        target_lfs_set=set(),
+                        wn=wn,
+                    )
+                    if scored_dual:
+                        raw_antonyms.append(scored_dual)
+
+        raw_antonyms.sort(key=lambda x: x[1])
+        sense_antonyms: List[str] = []
+        for al, _ in raw_antonyms:
+            if al not in sense_antonyms:
+                sense_antonyms.append(al)
+
+        wsd_ctx: Dict[str, Any] = {
+            "clean_target": clean_target,
+            "pos": pos,
+            "wn_pos": wn_pos,
+            "context_anchor": context_anchor,
+            "anchor_type": anchor_type,
+            "target_count": target_count,
+            "exclude_words": exclude_words,
+            "definition": definition,
+            "quote": quote,
+            "wn": wn,
+            "nlp": nlp,
+            "target_synsets": [],
+            "global_synonyms": global_synonyms,
+            "ped_ox_syns": ped_ox_syns,
+            "def_tokens": set(),
+            "target_lfs_set": set(),
+            "target_strictly_countable": target_strictly_countable,
+            "target_strictly_uncountable": target_strictly_uncountable,
+            "is_concrete_physical_noun": False,
+            "target_is_informal": target_is_informal,
+            "pedlex_signpost": pedlex_signpost,
+            "pedlex_units": pedlex_units,
+            "sense_antonyms": sense_antonyms,
+            "has_auditory_context": False,
+            "_wordnet_wsd_loaded": False,
+            "_wn_words": words,
+            "_target_lemma": target_lemma,
+            "_strict_ped_ox_syns": strict_ped_ox_syns,
+            "_pedlex_matched_gram": pedlex_matched_gram,
+        }
+        if not lazy_wordnet:
+            cls._populate_wordnet_wsd_fallback(wsd_ctx)
+        return wsd_ctx
+
+    @classmethod
+    def _populate_wordnet_wsd_fallback(cls, wsd_ctx: Dict[str, Any]) -> Dict[str, Any]:
+        """Executes Phase 1B lazily: spaCy + WordNet definition-locked WSD and synset antonyms."""
+        if wsd_ctx.get("_wordnet_wsd_loaded"):
+            return wsd_ctx
+
+        clean_target = wsd_ctx["clean_target"]
+        wn_pos = wsd_ctx["wn_pos"]
+        context_anchor = wsd_ctx["context_anchor"]
+        exclude_words = wsd_ctx["exclude_words"]
+        definition = wsd_ctx["definition"]
+        quote = wsd_ctx["quote"]
+        wn = wsd_ctx["wn"]
+        nlp = wsd_ctx["nlp"] or cls.get_spacy()
+        words = wsd_ctx.get("_wn_words") or cls._lookup_wn_words(wn, clean_target, wn_pos)
+        target_lemma = wsd_ctx.get("_target_lemma") or (cls.lemma_of(clean_target) or clean_target).lower()
+        global_synonyms = wsd_ctx["global_synonyms"]
+        pedlex_units = wsd_ctx["pedlex_units"]
+        pedlex_signpost = wsd_ctx["pedlex_signpost"]
+        pedlex_matched_gram = wsd_ctx.get("_pedlex_matched_gram", "")
+        strict_ped_ox_syns = wsd_ctx.get("_strict_ped_ox_syns") or set()
+        target_is_informal = wsd_ctx["target_is_informal"]
+
         # 1. Definition-Locked WSD: Rank synsets by token overlap with curriculum definition & hypernym chain
         target_synsets = []
         def_tokens: Set[str] = set()
-        pedlex_signpost = ""
-        pedlex_units: Set[str] = set()
-        if definition:
-            nlp = cls.get_spacy()
+        has_auditory_context = False
+        _material_genus_words: Set[str] = set()
+        if definition and nlp is not None:
             def_clean = re.sub(r"^\s*(?:\[[^\]]+\]\s*)+", "", definition or "").strip()
             quote_clean = quote or ""
             def_doc = nlp(def_clean.lower())
@@ -336,29 +586,6 @@ class DistractorVocabWsdMixin:
             direct_lemmas_by_id: Dict[str, Set[str]] = {}
             seen_syn_ids = set()
             def_lower_stripped = def_clean.lower()
-            pedlex_units: Set[str] = set()
-            pedlex_signpost = ""
-            pedlex_matched_gram = ""
-            if wn_pos == "n":
-                _ld_ent = cls.get_ldoce_entry(clean_target) or {}
-                _ld_senses = [
-                    sn for sn in (_ld_ent.get("senses") or [])
-                    if not sn.get("pos") or cls._pos_code(sn.get("pos")) == "n"
-                ] or (_ld_ent.get("senses") or [])
-                _matched_sn = None
-                for _sn in _ld_senses:
-                    _sn_def = re.sub(r"^\s*(?:\[[^\]]+\]\s*)+", "", str(_sn.get("definition") or "")).strip().lower()
-                    if _sn_def and (_sn_def == def_lower_stripped or _sn_def in def_lower_stripped or def_lower_stripped in _sn_def):
-                        _matched_sn = _sn
-                        break
-                if _matched_sn is None and _ld_senses:
-                    _matched_sn = _ld_senses[0]
-                if _matched_sn:
-                    for _u in (_matched_sn.get("units") or []):
-                        if _u and isinstance(_u, str):
-                            pedlex_units.add(_u.strip().lower())
-                    pedlex_signpost = str(_matched_sn.get("signpost") or "").strip().lower()
-                    pedlex_matched_gram = str(_matched_sn.get("grammar") or "").strip().lower()
             _material_genus_words: Set[str] = set()
             if wn_pos == "n":
                 _mat_m = re.match(
@@ -645,7 +872,7 @@ class DistractorVocabWsdMixin:
         # (e.g. 'electronics' = "electronic equipment" [plural], 'ceramics' = "pots, plates etc made of clay" [plural],
         # 'hydraulics' = "parts of a machine or vehicle..." [plural], where WordNet only has the `noun.cognition`
         # academic-discipline synset "the branch of physics/science...").
-        _matched_gram_for_ics = locals().get("pedlex_matched_gram", "")
+        _matched_gram_for_ics = pedlex_matched_gram
         _acad_discipline_cues = {
             "study", "science", "scientific", "branch", "subject", "field",
             "theory", "art", "principle", "method", "philosophy", "politics", "academic",
@@ -702,173 +929,59 @@ class DistractorVocabWsdMixin:
                         for hw in head.words():
                             same_pole_adj_similars.add(hw.lemma().lower())
 
-        # 2. Extract Sense-Locked Antonyms from PedLex/Oxford Thesaurus + matched WordNet synsets
-        sense_antonyms: List[str] = []
-        raw_antonyms: List[Tuple[str, int]] = []
-
-        t_ent_reg = cls.get_ldoce_entry(clean_target) or {}
-        t_regs_all = " ".join(str(s.get("register") or "") for s in (t_ent_reg.get("senses") or [])).lower()
-        target_is_informal = any(r in t_regs_all for r in ("informal", "slang", "taboo")) or (
-            bool(definition) and any(r in definition.lower() for r in ("[informal]", "[slang]", "informal", "slang"))
-        )
+        # 2. Extract Sense-Locked Antonyms from matched WordNet synsets
         target_lfs_set = {s.lexfile() for s in target_synsets if s.lexfile()}
-        # Determine target noun countability & physical-object status from PedLex locked sense
-        _t_gram_low = locals().get("pedlex_matched_gram", "")
-        if wn_pos == "n" and not _t_gram_low:
-            _t_ent_g = cls.get_ldoce_entry(clean_target) or {}
-            _t_sns_g = [
-                sn for sn in (_t_ent_g.get("senses") or [])
-                if not sn.get("pos") or cls._pos_code(sn.get("pos")) == "n"
-            ] or (_t_ent_g.get("senses") or [])
-            if _t_sns_g:
-                _t_gram_low = str(_t_sns_g[0].get("grammar") or "").strip().lower()
-        target_strictly_uncountable = (
-            wn_pos == "n"
-            and (
-                ("uncountable" in _t_gram_low and "countable" not in re.sub(r"\buncountable\b", "", _t_gram_low))
-                or cls._is_primarily_uncountable_noun(clean_target)
-            )
-            and not _bridged_concrete_plural_ics
-            and "plural" not in _t_gram_low
-        )
-        target_strictly_countable = (
-            wn_pos == "n"
-            and not target_strictly_uncountable
-            and (
-                cls._is_primarily_countable_noun(clean_target)
-                or ("countable" in re.sub(r"\buncountable\b", "", _t_gram_low) and "uncountable" not in _t_gram_low)
-                or _bridged_concrete_plural_ics
-            )
-            # LDOCE '[countable, uncountable]' is a fixed label order, not a frequency ranking:
-            # a dual-countability target licenses both forms, so a countability-contrast foil
-            # discriminates nothing and must not be forced.
-            and ("uncountable" not in _t_gram_low or _bridged_concrete_plural_ics)
+        target_strictly_uncountable, target_strictly_countable = cls._compute_noun_countability_flags(
+            clean_target,
+            wn_pos,
+            pedlex_matched_gram,
+            bridged_concrete_plural_ics=_bridged_concrete_plural_ics,
         )
         _CONCRETE_PHYSICAL_LFS = {
             "noun.substance", "noun.artifact", "noun.plant", "noun.animal",
             "noun.food", "noun.object", "noun.body",
         }
         is_concrete_physical_noun = wn_pos == "n" and (
-            bool(locals().get("_material_genus_words"))
+            bool(_material_genus_words)
             or (bool(target_lfs_set) and target_lfs_set.issubset(_CONCRETE_PHYSICAL_LFS))
         )
 
-        _is_informal_or_slang_distractor = lambda w: cls._is_informal_or_slang_distractor(
-            w, wn_pos=wn_pos, target_is_informal=target_is_informal, target_lfs_set=target_lfs_set
-        )
+        raw_antonyms: List[Tuple[str, int]] = []
 
-        def _evaluate_antonym(al: str, priority_bonus: int = 0):
-            al = al.strip().lower()
-            if (
-                al not in global_synonyms
-                and al not in same_pole_adj_similars
-                and al != clean_target
-                and "_" not in al
-                and " " not in al
-                and "-" not in al
-                and cls.is_exact_pedlex_headword(al)
-                and _pos_ok(al)
-                and al not in exclude_words
-                and not _is_informal_or_slang_distractor(al)
-            ):
-                if cls.is_cefr_compliant_distractor(al, clean_target):
-                    cefr_penalty = 0
-                elif cls.is_bounded_antonym_cefr_compliant(al, clean_target):
-                    cefr_penalty = 2
-                else:
-                    return
-                al_ent = cls.get_ldoce_entry(al)
-                if al_ent:
-                    al_primary = (al_ent.get("pos") or "").lower()
-                    al_poses = [p.lower() for p in al_ent.get("all_poses", [al_primary])]
-                    if wn_pos == "n" and not any("noun" in p and "pronoun" not in p for p in al_poses):
-                        return
-                    if wn_pos == "v" and not any("verb" in p for p in al_poses):
-                        return
-                    if wn_pos == "a" and not any("adj" in p for p in al_poses):
-                        return
-                    if wn_pos == "r" and not any("adv" in p for p in al_poses):
-                        return
-                    if al_ent.get("kind") != "derived" and not any(
-                        s.get("examples") or s.get("pattern_bundles") or s.get("patterns")
-                        for s in (al_ent.get("senses") or [])
-                    ):
-                        is_morph_neg = any(
-                            al.startswith(p) and al[len(p):] == clean_target
-                            for p in ("un", "in", "im", "ir", "il", "non", "dis")
-                        )
-                        if not is_morph_neg:
-                            return
-                        cefr_penalty += 2
-                al_senses = (al_ent or {}).get("senses") or []
-                al_pos_senses = [
-                    s for s in al_senses
-                    if not wn_pos or not s.get("pos") or cls._pos_code(s.get("pos")) == {"n": "n", "v": "v", "a": "adj", "r": "adv"}.get(wn_pos, "")
-                ] or al_senses
-                if is_concrete_physical_noun:
-                    al_wn = wn.synsets(al, "n")
-                    if (
-                        al.endswith(("tion", "sion", "ness", "ment", "ity", "usal", "ance", "ence"))
-                        or (al_wn and al_wn[0].lexfile() in ("noun.act", "noun.attribute", "noun.state", "noun.cognition", "noun.feeling", "noun.communication"))
-                    ):
-                        return
-                _bad_ant_regs = ("old use", "old-fashioned", "biblical", "literary", "informal", "slang")
-                if al_pos_senses and (
-                    any(r in str(al_pos_senses[0].get("register") or "").lower() for r in _bad_ant_regs)
-                    or all(any(r in str(s.get("register") or "").lower() for r in _bad_ant_regs) for s in al_pos_senses)
-                ):
-                    cefr_penalty += 3
-                if cls.is_exact_pedlex_headword(al):
-                    prio = 0 - priority_bonus + cefr_penalty
-                elif cls.get_word_cefr(al) in ("A1", "A2", "B1", "B2", "C1") or any(al.startswith(p) and cls.is_exact_pedlex_headword(al[len(p):]) for p in ("un", "in", "im", "ir", "il", "non", "dis")):
-                    prio = 1 - priority_bonus + cefr_penalty
-                elif wn_pos in ("a", "r"):
-                    prio = 2 - priority_bonus + cefr_penalty
-                else:
-                    return
-                raw_antonyms.append((al, prio))
-
-        # Priority 0: Authoritative PedLex OPP + Oxford Thesaurus antonyms + symmetrical prefix duals
-        for ant_cand in ped_ox_ants:
-            _evaluate_antonym(ant_cand, priority_bonus=3)
-        for p1, p2 in (
-            ("on", "off"), ("off", "on"),
-            ("in", "out"), ("out", "in"),
-            ("up", "down"), ("down", "up"),
-            ("over", "under"), ("under", "over"),
-            ("pre", "post"), ("post", "pre"),
-        ):
-            if clean_target.startswith(p1) and len(clean_target) - len(p1) >= 4:
-                dual_cand = p2 + clean_target[len(p1):]
-                if cls.is_exact_pedlex_headword(dual_cand):
-                    _evaluate_antonym(dual_cand, priority_bonus=3)
+        def _collect_wn_antonym(al: str, priority_bonus: int = 0) -> None:
+            scored = cls._score_vocab_antonym_candidate(
+                al,
+                priority_bonus=priority_bonus,
+                clean_target=clean_target,
+                wn_pos=wn_pos,
+                global_synonyms=global_synonyms,
+                same_pole_adj_similars=same_pole_adj_similars,
+                exclude_words=exclude_words,
+                is_concrete_physical_noun=is_concrete_physical_noun,
+                target_is_informal=target_is_informal,
+                target_lfs_set=target_lfs_set,
+                wn=wn,
+            )
+            if scored:
+                raw_antonyms.append(scored)
 
         for s in target_synsets:
-            # Direct & Synset-Peer sense antonyms (SnappyWords/WordVis synset-peer bridging)
             for sense in s.senses():
                 is_self_sense = sense.word().lemma().lower() in (clean_target, target_lemma)
                 base_bonus = 2 if is_self_sense else 1
                 for ant_sense in sense.get_related("antonym"):
-                    ant_lemma = ant_sense.word().lemma().lower()
-                    _evaluate_antonym(ant_lemma, priority_bonus=base_bonus)
-                    # Opposite satellites in bipolar cluster (1 hop via 'similar' only; never 'also' which jumps back across poles)
+                    _collect_wn_antonym(ant_sense.word().lemma().lower(), priority_bonus=base_bonus)
                     for opp_sim in ant_sense.synset().get_related("similar"):
                         for ow in opp_sim.words():
-                            ow_lemma = ow.lemma().lower()
-                            _evaluate_antonym(ow_lemma, priority_bonus=max(0, base_bonus - 1))
-            # If adjective satellite ('s'), trace to head synset in bipolar cluster
+                            _collect_wn_antonym(ow.lemma().lower(), priority_bonus=max(0, base_bonus - 1))
             if wn_pos == "a" and s.pos == "s":
                 for head in s.get_related("similar"):
                     for hs in head.senses():
                         for ant_sense in hs.get_related("antonym"):
-                            ant_lemma = ant_sense.word().lemma().lower()
-                            _evaluate_antonym(ant_lemma, priority_bonus=2)
+                            _collect_wn_antonym(ant_sense.word().lemma().lower(), priority_bonus=2)
                             for opp_sim in ant_sense.synset().get_related("similar"):
                                 for ow in opp_sim.words():
-                                    ow_lemma = ow.lemma().lower()
-                                    _evaluate_antonym(ow_lemma, priority_bonus=1)
-            # Cross-POS Pertainym / Derivation Antonym Projection (e.g. reluctantly -> reluctant <-> eager -> eagerly,
-            # scarcity -> scarce <-> abundant -> abundance)
+                                    _collect_wn_antonym(ow.lemma().lower(), priority_bonus=1)
             _CONCRETE_NOUN_LEXFILES = {
                 "noun.substance", "noun.artifact", "noun.plant", "noun.animal",
                 "noun.food", "noun.object", "noun.body", "noun.location",
@@ -891,7 +1004,7 @@ class DistractorVocabWsdMixin:
                             if wn_pos == "n" and proj.synset().lexfile() != s.lexfile():
                                 continue
                             if (wn_pos == "a" and p_pos in ("a", "s")) or (wn_pos and p_pos == wn_pos):
-                                _evaluate_antonym(proj.word().lemma().lower(), priority_bonus=1)
+                                _collect_wn_antonym(proj.word().lemma().lower(), priority_bonus=1)
                         if wn_pos == "r" and b_ant.synset().pos in ("a", "s"):
                             adj_lem = b_ant.word().lemma().lower()
                             ly_cands = [adj_lem + "ly"]
@@ -903,39 +1016,27 @@ class DistractorVocabWsdMixin:
                                 ly_cands.append(adj_lem + "ally")
                             for ly_c in ly_cands:
                                 if cls.is_exact_pedlex_headword(ly_c):
-                                    _evaluate_antonym(ly_c, priority_bonus=1)
+                                    _collect_wn_antonym(ly_c, priority_bonus=1)
 
         raw_antonyms.sort(key=lambda x: x[1])
+        sense_antonyms = list(wsd_ctx["sense_antonyms"])
         for al, _ in raw_antonyms:
             if al not in sense_antonyms:
                 sense_antonyms.append(al)
 
-        return {
-            "clean_target": clean_target,
-            "pos": pos,
-            "wn_pos": wn_pos,
-            "context_anchor": context_anchor,
-            "anchor_type": anchor_type,
-            "target_count": target_count,
-            "exclude_words": exclude_words,
-            "definition": definition,
-            "quote": quote,
-            "wn": wn,
+        wsd_ctx.update({
             "nlp": nlp,
             "target_synsets": target_synsets,
-            "global_synonyms": global_synonyms,
-            "ped_ox_syns": ped_ox_syns,
             "def_tokens": def_tokens,
             "target_lfs_set": target_lfs_set,
             "target_strictly_countable": target_strictly_countable,
             "target_strictly_uncountable": target_strictly_uncountable,
             "is_concrete_physical_noun": is_concrete_physical_noun,
-            "target_is_informal": target_is_informal,
-            "pedlex_signpost": pedlex_signpost,
-            "pedlex_units": pedlex_units,
             "sense_antonyms": sense_antonyms,
-            "has_auditory_context": locals().get("has_auditory_context", False),
-        }
+            "has_auditory_context": has_auditory_context,
+            "_wordnet_wsd_loaded": True,
+        })
+        return wsd_ctx
 
 
 @functools.lru_cache(maxsize=16384)
