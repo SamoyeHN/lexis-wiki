@@ -33,6 +33,34 @@ class DistractorGuardsCollisionMixin:
         return False
 
     @classmethod
+    def _ly_adv_to_base_adj(cls, adv: str) -> Optional[str]:
+        """Resolve an attested base adjective for a `-ly` adverb when checking synonym collision."""
+        w = (adv or "").strip().lower()
+        if len(w) < 5 or not w.endswith("ly") or " " in w:
+            return None
+        stems: List[str] = []
+        if w.endswith("ily") and len(w) > 5:
+            stems.append(w[:-3] + "y")
+        elif w.endswith("ally") and len(w) > 6:
+            stems.extend([w[:-4] + "al", w[:-4]])
+        stems.extend([w[:-2], w[:-1] + "e"])
+
+        ldoce_on = not (hasattr(cls, "_is_ldoce_disabled") and cls._is_ldoce_disabled())
+        for st in stems:
+            if len(st) < 3:
+                continue
+            if ldoce_on:
+                ent = cls.get_ldoce_entry(st)
+                if isinstance(ent, dict):
+                    p = str(ent.get("pos") or "").lower()
+                    pa = str(ent.get("pos_all") or "").lower()
+                    if p in ("adj", "adjective") or "adj" in pa:
+                        return st
+            if cls.get_wordnet_synsets(st, pos="a"):
+                return st
+        return None
+
+    @classmethod
     def double_key_collision(cls, target: str, distractor: str,
                              anchor: Optional[str] = None,
                              anchor_type: Optional[str] = None,
@@ -913,6 +941,25 @@ class DistractorGuardsCollisionMixin:
                 d_bbi = cls.get_bbi_valency(d_lem, "noun")
                 if d_bbi and a_clean in d_bbi["verb_collocs"] and d not in antonyms:
                     return True, "double_key_collocation"
+
+        if (
+            not is_phrase_pair
+            and str(pos or "").strip().lower() in ("", "r", "adv", "adverb")
+            and t.endswith("ly")
+            and d.endswith("ly")
+            and len(t) >= 5
+            and len(d) >= 5
+        ):
+            t_adj = cls._ly_adv_to_base_adj(t)
+            d_adj = cls._ly_adv_to_base_adj(d)
+            if t_adj and d_adj and t_adj != d_adj:
+                t_adj_syns = cls.get_synonyms(t_adj) or set()
+                d_adj_syns = cls.get_synonyms(d_adj) or set()
+                if d_adj in t_adj_syns or t_adj in d_adj_syns:
+                    t_adj_ants = cls.get_antonyms(t_adj) or set()
+                    d_adj_ants = cls.get_antonyms(d_adj) or set()
+                    if d not in antonyms and d_adj not in t_adj_ants and t_adj not in d_adj_ants:
+                        return True, "double_key_slot"
 
         return False, "none"
 

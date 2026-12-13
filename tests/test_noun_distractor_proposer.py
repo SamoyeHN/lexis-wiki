@@ -476,3 +476,20 @@ def test_proposer_handles_adverbs_ly_stems_scalar_clash_and_inversion_protection
     assert sk_inv["prescribed_options"] == ["seldom", "refusal", "margin", "debt"]
     assert sk_func["prescribed_options"] == ["thus", "refusal", "margin", "debt"]
     assert sk_grad["prescribed_options"] == ["virtually", "refusal", "margin", "debt"]
+
+
+def test_double_key_collision_checks_ly_adverb_base_adjectives():
+    from librarian.linguistics import LinguisticEngine
+
+    assert LinguisticEngine.double_key_collision("fiercely", "violently", pos="adv") == (
+        True,
+        "double_key_slot",
+    )
+    assert LinguisticEngine.double_key_collision("fiercely", "gently", pos="adv") == (
+        False,
+        "none",
+    )
+    assert LinguisticEngine.double_key_collision("fiercely", "mildly", pos="adv") == (
+        False,
+        "none",
+    )
