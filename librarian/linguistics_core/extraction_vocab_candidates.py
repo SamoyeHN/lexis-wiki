@@ -1074,14 +1074,22 @@ class ExtractionVocabCandidatesMixin:
                         "court", "judge", "jury", "trial", "lawyer", "attorney", "lawsuit", "legal", "statute", "prosecution", "defendant", "verdict"
                     )):
                         return True
+                    domain_ctx_low = f"{q_low} {str(discourse_context or '').lower()}"
+                    primary_is_tech = bool(
+                        senses
+                        and (
+                            str(senses[0].get("register") or "").strip().lower() == "technical"
+                            or "[technical]" in str(senses[0].get("grammar") or "").lower()
+                        )
+                    )
                     is_tech = (
                         s_reg_c in ("chemistry", "physics", "biology", "computing")
-                        or (s_reg_c == "technical" and s_idx_c > 0)
+                        or (not primary_is_tech and s_reg_c == "technical" and s_idx_c > 0)
                         or any(tag in s_gram_c for tag in ("[chemistry]", "[physics]", "[computing]"))
-                        or ("[technical]" in s_gram_c and s_idx_c > 0)
+                        or (not primary_is_tech and "[technical]" in s_gram_c and s_idx_c > 0)
                         or s_sp_c in ("chemistry", "physics", "technical", "chemical")
                     )
-                    if is_tech and not any(w in q_low for w in (
+                    if is_tech and not any(w in domain_ctx_low for w in (
                         "chemical", "acid", "substance", "atom", "molecule", "reaction", "physics",
                         "laboratory", "voltage", "circuit", "alkali", "gas", "metal", "compound",
                         "technology", "technological", "scientific", "science", "engineering",

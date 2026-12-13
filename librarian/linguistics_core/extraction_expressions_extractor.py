@@ -179,9 +179,25 @@ class ExtractionExpressionsExtractorMixin:
                                 "pos": "literal",
                                 "examples": [],
                             }]
+                        use_pv_none = bool(
+                            enable_llm_disambiguation
+                            and expr_type == "phrasal verb"
+                            and not any(c.get("pos") == "literal" for c in pool)
+                        )
                         chosen = None
-                        if len(pool) > 1 and enable_llm_disambiguation:
-                            chosen_idx = cls.disambiguate_via_llm(formula, quote, pool, discourse_context=discourse_ctx)
+                        if (len(pool) > 1 or use_pv_none) and enable_llm_disambiguation:
+                            chosen_idx = cls.disambiguate_via_llm(
+                                formula,
+                                quote,
+                                pool,
+                                discourse_context=discourse_ctx,
+                                allow_none=use_pv_none,
+                                none_label=(
+                                    "Literal compositional meaning of the verb + directional/spatial adverb (NOT an idiomatic phrasal verb sense)"
+                                    if use_pv_none
+                                    else None
+                                ),
+                            )
                             if 0 <= chosen_idx < len(pool):
                                 if pool[chosen_idx].get("pos") == "literal":
                                     logger.info(

@@ -179,11 +179,19 @@ class WsdScoringGatesMixin:
             if not has_law_trigger:
                 score -= 50
 
+        entry_senses = entry.get("senses") or []
+        primary_is_tech = bool(
+            entry_senses
+            and (
+                str(entry_senses[0].get("register") or "").strip().lower() == "technical"
+                or "[technical]" in str(entry_senses[0].get("grammar") or "").lower()
+            )
+        )
         is_tech_sense = (
             s_reg in ("chemistry", "physics", "biology", "computing")
-            or (s_reg == "technical" and i > 0)
+            or (not primary_is_tech and s_reg == "technical" and i > 0)
             or any(tag in s_gram_str for tag in ("[chemistry]", "[physics]", "[computing]"))
-            or ("[technical]" in s_gram_str and i > 0)
+            or (not primary_is_tech and "[technical]" in s_gram_str and i > 0)
             or s_signpost in ("chemistry", "physics", "technical", "chemical")
         )
         if is_tech_sense:
