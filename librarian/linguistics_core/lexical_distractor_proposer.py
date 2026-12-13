@@ -1,4 +1,4 @@
-"""Pre-blueprint batched LLM noun, adjective & adverb distractor proposer gated by symbolic filters."""
+"""Pre-blueprint batched LLM lexical distractor proposer (noun, adj, adv, pure-semantic verb)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from .linguistic_rules_loader import (
 )
 from .quiz_skeleton_context import CXN_ANCHOR_TYPES
 
-logger = logging.getLogger("librarian.linguistics.noun_distractor_proposer")
+logger = logging.getLogger("librarian.linguistics.lexical_distractor_proposer")
 
 US_TO_UK_EXACT: Dict[str, str] = {
     "jewelry": "jewellery",
@@ -72,6 +72,21 @@ _ADV_INVERSION_SLOT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_VERB_PROTECTED_POST_RE = re.compile(
+    r"_{2,}\s+(?:\[[^\]]+\]\s+)?(?:to\s+\[verb\]|(?:to|into|upon|against|with|from|for|of|in|on|at)\b)",
+    re.IGNORECASE,
+)
+
+_VERB_PASSIVE_RE = re.compile(
+    r"\b(?:be|been|being|is|are|was|were|get|got)\s+_{2,}",
+    re.IGNORECASE,
+)
+
+_VERB_OBJ_AFTER_RE = re.compile(
+    r"_{2,}\s+(?:(?:a|an|the|this|that|these|those|my|your|his|her|its|our|their|some|any|no|several|many|all)\s+[a-z]|\[[^\]]+\])",
+    re.IGNORECASE,
+)
+
 _SG_DETERMINER_RE = re.compile(
     r"\b(?:a|an|a\(n\)|each|every|one)\s+_{2,}",
     re.IGNORECASE,
@@ -79,20 +94,21 @@ _SG_DETERMINER_RE = re.compile(
 
 _SYSTEM_PROMPT = (
     "You are an expert ESL lexicographer and psychometrician designing high-discrimination, "
-    "zero-double-key noun, adjective, and adverb distractors calibrated strictly to CEFR bands, syntax, and sentence context."
+    "zero-double-key noun, adjective, adverb, and verb distractors calibrated strictly to CEFR bands, syntax, and sentence context."
 )
 
-_USER_PROMPT_TEMPLATE = """For each test item below (`id`, `word`, `pos`, `cefr`, `allowed_distractor_cefr`, plus `countability` for nouns or `position` for adjectives, `sense_gloss`, `slot_sentence`), propose EXACTLY 8 single-word distractors of the SAME `pos` from the SAME thematic/discourse domain (ordered from best to weakest) that grammatically fit `____` in `slot_sentence` while producing a clearly FALSE or opposite meaning.
+_USER_PROMPT_TEMPLATE = """For each test item below (`id`, `word`, `pos`, `cefr`, `allowed_distractor_cefr`, plus `countability` for nouns, `position` for adjectives, or `transitivity` for verbs, `sense_gloss`, `slot_sentence`), propose EXACTLY 8 single-word distractors of the SAME `pos` from the SAME thematic/discourse domain (ordered from best to weakest) that grammatically fit `____` in `slot_sentence` while producing a clearly FALSE or opposite meaning.
 
 Hard rules for EVERY distractor:
-1. Single-word English word matching `pos` in standard British/LDOCE spelling (no spaces, hyphens, or obscure jargon).
+1. Single-word English word matching `pos` in standard British/LDOCE spelling (no spaces, hyphens, phrasal verbs, or obscure jargon).
 2. CEFR CALIBRATION: Must stay strictly within `allowed_distractor_cefr`.
 3. POS-SPECIFIC GRAMMAR & COLLOCATION:
    - If `pos` is `"noun"`: strictly match `countability` (`"uncountable"` vs `"countable"`) and fit the syntax around `____` naturally; never use generic out-of-domain fillers like "guidance" or "software".
    - If `pos` is `"adj"`: if `position` is `"attributive"`, every candidate MUST stand pre-nominally before a noun (never predicative-only words like afraid/asleep/alive) and collocate naturally with the following noun; if `"predicative"`, it must fit naturally in predicate position.
    - If `pos` is `"adv"`: match the exact adverbial class (manner vs degree vs frequency vs stance) and position of `____`; avoid repeating the exact same distractors across multiple degree-adverb items in the same quiz, and respect adjective gradability (never pair `very`/`extremely` with extreme adjectives like `impossible`).
+   - If `pos` is `"verb"`: ALWAYS output the single-word BASE/INFINITIVE form (`VB`, NEVER `-ed`/`-ing`/`-s` inflections unless part of the base verb), strictly matching `transitivity` (`"transitive"` verbs must take a direct object / passive voice with that patient; `"intransitive"` verbs must work without an object), collocating naturally with the subject/object in `slot_sentence`.
 4. ZERO DOUBLE-KEY SLOT TEST:
-   - Prioritize strong polar opposites (especially for adjectives/adverbs) and mutually exclusive same-domain peers.
+   - Prioritize strong polar opposites (especially for adjectives, adverbs, and verbs) and mutually exclusive same-domain peers.
    - Mentally plug each candidate into `____` in `slot_sentence`; if it creates an ALSO-PLAUSIBLE, synonymous, or TRUE reading in context, REJECT IT.
    - NO synonyms, NO hypernyms, NO hyponyms.
 
@@ -112,8 +128,8 @@ Return ONLY valid JSON matching:
 }}"""
 
 
-class NounDistractorProposer:
-    """Proposes context- and syntax-aligned noun, adjective & adverb distractors in one batched LLM call."""
+class LexicalDistractorProposer:
+    """Proposes context- and syntax-aligned lexical distractors in one batched LLM call."""
 
     def __init__(
         self,
@@ -130,6 +146,16 @@ class NounDistractorProposer:
         if self.engine._is_primarily_uncountable_noun(base_w):
             return "uncountable"
         return "countable"
+
+    @staticmethod
+    def _infer_verb_transitivity(anc_type: str, vtag: str, frame: str) -> str:
+        if anc_type == "object":
+            return "transitive"
+        if vtag == "VBN" and frame and _VERB_PASSIVE_RE.search(frame):
+            return "transitive"
+        if frame and _VERB_OBJ_AFTER_RE.search(frame):
+            return "transitive"
+        return "intransitive"
 
     @staticmethod
     def _build_slot_sentence(target_word: str, frame: str, quote: str) -> str:
@@ -214,11 +240,44 @@ class NounDistractorProposer:
                     return True
         return False
 
+    def _is_ldoce_verb(self, w_clean: str) -> bool:
+        if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
+            return True
+        return self._entry_has_pos(self.engine.get_ldoce_entry(w_clean), ("verb", "v"))
+
+    def _verb_transitivity_flags(self, w_clean: str) -> Tuple[bool, bool]:
+        if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
+            return (True, True)
+        ent = self.engine.get_ldoce_entry(w_clean)
+        if not isinstance(ent, dict):
+            return (False, False)
+        senses = [
+            s for s in (ent.get("senses") or [])
+            if isinstance(s, dict) and str(s.get("pos") or "").strip().lower() in ("verb", "v", "")
+        ]
+        can_t = False
+        can_i = False
+        saw_gram = False
+        for s in senses:
+            g = str(s.get("grammar") or "").lower()
+            if not g:
+                continue
+            saw_gram = True
+            if re.search(r"\btransitive\b", g):
+                can_t = True
+            if re.search(r"\bintransitive\b", g):
+                can_i = True
+        if not saw_gram:
+            return (True, True)
+        return (can_t, can_i)
+
     def _is_ldoce_pos(self, w_clean: str, pos: str) -> bool:
         if pos == "adj":
             return self._is_ldoce_adj(w_clean)
         if pos == "adv":
             return self._is_ldoce_adv(w_clean)
+        if pos == "verb":
+            return self._is_ldoce_verb(w_clean)
         return self._is_ldoce_noun(w_clean)
 
     def _normalize_uk_spelling(self, w_clean: str, pos: str = "noun") -> str:
@@ -263,6 +322,8 @@ class NounDistractorProposer:
                 pos = "adj"
             elif raw_pos in ("adv", "adverb"):
                 pos = "adv"
+            elif raw_pos in ("verb", "v"):
+                pos = "verb"
             elif raw_pos == "noun":
                 pos = "noun"
             else:
@@ -279,6 +340,8 @@ class NounDistractorProposer:
                 continue
             if pos == "adv" and anc_type in ("gradability", "negative_inversion", "discourse"):
                 continue
+            if pos == "verb" and anc_type in ("prep", "v_obj_pp", "to_inf", "gerund", "v_obj_to_inf"):
+                continue
 
             mechs = sk.get("distractor_mechanisms") or {}
             if any(
@@ -290,11 +353,13 @@ class NounDistractorProposer:
             frame = str(sk.get("cloze_slot_frame") or "").strip()
             if pos == "adj" and frame and _ADJ_POST_BLANK_PREP_RE.search(frame):
                 continue
+            if pos == "verb" and frame and _VERB_PROTECTED_POST_RE.search(frame):
+                continue
 
             base_w = str(sk.get("base_headword") or self.engine.lemma_of(tw.lower())).strip().lower()
+            if pos in ("adv", "verb") and hasattr(self.engine, "is_function_word") and self.engine.is_function_word(base_w):
+                continue
             if pos == "adv":
-                if hasattr(self.engine, "is_function_word") and self.engine.is_function_word(base_w):
-                    continue
                 if neg_inv_advs is None:
                     neg_inv_advs = {str(x).strip().lower() for x in get_negative_inversion_adverbs()}
                 if base_w in neg_inv_advs and frame and _ADV_INVERSION_SLOT_RE.search(frame):
@@ -335,6 +400,10 @@ class NounDistractorProposer:
                 entry["position"] = (
                     "attributive" if (frame and _ADJ_ATTRIBUTIVE_RE.search(frame)) else "predicative"
                 )
+            elif pos == "verb":
+                vtag = str(sk.get("verb_form_tag") or "VB").upper()
+                entry["vtag"] = vtag
+                entry["transitivity"] = self._infer_verb_transitivity(anc_type, vtag, frame)
             eligible.append(entry)
         return eligible
 
@@ -354,6 +423,8 @@ class NounDistractorProposer:
                 item_d["countability"] = e["countability"]
             elif e["pos"] == "adj":
                 item_d["position"] = e["position"]
+            elif e["pos"] == "verb":
+                item_d["transitivity"] = e["transitivity"]
             payload_items.append(item_d)
 
         messages = [
@@ -367,7 +438,7 @@ class NounDistractorProposer:
 
             resp = LLMClient().chat(
                 messages,
-                task_name="noun_distractor_propose",
+                task_name="lexical_distractor_propose",
                 json_mode=True,
             )
         if isinstance(resp, str):
@@ -391,6 +462,7 @@ class NounDistractorProposer:
         quote = entry["quote"]
         eff_passage = passage_level or entry["cefr"]
         pred_only = self._predicative_only_adjs() if pos == "adj" else set()
+        vtag = entry.get("vtag", "VB")
 
         scalar_advs: Set[str] = set()
         if pos == "adv":
@@ -440,10 +512,21 @@ class NounDistractorProposer:
                 if entry.get("position") == "attributive" and w_clean in pred_only:
                     continue
                 surface = w_clean
-            else:
+            elif pos == "adv":
                 if scalar_advs and w_clean in scalar_advs:
                     continue
                 surface = w_clean
+            else:
+                can_t, can_i = self._verb_transitivity_flags(w_clean)
+                if entry.get("transitivity") == "transitive" and not can_t:
+                    continue
+                if entry.get("transitivity") == "intransitive" and not can_i:
+                    continue
+                surface = (
+                    (self.engine._inflect_verb(w_clean, vtag) or w_clean)
+                    if vtag in ("VBD", "VBG", "VBN", "VBZ")
+                    else w_clean
+                )
 
             surf_low = surface.lower()
             if surf_low in (base_w, tw_low) or surf_low in banned or batch_used[surf_low] >= 2:
@@ -505,7 +588,11 @@ class NounDistractorProposer:
         for d in final_dists:
             batch_used[d.lower()] += 1
 
-        mech_tag = {"adj": "llm_adj_taxonomy", "adv": "llm_adv_taxonomy"}.get(pos, "llm_noun_taxonomy")
+        mech_tag = {
+            "adj": "llm_adj_taxonomy",
+            "adv": "llm_adv_taxonomy",
+            "verb": "llm_verb_taxonomy",
+        }.get(pos, "llm_noun_taxonomy")
         surv_lows = {s.lower() for s in survivors}
         new_mechs = {
             d: (mech_tag if d.lower() in surv_lows else old_mechs.get(d, "symbolic_fallback"))
@@ -549,13 +636,18 @@ class NounDistractorProposer:
         batch_target_words: Optional[Set[str]] = None,
         enabled: Optional[bool] = None,
     ) -> int:
-        """Populate top noun, adjective & adverb distractors via one batched LLM proposal + symbolic gates."""
+        """Populate top noun, adj, adv & pure-semantic verb distractors via one batched LLM proposal."""
         if not skeletons or enabled is False:
             return 0
         if enabled is None:
             if os.environ.get("PYTEST_CURRENT_TEST"):
                 return 0
-            if not bool(config.get("enable_llm_noun_distractors", True)):
+            if not bool(
+                config.get(
+                    "enable_llm_lexical_distractors",
+                    config.get("enable_llm_noun_distractors", True),
+                )
+            ):
                 return 0
 
         eligible = self._collect_eligible(skeletons, passage_level)
@@ -565,7 +657,7 @@ class NounDistractorProposer:
         try:
             resp = self._call_llm(eligible)
         except Exception as exc:
-            logger.warning("Batched noun/adj/adv distractor proposer skipped (fallback to symbolic): %s", exc)
+            logger.warning("Batched distractor proposer skipped (fallback to symbolic): %s", exc)
             return 0
 
         if not isinstance(resp, dict):

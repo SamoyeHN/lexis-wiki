@@ -1,7 +1,7 @@
-"""Hermetic unit tests for batched NounDistractorProposer and its 4 symbolic gates."""
+"""Hermetic unit tests for batched LexicalDistractorProposer and its symbolic gates."""
 
 from librarian.linguistics_core import quiz_distractor_rerank
-from librarian.linguistics_core.noun_distractor_proposer import NounDistractorProposer
+from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
 
 
 class _StubEngine:
@@ -52,6 +52,22 @@ class _StubEngine:
             "wholly": {"pos": "adverb", "pos_all": "adverb"},
             "seldom": {"pos": "adverb", "pos_all": "adverb"},
             "thus": {"pos": "adverb", "pos_all": "adverb"},
+            "sterilize": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[transitive]"}]},
+            "contaminate": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[transitive]"}]},
+            "infect": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[transitive]"}]},
+            "corrupt": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[transitive]"}]},
+            "smash": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[transitive]"}]},
+            "repair": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[transitive]"}]},
+            "restore": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[transitive]"}]},
+            "polish": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[transitive]"}]},
+            "decline": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[intransitive]"}]},
+            "improve": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[intransitive, transitive]"}]},
+            "recover": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[intransitive, transitive]"}]},
+            "advance": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[intransitive, transitive]"}]},
+            "specialize": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[intransitive]"}]},
+            "beware": {"pos": "verb", "pos_all": "verb"},
+            "trust": {"pos": "verb", "pos_all": "verb"},
+            "commercialize": {"pos": "verb", "pos_all": "verb"},
         }
         self._PREDICATIVE_ONLY_ADJS = {"afraid", "asleep", "alive"}
         self.function_words = {"thus", "however"}
@@ -109,6 +125,16 @@ class _StubEngine:
 
     def is_function_word(self, word):
         return word.lower() in self.function_words
+
+    def _inflect_verb(self, verb, tag):
+        v = verb.lower()
+        if tag in ("VBD", "VBN"):
+            return f"{v}d" if v.endswith("e") else f"{v}ed"
+        if tag == "VBG":
+            return f"{v[:-1]}ing" if v.endswith("e") else f"{v}ing"
+        if tag == "VBZ":
+            return f"{v}es" if v.endswith(("s", "sh", "ch", "x", "z")) else f"{v}s"
+        return v
 
 
 def _make_skeleton(
@@ -170,7 +196,7 @@ def test_proposer_applies_four_gates_and_syncs_an_and_micro_task():
         frame="Keep a ____ before leaving.",
         quote="Keep a receipt before leaving.",
     )
-    proposer = NounDistractorProposer(engine, llm_client=stub_llm)
+    proposer = LexicalDistractorProposer(engine, llm_client=stub_llm)
     updated = proposer.propose_for_skeletons(
         [sk],
         passage_level="B1",
@@ -204,7 +230,7 @@ def test_proposer_applies_four_gates_and_syncs_an_and_micro_task():
         }
 
     sk2 = _make_skeleton("dilemma", frame="They faced a ____ today.", quote="They faced a dilemma today.")
-    updated2 = NounDistractorProposer(engine2, llm_client=stub_llm_vowel).propose_for_skeletons(
+    updated2 = LexicalDistractorProposer(engine2, llm_client=stub_llm_vowel).propose_for_skeletons(
         [sk2], passage_level="C1", enabled=True
     )
     assert updated2 == 1
@@ -238,7 +264,7 @@ def test_proposer_uk_spelling_norm_and_partial_symbolic_blending():
         quote="Do not leave luggage unattended.",
         options=["luggage", "clothing", "guidance", "information"],
     )
-    updated = NounDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
+    updated = LexicalDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
         [sk], passage_level="A2", enabled=True
     )
     assert updated == 1
@@ -272,13 +298,13 @@ def test_proposer_plural_inflection_and_pos_all_recovery():
         frame="New ____ limit the design.",
         quote="New constraints limit the design.",
     )
-    updated = NounDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
+    updated = LexicalDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
         [sk], passage_level="C1", enabled=True
     )
     assert updated == 1
     assert sk["prescribed_options"] == ["constraints", "objectives", "resources", "deadlines"]
     # Verify pos_all ("verb|noun") recognizes `probe` as LDOCE noun
-    assert NounDistractorProposer(engine)._is_ldoce_noun("probe") is True
+    assert LexicalDistractorProposer(engine)._is_ldoce_noun("probe") is True
 
 
 def test_proposer_skips_protected_frames_and_survives_llm_errors():
@@ -300,14 +326,14 @@ def test_proposer_skips_protected_frames_and_survives_llm_errors():
     )
 
     assert (
-        NounDistractorProposer(engine, llm_client=broken_llm).propose_for_skeletons(
+        LexicalDistractorProposer(engine, llm_client=broken_llm).propose_for_skeletons(
             [sk_partitive, sk_valency, sk_normal], enabled=True
         )
         == 0
     )
     assert sk_normal["prescribed_options"] == ["receipt", "refusal", "margin", "debt"]
 
-    eligible = NounDistractorProposer(engine, llm_client=broken_llm)._collect_eligible(
+    eligible = LexicalDistractorProposer(engine, llm_client=broken_llm)._collect_eligible(
         [sk_partitive, sk_valency, sk_normal], "B2"
     )
     assert [e["target_word"] for e in eligible] == ["receipt"]
@@ -378,7 +404,7 @@ def test_proposer_handles_adjectives_participial_stems_and_position_gates():
         mechanisms={"m": "gradability"},
     )
 
-    updated = NounDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
+    updated = LexicalDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
         [sk_carb, sk_susp, sk_analogous, sk_aspiring, sk_grad],
         passage_level="B2",
         enabled=True,
@@ -461,7 +487,7 @@ def test_proposer_handles_adverbs_ly_stems_scalar_clash_and_inversion_protection
         anchor_type="gradability",
     )
 
-    updated = NounDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
+    updated = LexicalDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
         [sk_manner, sk_degree, sk_inv, sk_func, sk_grad],
         passage_level="B2",
         enabled=True,
@@ -493,3 +519,102 @@ def test_double_key_collision_checks_ly_adverb_base_adjectives():
         False,
         "none",
     )
+
+
+def test_proposer_handles_pure_semantic_verbs_transitivity_inflection_and_guards():
+    engine = _StubEngine()
+    captured = []
+
+    def stub_llm(msgs):
+        captured.append(msgs[1]["content"])
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "sterilize",
+                    "siblings": [
+                        {"word": "specialize"},  # rejected: intransitive-only for transitive target
+                        {"word": "contaminate"},
+                        {"word": "infect"},
+                        {"word": "corrupt"},
+                    ],
+                },
+                {
+                    "id": 2,
+                    "word": "smash",
+                    "siblings": [
+                        {"word": "repair"},
+                        {"word": "restore"},
+                        {"word": "polish"},
+                    ],
+                },
+                {
+                    "id": 3,
+                    "word": "decline",
+                    "siblings": [
+                        {"word": "smash"},   # rejected: transitive-only for VBG intransitive slot
+                        {"word": "improve"},
+                        {"word": "recover"},
+                        {"word": "advance"},
+                    ],
+                },
+            ]
+        }
+
+    sk_vb = _make_skeleton(
+        "sterilize",
+        pos="verb",
+        frame="... ____ the bottles with boiling water",
+        quote="You must sterilize the bottles with boiling water.",
+        anchor_type="object",
+        options=["sterilize", "contaminate", "brush", "serialize"],
+    )
+    sk_vbn = _make_skeleton(
+        "smashed",
+        pos="verb",
+        frame="... all windows had been ____",
+        quote="All windows had been smashed.",
+        options=["smashed", "serviced", "indicated", "trucked"],
+    )
+    sk_vbn["base_headword"] = "smash"
+    sk_vbn["verb_form_tag"] = "VBN"
+
+    sk_vbg = _make_skeleton(
+        "declining",
+        pos="verb",
+        frame="... her health has been ____ progressively",
+        quote="Her health has been declining progressively.",
+        options=["declining", "increasing", "climbing", "lowering"],
+    )
+    sk_vbg["base_headword"] = "decline"
+    sk_vbg["verb_form_tag"] = "VBG"
+
+    # Protected valency / prep / infinitive verbs must be skipped cleanly
+    sk_beware = _make_skeleton("beware", pos="verb", frame="... ____ of dogs", anchor_type="prep")
+    sk_trust = _make_skeleton("trusted", pos="verb", frame="... ____ [someone] to [verb]")
+    sk_comm = _make_skeleton("commercialized", pos="verb", frame="... will be ____ to [verb]")
+
+    proposer = LexicalDistractorProposer(engine, llm_client=stub_llm)
+    eligible = proposer._collect_eligible(
+        [sk_vb, sk_vbn, sk_vbg, sk_beware, sk_trust, sk_comm], "B2"
+    )
+    assert [(e["word"] if "word" in e else e["base_w"], e["transitivity"]) for e in eligible] == [
+        ("sterilize", "transitive"),
+        ("smash", "transitive"),
+        ("decline", "intransitive"),
+    ]
+
+    updated = proposer.propose_for_skeletons(
+        [sk_vb, sk_vbn, sk_vbg, sk_beware, sk_trust, sk_comm],
+        passage_level="B2",
+        enabled=True,
+    )
+    assert updated == 3
+    assert sk_vb["prescribed_options"] == ["sterilize", "contaminate", "infect", "corrupt"]
+    assert sk_vbn["prescribed_options"] == ["smashed", "repaired", "restored", "polished"]
+    assert sk_vbg["prescribed_options"] == ["declining", "improving", "recovering", "advancing"]
+    assert all(m == "llm_verb_taxonomy" for m in sk_vbg["distractor_mechanisms"].values())
+    assert sk_beware["prescribed_options"] == ["beware", "refusal", "margin", "debt"]
+    assert sk_trust["prescribed_options"] == ["trusted", "refusal", "margin", "debt"]
+    assert sk_comm["prescribed_options"] == ["commercialized", "refusal", "margin", "debt"]
+    assert "llm_verb_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS

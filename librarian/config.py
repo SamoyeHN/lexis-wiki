@@ -44,7 +44,7 @@ DEFAULT_CONFIG = {
     "enforce_gbnf": False,
     "enable_expert_audit": False,
     "enable_llm_distractor_rerank": True,
-    "enable_llm_noun_distractors": True,
+    "enable_llm_lexical_distractors": True,
     "enable_llm_vocab_selection": True,
     "judge_model": "",
     "num_ctx": 16384,
