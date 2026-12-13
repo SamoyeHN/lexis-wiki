@@ -81,6 +81,14 @@ class ExtractionExpressionsExtractorMixin:
                 "to", "of", "in", "on", "for", "with", "at", "from", "about", "into", "by", "over", "upon",
             })
 
+            def _expr_lemma_core(f_str: str) -> str:
+                toks = [t for t in str(f_str or "").lower().split() if t]
+                if len(toks) >= 3 and toks[0] in (
+                    "have", "has", "had", "be", "is", "are", "was", "were", "been", "get", "gets", "got"
+                ):
+                    toks = toks[1:]
+                return " ".join((cls._surface_lemma(t) or t) for t in toks)
+
             def _is_prep_sibling(a: str, b: str) -> bool:
                 if a == b:
                     return True
@@ -96,9 +104,14 @@ class ExtractionExpressionsExtractorMixin:
                 phrase = s.get("phrase", "")
                 formula = s.get("pattern_formula", phrase)
                 norm_form = re.sub(r'\[.*?\]|\(.*?\)', '', formula).strip().lower()
+                norm_core = _expr_lemma_core(norm_form)
                 if (
                     not norm_form
-                    or any(_is_prep_sibling(norm_form, sf) for sf in seen_formulas)
+                    or any(
+                        _is_prep_sibling(norm_form, sf)
+                        or (norm_core and norm_core == _expr_lemma_core(sf))
+                        for sf in seen_formulas
+                    )
                     or not cls.is_pedagogical_expression(norm_form)
                     or not cls.is_pedagogical_expression(formula)
                 ):
@@ -186,9 +199,16 @@ class ExtractionExpressionsExtractorMixin:
                                 formula.lower(),
                             )
                         )
+                        is_spatial_prep_set_phrase = bool(
+                            expr_type == "set phrase"
+                            and re.match(
+                                r"^(?:on|in|at|under|over|by|to|from|into|out of|behind|below|above|near|between)\s+(?:the|a|an)\s+[a-z]+$",
+                                norm_form,
+                            )
+                        )
                         use_none_arbitration = bool(
                             enable_llm_disambiguation
-                            and (expr_type == "phrasal verb" or is_passive_set_phrase)
+                            and (expr_type == "phrasal verb" or is_passive_set_phrase or is_spatial_prep_set_phrase)
                             and not any(c.get("pos") == "literal" for c in pool)
                         )
                         chosen = None
@@ -203,9 +223,13 @@ class ExtractionExpressionsExtractorMixin:
                                     "Literal passive voice or part of a larger/different idiom (NOT this specific set phrase sense)"
                                     if is_passive_set_phrase
                                     else (
-                                        "Literal compositional meaning of the verb + directional/spatial adverb (NOT an idiomatic phrasal verb sense)"
-                                        if expr_type == "phrasal verb"
-                                        else None
+                                        "Literal spatial or physical prepositional phrase (NOT a figurative or idiomatic set phrase)"
+                                        if is_spatial_prep_set_phrase
+                                        else (
+                                            "Literal compositional meaning of the verb + directional/spatial adverb (NOT an idiomatic phrasal verb sense)"
+                                            if expr_type == "phrasal verb"
+                                            else None
+                                        )
                                     )
                                 ),
                             )

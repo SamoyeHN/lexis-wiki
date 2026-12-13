@@ -473,6 +473,22 @@ class ExtractionVocabExtractorMixin:
                         if cross_cands:
                             cand_pool = cand_pool[:8] + cross_cands
                 if cand_pool:
+                    if (
+                        len(cand_pool) == 1
+                        and enable_llm_disambiguation
+                        and w.endswith("ing")
+                        and str(pos or "").strip().lower().startswith("adj")
+                        and matching_sent
+                    ):
+                        base_v = cls.lemma_of(w)
+                        if base_v and base_v != w:
+                            base_cands = cls.build_top_k_vocab_candidates(
+                                base_v, matching_sent, pos="verb", k=3, discourse_context=discourse_ctx
+                            )
+                            if base_cands:
+                                cand_pool = list(cand_pool) + [
+                                    dict(bc, _promoted_headword=base_v) for bc in base_cands
+                                ]
                     chosen = None
                     if len(cand_pool) > 1 and enable_llm_disambiguation:
                         pool_has_multi_pos = len({cls._pos_code(c.get("pos")) for c in cand_pool if c.get("pos")}) > 1
@@ -512,6 +528,10 @@ class ExtractionVocabExtractorMixin:
                             continue
                     else:
                         chosen = cand_pool[0]
+                    if chosen.get("_promoted_headword"):
+                        w = str(chosen["_promoted_headword"]).strip().lower()
+                        if w in seen_words or (not cand.get("is_syllabus") and any(cls.are_same_word_family(w, sw) for sw in seen_words)):
+                            continue
                     definition = chosen.get("definition", "")
                     locked_raw_sense = chosen.get("raw_sense")
                     chosen_pos = str(chosen.get("pos") or "").strip().lower()

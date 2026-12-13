@@ -172,3 +172,94 @@ def test_vocab_selection_rerank_preserves_full_passage_marks_awl_and_filters_a1_
     assert "metal" not in user_msg
     assert [r["word"] for r in res[:2]] == ["component", "horizontal"]
     assert len(res) == len(cands)
+
+
+def test_spatial_prep_set_phrase_triggers_allow_none_arbitration(monkeypatch):
+    seen_calls = []
+
+    def fake_disambiguate(
+        cls,
+        item_name,
+        sentence,
+        candidates,
+        model=None,
+        discourse_context="",
+        target_pos=None,
+        allow_none=False,
+        none_label=None,
+    ):
+        seen_calls.append((item_name, allow_none, none_label))
+        if "on the surface" in str(item_name).lower():
+            return -1
+        return 0
+
+    monkeypatch.setattr(LinguisticEngine, "disambiguate_via_llm", classmethod(fake_disambiguate))
+    q = (
+        "An ocean wave passing through deep water causes a particle on the surface "
+        "to move in a roughly circular orbit."
+    )
+    exprs = LinguisticEngine.extract_deterministic_expressions(
+        q,
+        target_count=5,
+        enable_llm_disambiguation=True,
+    )
+    assert any(
+        "on the surface" in str(name).lower() and allow is True
+        for name, allow, _lbl in seen_calls
+    )
+    assert all("on the surface" not in str(e.get("word") or "").lower() for e in exprs)
+
+
+def test_auxiliary_wrapped_expression_dedup_blocks_have_heard_of_and_hear_of():
+    text = (
+        "I have heard of writers who read nothing but their own books. "
+        "I never heard of anyone making a skeleton."
+    )
+    exprs = LinguisticEngine.extract_deterministic_expressions(
+        text,
+        target_count=6,
+        enable_llm_disambiguation=False,
+    )
+    forms = [str(e.get("word") or "").lower() for e in exprs]
+    heard_variants = [f for f in forms if "hear" in f]
+    assert len(heard_variants) <= 1, f"Duplicate hear/heard expressions: {forms}"
+
+
+def test_narrow_ing_adjective_merges_base_verb_senses_for_wsd(monkeypatch):
+    seen_candidates = []
+
+    def fake_disambiguate(
+        cls,
+        item_name,
+        sentence,
+        candidates,
+        model=None,
+        discourse_context="",
+        target_pos=None,
+        allow_none=False,
+        none_label=None,
+    ):
+        seen_candidates.append((item_name, candidates))
+        for i, c in enumerate(candidates):
+            if c.get("_promoted_headword") == "advance":
+                return i
+        return 0
+
+    monkeypatch.setattr(LinguisticEngine, "disambiguate_via_llm", classmethod(fake_disambiguate))
+    text = (
+        "An ocean wave passing through deep water causes a particle on the surface "
+        "to move in a roughly circular orbit, drawing the particle first towards the advancing wave."
+    )
+    vocab = LinguisticEngine.extract_deterministic_vocabulary(
+        text,
+        syllabus_vocab=["advancing"],
+        target_count=1,
+        enable_llm_disambiguation=True,
+    )
+    assert seen_candidates, "Expected disambiguate_via_llm to be called for advancing + advance"
+    defs = " ".join(str(c.get("definition") or "").lower() for c in seen_candidates[0][1])
+    assert "growing older" in defs
+    assert any(c.get("_promoted_headword") == "advance" for c in seen_candidates[0][1])
+    assert len(vocab) == 1
+    assert vocab[0]["word"] == "advance"
+    assert vocab[0]["part_of_speech"] == "verb"

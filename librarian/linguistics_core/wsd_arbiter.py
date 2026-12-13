@@ -26,6 +26,24 @@ _GRAM_TAGS = (
     "humorous",
 )
 
+_GRAMMATICAL_POS_TAGS = frozenset(
+    {
+        "noun",
+        "verb",
+        "adjective",
+        "adverb",
+        "preposition",
+        "conjunction",
+        "pronoun",
+        "determiner",
+        "interjection",
+        "auxiliary verb",
+        "modal verb",
+        "number",
+        "predeterminer",
+    }
+)
+
 
 @dataclass(frozen=True)
 class WsdArbitrationResult:
@@ -82,7 +100,8 @@ class WsdArbiter:
             for c in candidates[: len(cand_letters)]
             if str(c.get("pos") or "").strip()
         }
-        eff_pos_target = str(target_pos or "").strip().lower()
+        explicit_pos_target = str(target_pos or "").strip().lower()
+        eff_pos_target = explicit_pos_target
         shared_pos = next(iter(unique_poses)) if len(unique_poses) == 1 else ""
         if not eff_pos_target and shared_pos:
             eff_pos_target = shared_pos.lower()
@@ -161,22 +180,20 @@ class WsdArbiter:
                 f"{ctx_block}"
             )
 
+        grammatical_poses = {p.lower() for p in unique_poses if p.lower() in _GRAMMATICAL_POS_TAGS}
         pos_constraint_instruction = ""
-        if eff_pos_target:
-            pos_constraint_instruction = (
-                f"- MANDATORY PART-OF-SPEECH INVARIANT: '{item_name}' functions as a {eff_pos_target.upper()} in this context. "
-                f"You MUST select a candidate sense matching this exact part of speech ({eff_pos_target}). "
-                f"NEVER choose a verb definition for a noun context or a noun definition for a verb context.\n"
-            )
-        elif len(unique_poses) > 1:
-            pos_constraint_instruction = (
-                f"- GRAMMATICAL PART-OF-SPEECH CHECK: Candidates span multiple parts of speech ({', '.join(sorted(unique_poses))}). "
-                f"First verify how '{item_name}' functions syntactically in the target sentence, "
-                f"and ONLY select a candidate whose (pos) tag matches that grammatical role.\n"
-            )
+        if len(grammatical_poses) > 1:
+            if explicit_pos_target in _GRAMMATICAL_POS_TAGS:
+                pos_constraint_instruction = (
+                    f"- '{item_name}' is used as a {explicit_pos_target} here; choose a matching sense.\n"
+                )
+            else:
+                pos_constraint_instruction = (
+                    f"- Match the grammatical role of '{item_name}' in the sentence ({', '.join(sorted(grammatical_poses))}).\n"
+                )
 
         none_instruction = (
-            f"- If NONE of the idiomatic senses fit and the words are used in their ordinary literal compositional sense, reply with {none_letter}.\n"
+            f"- If none of the idiomatic senses fit and the words only carry their ordinary literal meaning, reply with {none_letter}.\n"
             if none_letter
             else ""
         )
@@ -185,16 +202,13 @@ class WsdArbiter:
             f"Candidate Senses:\n" + "\n".join(options_text) + "\n\n"
             f"Instructions:\n"
             f"{pos_constraint_instruction}"
-            f"- Match the candidate whose definition, [SIGNPOST], and [Pattern: ...] best fit how '{item_name}' is used in the target sentence.\n"
-            f"- Match the semantic domain of the governing verb or argument in the sentence (e.g., speaking/writing/expressing an argument vs. thinking/remembering vs. seeing/hearing), rather than merely matching a preposition in an example sentence.\n"
-            f"- Respect selectional restrictions (e.g., 'if a [subject] ...', animate vs. inanimate arguments) and register/domain tags ([formal], [informal], [spoken], [technical], [disapproving]).\n"
-            f"- Prefer core general senses over narrow technical, legal, medical, or [spoken]/[informal] senses unless the context clearly requires them.\n"
+            f"- Choose the single option whose meaning best explains how '{item_name}' is used in the target sentence.\n"
             f"{none_instruction}"
             f"Reply with ONLY the single capital letter ({valid_letters[0]}-{valid_letters[-1]}):"
         )
 
         cache_raw = (
-            f"{active_model}|v8|{item_name.strip().lower()}|{eff_pos_target}|"
+            f"{active_model}|v9|{item_name.strip().lower()}|{eff_pos_target}|"
             f"{allow_none}|{none_label or ''}|{sentence.strip()}|{ctx_clean}|{'||'.join(cand_sig_parts)}"
         )
         cache_key = hashlib.sha1(cache_raw.encode("utf-8")).hexdigest()

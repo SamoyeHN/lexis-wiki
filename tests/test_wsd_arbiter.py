@@ -116,3 +116,57 @@ def test_longitudinal_retains_spatial_direction_candidate():
     assert len(cands) >= 2
     defs = " ".join(str(c.get("definition") or "").lower() for c in cands)
     assert "going from top to bottom, not across" in defs
+
+
+def test_wsd_prompt_omits_pos_check_for_single_pos_and_meta_pos():
+    prompts = []
+
+    def capture_llm(prompt, _model):
+        prompts.append(prompt)
+        return "A"
+
+    arbiter = WsdArbiter(llm_caller=capture_llm)
+
+    # Single grammatical POS -> omits POS constraint and legacy contradictory bias
+    arbiter.disambiguate("move on", "Let us move on the plan.", _sample_candidates())
+    assert len(prompts) == 1
+    p1 = prompts[0]
+    assert "Prefer core general senses" not in p1
+    assert "MANDATORY PART-OF-SPEECH" not in p1
+    assert "GRAMMATICAL PART-OF-SPEECH" not in p1
+    assert "grammatical role" not in p1
+    assert "is used as a" not in p1
+    assert "Choose the single option whose meaning best explains how 'move on' is used in the target sentence." in p1
+
+    # Meta-POS tags (collocation + literal) -> not treated as grammatical multi-POS
+    meta_cands = [
+        {"pos": "collocation", "definition": "everything being considered"},
+        {"pos": "literal", "definition": "an entire physical object"},
+    ]
+    arbiter.disambiguate("the whole thing", "Consider the whole thing carefully.", meta_cands)
+    assert len(prompts) == 2
+    p2 = prompts[1]
+    assert "GRAMMATICAL PART-OF-SPEECH" not in p2
+    assert "grammatical role" not in p2
+
+
+def test_wsd_prompt_includes_concise_pos_hint_for_multi_grammatical_pos():
+    prompts = []
+
+    def capture_llm(prompt, _model):
+        prompts.append(prompt)
+        return "A"
+
+    arbiter = WsdArbiter(llm_caller=capture_llm)
+    multi_cands = [
+        {"pos": "noun", "definition": "a written record"},
+        {"pos": "verb", "definition": "to write down or store sound or information"},
+    ]
+
+    arbiter.disambiguate("record", "They kept a careful record.", multi_cands)
+    arbiter.disambiguate("record", "They kept a careful record.", multi_cands, target_pos="noun")
+
+    assert len(prompts) == 2
+    assert "- Match the grammatical role of 'record' in the sentence (noun, verb)." in prompts[0]
+    assert "- 'record' is used as a noun here; choose a matching sense." in prompts[1]
+
