@@ -249,6 +249,7 @@ class QuizGeneratorMixin(
                             "turn": int(t.get("turn_number", idx + 1)),
                             "move": str(t.get("move_name") or ""),
                             "cue": str(t.get("pragmatic_function") or ""),
+                            "patterns": list(t.get("recommended_chunks") or []) + list(t.get("optional_expressions") or []),
                         }
                         for idx, t in enumerate(prompt_ctx.listening_turn_specs)
                     ]

@@ -743,7 +743,24 @@
                 };
             }
 
-            _maskKeyCues(text) {
+            _findPatternMatch(line, phrase, allowInflection = false) {
+                const words = String(phrase || '').trim().split(/\s+/).filter(Boolean);
+                if (!words.length) return null;
+                const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const parts = words.map((w, idx) => {
+                    if (allowInflection && idx === 0 && w.length >= 4 && /^[a-zA-Z]+$/.test(w)) {
+                        const stem = esc(w.replace(/e$/i, ''));
+                        return `${stem}(?:e|s|es|ed|ing)?`;
+                    }
+                    return esc(w);
+                });
+                const re = new RegExp(`\\b${parts.join('[\\s-]+')}\\b`, 'i');
+                const m = re.exec(line);
+                if (!m) return null;
+                return { start: m.index, end: m.index + m[0].length, matchedText: m[0] };
+            }
+
+            _maskKeyCues(text, patterns = []) {
                 const keepSet = new Set([
                     'a','an','the','to','of','in','on','at','for','with','by','from','into','about',
                     'is','am','are','was','were','be','been','have','has','had','do','does','did',
@@ -752,19 +769,125 @@
                     'those','it','i','you','we','they','he','she','my','your','our','their','his','her',
                     'not','no','yes','just','also','only','what','when','where','why','how','which',
                 ]);
-                const words = String(text || '').split(/\s+/);
-                let maskedCount = 0;
-                return words.map((tok, i) => {
-                    if (i < 2) return tok;
-                    const clean = tok.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9']+$/g, '').toLowerCase();
-                    if (!clean || clean.length < 4 || keepSet.has(clean)) return tok;
-                    maskedCount += 1;
-                    if (maskedCount % 2 === 1) {
-                        const lead = (tok.match(/^[^a-zA-Z0-9]*/) || [''])[0];
-                        const trail = (tok.match(/[^a-zA-Z0-9']*$/) || [''])[0];
-                        return `${lead}____${trail}`;
+                const rawText = String(text || '');
+                const patternList = Array.isArray(patterns) ? patterns : [];
+                const multiWord = [];
+                const singleWord = [];
+                const seenPhrases = new Set();
+
+                patternList.forEach((pat) => {
+                    const stripped = String(pat || '').replace(/\[[^\]]*\]/g, '|');
+                    stripped.split(/\||\.\.\.|…|—|--|;|,|\/|\?|!|\./).forEach((seg) => {
+                        const phrase = seg.trim().replace(/\s+/g, ' ');
+                        if (!phrase) return;
+                        const key = phrase.toLowerCase();
+                        if (seenPhrases.has(key)) return;
+                        seenPhrases.add(key);
+                        const wc = phrase.split(/\s+/).length;
+                        if (wc >= 2 && wc <= 6) {
+                            multiWord.push({ phrase, wc });
+                        } else if (wc === 1) {
+                            const cleanSingle = phrase.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9']+$/g, '').toLowerCase();
+                            if (cleanSingle.length >= 5 && !keepSet.has(cleanSingle)) {
+                                singleWord.push({ phrase, wc: 1 });
+                            }
+                        }
+                    });
+                });
+
+                // Prefer phrases in the 2-5 word sweet spot (closest to 3.5 words).
+                multiWord.sort((a, b) => {
+                    const da = Math.abs(a.wc - 3.5);
+                    const db = Math.abs(b.wc - 3.5);
+                    if (da !== db) return da - db;
+                    return b.wc - a.wc;
+                });
+
+                let match = null;
+                for (const cand of multiWord) {
+                    match = this._findPatternMatch(rawText, cand.phrase, false);
+                    if (match) break;
+                }
+                if (!match) {
+                    for (const cand of multiWord) {
+                        match = this._findPatternMatch(rawText, cand.phrase, true);
+                        if (match) break;
                     }
-                    return tok;
+                }
+                if (!match) {
+                    for (const cand of singleWord) {
+                        match = this._findPatternMatch(rawText, cand.phrase, false);
+                        if (match) break;
+                    }
+                }
+
+                if (match) {
+                    const totalWords = rawText.trim().split(/\s+/).filter(Boolean).length || 1;
+                    const matchWords = match.matchedText.trim().split(/\s+/).filter(Boolean).length;
+                    if (matchWords / totalWords >= 0.85) {
+                        const subTokens = match.matchedText.split(/(\s+)/);
+                        let bestTokIdx = -1;
+                        let bestLen = -1;
+                        subTokens.forEach((tok, idx) => {
+                            if (!tok || /^\s+$/.test(tok)) return;
+                            const clean = tok.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9']+$/g, '').toLowerCase();
+                            if (clean && !keepSet.has(clean) && clean.length > bestLen) {
+                                bestLen = clean.length;
+                                bestTokIdx = idx;
+                            }
+                        });
+                        if (bestTokIdx === -1) {
+                            subTokens.forEach((tok, idx) => {
+                                if (!tok || /^\s+$/.test(tok)) return;
+                                const clean = tok.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9']+$/g, '');
+                                if (clean.length > bestLen) {
+                                    bestLen = clean.length;
+                                    bestTokIdx = idx;
+                                }
+                            });
+                        }
+                        if (bestTokIdx >= 0) {
+                            const targetTok = subTokens[bestTokIdx];
+                            const lead = (targetTok.match(/^[^a-zA-Z0-9]*/) || [''])[0];
+                            const trail = (targetTok.match(/[^a-zA-Z0-9']*$/) || [''])[0];
+                            subTokens[bestTokIdx] = `${lead}____${trail}`;
+                            return rawText.slice(0, match.start) + subTokens.join('') + rawText.slice(match.end);
+                        }
+                    }
+                    return rawText.slice(0, match.start) + '____' + rawText.slice(match.end);
+                }
+
+                // Fallback when no blueprint pattern matches verbatim: evenly-spaced content words (max 2 blanks).
+                const words = rawText.split(/\s+/);
+                const collectCandidates = (minLen) => {
+                    const out = [];
+                    words.forEach((tok, i) => {
+                        if (i < 2) return;
+                        const clean = tok.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9']+$/g, '').toLowerCase();
+                        if (clean && clean.length >= minLen && !keepSet.has(clean)) {
+                            out.push(i);
+                        }
+                    });
+                    return out;
+                };
+                let candidates = collectCandidates(5);
+                if (candidates.length === 0) {
+                    candidates = collectCandidates(4);
+                }
+                if (candidates.length === 0) {
+                    return rawText;
+                }
+                const targetBlanks = Math.min(2, Math.max(1, Math.round(candidates.length / 5)));
+                const maskIndices = new Set();
+                for (let k = 0; k < targetBlanks; k++) {
+                    const pick = candidates[Math.floor(((k + 0.5) * candidates.length) / targetBlanks)];
+                    if (pick !== undefined) maskIndices.add(pick);
+                }
+                return words.map((tok, i) => {
+                    if (!maskIndices.has(i)) return tok;
+                    const lead = (tok.match(/^[^a-zA-Z0-9]*/) || [''])[0];
+                    const trail = (tok.match(/[^a-zA-Z0-9']*$/) || [''])[0];
+                    return `${lead}____${trail}`;
                 }).join(' ');
             }
 
@@ -1148,7 +1271,7 @@
                 } else if (this.rpScaffold === 1 || this.rpRevealed) {
                     scriptHtml = rawLine;
                 } else if (this.rpScaffold === 2) {
-                    scriptHtml = this._escapeHtml(this._maskKeyCues(turn.text || ''));
+                    scriptHtml = this._escapeHtml(this._maskKeyCues(turn.text || '', cueObj.patterns));
                 } else {
                     scriptHtml = '<span style="color: var(--color-primary-dark); font-style: italic;">Your turn is muted — speak aloud using the cue above!</span>';
                 }
