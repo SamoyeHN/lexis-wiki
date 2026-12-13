@@ -30,7 +30,18 @@ class _StubEngine:
             "shelter": {"pos": "noun", "pos_all": "noun"},
             "factory": {"pos": "noun", "pos_all": "noun"},
             "probe": {"pos": "verb", "pos_all": "verb|noun"},
+            "carbonated": {"pos": "adjective", "pos_all": "adjective"},
+            "still": {"pos": "adjective", "pos_all": "adverb|adjective"},
+            "purify": {"pos": "verb", "pos_all": "verb"},
+            "filter": {"pos": "verb", "pos_all": "verb|noun"},
+            "clean": {"pos": "adjective", "pos_all": "adjective"},
+            "afraid": {"pos": "adjective", "pos_all": "adjective"},
+            "reliable": {"pos": "adjective", "pos_all": "adjective"},
+            "dependable": {"pos": "adjective", "pos_all": "adjective"},
+            "secure": {"pos": "adjective", "pos_all": "adjective|verb"},
+            "analogous": {"pos": "adjective", "pos_all": "adjective"},
         }
+        self._PREDICATIVE_ONLY_ADJS = {"afraid", "asleep", "alive"}
         self.uncountables = {"luggage", "equipment", "clothing", "jewellery", "guidance", "information"}
         self.cefr_fail = {"invoice", "rareword"}
         self.synonyms = {"receipt": {"voucher"}, "voucher": {"receipt"}}
@@ -87,6 +98,7 @@ class _StubEngine:
 def _make_skeleton(
     word="receipt",
     *,
+    pos="noun",
     frame="Keep a ____ in case of return.",
     quote="Keep a receipt in case you need to return the item.",
     definition="a piece of paper showing payment",
@@ -98,7 +110,7 @@ def _make_skeleton(
     return {
         "target_word": word,
         "base_headword": word.rstrip("s") if word == "constraints" else word,
-        "part_of_speech": "noun",
+        "part_of_speech": pos,
         "anchor_type": anchor_type,
         "context_anchor": None,
         "definition": definition,
@@ -284,3 +296,84 @@ def test_proposer_skips_protected_frames_and_survives_llm_errors():
     )
     assert [e["target_word"] for e in eligible] == ["receipt"]
     assert "llm_noun_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS
+    assert "llm_adj_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS
+
+
+def test_proposer_handles_adjectives_participial_stems_and_position_gates():
+    engine = _StubEngine()
+
+    def stub_llm(_msgs):
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "carbonated",
+                    "siblings": [
+                        {"word": "afraid"},     # rejected: predicative_only_adj in attributive slot
+                        {"word": "purified"},   # accepted via `purify` verb stem in LDOCE
+                        {"word": "filtered"},   # accepted via `filter` verb stem in LDOCE
+                        {"word": "still"},      # accepted (LDOCE adjective + noun pos_all)
+                    ],
+                },
+                {
+                    "id": 2,
+                    "word": "suspect",
+                    "siblings": [
+                        {"word": "reliable"},
+                        {"word": "dependable"},
+                        {"word": "secure"},
+                    ],
+                },
+            ]
+        }
+
+    sk_carb = _make_skeleton(
+        "carbonated",
+        pos="adjective",
+        frame="... a glass of ____ water",
+        quote="He poured a glass of carbonated water.",
+        options=["carbonated", "conceited", "disappointed", "discouraged"],
+    )
+    sk_susp = _make_skeleton(
+        "suspect",
+        pos="adj",
+        frame="... sounded ____",
+        quote="The engine sounded suspect.",
+        options=["suspect", "upright", "illegal", "rhythmic"],
+    )
+    sk_analogous = _make_skeleton(
+        "analogous",
+        pos="adj",
+        frame="... are ____ with",
+        quote="Findings are analogous with earlier tests.",
+        anchor_type="prep",
+    )
+    sk_aspiring = _make_skeleton(
+        "aspiring",
+        pos="adj",
+        frame="... was ____ to fame",
+        quote="He was aspiring to fame.",
+    )
+    sk_grad = _make_skeleton(
+        "impossible",
+        pos="adj",
+        frame="... virtually ____",
+        quote="It was virtually impossible.",
+        mechanisms={"m": "gradability"},
+    )
+
+    updated = NounDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
+        [sk_carb, sk_susp, sk_analogous, sk_aspiring, sk_grad],
+        passage_level="B2",
+        enabled=True,
+    )
+
+    assert updated == 2
+    assert sk_carb["prescribed_options"] == ["carbonated", "purified", "filtered", "still"]
+    assert all(m == "llm_adj_taxonomy" for m in sk_carb["distractor_mechanisms"].values())
+    assert sk_susp["prescribed_options"] == ["suspect", "reliable", "dependable", "secure"]
+    assert all(m == "llm_adj_taxonomy" for m in sk_susp["distractor_mechanisms"].values())
+    # Protected adj skeletons untouched
+    assert sk_analogous["prescribed_options"] == ["analogous", "refusal", "margin", "debt"]
+    assert sk_aspiring["prescribed_options"] == ["aspiring", "refusal", "margin", "debt"]
+    assert sk_grad["prescribed_options"] == ["impossible", "refusal", "margin", "debt"]

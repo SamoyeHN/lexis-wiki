@@ -25,6 +25,7 @@ _PROTECTED_MECHANISM_FRAGMENTS = (
     "valency_clash",
     "orthographic_paronym",
     "llm_noun_taxonomy",
+    "llm_adj_taxonomy",
 )
 
 _PROTECTED_ANCHOR_TYPES = frozenset(CXN_ANCHOR_TYPES) | frozenset(
