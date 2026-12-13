@@ -297,7 +297,8 @@ def test_concessive_but_does_not_emit_contrast_stem_while_explicit_contrast_does
     stem_conc = rc_conc[0].question_stem_prompt.lower()
     assert "what contrast" not in stem_conc
     assert "what difference or contrast" not in stem_conc
-    assert "key point or qualification" in stem_conc
+    assert "key point or qualification" not in stem_conc
+    assert "what must happen" in stem_conc or "what specific claim" in stem_conc
 
     explicit_contrast_text = (
         "Modern power grids balance renewable generation across interconnected regional stations.\n\n"
@@ -366,3 +367,71 @@ def test_example_function_fallback_avoids_bare_this_example():
         assert len(rf_bps) >= 1
         for bp in rf_bps:
             assert "this example" not in bp.question_stem_prompt.lower()
+
+
+def test_lesson36_reading_causal_contrast_stems_and_distant_ref_hygiene():
+    text = (
+        "If a nation is essentially disunited, it is left to the government to hold it together. "
+        "This increases the expense of government, and reduces correspondingly the amount of economic resources "
+        "that could be used for developing the country. "
+        "Where the cost of government is high, resources for development are correspondingly low.\n\n"
+        "This may be illustrated by comparing the position of a nation with that of a private business enterprise. "
+        "An enterprise has to incur certain costs and expenses in order to stay in business. "
+        "It will be low because it will be necessary to have only one man looking after each job, "
+        "without having another man to check upon what he is doing.\n\n"
+        "It is precisely the same with a nation. "
+        "But if a nation is disunited, the government cannot be sure that the actions of the people will be in the "
+        "interests of the nation; and it will have to watch, check, and control the people accordingly. "
+        "A disunited nation therefore has to incur unduly high costs of government."
+    )
+    bps = LinguisticEngine.build_discourse_blueprints(text, count=5, cefr_level="B1")
+    causal_bps = [bp for bp in bps if bp.skill_type == DiscourseRelationType.CAUSAL_CHAIN]
+    assert len(causal_bps) == 1
+    c_stem = causal_bps[0].question_stem_prompt.lower()
+    assert "reason or outcome" not in c_stem
+    assert "main reason" in c_stem or "why does" in c_stem
+
+    rc_bps = [bp for bp in bps if bp.skill_type == DiscourseRelationType.RHETORICAL_CONTRAST]
+    assert len(rc_bps) == 1
+    r_stem = rc_bps[0].question_stem_prompt.lower()
+    assert "key point or qualification" not in r_stem
+    tbi = [d for d in rc_bps[0].distractors if d.operator == DistractorFallacyOperator.TRUE_BUT_IRRELEVANT]
+    assert len(tbi) == 1
+    assert not tbi[0].source_text.lower().startswith("this increases the expense")
+
+
+def test_l1_reading_gate_rejects_vague_template_stem_and_dangling_anaphor():
+    from librarian.evaluator_core.scorer_pedagogy_quiz import validate_quiz_item
+
+    vague_item = {
+        "question": "Based on Paragraph 2, what specific reason or outcome is explained regarding overheads?",
+        "options": [
+            "Overheads stay low when one worker handles each task.",
+            "Only one worker per job guarantees maximum profit.",
+            "The state must maintain unity across divided regions.",
+            "Checkers always reduce the cost of management.",
+        ],
+        "correct_answer_index": 0,
+        "explanation": "Paragraph 2 explains why overheads stay low.",
+    }
+    defects_v = []
+    ok_v, _flags_v = validate_quiz_item(vague_item, set(), {}, item_index=0, defects=defects_v)
+    assert not ok_v
+    assert any(d.get("code") == "vague_template_stem" for d in defects_v)
+
+    anaphor_item = {
+        "question": "In Paragraph 3, what must the government do when national unity is lacking?",
+        "options": [
+            "This increases the expense of government and reduces development resources.",
+            "The government must closely monitor and regulate citizens' actions.",
+            "Leaders can rely completely on citizens acting responsibly.",
+            "Authorities never need to inspect public activities.",
+        ],
+        "correct_answer_index": 1,
+        "explanation": "Paragraph 3 states that the government must watch, check, and control people.",
+    }
+    defects_a = []
+    ok_a, _flags_a = validate_quiz_item(anaphor_item, set(), {}, item_index=1, defects=defects_a)
+    assert not ok_a
+    assert any(d.get("code") == "dangling_anaphor_option" for d in defects_a)
+

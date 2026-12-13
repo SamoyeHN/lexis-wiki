@@ -162,6 +162,8 @@ def validate_quiz_item(
     no_verb_inflection_clash = True
     no_comparative_defect = True
     comp_defect_reason = ""
+    no_reading_defect = True
+    reading_defect_reason = ""
     no_frame_order_violation = True
     frame_violation_reason = ""
     leaked_words: List[str] = []
@@ -199,6 +201,36 @@ def validate_quiz_item(
                 )
     elif is_comprehension:
         has_blank_when_expected = True
+        m_vague_stem = re.search(
+            r"\b(?:reason or outcome|key point or qualification|in the anchor sentence)\b",
+            question,
+            flags=re.IGNORECASE,
+        )
+        if m_vague_stem:
+            no_reading_defect = False
+            reading_defect_reason = f"vague blueprint stem meta-phrase '{m_vague_stem.group(0)}'"
+            _record_defect(
+                "question",
+                f"❌ Reading item '{question[:35]}...': Copied vague blueprint meta-phrase '{m_vague_stem.group(0)}' into question stem.",
+                code="vague_template_stem",
+            )
+        if isinstance(options, list):
+            for opt in options:
+                opt_str = _safe_str(opt)
+                m_anaphor = re.match(
+                    r"^(?:this|these)\s+(?:is|was|are|were|increases?|reduces?|leads?|causes?|means?|shows?|makes?)\b",
+                    opt_str,
+                    flags=re.IGNORECASE,
+                )
+                if m_anaphor:
+                    no_reading_defect = False
+                    reading_defect_reason = f"dangling demonstrative anaphor '{m_anaphor.group(0)}' in option"
+                    _record_defect(
+                        "options",
+                        f"❌ Reading item '{question[:35]}...': Option begins with unresolved dangling anaphor '{m_anaphor.group(0)}' ('{opt_str[:40]}').",
+                        code="dangling_anaphor_option",
+                    )
+                    break
     elif is_translation:
         if skeleton:
             has_blank_when_expected = bool(re.search(r"\[\s*_{2,}\s*\]|_{2,}", skeleton))
@@ -628,6 +660,7 @@ def validate_quiz_item(
         and options_match_blueprint
         and index_match_blueprint
         and no_comparative_defect
+        and no_reading_defect
         and no_frame_order_violation
     )
 
@@ -663,6 +696,8 @@ def validate_quiz_item(
         reasons.append(f"stem verbatim from {verbatim_label}")
     if not no_comparative_defect:
         reasons.append(comp_defect_reason or "comparative translation defect")
+    if not no_reading_defect:
+        reasons.append(reading_defect_reason or "reading stem/option defect")
     if not options_match_blueprint:
         reasons.append(f"prescribed options altered from blueprint {bp_info.get('prescribed_options')}")
     if not index_match_blueprint:

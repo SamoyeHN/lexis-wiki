@@ -284,40 +284,67 @@ class QuizReadingBlueprintsMixin:
 
             return graph.sentence_pool[0]
 
+        _DISTANT_REF_STOPWORDS = frozenset({
+            "about", "after", "again", "against", "almost", "already", "also", "although", "always",
+            "among", "another", "because", "before", "being", "between", "both", "could", "does",
+            "doing", "during", "each", "either", "even", "every", "from", "have", "having", "here",
+            "however", "into", "just", "like", "many", "more", "most", "much", "must", "neither",
+            "never", "often", "only", "other", "over", "same", "should", "since", "some", "such",
+            "than", "that", "their", "them", "then", "there", "these", "they", "this", "those",
+            "through", "under", "until", "very", "well", "were", "what", "when", "where", "which",
+            "while", "will", "with", "within", "without", "would",
+        })
+        _DANGLING_ANAPHOR_RE = re.compile(
+            r"^(?:(?:this|these|that|those|they|such|he|she)\s+|it\s+(?:is|was|will|may|can|could)\b)",
+            re.IGNORECASE,
+        )
+
+        def _distant_content_words(txt: str) -> Set[str]:
+            return {
+                w for w in re.findall(r"[a-z]{4,}", (txt or "").lower())
+                if w not in _DISTANT_REF_STOPWORDS
+            }
+
         def get_distant_ref(target_sec_idx: int) -> Tuple[str, str]:
-            # Prefer non-adjacent paragraphs (abs(para - target) >= 2) so adjacent
-            # dialogue/continuation paragraphs never create trivial paragraph-boundary double keys.
-            cands = [
+            # Rank candidate distant sentences by:
+            # 1) self-contained opening (never dangling 'This ...' / 'It is ...'),
+            # 2) minimal content-word overlap with the entire target paragraph (preventing thesis echoes),
+            # 3) non-adjacent paragraph preference (`abs(para - target) >= 2`).
+            target_para_toks: Set[str] = set()
+            for s in graph.sentence_pool:
+                if s[0] == target_sec_idx:
+                    target_para_toks.update(_distant_content_words(s[2]))
+
+            def _ref_rank(s: Tuple[int, str, str]) -> Tuple[bool, float, bool, int]:
+                s_toks = _distant_content_words(s[2])
+                overlap = (len(s_toks & target_para_toks) / max(1, len(s_toks))) if s_toks and target_para_toks else 0.0
+                is_dangling = bool(_DANGLING_ANAPHOR_RE.match((s[2] or "").strip()))
+                is_adjacent = abs(s[0] - target_sec_idx) < 2
+                return (is_dangling, round(overlap, 3), is_adjacent, -len(s[2].split()))
+
+            non_dangling = [
                 s for s in graph.sentence_pool
-                if abs(s[0] - target_sec_idx) >= 2
+                if s[0] != target_sec_idx
                 and s[1] not in used_anchors
-                and s[1] not in used_distant_refs
+                and not _DANGLING_ANAPHOR_RE.match((s[2] or "").strip())
                 and len(s[2].split()) >= 6
             ]
+            cands = [s for s in non_dangling if s[1] not in used_distant_refs]
+            if not cands:
+                cands = non_dangling
             if not cands:
                 cands = [
                     s for s in graph.sentence_pool
-                    if abs(s[0] - target_sec_idx) >= 2
-                    and s[1] not in used_anchors
-                    and s[1] not in used_distant_refs
-                ]
-            if not cands:
-                cands = [
-                    s for s in graph.sentence_pool
-                    if abs(s[0] - target_sec_idx) >= 2
-                    and s[1] not in used_distant_refs
-                ]
-            if not cands:
-                cands = [s for s in graph.sentence_pool if abs(s[0] - target_sec_idx) >= 2]
-            if not cands:
-                cands = [
-                    s for s in graph.sentence_pool
-                    if s[0] != target_sec_idx and s[1] not in used_anchors and s[1] not in used_distant_refs and len(s[2].split()) >= 6
+                    if s[0] != target_sec_idx and s[1] not in used_distant_refs
                 ]
             if not cands:
                 cands = [s for s in graph.sentence_pool if s[0] != target_sec_idx]
 
-            chosen = cands[0] if cands else (graph.sentence_pool[0] if graph.sentence_pool else (1, "S-1", ""))
+            if cands:
+                cands.sort(key=_ref_rank)
+                chosen = cands[0]
+            else:
+                chosen = graph.sentence_pool[0] if graph.sentence_pool else (1, "S-1", "")
             used_distant_refs.add(chosen[1])
             return chosen[1], chosen[2]
 
@@ -598,18 +625,35 @@ class QuizReadingBlueprintsMixin:
                     ),
                 ]
             elif is_intermediate:
-                if c_topic:
-                    causal_stem = (
-                        f'Based on the "{c_title}" section, what specific reason or outcome is explained regarding {c_topic}? (Ask for either the cause OR the result, not both.)'
-                        if has_custom_c
-                        else f"Based on Paragraph {causal_anchor[0]}, what specific reason or outcome is explained regarding {c_topic}? (Ask for either the cause OR the result, not both.)"
-                    )
+                has_explicit_cause_marker = bool(
+                    re.search(r"\b(?:because|since|due to|owing to|because of)\b", causal_anchor[2], re.IGNORECASE)
+                )
+                if has_explicit_cause_marker:
+                    if c_topic:
+                        causal_stem = (
+                            f'Based on the "{c_title}" section, what is the main reason for {c_topic}?'
+                            if has_custom_c
+                            else f"According to Paragraph {causal_anchor[0]}, what is the main reason for {c_topic}?"
+                        )
+                    else:
+                        causal_stem = (
+                            f'Based on the "{c_title}" section, why does [the specific condition or result in the anchor sentence] occur?'
+                            if has_custom_c
+                            else f"According to Paragraph {causal_anchor[0]}, why does [the specific condition or result in the anchor sentence] occur?"
+                        )
                 else:
-                    causal_stem = (
-                        f'Based on the "{c_title}" section, what specific reason or outcome is explained in the anchor sentence? (Name the specific subject/behavior from the anchor sentence in your stem and ask for either the cause OR the result, not both.)'
-                        if has_custom_c
-                        else f"Based on Paragraph {causal_anchor[0]}, what specific reason or outcome is explained in the anchor sentence? (Name the specific subject/behavior from the anchor sentence in your stem and ask for either the cause OR the result, not both.)"
-                    )
+                    if c_topic:
+                        causal_stem = (
+                            f'Based on the "{c_title}" section, what is the direct result of {c_topic}?'
+                            if has_custom_c
+                            else f"According to Paragraph {causal_anchor[0]}, what is the direct result of {c_topic}?"
+                        )
+                    else:
+                        causal_stem = (
+                            f'Based on the "{c_title}" section, what direct outcome results from [the specific condition in the anchor sentence]?'
+                            if has_custom_c
+                            else f"According to Paragraph {causal_anchor[0]}, what direct outcome results from [the specific condition in the anchor sentence]?"
+                        )
                 causal_para_target = (
                     f"Accurately paraphrase the cause-and-effect relationship in [{causal_anchor[1]}]: '{causal_anchor[2]}' "
                     "(8 to 14 words, zero 3-gram verbatim copying)."
@@ -898,11 +942,18 @@ class QuizReadingBlueprintsMixin:
                         )
                     else:
                         i_target = cnt_topic or "[the specific claim or situation in the anchor sentence]"
-                        contrast_stem = (
-                            f'In the "{cnt_title}" section, what key point or qualification does the author emphasize regarding {i_target}?'
-                            if has_custom_cnt
-                            else f"In Paragraph {contrast_anchor[0]}, what key point or qualification does the author emphasize regarding {i_target}?"
-                        )
+                        if re.search(r"\b(?:must|have to|has to|will have to|cannot)\b", contrast_anchor[2], re.IGNORECASE):
+                            contrast_stem = (
+                                f'In the "{cnt_title}" section, what must happen regarding {i_target}?'
+                                if has_custom_cnt
+                                else f"In Paragraph {contrast_anchor[0]}, what must happen regarding {i_target}?"
+                            )
+                        else:
+                            contrast_stem = (
+                                f'In the "{cnt_title}" section, what specific claim does the author make regarding {i_target}?'
+                                if has_custom_cnt
+                                else f"In Paragraph {contrast_anchor[0]}, what specific claim does the author make regarding {i_target}?"
+                            )
                         contrast_para_target = (
                             f"Paraphrase the key point emphasized across the concessive turn in [{contrast_anchor[1]}]: '{contrast_anchor[2]}' "
                             "(8 to 14 words, zero 3-gram verbatim copying)."
