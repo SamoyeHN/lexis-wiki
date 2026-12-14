@@ -354,10 +354,14 @@ class QuizSkeletonPrepMixin:
                 canonical_pos = "noun"
             else:
                 resolved = cls.resolve_item_pos(w_lower, it.get("quote"), manual_pos=raw_pos)
-                if resolved in ("phrase", "collocation", "phrasal verb", "set phrase", "idiom"):
-                    canonical_pos = "phrase"
-                elif resolved == "function_word" or cls.is_function_word(w_lower) or "prep" in raw_pos or "conj" in raw_pos:
+                if (
+                    cls.is_function_word(w_lower)
+                    or resolved == "function_word"
+                    or (" " not in w_lower and ("prep" in raw_pos or "conj" in raw_pos))
+                ):
                     canonical_pos = "function_word"
+                elif resolved in ("phrase", "collocation", "phrasal verb", "set phrase", "idiom"):
+                    canonical_pos = "phrase"
                 elif resolved == "verb":
                     canonical_pos = "verb"
                 elif resolved in ("adjective", "adj"):

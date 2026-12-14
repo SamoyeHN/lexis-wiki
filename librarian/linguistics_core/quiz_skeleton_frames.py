@@ -1630,9 +1630,11 @@ class QuizSkeletonFramesMixin:
             elif canonical_pos == "function_word":
                 _fw_idx = cls._get_function_word_index()
                 _fw_fam, _fw_stype = (_fw_idx.get(w_lower) or [("", "")])[0]
-                if anchor_type == "discourse" or _fw_stype == "adverbial":
+                if w_lower == "albeit":
+                    cloze_slot_frame = "... ____ [adjective/phrase]"
+                elif anchor_type == "discourse" or _fw_stype == "adverbial":
                     cloze_slot_frame = "____, ..."
-                elif _fw_stype == "clausal":
+                elif _fw_stype == "clausal" or (not _fw_stype and raw_pos in ("conj", "conjunction")):
                     cloze_slot_frame = "... ____ [clause]"
                 elif w_lower in (
                     "despite", "in spite of", "regardless of", "notwithstanding",
@@ -2199,6 +2201,32 @@ class QuizSkeletonFramesMixin:
             filtered_disc = re.sub(r"\s*Grammar Box:.*$", "", filtered_disc).strip()
             if filtered_disc:
                 task_parts.append(filtered_disc)
+
+        if canonical_pos == "function_word":
+            _dist_lower = {str(d or "").strip().lower() for d in dist_list}
+            _conj_direct_note = None
+            if w_lower == "whether" and "if" in _dist_lower:
+                _conj_direct_note = (
+                    "Place '____' in a whether-only position (sentence-initial subject clause, "
+                    "after a preposition, before 'to + verb', or '____ or not') so 'if' is grammatically ruled out."
+                )
+            elif w_lower == "albeit":
+                _conj_direct_note = (
+                    "Use '____' before a concise adjective, adverb, or prepositional phrase (not a full finite clause)."
+                )
+            elif w_lower in ("although", "though", "even though"):
+                _conj_direct_note = (
+                    "Never pair '____' with 'but' in the main clause; if using fronted adjective/adverb inversion "
+                    "('Hard ____ he tried'), note that 'although' is ungrammatical."
+                )
+            elif w_lower == "because":
+                _conj_direct_note = "Never pair '____' with 'so' in the main clause."
+            elif w_lower == "lest":
+                _conj_direct_note = (
+                    "Use '____' to express 'for fear that' before a clause with a base verb or 'should + verb'."
+                )
+            if _conj_direct_note:
+                task_parts.append(f"Direct: {_conj_direct_note}")
 
         micro_task = " ".join(task_parts)
 

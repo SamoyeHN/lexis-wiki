@@ -113,7 +113,7 @@ def _ldoce_prep_fallback(orig_get):
         "pending", "barring", "following", "amidst", "opposite",
         "through", "given", "regarding", "between", "despite",
     }
-    _conjs = {"lest"}
+    _conjs = {"lest", "albeit"}
 
     def _mock(word, *args, **kwargs):
         wl = str(word or "").strip().lower()
@@ -379,12 +379,21 @@ def test_conjunction_recall_pos_and_proposer_routing():
             "items": [
                 {
                     "id": e["id"],
-                    "siblings": [
-                        {"word": "unless", "distinction": "negative condition"},
-                        {"word": "although", "distinction": "concession"},
-                        {"word": "whereas", "distinction": "contrast"},
-                        {"word": "provided", "distinction": "positive condition"},
-                    ],
+                    "siblings": (
+                        [
+                            {"word": "unless", "distinction": "condition"},
+                            {"word": "because", "distinction": "cause"},
+                            {"word": "until", "distinction": "time"},
+                            {"word": "since", "distinction": "time/cause"},
+                        ]
+                        if e["target_word"] == "lest"
+                        else [
+                            {"word": "although", "distinction": "full-clause concession"},
+                            {"word": "whereas", "distinction": "contrastive clause"},
+                            {"word": "provided", "distinction": "condition"},
+                            {"word": "assuming", "distinction": "condition"},
+                        ]
+                    ),
                 }
                 for e in eligible
             ]
@@ -393,14 +402,123 @@ def test_conjunction_recall_pos_and_proposer_routing():
     with patch.object(proposer, "_call_llm", side_effect=_fake_llm):
         updated = proposer.propose_for_skeletons(skels, passage_level="C1", enabled=True)
 
-    assert len(captured) == 1 and captured[0][0] == "lest", captured
+    assert {w for w, _ in captured} == {"albeit", "lest"}, captured
     if not LE._is_ldoce_disabled():
-        assert captured[0][1] == "conj", captured
+        assert all(p == "conj" for _, p in captured), captured
     else:
-        assert captured[0][1] in ("prep", "conj"), captured
-    assert updated == 1
-    lest_sk = next(s for s in skels if s["target_word"] == "lest")
-    assert "llm_func_taxonomy" in (lest_sk.get("distractor_mechanisms") or {}).values()
+        assert all(p in ("prep", "conj") for _, p in captured), captured
+    assert updated == 2
+    by_tgt = {s["target_word"]: s for s in skels}
+    assert "llm_func_taxonomy" in (by_tgt["lest"].get("distractor_mechanisms") or {}).values()
+    assert "llm_func_taxonomy" in (by_tgt["albeit"].get("distractor_mechanisms") or {}).values()
 
     ass_dists, _ = LE.get_function_word_distractors("assuming", target_count=3)
     assert "if" not in ass_dists and "provided" not in ass_dists, ass_dists
+
+    elig = proposer._collect_eligible(
+        [
+            {
+                "target_word": "albeit",
+                "base_headword": "albeit",
+                "part_of_speech": "function_word",
+                "definition": "used to reduce force",
+                "authentic_example": "He accepted the job, albeit with some hesitation.",
+                "cloze_slot_frame": "... ____ [adjective/phrase]",
+            }
+        ],
+        "C1",
+    )
+    assert elig and "NO conjunctive adverbs" in elig[0]["allowed_distractor_cefr"], elig
+
+
+def test_purpose_manner_paradigms_and_conjunction_direct_notes():
+    st_dists, st_meta = LE.get_function_word_distractors("so that", target_count=3)
+    assert len(st_dists) == 3 and "in order that" not in st_dists, st_dists
+    assert st_meta["paradigm_family"] == "purpose"
+    assert "in order to" in st_dists
+
+    ic_dists, ic_meta = LE.get_function_word_distractors("in case", target_count=3)
+    assert len(ic_dists) == 3 and ic_meta["paradigm_family"] == "purpose", ic_dists
+
+    ai_dists, ai_meta = LE.get_function_word_distractors("as if", target_count=3)
+    assert len(ai_dists) == 3 and "as though" not in ai_dists, ai_dists
+    assert ai_meta["paradigm_family"] == "manner" and "like" in ai_dists
+
+    wh_dists, wh_meta = LE.get_function_word_distractors("whether", target_count=3)
+    assert wh_meta["paradigm_family"] == "noun_clause" and "if" in wh_dists, wh_dists
+    assert LE.get_function_word_distractors("if", target_count=3)[1]["paradigm_family"] == "condition"
+
+    skels = LE.build_precomputed_target_skeletons(
+        [
+            {
+                "word": "whether",
+                "part_of_speech": "conjunction",
+                "definition": "used when talking about a choice or doubt between two possibilities",
+                "quote": "Auditors still question whether municipal reserves can cover liabilities.",
+            },
+            {
+                "word": "albeit",
+                "part_of_speech": "conjunction",
+                "definition": "used to add information that reduces the force of what you just said",
+                "quote": "Regulators approved the merger, albeit on a much smaller scale.",
+            },
+            {
+                "word": "lest",
+                "part_of_speech": "conjunction",
+                "definition": "in order to make sure that something will not happen",
+                "quote": "Workers reinforced the levee lest storm surges inundate nearby homes.",
+            },
+            {
+                "word": "although",
+                "part_of_speech": "conjunction",
+                "definition": "used to introduce a statement that makes the main statement seem surprising",
+                "quote": "Although early prototypes struggled, recent models perform well.",
+            },
+        ],
+        target_count=4,
+        passage_level="C1",
+    )
+    by_w = {s["target_word"]: s for s in skels}
+    assert set(by_w) == {"whether", "albeit", "lest", "although"}, by_w
+    assert by_w["albeit"]["cloze_slot_frame"] == "... ____ [adjective/phrase]"
+    assert by_w["lest"]["cloze_slot_frame"] == "... ____ [clause]"
+    assert "whether-only position" in by_w["whether"]["micro_task"]
+    assert "concise adjective, adverb, or prepositional phrase" in by_w["albeit"]["micro_task"]
+    assert "should + verb" in by_w["lest"]["micro_task"]
+    assert "Never pair '____' with 'but'" in by_w["although"]["micro_task"]
+
+    # Multi-word conjunctions ('so that', 'in case', 'as if') must route as function_word (never phrase/half-slice)
+    mw_skels = LE.build_precomputed_target_skeletons(
+        [
+            {
+                "word": "so that",
+                "part_of_speech": "conjunction",
+                "definition": "in order to make something happen",
+                "quote": "I left early so that I would not miss the train.",
+            },
+            {
+                "word": "in case",
+                "part_of_speech": "conjunction",
+                "definition": "as a way of being safe from something that might happen",
+                "quote": "Take an umbrella in case it rains.",
+            },
+            {
+                "word": "as if",
+                "part_of_speech": "conjunction",
+                "definition": "in a way that makes it seem to be true",
+                "quote": "He talked as if he knew everything about the project.",
+            },
+        ],
+        target_count=3,
+        passage_level="C1",
+    )
+    mw_by_w = {s["target_word"]: s for s in mw_skels}
+    assert set(mw_by_w) == {"so that", "in case", "as if"}, mw_by_w
+    for mw_k in ("so that", "in case", "as if"):
+        sk = mw_by_w[mw_k]
+        assert sk["part_of_speech"] == "function_word", sk
+        assert sk["cloze_slot_frame"] == "... ____ [clause]", sk
+        mechs = sk.get("distractor_mechanisms") or {}
+        assert any(str(v).startswith("function_word_") for v in mechs.values()), (mw_k, mechs)
+        opts_l = {o.lower() for o in sk["prescribed_options"]}
+        assert not (opts_l & {"concern with", "predicament", "damned"}), (mw_k, opts_l)

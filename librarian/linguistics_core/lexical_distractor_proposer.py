@@ -412,6 +412,11 @@ class LexicalDistractorProposer:
             t_lvl = str(t_lvl).strip().upper()
             slot_sent = self._build_slot_sentence(tw, frame, quote)
 
+            allowed_cefr_str = (
+                "A2-C1 (single-word prepositions and subordinating conjunctions ONLY; NO conjunctive adverbs like 'consequently'/'furthermore'/'moreover'/'hence'/'thus')"
+                if pos in ("prep", "conj")
+                else ALLOWED_BAND_MAP.get(t_lvl, ALLOWED_BAND_MAP["B2"])
+            )
             entry: Dict[str, Any] = {
                 "id": len(eligible) + 1,
                 "sk_idx": sk_idx,
@@ -420,7 +425,7 @@ class LexicalDistractorProposer:
                 "base_w": base_w,
                 "is_plural": is_plural,
                 "cefr": t_lvl,
-                "allowed_distractor_cefr": ALLOWED_BAND_MAP.get(t_lvl, ALLOWED_BAND_MAP["B2"]),
+                "allowed_distractor_cefr": allowed_cefr_str,
                 "sense_gloss": defn,
                 "slot_sentence": slot_sent,
                 "frame": frame,

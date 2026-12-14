@@ -75,7 +75,7 @@ class CefrCalibrationMixin:
     # - adverbial: Independent discourse adverbial adjunct
     _FUNCTION_WORD_PARADIGMS = {
         "concession": {
-            "clausal": ["although", "though", "even though", "while", "whereas", "albeit"],
+            "clausal": ["although", "though", "even though", "while", "whereas"],
             "prepositional": ["despite", "in spite of", "regardless of", "notwithstanding"],
             "adverbial": ["however", "nevertheless", "nonetheless"]
         },
@@ -88,6 +88,14 @@ class CefrCalibrationMixin:
             "clausal": ["if", "unless", "provided", "providing", "supposing", "assuming", "provided that", "providing that", "as long as"],
             "prepositional": ["without", "but for"],
             "adverbial": ["otherwise"]
+        },
+        "purpose": {
+            "clausal": ["so that", "in order that", "in case", "for fear that"],
+            "prepositional": ["in order to", "so as to", "for fear of"],
+        },
+        "manner": {
+            "clausal": ["as if", "as though"],
+            "prepositional": ["like"],
         },
         "reference": {
             "prepositional": ["regarding", "concerning", "considering", "given", "involving", "about", "including", "excluding"]
@@ -112,7 +120,7 @@ class CefrCalibrationMixin:
             "prepositional": ["unlike", "against", "amid", "except", "versus", "despite", "without", "beyond"]
         },
         "noun_clause": {
-            "clausal": ["whether", "that", "what", "whatever", "how", "why"]
+            "clausal": ["whether", "if", "that", "what", "whatever", "how", "why"]
         }
     }
 
@@ -168,6 +176,9 @@ class CefrCalibrationMixin:
             {"given", "considering"},
             {"alongside", "beside"},
             {"if", "assuming", "provided", "providing", "supposing", "provided that", "providing that", "as long as"},
+            {"so that", "in order that"},
+            {"in order to", "so as to"},
+            {"as if", "as though"},
         )
         for _sg in _SYNONYM_GROUPS:
             if t_clean in _sg:
