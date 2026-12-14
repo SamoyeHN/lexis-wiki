@@ -1795,7 +1795,7 @@
                 count: parseInt(document.getElementById('config-quiz-cloze').value) || 0
             },
             reading: {
-                count: parseInt(document.getElementById('config-quiz-reading').value) || 0
+                count: Math.min(Math.max(parseInt(document.getElementById('config-quiz-reading').value, 10) || 0, 0), 10)
             },
             translation: {
                 count: parseInt(document.getElementById('config-quiz-translation').value) || 0
@@ -3514,6 +3514,11 @@
         }
 
         if (val !== 'all') {
+            const countSlider = document.getElementById('quiz-count-slider');
+            const countInput = document.getElementById('quiz-count-input');
+            const maxCount = (val === 'reading') ? 10 : 20;
+            if (countSlider) countSlider.max = maxCount;
+            if (countInput) countInput.max = maxCount;
             let defaultCount = 10;
             if (appConfig.quiz_defaults && appConfig.quiz_defaults[val] !== undefined) {
                 const rawVal = appConfig.quiz_defaults[val];
@@ -3521,6 +3526,9 @@
             } else if (capabilitiesCatalog && Array.isArray(capabilitiesCatalog.quiz_templates)) {
                 const match = capabilitiesCatalog.quiz_templates.find(t => t.key === val);
                 if (match && match.default_count !== undefined) defaultCount = match.default_count;
+            }
+            if (val === 'reading') {
+                defaultCount = Math.min(Math.max(parseInt(defaultCount, 10) || 5, 5), 10);
             }
             updateQuizCount(defaultCount);
         }

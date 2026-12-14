@@ -6,6 +6,8 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from librarian.config import MAX_READING_QUESTIONS
+
 from .quiz_reading_models import (
     CEFRDifficultyTier,
     DiscourseGraph,
@@ -18,6 +20,8 @@ from .quiz_reading_models import (
     ReadingItemBlueprint,
     STRONG_STANCE_REGEX,
 )
+
+from .reading_anchor_preselector import preselect_reading_anchors
 
 logger = logging.getLogger("librarian.linguistics")
 
@@ -33,20 +37,23 @@ class QuizReadingBlueprintsMixin:
         text: str,
         count: int = 5,
         cefr_level: Optional[str] = None,
+        enable_llm_preselect: Optional[bool] = None,
     ) -> List[ReadingItemBlueprint]:
         """
         Builds psychometrically audited reading micro-task blueprints with 3-tier difficulty calibration:
         - Foundational (A1, A2): Simple stems, near-paraphrase keys, accessible distractors.
         - Intermediate (B1, B2): Standard stems, defining paraphrase keys, balanced distractors.
         - Advanced (C1, C2): Academic stems, abstract synthesis keys, subtle fallacy operators.
-        Supports up to 6 items:
+        Supports up to 10 items:
         1. MACRO_GIST
-        2. CAUSAL_CHAIN
-        3. RHETORICAL_CONTRAST
+        2. CAUSAL_CHAIN (or RHETORICAL_FUNCTION / FACTUAL_MECHANISM fallback)
+        3. RHETORICAL_CONTRAST (or RHETORICAL_FUNCTION / FACTUAL_MECHANISM fallback)
         4. FACTUAL_MECHANISM
-        5. MODALITY_HEDGING
+        5. MODALITY_HEDGING (or FACTUAL_MECHANISM fallback)
         6. PRAGMATIC_INFERENCE (when count >= 6)
+        7-10. Additional FACTUAL_MECHANISM items distributed across paragraphs (up to MAX_READING_QUESTIONS)
         """
+        count = max(1, min(int(count), MAX_READING_QUESTIONS))
         graph = cls.extract_discourse_graph(text)
         if not graph.sentence_pool:
             raise ValueError("Input text has no valid sentences for discourse analysis.")
@@ -64,6 +71,34 @@ class QuizReadingBlueprintsMixin:
 
         passage_words = set(re.findall(r"\b[a-zA-Z]{3,}\b", text.lower()))
         blueprints: List[ReadingItemBlueprint] = []
+
+        neuro_anchors = preselect_reading_anchors(
+            graph,
+            count=count,
+            cefr_level=cefr_level or "B2",
+            enable_llm_preselect=enable_llm_preselect,
+        )
+        extra_factual: List[Tuple[Tuple[int, str, str], str]] = list(
+            neuro_anchors.pop("_extra_factual", [])
+        )
+        reserved_neuro_ids: Set[str] = {
+            v[0][1] for v in neuro_anchors.values()
+        } | {a[0][1] for a in extra_factual}
+
+        def _pop_extra_factual() -> Optional[Tuple[Tuple[int, str, str], str]]:
+            while extra_factual:
+                cand = extra_factual.pop(0)
+                if cand[0][1] not in used_anchors:
+                    return cand
+            return None
+
+        def _append_focus_hint(para_target: str, focus_prop: str) -> str:
+            if not focus_prop:
+                return para_target
+            cleaned = focus_prop.rstrip(". ")
+            base = para_target.rstrip()
+            sep = " " if base.endswith((".", "!", "?")) else ". "
+            return f"{base}{sep}Focus proposition: {cleaned}."
 
         # Helper: Keep paragraph-scoped stems topic-agnostic; let the LLM author natural
         # subject phrasing around the Anchor Sentence (Direct-over-Instruct principle).
@@ -150,6 +185,7 @@ class QuizReadingBlueprintsMixin:
             anchor: Tuple[int, str, str],
             ref_id: str,
             ref_text: str,
+            focus_prop: str = "",
         ) -> ReadingItemBlueprint:
             ex_title = get_sec_title(anchor[0])
             has_custom_ex = not bool(re.match(r"^Paragraph\s+\d+$", ex_title, re.IGNORECASE))
@@ -235,11 +271,145 @@ class QuizReadingBlueprintsMixin:
                 anchor_sentence_id=anchor[1],
                 anchor_sentence_text=anchor[2],
                 question_stem_prompt=ex_stem,
-                paraphrase_target_instruction=ex_para,
+                paraphrase_target_instruction=_append_focus_hint(ex_para, focus_prop),
                 distractors=ex_distractors,
                 tier=tier,
                 passage_words=passage_words,
                 section_title=ex_title,
+            )
+
+        def build_factual_blueprint(
+            item_idx: int,
+            factual_anchor: Tuple[int, str, str],
+            ref_id: str,
+            ref_text: str,
+            focus_prop: str = "",
+        ) -> ReadingItemBlueprint:
+            f_title = get_sec_title(factual_anchor[0])
+            has_custom_f = not bool(re.match(r"^Paragraph\s+\d+$", f_title, re.IGNORECASE))
+            f_topic = format_topic_subject(get_topic_noun(factual_anchor[2]))
+
+            if is_foundational:
+                if f_topic:
+                    factual_stem = (
+                        f'According to the "{f_title}" section, what fact or action is mentioned regarding {f_topic}?'
+                        if has_custom_f
+                        else f"According to Paragraph {factual_anchor[0]}, what fact or action is mentioned regarding {f_topic}?"
+                    )
+                else:
+                    factual_stem = (
+                        f'According to the "{f_title}" section, what fact or action is mentioned?'
+                        if has_custom_f
+                        else f"According to Paragraph {factual_anchor[0]}, what fact or action is mentioned?"
+                    )
+                factual_para_target = (
+                    f"State the fact or action in anchor [{factual_anchor[1]}]: '{factual_anchor[2]}' "
+                    "using simple words (5 to 10 words, zero 3-gram verbatim copying)."
+                )
+                factual_distractors = [
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.OPPOSITE_FACT,
+                        blueprint_instruction="State the opposite of the key fact or action using simple words.",
+                        target_misconception="Contradicting explicit information mentioned in the paragraph.",
+                    ),
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.EXTREME_WORD,
+                        blueprint_instruction="Add an extreme qualifier like 'only' or 'strictly' to restrict the fact in a plausible way.",
+                        target_misconception="Exaggerating manageable facts into an urgent or absolute extreme.",
+                    ),
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                        blueprint_instruction=f"State a true detail from sentence [{ref_id}] found in another paragraph.",
+                        source_reference=ref_id,
+                        source_text=ref_text,
+                        target_misconception="Selecting a true factoid that pertains to a different paragraph.",
+                    ),
+                ]
+            elif is_intermediate:
+                if f_topic:
+                    factual_stem = (
+                        f'According to the "{f_title}" section, which of the following is true regarding {f_topic}?'
+                        if has_custom_f
+                        else f"According to Paragraph {factual_anchor[0]}, which of the following is true regarding {f_topic}?"
+                    )
+                else:
+                    factual_stem = (
+                        f'According to the "{f_title}" section, what does the author explain about [the main subject of the anchor sentence]?'
+                        if has_custom_f
+                        else f"According to Paragraph {factual_anchor[0]}, what does the author explain about [the main subject of the anchor sentence]?"
+                    )
+                factual_para_target = (
+                    f"Accurately paraphrase the concrete fact in [{factual_anchor[1]}]: '{factual_anchor[2]}' "
+                    "(8 to 14 words, zero 3-gram verbatim copying)."
+                )
+                factual_distractors = [
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.POLARITY_INVERSION,
+                        blueprint_instruction="Swap a key attribute or predicate with its direct opposite.",
+                        target_misconception="Inverting a key factual attribute stated in the text.",
+                    ),
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.EXTREME_WORD,
+                        blueprint_instruction="Frame the factual detail as an absolute or universal phenomenon.",
+                        target_misconception="Unwarranted generalization from a specific case.",
+                    ),
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                        blueprint_instruction=f"Introduce a verifiable fact from sentence [{ref_id}] that answers a different question.",
+                        source_reference=ref_id,
+                        source_text=ref_text,
+                        target_misconception="Selecting a true factoid that pertains to a different paragraph.",
+                    ),
+                ]
+            else:
+                if f_topic:
+                    factual_stem = (
+                        f'According to the "{f_title}" section, what specific development or requirement is noted regarding {f_topic}?'
+                        if has_custom_f
+                        else f"According to Paragraph {factual_anchor[0]}, what specific development or requirement is noted regarding {f_topic}?"
+                    )
+                else:
+                    factual_stem = (
+                        f'According to the "{f_title}" section, what does the author explain about [the main subject of the anchor sentence]?'
+                        if has_custom_f
+                        else f"According to Paragraph {factual_anchor[0]}, what does the author explain about [the main subject of the anchor sentence]?"
+                    )
+                factual_para_target = (
+                    f"Provide a rigorous academic paraphrase of [{factual_anchor[1]}]: '{factual_anchor[2]}' "
+                    "(10 to 16 words, zero 3-gram verbatim copying)."
+                )
+                factual_distractors = [
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.POLARITY_INVERSION,
+                        blueprint_instruction="Invert the specific technical condition or constraint described in the text.",
+                        target_misconception="Inverting the operational polarity of the factual constraint.",
+                    ),
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.MODALITY_ESCALATION,
+                        blueprint_instruction="Escalate this specific detail into an unconditional, all-encompassing mandate or claim it applies universally without exception (e.g., 'exclusively requires', 'guarantees in every case').",
+                        target_misconception="Sensationalizing a routine operational constraint.",
+                    ),
+                    ReadingDistractorSpec(
+                        operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
+                        blueprint_instruction=f"Paraphrase (without 3-gram verbatim copying) a factual detail from sentence [{ref_id}] located in an entirely different paragraph.",
+                        source_reference=ref_id,
+                        source_text=ref_text,
+                        target_misconception="Selecting a true factoid that pertains to a different paragraph.",
+                    ),
+                ]
+
+            return ReadingItemBlueprint(
+                item_index=item_idx,
+                skill_type=DiscourseRelationType.FACTUAL_MECHANISM,
+                target_paragraph_index=factual_anchor[0],
+                anchor_sentence_id=factual_anchor[1],
+                anchor_sentence_text=factual_anchor[2],
+                question_stem_prompt=factual_stem,
+                paraphrase_target_instruction=_append_focus_hint(factual_para_target, focus_prop),
+                distractors=factual_distractors,
+                tier=tier,
+                passage_words=passage_words,
+                section_title=f_title,
             )
 
         def get_sec_title(sec_idx: int) -> str:
@@ -253,10 +423,11 @@ class QuizReadingBlueprintsMixin:
             fallback_pool: Optional[List[Tuple[int, str, str]]] = None,
         ) -> Tuple[int, str, str]:
             scored_candidates = sorted(candidates, key=lambda c: score_sentence(c[2]), reverse=True)
+            blocked_ids = used_anchors | reserved_neuro_ids
 
             # 1. Prefer candidate in an unused section with positive score
             for c in scored_candidates:
-                if c[0] not in used_sections and c[1] not in used_anchors and score_sentence(c[2]) >= 0:
+                if c[0] not in used_sections and c[1] not in blocked_ids and score_sentence(c[2]) >= 0:
                     return c
 
             # 2. Prefer unused section from fallback pool or sentence pool with highest sentence score
@@ -264,20 +435,30 @@ class QuizReadingBlueprintsMixin:
             for target_sec_idx in unused_sec_indices:
                 sec_sentences = [
                     s for s in (fallback_pool or graph.sentence_pool)
-                    if s[0] == target_sec_idx and s[1] not in used_anchors
+                    if s[0] == target_sec_idx and s[1] not in blocked_ids
                 ]
                 if sec_sentences:
                     sec_sentences.sort(key=lambda s: score_sentence(s[2]), reverse=True)
                     if score_sentence(sec_sentences[0][2]) >= 0:
                         return sec_sentences[0]
 
-            # 3. Candidate not in used anchors with positive score
+            # 3. Candidate or fallback pool sentence not in used/reserved anchors with positive score
             for c in scored_candidates:
-                if c[1] not in used_anchors and score_sentence(c[2]) >= 0:
+                if c[1] not in blocked_ids and score_sentence(c[2]) >= 0:
+                    return c
+            fallback_cands = sorted(
+                fallback_pool or graph.sentence_pool,
+                key=lambda c: score_sentence(c[2]),
+                reverse=True,
+            )
+            for c in fallback_cands:
+                if c[1] not in blocked_ids and score_sentence(c[2]) >= 0:
                     return c
 
-            # 4. Any sentence not in used anchors with highest sentence score
-            pool = [s for s in (fallback_pool or graph.sentence_pool) if s[1] not in used_anchors]
+            # 4. Any sentence not in used/reserved anchors with highest sentence score
+            pool = [s for s in (fallback_pool or graph.sentence_pool) if s[1] not in blocked_ids]
+            if not pool:
+                pool = [s for s in (fallback_pool or graph.sentence_pool) if s[1] not in used_anchors]
             if pool:
                 pool.sort(key=lambda s: score_sentence(s[2]), reverse=True)
                 return pool[0]
@@ -325,7 +506,7 @@ class QuizReadingBlueprintsMixin:
             non_dangling = [
                 s for s in graph.sentence_pool
                 if s[0] != target_sec_idx
-                and s[1] not in used_anchors
+                and s[1] not in (used_anchors | reserved_neuro_ids)
                 and (s[2] or "").strip()[:1].isupper()
                 and not _DANGLING_ANAPHOR_RE.match((s[2] or "").strip())
                 and len(s[2].split()) >= 6
@@ -368,17 +549,22 @@ class QuizReadingBlueprintsMixin:
         # -------------------------------------------------------------
         # ITEM 1: MACRO_GIST (Global Thesis with Dual-Pole RST Grounding)
         # -------------------------------------------------------------
-        # Pole 1: Introductory Thesis Nucleus (Paragraph 1)
-        gist_candidates = [s for s in graph.sentence_pool if s[0] == 1]
-        gist_anchor = None
-        thesis_marker_pattern = r"\b(yet|however|nevertheless|nonetheless|but|instead|true|essential|crucial|real|underlying|meaning)\b"
-        for s in gist_candidates:
-            if re.search(thesis_marker_pattern, s[2], re.IGNORECASE):
-                gist_anchor = s
-                break
-        if not gist_anchor:
-            # Standard expository thesis convention: closing sentence of introductory paragraph
-            gist_anchor = gist_candidates[-1] if gist_candidates else (graph.sentence_pool[0] if graph.sentence_pool else (1, "S-1", "Passage thesis"))
+        neuro_gist = neuro_anchors.get("macro_gist")
+        if neuro_gist:
+            gist_anchor, gist_focus = neuro_gist
+        else:
+            gist_focus = ""
+            # Pole 1: Introductory Thesis Nucleus (Paragraph 1)
+            gist_candidates = [s for s in graph.sentence_pool if s[0] == 1]
+            gist_anchor = None
+            thesis_marker_pattern = r"\b(yet|however|nevertheless|nonetheless|but|instead|true|essential|crucial|real|underlying|meaning)\b"
+            for s in gist_candidates:
+                if re.search(thesis_marker_pattern, s[2], re.IGNORECASE):
+                    gist_anchor = s
+                    break
+            if not gist_anchor:
+                # Standard expository thesis convention: closing sentence of introductory paragraph
+                gist_anchor = gist_candidates[-1] if gist_candidates else (graph.sentence_pool[0] if graph.sentence_pool else (1, "S-1", "Passage thesis"))
 
         # Pole 2: Concluding Resolution Nucleus (Final Section)
         concl_anchor = None
@@ -402,6 +588,8 @@ class QuizReadingBlueprintsMixin:
             if not concl_anchor and concl_cands:
                 concl_anchor = concl_cands[-1]
 
+        if concl_anchor and (concl_anchor[1] == gist_anchor[1] or concl_anchor[1] in reserved_neuro_ids):
+            concl_anchor = None
         used_sections.add(gist_anchor[0])
         used_anchors.add(gist_anchor[1])
         if concl_anchor:
@@ -520,7 +708,7 @@ class QuizReadingBlueprintsMixin:
                 anchor_sentence_id=gist_anchor[1],
                 anchor_sentence_text=gist_anchor[2],
                 question_stem_prompt=gist_stem,
-                paraphrase_target_instruction=gist_para_target,
+                paraphrase_target_instruction=_append_focus_hint(gist_para_target, gist_focus),
                 distractors=gist_distractors,
                 tier=tier,
                 passage_words=passage_words,
@@ -531,16 +719,41 @@ class QuizReadingBlueprintsMixin:
         # -------------------------------------------------------------
         # ITEM 2: CAUSAL_CHAIN (Cause & Effect), RHETORICAL_FUNCTION, or FACTUAL_MECHANISM Fallback
         # -------------------------------------------------------------
-        causal_anchor = pick_anchor(graph.causal_chains, fallback_pool=[s for s in graph.sentence_pool if s[0] > 1])
-        has_causal = any(causal_anchor[1] == s[1] for s in graph.causal_chains)
-        unused_examples_2 = [s for s in getattr(graph, "example_spans", []) if s[1] not in used_anchors]
-        if not has_causal and not used_rhetorical_function and unused_examples_2:
-            ex_anchor_2 = pick_anchor(unused_examples_2, fallback_pool=unused_examples_2)
+        neuro_causal = neuro_anchors.get("causal_chain")
+        neuro_rf_2 = None if (neuro_causal or used_rhetorical_function) else neuro_anchors.get("rhetorical_function")
+        downgraded_2 = (
+            _pop_extra_factual()
+            if (not neuro_causal and not neuro_rf_2 and neuro_anchors and extra_factual)
+            else None
+        )
+        causal_focus = ""
+        if neuro_rf_2:
+            has_causal = False
+            unused_examples_2 = []
+        elif neuro_causal:
+            causal_anchor, causal_focus = neuro_causal
+            has_causal = True
+            unused_examples_2 = []
+        elif downgraded_2:
+            causal_anchor, causal_focus = downgraded_2
+            has_causal = False
+            unused_examples_2 = []
+        else:
+            causal_anchor = pick_anchor(graph.causal_chains, fallback_pool=[s for s in graph.sentence_pool if s[0] > 1])
+            has_causal = any(causal_anchor[1] == s[1] for s in graph.causal_chains)
+            unused_examples_2 = [s for s in getattr(graph, "example_spans", []) if s[1] not in used_anchors]
+
+        if neuro_rf_2 or (not downgraded_2 and not has_causal and not used_rhetorical_function and unused_examples_2):
+            ex_anchor_2, rf_focus_2 = (
+                neuro_rf_2
+                if neuro_rf_2
+                else (pick_anchor(unused_examples_2, fallback_pool=unused_examples_2), "")
+            )
             used_sections.add(ex_anchor_2[0])
             used_anchors.add(ex_anchor_2[1])
             ref_id_2, ref_text_2 = get_distant_ref(ex_anchor_2[0])
             used_rhetorical_function = True
-            blueprints.append(build_rhetorical_function_blueprint(2, ex_anchor_2, ref_id_2, ref_text_2))
+            blueprints.append(build_rhetorical_function_blueprint(2, ex_anchor_2, ref_id_2, ref_text_2, focus_prop=rf_focus_2))
         else:
             used_sections.add(causal_anchor[0])
             used_anchors.add(causal_anchor[1])
@@ -724,7 +937,7 @@ class QuizReadingBlueprintsMixin:
                     anchor_sentence_id=causal_anchor[1],
                     anchor_sentence_text=causal_anchor[2],
                     question_stem_prompt=causal_stem,
-                    paraphrase_target_instruction=causal_para_target,
+                    paraphrase_target_instruction=_append_focus_hint(causal_para_target, causal_focus),
                     distractors=causal_distractors,
                     tier=tier,
                     passage_words=passage_words,
@@ -735,25 +948,50 @@ class QuizReadingBlueprintsMixin:
         # -------------------------------------------------------------
         # ITEM 3: RHETORICAL_CONTRAST (Contrast / Concession), RHETORICAL_FUNCTION, or FACTUAL_MECHANISM Fallback
         # -------------------------------------------------------------
-        if not is_foundational:
-            _seen_c: set = set()
-            contrast_pool = []
-            for _s in list(getattr(graph, "conventional_wisdom_spans", [])) + list(graph.contrast_spans):
-                if _s[1] not in _seen_c:
-                    _seen_c.add(_s[1])
-                    contrast_pool.append(_s)
+        neuro_contrast = neuro_anchors.get("rhetorical_contrast")
+        neuro_rf_3 = None if (neuro_contrast or used_rhetorical_function) else neuro_anchors.get("rhetorical_function")
+        downgraded_3 = (
+            _pop_extra_factual()
+            if (not neuro_contrast and not neuro_rf_3 and neuro_anchors and extra_factual)
+            else None
+        )
+        contrast_focus = ""
+        if neuro_rf_3:
+            is_genuine_contrast = False
+            unused_examples_3 = []
+        elif neuro_contrast:
+            contrast_anchor, contrast_focus = neuro_contrast
+            is_genuine_contrast = True
+            unused_examples_3 = []
+        elif downgraded_3:
+            contrast_anchor, contrast_focus = downgraded_3
+            is_genuine_contrast = False
+            unused_examples_3 = []
         else:
-            contrast_pool = list(graph.contrast_spans)
-        contrast_anchor = pick_anchor(contrast_pool, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
-        is_genuine_contrast = any(contrast_anchor[1] == s[1] for s in contrast_pool)
-        unused_examples_3 = [s for s in getattr(graph, "example_spans", []) if s[1] not in used_anchors]
-        if not is_genuine_contrast and not used_rhetorical_function and unused_examples_3:
-            ex_anchor_3 = pick_anchor(unused_examples_3, fallback_pool=unused_examples_3)
+            if not is_foundational:
+                _seen_c: set = set()
+                contrast_pool = []
+                for _s in list(getattr(graph, "conventional_wisdom_spans", [])) + list(graph.contrast_spans):
+                    if _s[1] not in _seen_c:
+                        _seen_c.add(_s[1])
+                        contrast_pool.append(_s)
+            else:
+                contrast_pool = list(graph.contrast_spans)
+            contrast_anchor = pick_anchor(contrast_pool, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
+            is_genuine_contrast = any(contrast_anchor[1] == s[1] for s in contrast_pool)
+            unused_examples_3 = [s for s in getattr(graph, "example_spans", []) if s[1] not in used_anchors]
+
+        if neuro_rf_3 or (not downgraded_3 and not is_genuine_contrast and not used_rhetorical_function and unused_examples_3):
+            ex_anchor_3, rf_focus_3 = (
+                neuro_rf_3
+                if neuro_rf_3
+                else (pick_anchor(unused_examples_3, fallback_pool=unused_examples_3), "")
+            )
             used_sections.add(ex_anchor_3[0])
             used_anchors.add(ex_anchor_3[1])
             ref_id_3, ref_text_3 = get_distant_ref(ex_anchor_3[0])
             used_rhetorical_function = True
-            blueprints.append(build_rhetorical_function_blueprint(3, ex_anchor_3, ref_id_3, ref_text_3))
+            blueprints.append(build_rhetorical_function_blueprint(3, ex_anchor_3, ref_id_3, ref_text_3, focus_prop=rf_focus_3))
         else:
             used_sections.add(contrast_anchor[0])
             used_anchors.add(contrast_anchor[1])
@@ -1035,7 +1273,7 @@ class QuizReadingBlueprintsMixin:
                     anchor_sentence_id=contrast_anchor[1],
                     anchor_sentence_text=contrast_anchor[2],
                     question_stem_prompt=contrast_stem,
-                    paraphrase_target_instruction=contrast_para_target,
+                    paraphrase_target_instruction=_append_focus_hint(contrast_para_target, contrast_focus),
                     distractors=contrast_distractors,
                     tier=tier,
                     passage_words=passage_words,
@@ -1046,158 +1284,52 @@ class QuizReadingBlueprintsMixin:
         # -------------------------------------------------------------
         # ITEM 4: FACTUAL_MECHANISM (Paraphrased Detail)
         # -------------------------------------------------------------
-        factual_pool = [s for s in graph.sentence_pool if s[1] not in used_anchors and len(s[2]) >= 20]
-        factual_anchor = pick_anchor([], fallback_pool=factual_pool)
+        neuro_factual = neuro_anchors.get("factual_mechanism")
+        if neuro_factual:
+            factual_anchor, factual_focus = neuro_factual
+        else:
+            factual_focus = ""
+            factual_pool = [s for s in graph.sentence_pool if s[1] not in used_anchors and len(s[2]) >= 20]
+            factual_anchor = pick_anchor([], fallback_pool=factual_pool)
         used_sections.add(factual_anchor[0])
         used_anchors.add(factual_anchor[1])
         ref_id_4, ref_text_4 = get_distant_ref(factual_anchor[0])
-        f_title = get_sec_title(factual_anchor[0])
-        has_custom_f = not bool(re.match(r"^Paragraph\s+\d+$", f_title, re.IGNORECASE))
-        f_topic = format_topic_subject(get_topic_noun(factual_anchor[2]))
-
-        if is_foundational:
-            if f_topic:
-                factual_stem = (
-                    f'According to the "{f_title}" section, what fact or action is mentioned regarding {f_topic}?'
-                    if has_custom_f
-                    else f"According to Paragraph {factual_anchor[0]}, what fact or action is mentioned regarding {f_topic}?"
-                )
-            else:
-                factual_stem = (
-                    f'According to the "{f_title}" section, what fact or action is mentioned?'
-                    if has_custom_f
-                    else f"According to Paragraph {factual_anchor[0]}, what fact or action is mentioned?"
-                )
-            factual_para_target = (
-                f"State the fact or action in anchor [{factual_anchor[1]}]: '{factual_anchor[2]}' "
-                "using simple words (5 to 10 words, zero 3-gram verbatim copying)."
-            )
-            factual_distractors = [
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.OPPOSITE_FACT,
-                    blueprint_instruction="State the opposite of the key fact or action using simple words.",
-                    target_misconception="Contradicting explicit information mentioned in the paragraph.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.EXTREME_WORD,
-                    blueprint_instruction="Add an extreme qualifier like 'only' or 'strictly' to restrict the fact in a plausible way.",
-                    target_misconception="Exaggerating manageable facts into an urgent or absolute extreme.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                    blueprint_instruction=f"State a true detail from sentence [{ref_id_4}] found in another paragraph.",
-                    source_reference=ref_id_4,
-                    source_text=ref_text_4,
-                    target_misconception="Selecting a true factoid that pertains to a different paragraph.",
-                ),
-            ]
-        elif is_intermediate:
-            if f_topic:
-                factual_stem = (
-                    f'According to the "{f_title}" section, which of the following is true regarding {f_topic}?'
-                    if has_custom_f
-                    else f"According to Paragraph {factual_anchor[0]}, which of the following is true regarding {f_topic}?"
-                )
-            else:
-                factual_stem = (
-                    f'According to the "{f_title}" section, what does the author explain about [the main subject of the anchor sentence]?'
-                    if has_custom_f
-                    else f"According to Paragraph {factual_anchor[0]}, what does the author explain about [the main subject of the anchor sentence]?"
-                )
-            factual_para_target = (
-                f"Accurately paraphrase the concrete fact in [{factual_anchor[1]}]: '{factual_anchor[2]}' "
-                "(8 to 14 words, zero 3-gram verbatim copying)."
-            )
-            factual_distractors = [
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.POLARITY_INVERSION,
-                    blueprint_instruction="Swap a key attribute or predicate with its direct opposite.",
-                    target_misconception="Inverting a key factual attribute stated in the text.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.EXTREME_WORD,
-                    blueprint_instruction="Frame the factual detail as an absolute or universal phenomenon.",
-                    target_misconception="Unwarranted generalization from a specific case.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                    blueprint_instruction=f"Introduce a verifiable fact from sentence [{ref_id_4}] that answers a different question.",
-                    source_reference=ref_id_4,
-                    source_text=ref_text_4,
-                    target_misconception="Selecting a true factoid that pertains to a different paragraph.",
-                ),
-            ]
-        else:
-            if f_topic:
-                factual_stem = (
-                    f'According to the "{f_title}" section, what specific development or requirement is noted regarding {f_topic}?'
-                    if has_custom_f
-                    else f"According to Paragraph {factual_anchor[0]}, what specific development or requirement is noted regarding {f_topic}?"
-                )
-            else:
-                factual_stem = (
-                    f'According to the "{f_title}" section, what does the author explain about [the main subject of the anchor sentence]?'
-                    if has_custom_f
-                    else f"According to Paragraph {factual_anchor[0]}, what does the author explain about [the main subject of the anchor sentence]?"
-                )
-            factual_para_target = (
-                f"Provide a rigorous academic paraphrase of [{factual_anchor[1]}]: '{factual_anchor[2]}' "
-                "(10 to 16 words, zero 3-gram verbatim copying)."
-            )
-            factual_distractors = [
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.POLARITY_INVERSION,
-                    blueprint_instruction="Invert the specific technical condition or constraint described in the text.",
-                    target_misconception="Inverting the operational polarity of the factual constraint.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                    blueprint_instruction="Escalate this specific detail into an unconditional, all-encompassing mandate or claim it applies universally without exception (e.g., 'exclusively requires', 'guarantees in every case').",
-                    target_misconception="Sensationalizing a routine operational constraint.",
-                ),
-                ReadingDistractorSpec(
-                    operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
-                    blueprint_instruction=f"Paraphrase (without 3-gram verbatim copying) a factual detail from sentence [{ref_id_4}] located in an entirely different paragraph.",
-                    source_reference=ref_id_4,
-                    source_text=ref_text_4,
-                    target_misconception="Selecting a true factoid that pertains to a different paragraph.",
-                ),
-            ]
-
         blueprints.append(
-            ReadingItemBlueprint(
-                item_index=4,
-                skill_type=DiscourseRelationType.FACTUAL_MECHANISM,
-                target_paragraph_index=factual_anchor[0],
-                anchor_sentence_id=factual_anchor[1],
-                anchor_sentence_text=factual_anchor[2],
-                question_stem_prompt=factual_stem,
-                paraphrase_target_instruction=factual_para_target,
-                distractors=factual_distractors,
-                tier=tier,
-                passage_words=passage_words,
-                section_title=f_title,
-            )
+            build_factual_blueprint(4, factual_anchor, ref_id_4, ref_text_4, focus_prop=factual_focus)
         )
 
         # -------------------------------------------------------------
         # ITEM 5: MODALITY_HEDGING (Stance / Recommendation) or FACTUAL_MECHANISM Fallback
         # -------------------------------------------------------------
-        if not is_foundational:
-            _seen_m: set = set()
-            modality_pool = []
-            for _s in (
-                list(getattr(graph, "recommendation_spans", []))
-                + list(getattr(graph, "empirical_finding_spans", []))
-                + list(graph.modality_spans)
-            ):
-                if _s[1] not in _seen_m:
-                    _seen_m.add(_s[1])
-                    modality_pool.append(_s)
+        neuro_modality = neuro_anchors.get("modality_hedging")
+        downgraded_5 = (
+            _pop_extra_factual()
+            if (not neuro_modality and neuro_anchors and extra_factual)
+            else None
+        )
+        if neuro_modality:
+            modality_anchor, modality_focus = neuro_modality
+            has_modality = True
+        elif downgraded_5:
+            modality_anchor, modality_focus = downgraded_5
+            has_modality = False
         else:
-            modality_pool = list(graph.modality_spans)
-        modality_anchor = pick_anchor(modality_pool, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
-        has_modality = any(modality_anchor[1] == s[1] for s in modality_pool)
+            modality_focus = ""
+            if not is_foundational:
+                _seen_m: set = set()
+                modality_pool = []
+                for _s in (
+                    list(getattr(graph, "recommendation_spans", []))
+                    + list(getattr(graph, "empirical_finding_spans", []))
+                    + list(graph.modality_spans)
+                ):
+                    if _s[1] not in _seen_m:
+                        _seen_m.add(_s[1])
+                        modality_pool.append(_s)
+            else:
+                modality_pool = list(graph.modality_spans)
+            modality_anchor = pick_anchor(modality_pool, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors])
+            has_modality = any(modality_anchor[1] == s[1] for s in modality_pool)
         used_sections.add(modality_anchor[0])
         used_anchors.add(modality_anchor[1])
         ref_id_5, ref_text_5 = get_distant_ref(modality_anchor[0])
@@ -1480,7 +1612,7 @@ class QuizReadingBlueprintsMixin:
                 anchor_sentence_id=modality_anchor[1],
                 anchor_sentence_text=modality_anchor[2],
                 question_stem_prompt=modality_stem,
-                paraphrase_target_instruction=modality_para_target,
+                paraphrase_target_instruction=_append_focus_hint(modality_para_target, modality_focus),
                 distractors=modality_distractors,
                 tier=tier,
                 passage_words=passage_words,
@@ -1491,8 +1623,16 @@ class QuizReadingBlueprintsMixin:
         # -------------------------------------------------------------
         # ITEM 6: PRAGMATIC_INFERENCE (Single-Step Logical Entailment)
         # -------------------------------------------------------------
-        if count >= 6:
-            inf_anchor = pick_anchor(graph.inference_spans, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors and len(s[2]) >= 20])
+        if count >= 6 and (
+            neuro_anchors.get("pragmatic_inference")
+            or any(s[1] not in used_anchors for s in graph.sentence_pool)
+        ):
+            neuro_inf = neuro_anchors.get("pragmatic_inference")
+            if neuro_inf:
+                inf_anchor, inf_focus = neuro_inf
+            else:
+                inf_focus = ""
+                inf_anchor = pick_anchor(graph.inference_spans, fallback_pool=[s for s in graph.sentence_pool if s[1] not in used_anchors and len(s[2]) >= 20])
             used_sections.add(inf_anchor[0])
             used_anchors.add(inf_anchor[1])
             ref_id_6, ref_text_6 = get_distant_ref(inf_anchor[0])
@@ -1591,11 +1731,42 @@ class QuizReadingBlueprintsMixin:
                     anchor_sentence_id=inf_anchor[1],
                     anchor_sentence_text=inf_anchor[2],
                     question_stem_prompt=inf_stem,
-                    paraphrase_target_instruction=inf_para_target,
+                    paraphrase_target_instruction=_append_focus_hint(inf_para_target, inf_focus),
                     distractors=inf_distractors,
                     tier=tier,
                     passage_words=passage_words,
                     section_title=i_title,
+                )
+            )
+
+        # -------------------------------------------------------------
+        # ITEMS 7-10: Additional FACTUAL_MECHANISM items (up to MAX_READING_QUESTIONS)
+        # -------------------------------------------------------------
+        while len(blueprints) < count:
+            next_extra = _pop_extra_factual()
+            if next_extra:
+                extra_anchor, extra_focus = next_extra
+            else:
+                remaining = [
+                    s for s in graph.sentence_pool
+                    if s[1] not in used_anchors
+                    and len(s[2].split()) >= 6
+                    and "?" not in s[2]
+                ]
+                if not remaining:
+                    break
+                extra_focus = ""
+                extra_anchor = pick_anchor([], fallback_pool=remaining)
+            used_sections.add(extra_anchor[0])
+            used_anchors.add(extra_anchor[1])
+            ref_id_x, ref_text_x = get_distant_ref(extra_anchor[0])
+            blueprints.append(
+                build_factual_blueprint(
+                    len(blueprints) + 1,
+                    extra_anchor,
+                    ref_id_x,
+                    ref_text_x,
+                    focus_prop=extra_focus,
                 )
             )
 

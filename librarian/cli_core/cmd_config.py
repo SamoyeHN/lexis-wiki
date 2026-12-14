@@ -5,7 +5,7 @@ CLI subparser and handler for viewing and updating wiki configuration.
 import argparse
 import sys
 
-from ..config import config
+from ..config import MAX_READING_QUESTIONS, config
 from ..llm import llm
 
 
@@ -86,6 +86,11 @@ def handle_config(args: argparse.Namespace) -> None:
         q_type, q_count = args.set_quiz_count
         try:
             q_count = int(q_count)
+            if q_type == "reading":
+                clamped = max(0, min(q_count, MAX_READING_QUESTIONS))
+                if clamped != q_count:
+                    print(f"Notice: reading quiz count clamped to [0, {MAX_READING_QUESTIONS}] -> {clamped}")
+                    q_count = clamped
             defaults = config.get("quiz_defaults") or {}
             if isinstance(defaults.get(q_type), dict):
                 defaults[q_type]["count"] = q_count

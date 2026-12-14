@@ -16,6 +16,8 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
+from librarian.config import MAX_READING_QUESTIONS
+
 from ..linguistics import LinguisticEngine
 
 logger = logging.getLogger("librarian.processor")
@@ -245,19 +247,23 @@ def _build_reading_context(
             "   - 🔄 **Paraphrase Stance**: Use synthesized reformulation with nominalization."
         )
 
+    requested_count = max(1, min(int(count), MAX_READING_QUESTIONS))
     try:
         reading_blueprints = LinguisticEngine.build_discourse_blueprints(
             data["passage"],
-            count=count,
+            count=requested_count,
             cefr_level=cefr,
         )
+        effective_count = min(requested_count, len(reading_blueprints)) if reading_blueprints else 0
+        if effective_count:
+            ctx.kwargs["count"] = effective_count
         ctx.kwargs["reading_blueprints_block"] = LinguisticEngine.format_reading_micro_task_blueprints(
             reading_blueprints
         )
         ctx.blueprint_specs = [bp.to_micro_task() for bp in reading_blueprints]
         logger.info(
-            f"🎯 Built {len(ctx.blueprint_specs)} symbolic reading discourse micro-task blueprints "
-            f"({cefr=}, count={count})"
+            f"🎯 Built {len(ctx.blueprint_specs)} reading discourse micro-task blueprints "
+            f"({cefr=}, requested={requested_count}, effective={effective_count})"
         )
     except (TypeError, ValueError, KeyError, RuntimeError) as e:
         logger.warning(f"Failed to build reading discourse blueprints: {e}")

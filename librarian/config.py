@@ -1,7 +1,10 @@
-import os
 import json
-import time
+import os
 from pathlib import Path
+import time
+from typing import Any
+
+MAX_READING_QUESTIONS = 10
 
 DEFAULT_CONFIG = {
     "api_type": "ollama", # "ollama" or "openai"
@@ -46,6 +49,7 @@ DEFAULT_CONFIG = {
     "enable_llm_distractor_rerank": True,
     "enable_llm_lexical_distractors": True,
     "enable_llm_vocab_selection": True,
+    "enable_llm_reading_preselect": True,
     "judge_model": "",
     "num_ctx": 16384,
     "max_tokens": 8192,
@@ -107,6 +111,7 @@ class Config:
                             user_config.pop(legacy_key, None)
                         
                         self.data.update(user_config)
+                        self.data["quiz_defaults"] = self._clamp_quiz_defaults(self.data.get("quiz_defaults"))
                     self._config_mtime = current_mtime
             except (OSError, json.JSONDecodeError) as e:
                 print(f"Warning: Could not load {config_path}: {e}")
@@ -170,6 +175,25 @@ class Config:
             s = s.replace(ch, "")
         return s
 
+    @staticmethod
+    def _clamp_quiz_defaults(qd: Any) -> Any:
+        """Clamp reading question count to [0, MAX_READING_QUESTIONS]."""
+        if not isinstance(qd, dict) or "reading" not in qd:
+            return qd
+        clamped = dict(qd)
+        r_val = clamped.get("reading")
+        if isinstance(r_val, dict):
+            r_copy = dict(r_val)
+            try:
+                cnt = int(r_copy.get("count", 5))
+            except (TypeError, ValueError):
+                cnt = 5
+            r_copy["count"] = max(0, min(cnt, MAX_READING_QUESTIONS))
+            clamped["reading"] = r_copy
+        elif isinstance(r_val, (int, float)):
+            clamped["reading"] = max(0, min(int(r_val), MAX_READING_QUESTIONS))
+        return clamped
+
     def update_config(self, key, value):
         """Generic config update helper."""
         self.load_config()
@@ -190,6 +214,8 @@ class Config:
             cur_judge = str(self.data.get("judge_model") or "").strip()
             if m_str and cur_judge and self._normalize_model_key(m_str) == self._normalize_model_key(cur_judge):
                 self.data["judge_model"] = ""
+        elif key == "quiz_defaults":
+            value = self._clamp_quiz_defaults(value)
         self.data[key] = value
         try:
             with open(config_path, "w", encoding="utf-8") as f:
@@ -219,9 +245,16 @@ class Config:
 
         if isinstance(type_cfg, dict):
             if param in type_cfg:
-                return type_cfg[param]
+                val = type_cfg[param]
+                if quiz_type == "reading" and param == "count":
+                    try:
+                        return max(0, min(int(val), MAX_READING_QUESTIONS))
+                    except (TypeError, ValueError):
+                        return 5
+                return val
         elif param == "count" and isinstance(type_cfg, (int, float)):
-            return int(type_cfg)
+            cnt = int(type_cfg)
+            return max(0, min(cnt, MAX_READING_QUESTIONS)) if quiz_type == "reading" else cnt
 
         # Fallback to mapped top-level keys
         top_level_fallbacks = {
