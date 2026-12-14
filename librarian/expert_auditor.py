@@ -160,6 +160,7 @@ class ExpertAuditor:
         unit_grammar_patterns: Optional[List[str]] = None,
         cefr_level: Optional[str] = None,
         unit_slug: Optional[str] = None,
+        l1_defects: Optional[List[str]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Executes Level 2 semantic audit on a quiz payload."""
         questions = quiz_data.get("questions", [])
@@ -198,6 +199,17 @@ class ExpertAuditor:
             is_translation=is_translation,
             include_source=not has_separate_source_section
         )
+        if l1_defects:
+            l1_lines = "\n".join(f"- {d}" for d in l1_defects if str(d).strip())
+            if l1_lines:
+                formatted_content = (
+                    f"{formatted_content}\n\n"
+                    "### PRE-AUDIT LEVEL-1 DETERMINISTIC DEFECTS (MUST CURE):\n"
+                    "The following items ALREADY failed deterministic Level-1 structural/leakage gates. "
+                    "Do NOT mark these items as PASS; triage each flagged item as REWRITE (or REPAIR) and provide a clean `cured_question` "
+                    "that resolves the exact defect below (e.g., rewrite the stem to remove echoed distractors while keeping the target word and valid options intact):\n"
+                    f"{l1_lines}"
+                )
 
         raw_prompt, schema_cls = Prompts.get(template_name)
         lang = target_language or "Simplified Chinese"

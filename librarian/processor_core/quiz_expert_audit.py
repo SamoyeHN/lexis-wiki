@@ -407,6 +407,7 @@ def run_expert_audit_and_cure(
             unit_grammar_patterns=prompt_ctx.unit_grammar_patterns,
             cefr_level=cefr_val,
             unit_slug=core_name,
+            l1_defects=l1_defects,
         )
 
         if judge_model_to_use and active_gen_model and judge_model_to_use != active_gen_model:

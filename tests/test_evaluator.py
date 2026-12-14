@@ -1380,6 +1380,76 @@ class TestRequiredStemFrameOrderGate(unittest.TestCase):
             res["flags"],
         )
 
+    def test_distractor_stem_echo_prompt_and_l1_to_l2_handoff(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from librarian.expert_auditor import ExpertAuditor
+        from librarian.processor import WikiProcessor
+
+        prompt_txt = (
+            Path(__file__).resolve().parent.parent / "librarian" / "prompts" / "vocabulary_quiz.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("NO STEM TARGET OR DISTRACTOR LEAKAGE", prompt_txt)
+
+        bad_quiz = {
+            "title": "Echo Test",
+            "questions": [
+                {
+                    "target_word": "courted",
+                    "question": "The ministers knew that if they had ignored public anger, they would have ____ political disaster.",
+                    "options": ["courted", "ignored", "stopped", "separated"],
+                    "correct_answer_index": 0,
+                    "definition": "to behave in a way that makes danger more likely",
+                    "explanation": "Courted fits the context.",
+                }
+            ],
+        }
+        flagged, msgs = WikiProcessor.audit_quiz_integrity(bad_quiz)
+        self.assertEqual(flagged, [0])
+        self.assertTrue(any("ignored" in m and "echo verbatim" in m for m in msgs), msgs)
+
+        captured_prompts = []
+
+        def fake_chat(self_llm, messages, **kwargs):
+            captured_prompts.append(messages[-1]["content"])
+            return {
+                "overall_quality_score": 65,
+                "blind_solve_accuracy": 1.0,
+                "pass_audit": True,
+                "summary_verdict": "Flagged L1 echo.",
+                "questions": [{
+                    "item_index": 1,
+                    "blind_solved_index": 0,
+                    "confidence": "Definite",
+                    "single_fit_valid": True,
+                    "triage_action": "REWRITE",
+                    "pedagogical_score": 65,
+                    "diagnostic_feedback": "Stem echoes distractor 'ignored'.",
+                    "cured_question": {
+                        "target_word": "courted",
+                        "question": "The ministers knew that dismissing public protests would have ____ political disaster.",
+                        "options": ["courted", "ignored", "stopped", "separated"],
+                        "correct_answer_index": 0,
+                        "definition": "to behave in a way that makes danger more likely",
+                        "explanation": "Courted fits the context.",
+                    },
+                    "distractors": [],
+                }],
+            }
+
+        with patch("librarian.expert_auditor.LLMClient.chat", new=fake_chat):
+            ExpertAuditor.audit_quiz(
+                "Sample passage.",
+                bad_quiz,
+                judge_model="mock-judge",
+                quiz_type="vocabulary",
+                l1_defects=msgs,
+            )
+
+        self.assertEqual(len(captured_prompts), 1)
+        self.assertIn("PRE-AUDIT LEVEL-1 DETERMINISTIC DEFECTS (MUST CURE)", captured_prompts[0])
+        self.assertIn("ignored", captured_prompts[0])
+
 
 if __name__ == "__main__":
     unittest.main()
