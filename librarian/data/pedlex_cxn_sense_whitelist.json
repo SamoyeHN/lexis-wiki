@@ -23,11 +23,11 @@
     },
     "admit": {
       "V_GERUND_ONLY": [0, 1],
-      "V_OBJ_PREP_TO": [2],
-      "V_OBJ_PREP_INTO": [2]
+      "V_OBJ_PREP_TO": [2, 3],
+      "V_OBJ_PREP_INTO": [2, 3]
     },
     "agree": {
-      "V_INF_ONLY": [1]
+      "V_INF_ONLY": [1, 2]
     },
     "advise": {
       "V_MANDATIVE_SUBJ": [0],
@@ -39,8 +39,8 @@
     },
     "demand": {
       "V_MANDATIVE_SUBJ": [5],
-      "N_SHELL_THAT_ONLY": [1],
-      "N_SHELL_TO_DO": [5]
+      "V_INF_ONLY": [5],
+      "N_SHELL_THAT_ONLY": [1]
     },
     "order": {
       "V_MANDATIVE_SUBJ": [36],

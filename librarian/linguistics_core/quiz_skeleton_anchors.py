@@ -88,15 +88,8 @@ class QuizSkeletonAnchorsMixin:
                     anchor_type = "gerund"
                     cxn_override_pat = f"{w_lower} [doing sth]"
                     cxn_override_frame = "... ____ [doing sth]"
-            if not anchor and "V_INF_ONLY" in word_subcats:
-                sense_pats_low = [str(p).lower() for p in ((locked_sense or {}).get("patterns") or [])]
-                sense_is_inf_only = bool(
-                    sense_pats_low
-                    and all("to do" in p and not re.search(r"\b(?:sb|somebody|someone)\s+to\s+do\b", p) for p in sense_pats_low)
-                )
-                if sense_is_inf_only or (
-                    q_low_v and re.search(rf"\b{re.escape(w_lower)}(?:s|es|ed|d|ing)?\s+(?:not\s+)?to\s+[a-z]+\b", q_low_v)
-                ):
+            if not anchor and "V_INF_ONLY" in word_subcats and q_low_v:
+                if re.search(rf"\b{re.escape(w_lower)}(?:s|es|ed|d|ing)?\s+(?:not\s+)?to\s+[a-z]+\b", q_low_v):
                     anchor = "to"
                     anchor_type = "to_inf"
                     cxn_override_pat = f"{w_lower} to do [sth]"

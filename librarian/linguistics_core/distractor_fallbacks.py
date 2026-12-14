@@ -798,10 +798,7 @@ class DistractorFallbacksMixin:
                     and re.search(rf"\b{re.escape(w_clean)}(?:s|es|ed|d|ing)?\s+(?:not\s+)?to\s+[a-z]+\b", q_low)
                 ):
                     return sp
-                if subcat == "N_SHELL_TO_DO" and w_clean not in (
-                    "device", "machine", "tool", "instrument", "appliance",
-                    "vehicle", "ticket", "room", "camera", "sensor", "weapon",
-                ):
+                if subcat == "N_SHELL_TO_DO":
                     # Must be followed by `to + base verb (VB)`, never `to + ProperNoun/Determiner/NP` (e.g. "a train ticket to London")
                     _m_to = re.search(rf"\b{re.escape(w_clean)}(?:s|es|ies)?\s+to\s+([A-Za-z]+)\b", quote or "")
                     if _m_to:

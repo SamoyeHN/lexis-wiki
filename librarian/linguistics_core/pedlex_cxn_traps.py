@@ -19,6 +19,114 @@ from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple, U
 logger = logging.getLogger("librarian.linguistics")
 
 
+_MANDATIVE_DEF_KWS = (
+    "tell someone your ideas",
+    "demand",
+    "order",
+    "require",
+    "urge",
+    "stipulate",
+    "recommend",
+    "advise",
+    "insist",
+    "propose",
+    "suggest",
+    "command",
+    "request",
+    "ask",
+    "rule",
+    "decree",
+)
+
+
+def check_sense_subcat_evidence(
+    subcat_group: str,
+    locked_sense: Optional[Dict[str, Any]],
+) -> bool:
+    """Verify POS and pattern/grammar evidence on a single locked sense for `subcat_group`."""
+    subcat = (subcat_group or "").strip()
+    if not subcat:
+        return False
+    if not isinstance(locked_sense, dict):
+        return True
+
+    pos = (locked_sense.get("pos") or "").strip().lower()
+    if pos:
+        if subcat.startswith("V_") and "verb" not in pos:
+            return False
+        if subcat.startswith("N_") and "noun" not in pos:
+            return False
+        if subcat.startswith("ADJ_") and "adj" not in pos:
+            return False
+        if subcat.startswith("ADV_") and "adv" not in pos:
+            return False
+
+    pats = [str(p).lower() for p in (locked_sense.get("patterns") or []) if str(p).strip()]
+    units = [str(u).lower() for u in (locked_sense.get("units") or []) if str(u).strip()]
+    grammar = (locked_sense.get("grammar") or "").lower()
+    definition = (locked_sense.get("definition") or "").lower()
+
+    if subcat == "V_MANDATIVE_SUBJ":
+        if any("should" in p for p in pats):
+            return True
+        if any("that" in p for p in pats) and any(kw in definition for kw in _MANDATIVE_DEF_KWS):
+            return True
+        return False
+
+    if subcat == "V_GERUND_ONLY":
+        return any("doing" in p or "v-ing" in p for p in pats) or "doing" in grammar
+
+    if subcat == "V_INF_ONLY":
+        return any(
+            re.search(r"\bto\s+[a-z]+\b", p)
+            and not re.search(r"\b(?:sb|somebody|someone)\s+to\s+do\b", p)
+            for p in pats
+        )
+
+    if subcat == "V_OBJ_TO_DO":
+        return any(
+            re.search(r"\b(?:sb|somebody|someone|something|sth)\s+to\s+do\b", p)
+            for p in pats
+        )
+
+    if subcat == "V_IT_ADJ_INF":
+        return any(re.search(r"\bit\s+\w+", p) for p in pats)
+
+    if subcat.startswith("V_OBJ_PREP_"):
+        prep = subcat.split("V_OBJ_PREP_", 1)[1].strip().lower()
+        pat_unit_txt = " ".join(pats + units)
+        return bool(prep and re.search(rf"\b{re.escape(prep)}\b", pat_unit_txt))
+
+    if subcat == "N_SHELL_TO_DO":
+        return any(
+            re.search(r"\bto\s+(?:do|be|have|make|get|take|see|know|find|go|say|work|[a-z]+)\b", p)
+            for p in pats
+        )
+
+    if subcat == "N_SHELL_OF_DOING":
+        return any(
+            "of doing" in p
+            or re.search(r"\bof\s+(?!something\b|anything\b|nothing\b|everything\b)[a-z]+ing\b", p)
+            for p in pats
+        )
+
+    if subcat == "N_SHELL_THAT_ONLY":
+        return any("that" in p for p in pats)
+
+    if subcat in ("ADJ_TOUGH_BOTH", "ADJ_TOUGH", "ADJ_IT_EXTRAPOS", "ADJ_MANDATIVE_SUBJ"):
+        if "only before noun" in grammar:
+            return False
+        if any("to do" in p or "it is" in p or "that" in p for p in pats):
+            return True
+        if subcat in ("ADJ_TOUGH_BOTH", "ADJ_TOUGH", "ADJ_IT_EXTRAPOS") and any(
+            kw in definition for kw in ("difficult to do", "easy to do", "impossible to do", "hard to do")
+        ):
+            return True
+        return False
+
+    return True
+
+
 class PedlexCxnTrapsMixin:
     # ------------------------------------------------------------------
     # Section 8: Two-Tier Construction Tagging (`pedlex_cxn_index`)
@@ -67,32 +175,15 @@ class PedlexCxnTrapsMixin:
                 return int(sense_idx) in allowed_indices
             return False
 
-        # Fallback safety check for words not explicitly listed in the whitelist:
+        # Sense-Evidence Gate for words not explicitly listed in the whitelist:
+        if locked_sense is None and sense_idx is not None and int(sense_idx) >= 0 and hasattr(cls, "get_ldoce_entry"):
+            entry = cls.get_ldoce_entry(w_clean)
+            senses = (entry or {}).get("senses") or []
+            if 0 <= int(sense_idx) < len(senses):
+                locked_sense = senses[int(sense_idx)]
+
         if locked_sense:
-            pats = [str(p).lower() for p in (locked_sense.get("patterns") or [])]
-            definition = (locked_sense.get("definition") or "").lower()
-            grammar = (locked_sense.get("grammar") or "").lower()
-
-            if subcat == "V_MANDATIVE_SUBJ":
-                if any(kw in definition for kw in ["tell someone your ideas", "demand", "order", "require", "urge", "stipulate", "recommend", "advise"]):
-                    return True
-                if any("should" in p for p in pats):
-                    return True
-                return False
-
-            if subcat == "V_GERUND_ONLY":
-                if any("doing" in p or "v-ing" in p for p in pats) or "doing" in grammar:
-                    return True
-                if pats and not any("doing" in p for p in pats):
-                    return False
-
-            if subcat in ("ADJ_TOUGH_BOTH", "ADJ_IT_EXTRAPOS"):
-                if "only before noun" in grammar:
-                    return False
-                if any("to do" in p or "it is" in p for p in pats):
-                    return True
-                if any(kw in definition for kw in ["difficult to do", "easy to do", "impossible to do"]):
-                    return True
+            return check_sense_subcat_evidence(subcat, locked_sense)
 
         return True
 
@@ -143,11 +234,19 @@ class PedlexCxnTrapsMixin:
                         f"FROM pedlex_cxn_index WHERE {' AND '.join(sql_conds)}"
                     )
                     rows = cls._ldoce_conn.execute(sql_query, sql_params).fetchall()
+                    qw_locked_sense: Optional[Dict[str, Any]] = None
+                    if sense_idx is not None and int(sense_idx) >= 0:
+                        qw_entry = cls.get_ldoce_entry(qw)
+                        qw_senses = (qw_entry or {}).get("senses") or []
+                        if 0 <= int(sense_idx) < len(qw_senses):
+                            qw_locked_sense = qw_senses[int(sense_idx)]
                     for (
                         r_subcat, r_fam, r_word, r_pos, r_sidx, r_cefr, r_zipf,
                         r_pat, r_blank, r_cloze, r_contrasts, r_bans
                     ) in rows:
-                        if sense_idx is not None and not cls.is_cxn_subcat_allowed_for_sense(qw, r_subcat, sense_idx):
+                        if sense_idx is not None and not cls.is_cxn_subcat_allowed_for_sense(
+                            qw, r_subcat, sense_idx, locked_sense=qw_locked_sense
+                        ):
                             continue
                         norm_pat = re.sub(rf"\b{re.escape(qw)}\b", w_clean, str(r_pat or ""))
                         sig = (str(r_subcat or ""), int(r_sidx if r_sidx is not None else -1), norm_pat)
@@ -176,10 +275,18 @@ class PedlexCxnTrapsMixin:
         if not out:
             entry = cls.get_ldoce_entry(w_clean)
             if entry:
+                senses_list = entry.get("senses") or []
+                entry_locked_sense = (
+                    senses_list[int(sense_idx)]
+                    if sense_idx is not None and 0 <= int(sense_idx) < len(senses_list)
+                    else None
+                )
                 for sp in (entry.get("cxn_specs") or []):
                     if isinstance(sp, dict):
                         subcat = sp.get("subcat_group")
-                        if sense_idx is not None and not cls.is_cxn_subcat_allowed_for_sense(w_clean, subcat, sense_idx):
+                        if sense_idx is not None and not cls.is_cxn_subcat_allowed_for_sense(
+                            w_clean, subcat, sense_idx, locked_sense=entry_locked_sense
+                        ):
                             continue
                         spec = dict(sp)
                         spec.setdefault("word", w_clean)

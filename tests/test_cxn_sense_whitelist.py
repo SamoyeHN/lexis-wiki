@@ -4,6 +4,9 @@ Ensures polysemous headwords only trigger syntactic construction subcategories (
 gerund-only complements, tough-movement) when locked to their attested senses.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 from librarian.linguistics import LinguisticEngine as LE
 
@@ -29,6 +32,8 @@ def test_is_cxn_subcat_allowed_for_sense():
 
 
 def test_get_word_cxn_specs_with_sense_idx():
+    if not LE._ensure_ldoce_conn():
+        pytest.skip("pedlex.db disabled or missing")
     specs_s0 = LE.get_word_cxn_specs("suggest", pos="verb", sense_idx=0)
     subcats_s0 = {s["subcat_group"] for s in specs_s0}
     assert "V_MANDATIVE_SUBJ" in subcats_s0
@@ -59,3 +64,94 @@ def test_build_precomputed_target_skeletons_sense_isolation():
     frame_r = skel_r.get("cloze_slot_frame") or ""
     assert "V-ing" not in frame_r
     assert "working" not in frame_r
+
+
+def test_whitelist_entries_valid_against_pedlex():
+    LE._PEDLEX_CXN_SENSE_WHITELIST = None
+    wl_path = Path(__file__).resolve().parent.parent / "librarian" / "data" / "pedlex_cxn_sense_whitelist.json"
+    wl = json.loads(wl_path.read_text(encoding="utf-8"))["words"]
+
+    assert "demand" in wl
+    assert "N_SHELL_TO_DO" not in wl["demand"]
+    assert wl["demand"].get("V_INF_ONLY") == [5]
+    assert wl["agree"].get("V_INF_ONLY") == [1, 2]
+    assert wl["admit"].get("V_OBJ_PREP_TO") == [2, 3]
+    assert wl["admit"].get("V_OBJ_PREP_INTO") == [2, 3]
+
+    if not LE._ensure_ldoce_conn():
+        pytest.skip("pedlex.db disabled or missing")
+
+    for w, subcats in wl.items():
+        entry = LE.get_ldoce_entry(w)
+        assert entry is not None, f"Missing pedlex entry for whitelisted word '{w}'"
+        senses = entry.get("senses") or []
+        for subcat, indices in subcats.items():
+            expected_pos = (
+                "verb" if subcat.startswith("V_")
+                else "noun" if subcat.startswith("N_")
+                else "adj" if subcat.startswith("ADJ_")
+                else "adv" if subcat.startswith("ADV_")
+                else None
+            )
+            for idx in indices:
+                assert 0 <= idx < len(senses), f"{w}.{subcat} index {idx} out of range (len={len(senses)})"
+                pos = (senses[idx].get("pos") or "").lower()
+                if expected_pos and pos:
+                    assert expected_pos in pos, (
+                        f"{w}.{subcat}[{idx}] POS mismatch: expected {expected_pos}, got {pos}"
+                    )
+
+
+def test_sense_evidence_gate_blocks_broadcast_pollution():
+    from librarian.linguistics_core.pedlex_cxn_traps import check_sense_subcat_evidence
+
+    assert check_sense_subcat_evidence(
+        "V_INF_ONLY",
+        {"pos": "verb", "patterns": ["afford protection"], "grammar": ""},
+    ) is False
+    assert check_sense_subcat_evidence(
+        "V_INF_ONLY",
+        {"pos": "verb", "patterns": ["refuse to do something"], "grammar": ""},
+    ) is True
+    assert check_sense_subcat_evidence(
+        "N_SHELL_OF_DOING",
+        {"pos": "noun", "patterns": ["fear of something"], "grammar": ""},
+    ) is False
+    assert check_sense_subcat_evidence(
+        "N_SHELL_OF_DOING",
+        {"pos": "noun", "patterns": ["fear of doing something"], "grammar": ""},
+    ) is True
+
+    if not LE._ensure_ldoce_conn():
+        pytest.skip("pedlex.db disabled or missing")
+
+    # Unwhitelisted broadcast-polluted rows must be blocked
+    assert LE.is_cxn_subcat_allowed_for_sense("afford", "V_INF_ONLY", 3) is False
+    assert LE.is_cxn_subcat_allowed_for_sense("ability", "N_SHELL_TO_DO", 2) is False
+    assert LE.is_cxn_subcat_allowed_for_sense("assumption", "N_SHELL_THAT_ONLY", 1) is False
+    assert LE.is_cxn_subcat_allowed_for_sense("appreciate", "V_GERUND_ONLY", 1) is False
+    assert LE.get_word_cxn_specs("afford", pos="verb", sense_idx=3) == []
+    assert LE.get_word_cxn_specs("ability", pos="noun", sense_idx=2) == []
+
+    # device: concrete machine sense 0 blocked, scheming sense 2 allowed
+    assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 0) is False
+    assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 2) is True
+    assert LE.get_word_cxn_specs("device", pos="noun", sense_idx=0) == []
+    assert {sp["subcat_group"] for sp in LE.get_word_cxn_specs("device", pos="noun", sense_idx=2)} == {"N_SHELL_TO_DO"}
+
+
+def test_v_inf_only_requires_quote_evidence():
+    if not LE._ensure_ldoce_conn():
+        pytest.skip("pedlex.db disabled or missing")
+
+    items = [{
+        "word": "refuse",
+        "sense_idx": 0,
+        "part_of_speech": "verb",
+        "quote": "She refused the offer politely.",
+    }]
+    skeletons = LE.build_precomputed_target_skeletons(items, target_count=1)
+    assert len(skeletons) == 1
+    skel = skeletons[0]
+    assert skel.get("anchor_type") != "to_inf"
+    assert "to do" not in (skel.get("cloze_slot_frame") or "")
