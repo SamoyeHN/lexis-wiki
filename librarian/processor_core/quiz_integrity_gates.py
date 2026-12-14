@@ -482,6 +482,21 @@ class QuizIntegrityGatesMixin:
                         )
                         break
 
+                # 1.5b Check Dangling Demonstrative Anaphor in Options
+                for opt in options:
+                    opt_s = str(opt).strip()
+                    m_anaphor = re.match(
+                        r"^(?:this|these)\s+(?:is|was|are|were|increases?|reduces?|leads?|causes?|means?|shows?|makes?)\b",
+                        opt_s,
+                        flags=re.IGNORECASE,
+                    )
+                    if m_anaphor:
+                        flagged_indices.add(idx)
+                        defect_messages.append(
+                            f"Reading Item #{idx + 1}: Option begins with unresolved dangling anaphor '{m_anaphor.group(0)}' (\"{opt_s[:40]}\"). Rewrite option with a concrete subject."
+                        )
+                        break
+
             # 1.6 Check Key Index Bounds
             if not isinstance(correct_idx, int) or correct_idx not in (0, 1, 2, 3):
                 flagged_indices.add(idx)

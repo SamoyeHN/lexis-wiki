@@ -13,6 +13,7 @@ Create a reading comprehension assessment calibrated to the curriculum level ({c
    - Author a concise, natural CEFR {cefr_level} question stem anchored to the item's Target Paragraph / Section, Discourse Skill, and Anchor Sentence. You MUST keep the exact paragraph/section reference (e.g., 'Paragraph 5' or the section title) and test the same discourse relation, using the 'Question Stem Guide' as a structural starting point. NEVER copy meta-language (e.g., 'described in the anchor sentence') or bracketed placeholders (`[...]`), and NEVER write generic stems like 'which of the following statements is true?' — always name the concrete subject or mechanism from the anchor sentence.
    - Paraphrase the specified anchor sentence following 'Paraphrase Target' to construct the uniquely correct answer. Apply the anti-verbatim rule (NEVER copy 3 or more consecutive words from the passage) to ALL 4 options (both the correct answer and all 3 distractors, including `true_but_irrelevant`).
    - Strictly implement the 3 prescribed distractor fallacy operators for that item.
+   - **Self-Contained Options (NO Dangling Anaphors)**: Every option MUST explicitly name its concrete subject or concept — NEVER begin an option with a bare dangling demonstrative such as 'This is...', 'These are...', 'This leads to...', 'This means...', or 'This shows...'.
    - Questions must require genuine comprehension of the text rather than superficial string-matching. Use clear phrasing without outer quotation marks.
 
 3. **Curriculum Calibration ({cefr_level}) & Lexical Ceiling**:

@@ -310,24 +310,46 @@ class QuizClozeMixin:
                 )
                 accepted = ["that", "who"] if is_person else ["that", "which"]
         elif category == "subordinating_conjunction":
-            if text_lower in _CONJ_EQUIVALENTS:
+            next_tok = tok.doc[tok.i + 1] if tok.i + 1 < len(tok.doc) else None
+            prev_tok = tok.doc[tok.i - 1] if tok.i > 0 else None
+            next_low = next_tok.text.lower() if next_tok is not None else ""
+            prev_low = prev_tok.text.lower() if prev_tok is not None else ""
+            if text_lower == "however":
+                accepted = ["however"]
+            elif text_lower == "though":
+                at_clause_end = next_tok is None or next_tok.is_punct
+                inverted_adj_adv = prev_tok is not None and prev_tok.pos_ in ("ADJ", "ADV")
+                accepted = ["though"] if (at_clause_end or inverted_adj_adv) else ["though", "although"]
+            elif text_lower == "because":
+                restricted_prev = prev_low in (
+                    "not", "only", "just", "simply", "is", "was", "are", "were",
+                    "'s", "’s", "precisely", "mainly", "largely", "partly",
+                )
+                accepted = ["because"] if (restricted_prev or next_low == "of") else ["because", "since", "as"]
+            elif text_lower in _CONJ_EQUIVALENTS:
                 accepted = list(_CONJ_EQUIVALENTS[text_lower])
             elif text_lower == "whether":
-                next_tok = tok.doc[tok.i + 1] if tok.i + 1 < len(tok.doc) else None
                 at_sent_start = tok.i == tok.sent.start
-                followed_by_or = next_tok is not None and next_tok.text.lower() == "or"
+                followed_by_or = next_tok is not None and next_low == "or"
                 if not at_sent_start and not followed_by_or:
                     accepted = ["whether", "if"]
             elif text_lower == "when":
-                prev_tok = tok.doc[tok.i - 1] if tok.i > 0 else None
-                prev_low = prev_tok.text.lower() if prev_tok is not None else ""
                 if (
                     prev_low not in ("only", "just", "even", "right")
                     and (tok.head is None or (tok.head.tag_ != "VBD" and tok.head.dep_ not in ("ccomp", "xcomp", "pcomp")))
                 ):
                     accepted = ["when", "whenever"]
         elif category == "discourse_transition":
-            if text_lower in _TRANSITION_EQUIVALENTS:
+            next_tok = tok.doc[tok.i + 1] if tok.i + 1 < len(tok.doc) else None
+            next_low = next_tok.text.lower() if next_tok is not None else ""
+            if text_lower == "however" and next_tok is not None and (
+                next_tok.pos_ in ("ADJ", "ADV")
+                or next_low in ("much", "many", "far", "long", "little", "few")
+            ):
+                accepted = ["however"]
+            elif text_lower == "thus" and next_low == "far":
+                accepted = ["thus"]
+            elif text_lower in _TRANSITION_EQUIVALENTS:
                 accepted = list(_TRANSITION_EQUIVALENTS[text_lower])
         elif category in ("bound_preposition", "phrasal_particle"):
             if text_lower in _PREP_EQUIVALENTS:
@@ -465,6 +487,15 @@ class QuizClozeMixin:
                 )
 
         # 1c. Discourse Transitions (However, Therefore, Furthermore, etc.)
+        if text_lower == "however" and tok.pos_ in ("ADV", "SCONJ") and next_tok is not None and (
+            next_tok.pos_ in ("ADJ", "ADV")
+            or next_tok.text.lower() in ("much", "many", "far", "long", "little", "few")
+        ):
+            return cls._make_candidate(
+                tok, sent_idx, 1, "Sentence Linking", "subordinating_conjunction",
+                "Concessive degree word meaning 'no matter how' before an adjective or adverb.",
+                "conj_contrast", 3.5,
+            )
         if text_lower in _DISCOURSE_TRANSITIONS and tok.pos_ in ("ADV", "CCONJ"):
             pool_key = "trans_result" if text_lower in ("therefore", "thus", "consequently") else (
                 "trans_addition" if text_lower in ("furthermore", "moreover", "besides") else "trans_contrast"
@@ -500,7 +531,7 @@ class QuizClozeMixin:
         if lemma_lower in _LIGHT_VERB_ROOTS and tok.pos_ == "VERB":
             obj_noun = None
             for child in tok.children:
-                if child.dep_ in ("dobj", "acomp", "oprd") and child.is_alpha:
+                if child.dep_ in ("dobj", "acomp", "oprd") and child.is_alpha and child.pos_ != "PRON":
                     obj_noun = child.lemma_
                     break
             if obj_noun:

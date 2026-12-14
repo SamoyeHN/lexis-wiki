@@ -1450,6 +1450,36 @@ class TestRequiredStemFrameOrderGate(unittest.TestCase):
         self.assertIn("PRE-AUDIT LEVEL-1 DETERMINISTIC DEFECTS (MUST CURE)", captured_prompts[0])
         self.assertIn("ignored", captured_prompts[0])
 
+    def test_reading_dangling_anaphor_prompt_and_l1_gate_sync(self):
+        from pathlib import Path
+        from librarian.processor import WikiProcessor
+
+        prompt_txt = (
+            Path(__file__).resolve().parent.parent / "librarian" / "prompts" / "reading_quiz.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("NO Dangling Anaphors", prompt_txt)
+
+        bad_reading = {
+            "title": "Reading Anaphor Gate",
+            "questions": [
+                {
+                    "question": "According to Paragraph 2, what direct outcome results from accepting adolescent reactions?",
+                    "options": [
+                        "Adolescents stop developing independent judgment and obey rules quietly.",
+                        "Parents avoid creating conflict by not fighting their child's growth.",
+                        "This is the only way to ensure children never feel disillusioned.",
+                        "Children stop praising the homes of their close school friends.",
+                    ],
+                    "correct_answer_index": 1,
+                    "category": "Inference",
+                    "explanation": "Paragraph 2 explains parents avoid conflict.",
+                }
+            ],
+        }
+        flagged, msgs = WikiProcessor.audit_reading_integrity(bad_reading, cefr_level="B2")
+        self.assertIn(0, flagged, msgs)
+        self.assertTrue(any("dangling anaphor 'This is'" in m for m in msgs), msgs)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -133,3 +133,52 @@ def test_open_cloze_excludes_several_and_classifies_adverbial_when_and_anteceden
     assert len(who_qs) == 1
     assert "with 'calves'" in str(who_qs[0].get("explanation") or "")
     assert "with 'refused'" not in str(who_qs[0].get("explanation") or "")
+
+
+def test_open_cloze_multifunction_equivalents_and_light_verb_pronoun_filter():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    nlp = LE.get_spacy()
+
+    # 1. Concessive degree 'however + adj/adv' must NOT receive 'nevertheless'/'nonetheless'
+    c_doc = nlp("Disillusionment with the parents, however good and adequate they may be, is inevitable.")
+    c_tok = next(t for t in c_doc if t.text.lower() == "however")
+    c_cand = LE._categorize_cloze_token(c_tok, 0, 1)
+    assert c_cand is not None
+    assert c_cand.category == "subordinating_conjunction"
+    assert [a.lower() for a in c_cand.accepted_answers] == ["however"]
+
+    # Discourse transition 'However, ...' still receives nevertheless/nonetheless
+    t_doc = nlp("However, the team disagreed.")
+    t_tok = next(t for t in t_doc if t.text.lower() == "however")
+    t_cand = LE._categorize_cloze_token(t_tok, 0, 1)
+    assert t_cand is not None and t_cand.category == "discourse_transition"
+    assert t_cand.accepted_answers == ["However", "Nevertheless", "Nonetheless"]
+
+    # 2. Fronted-inversion / clause-final 'though' must NOT accept 'although'
+    th_doc = nlp("Hard though he tried, he failed.")
+    th_tok = next(t for t in th_doc if t.text.lower() == "though")
+    th_cand = LE._categorize_cloze_token(th_tok, 0, 1)
+    assert th_cand is not None
+    assert [a.lower() for a in th_cand.accepted_answers] == ["though"]
+
+    # 3. Cleft/negated/prepositional 'because' must NOT accept 'since'/'as'
+    for s in ("It is because she worked hard.", "She left not because of the rain."):
+        b_doc = nlp(s)
+        b_tok = next(t for t in b_doc if t.text.lower() == "because")
+        b_cand = LE._categorize_cloze_token(b_tok, 0, 1)
+        if b_cand is not None:
+            assert [a.lower() for a in b_cand.accepted_answers] == ["because"], (s, b_cand)
+
+    # 4. Fixed phrase 'Thus far' must NOT accept 'Therefore'/'Consequently'
+    tf_doc = nlp("Thus far, results are positive.")
+    tf_tok = next(t for t in tf_doc if t.text.lower() == "thus")
+    tf_cand = LE._categorize_cloze_token(tf_tok, 0, 1)
+    assert tf_cand is not None
+    assert tf_cand.accepted_answers == ["Thus"]
+
+    # 5. Light verb with pronoun object ('brought this on themselves') must not extract head_context='this'
+    lv_doc = nlp("Parents seldom realize that they have brought this on themselves.")
+    lv_tok = next(t for t in lv_doc if t.text.lower() == "brought")
+    lv_cand = LE._categorize_cloze_token(lv_tok, 0, 1)
+    assert lv_cand is None or lv_cand.head_context.lower() != "this"
