@@ -107,6 +107,7 @@ Hard rules for EVERY distractor:
    - If `pos` is `"adj"`: if `position` is `"attributive"`, every candidate MUST stand pre-nominally before a noun (never predicative-only words like afraid/asleep/alive) and collocate naturally with the following noun; if `"predicative"`, it must fit naturally in predicate position.
    - If `pos` is `"adv"`: match the exact adverbial class (manner vs degree vs frequency vs stance) and position of `____`; avoid repeating the exact same distractors across multiple degree-adverb items in the same quiz, and respect adjective gradability (never pair `very`/`extremely` with extreme adjectives like `impossible`).
    - If `pos` is `"verb"`: ALWAYS output the single-word BASE/INFINITIVE form (`VB`, NEVER `-ed`/`-ing`/`-s` inflections unless part of the base verb), strictly matching `transitivity` (`"transitive"` verbs must take a direct object / passive voice with that patient; `"intransitive"` verbs must work without an object), collocating naturally with the subject/object in `slot_sentence`.
+   - If `pos` is `"prep"` or `"conj"`: propose single-word prepositions or clausal complement traps (mixing semantic opposites and NP-vs-clause complement contrasts), avoiding repeating the same generic fillers (`although`/`unless`/`since`) across unrelated items.
 4. ZERO DOUBLE-KEY SLOT TEST:
    - Prioritize strong polar opposites (especially for adjectives, adverbs, and verbs) and mutually exclusive same-domain peers.
    - Mentally plug each candidate into `____` in `slot_sentence`; if it creates an ALSO-PLAUSIBLE, synonymous, or TRUE reading in context, REJECT IT.
@@ -245,6 +246,14 @@ class LexicalDistractorProposer:
             return True
         return self._entry_has_pos(self.engine.get_ldoce_entry(w_clean), ("verb", "v"))
 
+    def _is_ldoce_prep_or_conj(self, w_clean: str) -> bool:
+        if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
+            return True
+        return self._entry_has_pos(
+            self.engine.get_ldoce_entry(w_clean),
+            ("preposition", "prep", "conjunction", "conj"),
+        )
+
     def _verb_transitivity_flags(self, w_clean: str) -> Tuple[bool, bool]:
         if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
             return (True, True)
@@ -278,7 +287,20 @@ class LexicalDistractorProposer:
             return self._is_ldoce_adv(w_clean)
         if pos == "verb":
             return self._is_ldoce_verb(w_clean)
+        if pos in ("prep", "conj"):
+            return self._is_ldoce_prep_or_conj(w_clean)
         return self._is_ldoce_noun(w_clean)
+
+    def _is_prep_conj_cefr_ok(self, cand: str, base_w: str, eff_passage: str) -> bool:
+        cefr_order = getattr(self.engine, "CEFR_ORDER", None)
+        if isinstance(cefr_order, dict) and hasattr(self.engine, "_lexicon_profile"):
+            c_lvl = self.engine._lexicon_profile(cand)[2]
+            t_lvl = self.engine._lexicon_profile(base_w)[2] or eff_passage or "B2"
+            ceiling = min(6, cefr_order.get(str(t_lvl).upper(), 4) + 1)
+            if not c_lvl:
+                return hasattr(self.engine, "is_function_word") and bool(self.engine.is_function_word(cand))
+            return cefr_order.get(str(c_lvl).upper(), 4) <= ceiling
+        return bool(self.engine.is_cefr_compliant_distractor(cand, base_w, passage_level=eff_passage))
 
     def _normalize_uk_spelling(self, w_clean: str, pos: str = "noun") -> str:
         if self._is_ldoce_pos(w_clean, pos):
@@ -324,6 +346,10 @@ class LexicalDistractorProposer:
                 pos = "adv"
             elif raw_pos in ("verb", "v"):
                 pos = "verb"
+            elif raw_pos in ("prep", "preposition"):
+                pos = "prep"
+            elif raw_pos in ("conj", "conjunction"):
+                pos = "conj"
             elif raw_pos == "noun":
                 pos = "noun"
             else:
@@ -357,7 +383,7 @@ class LexicalDistractorProposer:
                 continue
 
             base_w = str(sk.get("base_headword") or self.engine.lemma_of(tw.lower())).strip().lower()
-            if pos in ("adv", "verb") and hasattr(self.engine, "is_function_word") and self.engine.is_function_word(base_w):
+            if pos in ("adv", "verb", "prep", "conj") and hasattr(self.engine, "is_function_word") and self.engine.is_function_word(base_w):
                 continue
             if pos == "adv":
                 if neg_inv_advs is None:
@@ -516,6 +542,8 @@ class LexicalDistractorProposer:
                 if scalar_advs and w_clean in scalar_advs:
                     continue
                 surface = w_clean
+            elif pos in ("prep", "conj"):
+                surface = w_clean
             else:
                 can_t, can_i = self._verb_transitivity_flags(w_clean)
                 if entry.get("transitivity") == "transitive" and not can_t:
@@ -532,7 +560,10 @@ class LexicalDistractorProposer:
             if surf_low in (base_w, tw_low) or surf_low in banned or batch_used[surf_low] >= 2:
                 continue
 
-            if not self.engine.is_cefr_compliant_distractor(surface, base_w, passage_level=eff_passage):
+            if pos in ("prep", "conj"):
+                if not self._is_prep_conj_cefr_ok(surface, base_w, eff_passage):
+                    continue
+            elif not self.engine.is_cefr_compliant_distractor(surface, base_w, passage_level=eff_passage):
                 continue
 
             cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(w_clean) or ())}
@@ -592,6 +623,8 @@ class LexicalDistractorProposer:
             "adj": "llm_adj_taxonomy",
             "adv": "llm_adv_taxonomy",
             "verb": "llm_verb_taxonomy",
+            "prep": "llm_func_taxonomy",
+            "conj": "llm_func_taxonomy",
         }.get(pos, "llm_noun_taxonomy")
         surv_lows = {s.lower() for s in survivors}
         new_mechs = {

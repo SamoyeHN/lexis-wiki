@@ -90,7 +90,7 @@ class CefrCalibrationMixin:
             "adverbial": ["otherwise"]
         },
         "reference": {
-            "prepositional": ["regarding", "concerning", "considering", "involving", "about", "including", "excluding"]
+            "prepositional": ["regarding", "concerning", "considering", "given", "involving", "about", "including", "excluding"]
         },
         "addition": {
             "clausal": ["not only...but also"],
@@ -104,7 +104,7 @@ class CefrCalibrationMixin:
         },
         "scope": {
             "prepositional": [
-                "beyond", "within", "across", "throughout", "along", "among",
+                "beyond", "within", "across", "throughout", "along", "alongside", "among",
                 "beneath", "above", "below", "behind", "beside", "between", "via", "toward", "towards",
             ]
         },
@@ -165,6 +165,8 @@ class CefrCalibrationMixin:
             {"toward", "towards"},
             {"because of", "due to", "owing to", "on account of"},
             {"besides", "in addition to", "as well as"},
+            {"given", "considering"},
+            {"alongside", "beside"},
         )
         for _sg in _SYNONYM_GROUPS:
             if t_clean in _sg:

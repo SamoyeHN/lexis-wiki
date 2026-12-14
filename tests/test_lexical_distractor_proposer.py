@@ -68,9 +68,17 @@ class _StubEngine:
             "beware": {"pos": "verb", "pos_all": "verb"},
             "trust": {"pos": "verb", "pos_all": "verb"},
             "commercialize": {"pos": "verb", "pos_all": "verb"},
+            "pending": {"pos": "preposition", "pos_all": "preposition|adjective"},
+            "despite": {"pos": "preposition", "pos_all": "preposition"},
+            "given": {"pos": "preposition", "pos_all": "preposition|adjective"},
+            "alongside": {"pos": "preposition", "pos_all": "preposition|adverb"},
+            "during": {"pos": "preposition", "pos_all": "preposition"},
+            "until": {"pos": "preposition", "pos_all": "preposition|conjunction"},
+            "without": {"pos": "preposition", "pos_all": "preposition"},
+            "ivory": {"pos": "noun", "pos_all": "noun"},
         }
         self._PREDICATIVE_ONLY_ADJS = {"afraid", "asleep", "alive"}
-        self.function_words = {"thus", "however"}
+        self.function_words = {"thus", "however", "despite", "given", "alongside"}
         self.uncountables = {"luggage", "equipment", "clothing", "jewellery", "guidance", "information"}
         self.cefr_fail = {"invoice", "rareword"}
         self.synonyms = {"receipt": {"voucher"}, "voucher": {"receipt"}}
@@ -618,3 +626,68 @@ def test_proposer_handles_pure_semantic_verbs_transitivity_inflection_and_guards
     assert sk_trust["prescribed_options"] == ["trusted", "refusal", "margin", "debt"]
     assert sk_comm["prescribed_options"] == ["commercialized", "refusal", "margin", "debt"]
     assert "llm_verb_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS
+
+
+def test_function_word_paradigms_include_given_and_alongside_without_synonyms():
+    from librarian.linguistics import LinguisticEngine
+
+    assert LinguisticEngine.is_function_word("given") is True
+    assert LinguisticEngine.is_function_word("alongside") is True
+
+    given_dists, _ = LinguisticEngine.get_function_word_distractors("given", target_count=3)
+    assert len(given_dists) == 3
+    assert "considering" not in given_dists
+
+    alongside_dists, _ = LinguisticEngine.get_function_word_distractors("alongside", target_count=3)
+    assert len(alongside_dists) == 3
+    assert "beside" not in alongside_dists
+
+
+def test_proposer_skips_indexed_preps_and_catches_unindexed_prep_safety_net():
+    engine = _StubEngine()
+
+    def stub_llm(_msgs):
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "pending",
+                    "siblings": [
+                        {"word": "ivory"},   # rejected: noun, not preposition/conjunction
+                        {"word": "during"},
+                        {"word": "until"},
+                        {"word": "without"},
+                    ],
+                }
+            ]
+        }
+
+    sk_despite = _make_skeleton("despite", pos="prep", frame="... ____ the rain")
+    sk_given = _make_skeleton("given", pos="prep", frame="... ____ the budget")
+    sk_alongside = _make_skeleton("alongside", pos="prep", frame="... ____ firefighters")
+    sk_pending = _make_skeleton(
+        "pending",
+        pos="preposition",
+        frame="... ____ formal approval",
+        quote="Action is delayed pending formal approval.",
+    )
+
+    proposer = LexicalDistractorProposer(engine, llm_client=stub_llm)
+    eligible = proposer._collect_eligible(
+        [sk_despite, sk_given, sk_alongside, sk_pending], "B2"
+    )
+    assert [e["base_w"] for e in eligible] == ["pending"]
+
+    updated = proposer.propose_for_skeletons(
+        [sk_despite, sk_given, sk_alongside, sk_pending],
+        passage_level="B2",
+        enabled=True,
+    )
+    assert updated == 1
+    assert sk_pending["prescribed_options"] == ["pending", "during", "until", "without"]
+    assert all(m == "llm_func_taxonomy" for m in sk_pending["distractor_mechanisms"].values())
+    # Indexed function words skipped untouched
+    assert sk_despite["prescribed_options"] == ["despite", "refusal", "margin", "debt"]
+    assert sk_given["prescribed_options"] == ["given", "refusal", "margin", "debt"]
+    assert sk_alongside["prescribed_options"] == ["alongside", "refusal", "margin", "debt"]
+    assert "llm_func_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS
