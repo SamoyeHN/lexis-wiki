@@ -12,11 +12,12 @@ In traditional LLM-generated reading assessments, language models consistently e
 3. **Double Keys & Ambiguous Distractors**: Distractors are drafted as vague falsehoods rather than principled cognitive traps, often colliding with other parts of the text or being accidentally true.
 4. **Lack of CEFR Difficulty Control**: Stems and options oscillate randomly between A1 baby talk and C2 obscure vocabulary without pedagogical calibration.
 
-### The Neuro-Symbolic Solution
-Lexis Wiki enforces a strict separation:
-- **Symbolic Layer (`QuizReadingMixin` in `librarian/linguistics_core/quiz_reading.py`)**: Computes the passage discourse graph, selects rhetorical anchors, binds exact skills, prescribes standardized question stems, and assigns 3 mutually orthogonal **Distractor Fallacy Operators** per question.
-- **LLM Layer (`gemma4:12b` / `qwen3.8:27b`)**: Acts strictly as a fluent paraphrase generator executing the symbolic micro-task blueprint.
-- **Invariant Gate Layer (`audit_reading_integrity` in `quiz_integrity_gates.py`)**: Programmatically verifies 4-option cardinality, single correct key, CEFR lexical ceiling, and enforces a **3-gram Verbatim Lexical Leakage Gate** ensuring options cannot be solved by visual string matching.
+### The Slim Neuro-Symbolic Solution
+Lexis Wiki enforces a strict division of labor where symbolic heuristics no longer guess discourse semantics over complex authentic prose:
+- **Neuro Anchor Preselector (`ReadingAnchorPreselector` in `librarian/linguistics_core/reading_anchor_preselector.py`)**: Numbers sentences `[S-1]..[S-N]` across the passage and dispatches one structured JSON pre-selection call (`reading_anchor_preselect`) so the LLM identifies the best passage-spanning anchor for each skill along with a self-contained `focus_proposition` (8–16 words, no dangling pronouns). Deterministic validation checks exact `sentence_id` existence, zero duplicates, declarative sentence length (`>= 6` words), paragraph dispersion (`max_per_para = 2`, spread across `>= 3` paragraphs when available), and clean symbolic fallback under `pytest` or error.
+- **Symbolic Grounding & Blueprint Assembly (`QuizReadingMixin` / `quiz_reading_blueprints.py`)**: Supports configurable item counts up to `MAX_READING_QUESTIONS = 10` (clamped to available distinct sentence anchors) with automatic missing-skill downgrade to extra factual items. Extracts explicit attribution subjects strictly from active `nsubj` clauses (avoiding passive `"the no pumas"` bugs), removes rigid `Question Stem Guide` injection in favor of CEFR-calibrated natural stem authoring from `Target Paragraph` + `Discourse Skill` + `Anchor Sentence` + `Focus Proposition`, and assigns 3 mutually orthogonal **Distractor Fallacy Operators** per question.
+- **LLM Paraphrase & Option Authoring (`gemma4:31b-it-qat` / `gemma4:12b`)**: Authors fluent CEFR-calibrated stems, non-verbatim keys, and cognitively plausible distractors from the Slim Neuro-Symbolic micro-tasks.
+- **Invariant Gate & Independent Blind Judge (`audit_reading_integrity` + `ExpertAuditor`)**: Enforces physical L1 invariants (<5ms) followed by isolated Level 2 blind solving (`judge_model = qwen3.8:27b`, never self-judging).
 
 ---
 
@@ -50,7 +51,7 @@ The symbolic engine parses the source passage into an interconnected discourse g
 
 ## 3. The 10 Distractor Fallacy Operators
 
-Instead of asking the LLM to invent random wrong answers, each distractor is assigned a deterministic fallacy operator. The operators are calibrated across three CEFR tiers:
+Instead of asking the LLM to invent random wrong answers, each distractor is assigned a deterministic fallacy operator. At prompt injection time (`format_reading_micro_task_blueprints`), `EXTREME_WORD` and `MODALITY_ESCALATION` are projected as **`scope_overclaim`** and **`certainty_overclaim`**, banning ungrounded giveaway absolutes (`always`, `never`, `every`, `all`, `only`, `completely`, `guaranteed`, `inevitably`, `impossible`, etc.) in favor of CET-4/6-grade micro-scope shifts, dropped conditions, and correlation-as-causation slips. For C1 `rhetorical_contrast`, `POLARITY_INVERSION` explicitly reverses comparative emphasis (`While A, B > A -> A > B`) rather than grading down the conceded side into the same direction as the key. The operators are calibrated across three CEFR tiers:
 
 ```
 Difficulty Tiers:
@@ -141,7 +142,8 @@ To eliminate trivial string matching, `audit_reading_integrity` in `librarian/pr
    - If verbatim overlap exceeds $45\%$, flags a **Lexical Leakage Defect** and penalizes the item by $-25.0$ points, triggering Level 2 surgical cure or rewriting.
 2. **Single Correct Key & Option Cardinality**: Exactly 4 options; `correct_answer_index` $\in \{0, 1, 2, 3\}$.
 3. **CEFR Lexical Ceiling**: Checks options against target passage CEFR ceiling via `cefrpy`.
-4. **Blueprint Invariant Preservation**: Preserves assigned category, anchor paragraph, and question stem through option shuffling.
+4. **Dangling-Anaphor & Vague-Stem Guard**: Rejects options opening with unresolved demonstratives (`This is...`, `These are...`, `This leads to...`) and generic/placeholder question stems (`which of the following statements is true?`).
+5. **Blueprint Invariant Preservation**: Preserves assigned category, anchor paragraph, and question stem through option shuffling.
 
 ---
 
@@ -149,14 +151,14 @@ To eliminate trivial string matching, `audit_reading_integrity` in `librarian/pr
 
 ```mermaid
 flowchart TD
-    A["sources/<Unit>.md"] --> B["QuizReadingMixin.extract_discourse_graph()"]
-    B --> C["QuizReadingMixin.build_discourse_blueprints()"]
-    C --> D["Inject {reading_blueprints_block} into reading_quiz Prompt"]
-    D --> E["LLM Generates Fluent Stems & Options"]
+    A["sources/<Unit>.md"] --> B["ReadingAnchorPreselector + Symbolic Fallback"]
+    B --> C["QuizReadingMixin.build_discourse_blueprints(count <= 10)"]
+    C --> D["Inject Slim {reading_blueprints_block} into reading_quiz Prompt"]
+    D --> E["LLM Authors Natural Stems & Micro-Trap Options"]
     E --> F["QuizReadingMixin.hydrate_reading_blueprint_items()"]
     F --> G["audit_reading_integrity (Level 1 Code Gate)"]
     G --> H{"Defects Flagged?"}
-    H -- Yes --> I["Level 2 Expert Auditor Surgical Cure"]
+    H -- Yes --> I["Level 2 Blind Judge (qwen3.8:27b) + Surgical Cure"]
     H -- No --> J["Level 2 Blind-Solve Quality Audit"]
     I --> J
     J --> K["Generate Interactive HTML Handout"]
@@ -166,6 +168,12 @@ flowchart TD
 
 ## 7. Verification & Benchmark Units
 
-The reading engine has been verified across foundational and advanced benchmark texts:
-- **`Book_1_Unit_1_Passage_A`** (Foundational A2/B1): 6 items, 100% Level 1 Code Gate pass, 0 double keys.
-- **`Book_1_Unit_2_Passage_A`** (Volunteer Appreciation, A2): 6 items including `PRAGMATIC_INFERENCE`, 100% blind-solve accuracy by Level 2 expert auditor (`qwen3.8:27b`), composite quality score 91.0/100.
+The reading engine has been verified across NCE lessons and real standardized examinations (`gemma4:31b-it-qat` generation under isolated `qwen3.8:27b` L2 blind audit):
+- **`Book_1_Unit_1_Passage_A`** & **`Book_1_Unit_2_Passage_A`** (Foundational A2/B1): 6 items, 100% L1 pass, 0 double keys; `Book_1_Unit_2_Passage_A` L2 blind score 91.0/100.
+- **`NCE_Book_4_Lesson_34` (`Adolescence`)**: Slim Neuro-Symbolic pipeline achieved **L1 = 100.0%**, **L2 = 92.0%** (6/6 PASS).
+- **4-Exam Head-to-Head Benchmark (`CET4_2026_06_P1`, `CET6_2026_06_P1`, `CET6_2026_06_P2`, `TEM4_2025_P3`)**:
+  - `CET4_2026_06_P1` (B2): AI `L1=80.0%`, `L2=89.2%` (`PASS=4 REPAIR=1 REWRITE=0`, blind `5/5`, `trivial_giveaways=0`, up from `79.0%` / `3` giveaways) vs. Official Human `L1=60.0%`, `L2=87.4%` (`PASS=5`, `trivial=1`).
+  - `CET6_2026_06_P1` (C1): AI `L1=100.0%`, `L2=91.0%` (`PASS=5`, blind `5/5`, `trivial_giveaways=0`, down from `4` giveaways) vs. Official Human `L1=100.0%`, `L2=62.0%` (`PASS=3 REWRITE=2`, blind `3/5`, `trivial=2`).
+  - `CET6_2026_06_P2` (C1): AI `L1=100.0%`, `L2=87.0%` (`PASS=4 REPAIR=1`, blind `5/5`, `trivial_giveaways=2`) vs. Official Human `L1=100.0%`, `L2=77.0%` (`PASS=4 REWRITE=1`, blind `4/5`, `trivial=2`).
+  - `TEM4_2025_P3` (C1): AI `L1=100.0%`, `L2=74.0%` (`PASS=4 REWRITE=1`, blind `4/5`, `trivial_giveaways=2`, down from `5` giveaways) vs. Official Human `L1=100.0%`, `L2=65.0%` (`PASS=2 REWRITE=1`, blind `2/3`, `trivial=0`).
+  - **Operator Upgrade Impact**: Renaming prompt-projected `scope_overclaim` / `certainty_overclaim` and banning ungrounded absolute modifiers cut AI `trivial_giveaways` across the 20 generated items from **13 -> 4** (`-69.2%`).

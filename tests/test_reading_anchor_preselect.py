@@ -377,3 +377,49 @@ def test_format_reading_micro_task_blueprints_omits_stem_guide_and_avoids_cartoo
         assert "attributed to no pumas" not in (bp.paraphrase_target_instruction or "").lower()
 
 
+def test_log_auditor_evaluates_reading_anchor_preselect_uniqueness():
+    from librarian.evaluator_core.log_auditor import LogEvaluator
+
+    valid_entry = {
+        "log_name": "test_preselect.log",
+        "task": "reading_anchor_preselect_JSON_MODE",
+        "model": "gemma4:31b-it-qat",
+        "status": "SUCCESS",
+        "parsed_json": {
+            "anchors": [
+                {"skill": "macro_gist", "sentence_id": "S-1", "focus_proposition": "Prop 1"},
+                {"skill": "causal_chain", "sentence_id": "S-3", "focus_proposition": "Prop 2"},
+                {"skill": "rhetorical_contrast", "sentence_id": "S-5", "focus_proposition": "Prop 3"},
+                {"skill": "factual_mechanism", "sentence_id": "S-7", "focus_proposition": "Prop 4"},
+                {"skill": "modality_hedging", "sentence_id": "S-9", "focus_proposition": "Prop 5"},
+            ]
+        },
+        "user_prompt": "PASSAGE",
+        "raw_response": "{}",
+    }
+    res = LogEvaluator.evaluate_log(valid_entry)
+    assert res["task_type"] == "reading_anchor_preselect"
+    assert res["n_items"] == 5
+    assert res["composite_score"] == 100.0
+    assert res["scores"]["uniqueness"] == 20.0
+    assert res["flags"] == []
+
+    dup_entry = {
+        **valid_entry,
+        "parsed_json": {
+            "anchors": [
+                {"skill": "macro_gist", "sentence_id": "S-1", "focus_proposition": "Prop 1"},
+                {"skill": "causal_chain", "sentence_id": "S-1", "focus_proposition": "Prop 2"},
+                {"skill": "rhetorical_contrast", "sentence_id": "S-5", "focus_proposition": "Prop 3"},
+                {"skill": "factual_mechanism", "sentence_id": "S-7", "focus_proposition": "Prop 4"},
+                {"skill": "modality_hedging", "sentence_id": "S-9", "focus_proposition": "Prop 5"},
+            ]
+        },
+    }
+    dup_res = LogEvaluator.evaluate_log(dup_entry)
+    assert dup_res["scores"]["uniqueness"] < 20.0
+    assert dup_res["composite_score"] < 100.0
+    assert any("duplicate" in f.lower() for f in dup_res["flags"])
+
+
+

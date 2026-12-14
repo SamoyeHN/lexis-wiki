@@ -278,6 +278,51 @@ class LogEvaluator:
                 "flags": [],
             }
 
+        if "reading_anchor_preselect" in (task or "").lower():
+            anchors = parsed.get("anchors") if isinstance(parsed, dict) else None
+            if status == "FAILED" or not isinstance(anchors, list) or not anchors:
+                return {
+                    "log_name": log_name,
+                    "task": task,
+                    "task_type": "reading_anchor_preselect",
+                    "model": model,
+                    "status": "FAILED",
+                    "failure_category": failure_category or "PRESELECT_FAILED",
+                    "n_items": 0,
+                    "composite_score": 0.0,
+                    "pre_cure_score": pre_cure_score,
+                    "post_cure_score": post_cure_score,
+                    "scores": {
+                        "schema_adherence": 0.0,
+                        "verbatim_faithfulness": None,
+                        "pedagogical_quality": None,
+                        "uniqueness": 0.0,
+                    },
+                    "flags": ["❌ [READING_ANCHOR_PRESELECT] Missing or invalid 'anchors' array"],
+                }
+            u_score, u_flags = _score_uniqueness(anchors, "reading_anchor_preselect")
+            total_w = W_SCHEMA + W_UNIQUENESS
+            composite = round(((W_SCHEMA + (u_score or 0.0)) / total_w) * 100.0, 1)
+            return {
+                "log_name": log_name,
+                "task": task,
+                "task_type": "reading_anchor_preselect",
+                "model": model,
+                "status": "SUCCESS",
+                "failure_category": None,
+                "n_items": len(anchors),
+                "composite_score": composite,
+                "pre_cure_score": pre_cure_score,
+                "post_cure_score": post_cure_score,
+                "scores": {
+                    "schema_adherence": W_SCHEMA,
+                    "verbatim_faithfulness": None,
+                    "pedagogical_quality": None,
+                    "uniqueness": u_score,
+                },
+                "flags": u_flags,
+            }
+
         if status == "FAILED":
             err_line = next((ln.strip() for ln in (raw_response or "").splitlines() if ln.strip()), "LLM request failed")
             err_line = re.sub(r"^\[LLM_[A-Z_]+\]\s*", "", err_line)

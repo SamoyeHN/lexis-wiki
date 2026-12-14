@@ -710,11 +710,15 @@ def _detect_task_type(task: str, parsed: Any) -> str:
         return "wsd_arbitration"
     if "expert_audit" in t or "quality_audit" in t or "_audit_" in t or t.endswith("_audit") or t.startswith("audit_"):
         return "expert_audit"
+    if "reading_anchor_preselect" in t:
+        return "reading_anchor_preselect"
     if isinstance(parsed, dict):
         if ("pass_audit" in parsed and "blind_solve_accuracy" in parsed) or (
             "summary_verdict" in parsed and isinstance(parsed.get("questions"), list)
         ):
             return "expert_audit"
+        if isinstance(parsed.get("anchors"), list):
+            return "reading_anchor_preselect"
         if isinstance(parsed.get("questions"), list):
             return "quiz"
         if isinstance(parsed.get("grammar_patterns"), list):
@@ -754,6 +758,7 @@ def _extract_items(parsed: Any, task_type: str) -> List[Dict[str, Any]]:
         "vocabulary": "vocabulary",
         "summary": "concepts",
         "mindmap": "branches",
+        "reading_anchor_preselect": "anchors",
     }
     preferred = key_by_type.get(task_type)
     candidates = ([preferred] if preferred else []) + [k for k in ITEM_KEYS if k != preferred]
