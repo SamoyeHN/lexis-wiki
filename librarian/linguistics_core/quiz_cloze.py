@@ -88,7 +88,7 @@ _RELATIVE_PRONOUNS: Set[str] = {
 
 _CLOSED_QUANTIFIERS: Set[str] = {
     "each", "every", "another", "other", "others", "either", "neither",
-    "both", "much", "many", "few", "little", "several"
+    "both", "much", "many", "few", "little"
 }
 
 _LIGHT_VERB_ROOTS: Set[str] = {
@@ -318,6 +318,14 @@ class QuizClozeMixin:
                 followed_by_or = next_tok is not None and next_tok.text.lower() == "or"
                 if not at_sent_start and not followed_by_or:
                     accepted = ["whether", "if"]
+            elif text_lower == "when":
+                prev_tok = tok.doc[tok.i - 1] if tok.i > 0 else None
+                prev_low = prev_tok.text.lower() if prev_tok is not None else ""
+                if (
+                    prev_low not in ("only", "just", "even", "right")
+                    and (tok.head is None or (tok.head.tag_ != "VBD" and tok.head.dep_ not in ("ccomp", "xcomp", "pcomp")))
+                ):
+                    accepted = ["when", "whenever"]
         elif category == "discourse_transition":
             if text_lower in _TRANSITION_EQUIVALENTS:
                 accepted = list(_TRANSITION_EQUIVALENTS[text_lower])
@@ -397,7 +405,12 @@ class QuizClozeMixin:
 
         # --- Pillar 1: Sentence Linking (~30%) ---
         # 1a. Subordinating Conjunctions
-        if (tok.dep_ == "mark" or tok.pos_ in ("SCONJ", "CCONJ")) and text_lower in _DISCOURSE_CONJUNCTIONS:
+        _is_adv_time_conj = (
+            text_lower in ("when", "whenever")
+            and tok.dep_ in ("mark", "advmod")
+            and (tok.head is None or tok.head.dep_ not in ("relcl", "ccomp", "xcomp", "pcomp"))
+        )
+        if _is_adv_time_conj or ((tok.dep_ == "mark" or tok.pos_ in ("SCONJ", "CCONJ")) and text_lower in _DISCOURSE_CONJUNCTIONS):
             if text_lower in ("although", "whereas", "while", "whilst", "though"):
                 pool_key = "conj_contrast"
                 clue = "Linking word showing contrast (e.g., although / while)."
@@ -434,11 +447,21 @@ class QuizClozeMixin:
                 )
             )
             if text_lower in _RELATIVE_PRONOUNS:
-                antecedent = tok.head.text if tok.head else "the noun before it"
+                antecedent_tok = (
+                    tok.head.head
+                    if tok.head is not None and tok.head.dep_ == "relcl" and tok.head.head is not None
+                    else tok.head
+                )
+                if antecedent_tok is not None and antecedent_tok.pos_ in ("NOUN", "PROPN", "PRON"):
+                    antecedent_str = antecedent_tok.text
+                    clue_rel = f"Relative word referring back to '{antecedent_str}'."
+                    head_ctx = antecedent_str
+                else:
+                    clue_rel = "Relative word introducing a modifying clause."
+                    head_ctx = ""
                 return cls._make_candidate(
                     tok, sent_idx, 1, "Sentence Linking", "relative_pronoun",
-                    f"Relative word referring back to '{antecedent}'.",
-                    pool_key, 3.6, head_context=antecedent,
+                    clue_rel, pool_key, 3.6, head_context=head_ctx,
                 )
 
         # 1c. Discourse Transitions (However, Therefore, Furthermore, etc.)

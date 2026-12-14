@@ -92,3 +92,44 @@ def test_open_cloze_that_contraction_each_and_transition_guards():
     trans_cand = LE._categorize_cloze_token(trans_tok, 0, 1)
     assert trans_cand is not None and trans_cand.category == "discourse_transition"
     assert trans_cand.priority_score > rel_cand.priority_score
+
+
+def test_open_cloze_excludes_several_and_classifies_adverbial_when_and_antecedent():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    passage = (
+        "The first essential in elephant training is to assign to the animal a single mahout who will be entirely "
+        "responsible for the job. Elephants like to have one master just as dogs do, and are capable of a "
+        "considerable degree of personal affection. There are even stories of half-trained elephant calves who "
+        "have refused to feed and pined to death when by some unavoidable circumstance they have been deprived of "
+        "their own trainer. Such extreme cases must probably be taken with a grain of salt, but they do underline "
+        "the general principle that the relationship between elephant and mahout is the key to successful training.\n\n"
+        "The most economical age to capture an elephant for training is between fifteen and twenty years, for it is "
+        "then almost ready to undertake heavy work and can begin to earn its keep straight away. But animals of "
+        "this age do not easily become subservient to man, and a very firm hand must be employed in the early "
+        "stages. The captive elephant, still roped to a tree, plunges and screams every time a man approaches, and "
+        "for several days will probably refuse all food through anger and fear. Sometimes a tame elephant is "
+        "tethered nearby to give the wild one confidence, and in most cases the captive gradually quietens down "
+        "and begins to accept its food."
+    )
+    res = LE.build_discourse_cloze_assessment(passage, target_count=10)
+    blanks = res.get("blanks") or []
+    questions = res.get("questions") or []
+    targets = [str(b.get("target_word") or "").lower() for b in blanks]
+
+    # 1. Ambiguous plural quantifier 'several' must NOT be selected as an Open Cloze blank
+    assert "several" not in targets
+
+    # 2. Adverbial 'when' must be subordinating_conjunction, never relative_pronoun with 'by'
+    when_qs = [q for q in questions if str(q.get("target_word") or "").lower() == "when"]
+    assert len(when_qs) == 1
+    assert when_qs[0]["category"] == "subordinating_conjunction"
+    assert "with 'by'" not in str(when_qs[0].get("explanation") or "")
+    when_blank = next(b for b in blanks if str(b.get("target_word") or "").lower() == "when")
+    assert [a.lower() for a in when_blank.get("accepted_answers") or []] == ["when", "whenever"]
+
+    # 3. Relative 'who' must refer to noun antecedent 'calves', never verb 'refused'
+    who_qs = [q for q in questions if str(q.get("target_word") or "").lower() == "who"]
+    assert len(who_qs) == 1
+    assert "with 'calves'" in str(who_qs[0].get("explanation") or "")
+    assert "with 'refused'" not in str(who_qs[0].get("explanation") or "")
