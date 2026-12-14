@@ -9,7 +9,85 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from .quiz_skeleton_context import CXN_ANCHOR_TYPES, SkeletonContext
 
 
+_ADJ_FRAME_SKIP_ANCHORS = frozenset({
+    "partitive", "discourse", "correlative", "quantifier",
+    "fronted_inv", "npi", "lv_triad", "correl_pair", "it_extrapos", "mandative_subj",
+})
+
+_ADJ_FRAME_PREPS = frozenset({
+    "at", "of", "with", "for", "from", "in", "on", "about", "against", "into", "upon", "to",
+})
+
+_ADJ_FRAME_NON_NOUN_NEXT = frozenset({
+    "than", "as", "that", "which", "who", "whom", "whose", "when", "where", "while",
+    "if", "because", "although", "though", "unless", "until", "since", "and", "or",
+    "but", "yet", "so", "nor", "enough", "too", "very", "not", "is", "are", "was",
+    "were", "be", "been", "being", "have", "has", "had", "do", "does", "did",
+    "will", "would", "can", "could", "shall", "should", "may", "might", "must",
+    "by", "between", "among", "through", "over", "under", "toward", "towards",
+})
+
+_ADJ_FRAME_NON_VERB_AFTER_TO = frozenset({
+    "the", "a", "an", "his", "her", "their", "my", "your", "our", "its", "this",
+    "that", "these", "those", "some", "any", "each", "every", "no", "someone",
+    "somebody", "something", "anyone", "anybody", "anything", "everyone",
+    "everybody", "nobody", "nothing", "him", "them", "us", "me", "you", "it",
+})
+
+_ADJ_FRAME_COMMON_INF_VERBS = frozenset({
+    "be", "have", "do", "run", "use", "make", "get", "go", "see", "find",
+    "work", "read", "drive", "operate", "clean", "reach", "understand",
+    "say", "take", "give", "keep", "know", "learn", "handle", "manage",
+})
+
+
 class QuizSkeletonFramesMixin:
+    @classmethod
+    def _reconcile_adj_anchor_with_frame(
+        cls,
+        cloze_slot_frame: Optional[str],
+        anchor: Optional[str],
+        anchor_type: Optional[str],
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """Reconcile an adjective item's `anchor`/`anchor_type` with its finalized `cloze_slot_frame`."""
+        if not cloze_slot_frame or "____" not in cloze_slot_frame:
+            return anchor, anchor_type
+        if anchor_type in _ADJ_FRAME_SKIP_ANCHORS:
+            return anchor, anchor_type
+
+        after = cloze_slot_frame.split("____", 1)[1].strip()
+        m_to = re.match(r"^to\s+(?:\[(verb)\]|([a-z]+))\b", after, re.I)
+        if m_to:
+            nxt2 = (m_to.group(2) or "").lower()
+            is_inf = bool(m_to.group(1) or nxt2 == "do")
+            if not is_inf and nxt2 and not nxt2.endswith("ing") and nxt2 not in _ADJ_FRAME_NON_VERB_AFTER_TO:
+                if nxt2 in _ADJ_FRAME_COMMON_INF_VERBS:
+                    is_inf = True
+                elif hasattr(cls, "get_ldoce_entry"):
+                    ent = cls.get_ldoce_entry(nxt2)
+                    if isinstance(ent, dict) and str(ent.get("pos") or "").strip().lower() == "verb":
+                        is_inf = True
+            if is_inf:
+                if anchor_type == "modified_noun":
+                    return "to", "to_inf"
+                return anchor, anchor_type
+
+        m_first = re.match(r"^([a-z]+)\b", after, re.I)
+        first_tok = m_first.group(1).lower() if m_first else ""
+        if first_tok in _ADJ_FRAME_PREPS:
+            if anchor_type in ("modified_noun", "verb_copula", "predicative", None, "", "collocation"):
+                return first_tok, "prep"
+            return anchor, anchor_type
+
+        if not after or not first_tok or first_tok in _ADJ_FRAME_NON_NOUN_NEXT:
+            if anchor_type == "modified_noun":
+                return anchor, "verb_copula"
+            return anchor, anchor_type
+
+        if anchor_type in ("prep", "verb_copula", "predicative", "to_inf"):
+            return first_tok, "modified_noun"
+        return anchor, anchor_type
+
     @classmethod
     def _is_fallback_heavy_skeleton(cls, skel: Dict[str, Any]) -> Tuple[bool, int, List[str]]:
         """Evaluate Gate 3 fallback-heavy status on a skeleton after distractor proposal."""
@@ -679,7 +757,7 @@ class QuizSkeletonFramesMixin:
                                 if _ch.dep_ in ("nsubj", "nsubjpass") and _ch.pos_ in ("NOUN", "PROPN"):
                                     _c_lem = (_ch.lemma_ or _ch.text).lower()
                                     if len(_c_lem) >= 3 and _c_lem not in cls._ANCHOR_STOPWORDS and _c_lem != final_target.lower():
-                                        _ex_partner, _ex_ptype = _c_lem, "modified_noun"
+                                        _ex_partner, _ex_ptype = _c_lem, "verb_copula"
                                         break
                     _should_sync_adj_anchor = (
                         not quote_adj_is_attributive
@@ -1855,6 +1933,13 @@ class QuizSkeletonFramesMixin:
                 cloze_slot_frame = re.sub(r"\[sb\]", "someone", cloze_slot_frame, flags=re.IGNORECASE)
                 cloze_slot_frame = re.sub(r"\[(?:sb/sth|sth/sb)\]", resolved_obj_anim, cloze_slot_frame, flags=re.IGNORECASE)
                 cloze_slot_frame = re.sub(r"\[sth\]", "something", cloze_slot_frame, flags=re.IGNORECASE)
+
+            if canonical_pos == "adj" and cloze_slot_frame:
+                anchor, anchor_type = cls._reconcile_adj_anchor_with_frame(
+                    cloze_slot_frame, anchor, anchor_type
+                )
+                if anchor_type == "modified_noun":
+                    is_copula_adj = False
 
             _NON_VERB_FRAME_HEADS = {
                 "in", "on", "at", "by", "with", "from", "to", "for", "of", "as",

@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 _BOOTSTRAP_LOCK = threading.Lock()
 _BOOTSTRAP_ATTEMPTED = False
 _SQLITE_MAGIC = b"SQLite format 3\x00"
-_DEFAULT_EXPECTED_SHA256 = "0e62e4b544d188e6d91be5758cb564e8fbd52714c121f492352aa969958678f2"
+_DEFAULT_EXPECTED_SHA256 = "f12b04602b52d719f11586791a02d83937290f4937d181bf6de7e9144ac2467f"
 _SEED_XOR_KEY = b"lexis-wiki-pedlex-seed-v2"
 _PEDLEX_ENDPOINT_BLOB = (
     "6#3<)GAFc2dnx?e@yN$^U8&MCOgW)U6fOt)3Ngi=g2B>5%9xb1*5gL5fMnD%I1|r8"

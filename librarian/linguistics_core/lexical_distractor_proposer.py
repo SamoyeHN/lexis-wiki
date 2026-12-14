@@ -75,7 +75,18 @@ _POST_BLANK_PREP_ONLY_RE = re.compile(
     re.IGNORECASE,
 )
 
-_ADJ_ATTRIBUTIVE_RE = re.compile(r"_{2,}\s+[a-z]{2,}", re.IGNORECASE)
+_NON_NOUN_AFTER_ADJ = frozenset({
+    "to", "of", "in", "on", "at", "for", "with", "from", "by", "about", "into",
+    "onto", "upon", "against", "over", "under", "between", "among", "through",
+    "toward", "towards", "than", "as", "that", "which", "who", "when", "where",
+    "while", "if", "because", "although", "though", "unless", "until", "since",
+    "and", "or", "but", "yet", "so", "nor", "enough", "too", "very", "not",
+    "is", "are", "was", "were", "be", "been", "being", "have", "has", "had",
+    "do", "does", "did", "will", "would", "can", "could", "shall", "should",
+    "may", "might", "must",
+})
+
+_ADJ_NEXT_WORD_RE = re.compile(r"_{2,}\s+([a-z]{2,})\b", re.IGNORECASE)
 
 _ADV_INVERSION_SLOT_RE = re.compile(
     r"_{2,}\s+(?:have|has|had|do|does|did|can|could|will|would|should|shall|may|might|must|is|are|was|were)\s+(?:i|you|we|they|he|she|it|there|the|a|an|[a-z]+)\b",
@@ -171,6 +182,18 @@ class LexicalDistractorProposer:
         if frame and _VERB_OBJ_AFTER_RE.search(frame):
             return "transitive"
         return "intransitive"
+
+    @staticmethod
+    def _infer_adj_position(anc_type: str, text: str) -> str:
+        """Infer whether an adjective blank is attributive or predicative (frame-first)."""
+        if text and "____" in text:
+            m = _ADJ_NEXT_WORD_RE.search(text)
+            if m and m.group(1).lower() not in _NON_NOUN_AFTER_ADJ:
+                return "attributive"
+            return "predicative"
+        if anc_type == "modified_noun":
+            return "attributive"
+        return "predicative"
 
     @staticmethod
     def _build_slot_sentence(target_word: str, frame: str, quote: str) -> str:
@@ -514,9 +537,13 @@ class LexicalDistractorProposer:
             if pos == "noun":
                 entry["countability"] = self._infer_countability(base_w, is_plural, frame, defn)
             elif pos == "adj":
-                entry["position"] = (
-                    "attributive" if (frame and _ADJ_ATTRIBUTIVE_RE.search(frame)) else "predicative"
-                )
+                pos_text = frame if (frame and "____" in frame) else slot_sent
+                adj_pos = self._infer_adj_position(anc_type, pos_text)
+                entry["position"] = adj_pos
+                if frame and "____" in frame and slot_sent != frame:
+                    quote_pos = self._infer_adj_position("", slot_sent)
+                    if quote_pos != adj_pos:
+                        entry["slot_sentence"] = frame
             elif pos == "verb":
                 vtag = str(sk.get("verb_form_tag") or "VB").upper()
                 entry["vtag"] = vtag

@@ -1,5 +1,7 @@
 """Hermetic unit tests for batched LexicalDistractorProposer and its symbolic gates."""
 
+import json
+
 from librarian.linguistics_core import quiz_distractor_rerank
 from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
 
@@ -923,3 +925,137 @@ def test_hybrid_prep_gerund_to_inf_referee_blending():
     # Device whitelist check: sense 0 (machine/tool) NOT allowed for N_SHELL_TO_DO; sense 2 (trick) IS allowed.
     assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 0) is False
     assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 2) is True
+
+
+def test_adj_position_inference_and_slot_sentence_alignment():
+    engine = _StubEngine()
+    engine.ldoce_entries.update({
+        "afraid": {"pos": "adjective", "pos_all": "adjective"},
+        "brave": {"pos": "adjective", "pos_all": "adjective"},
+        "calm": {"pos": "adjective", "pos_all": "adjective"},
+        "fearless": {"pos": "adjective", "pos_all": "adjective"},
+        "worried": {"pos": "adjective", "pos_all": "adjective"},
+        "cozy": {"pos": "adjective", "pos_all": "adjective"},
+        "pleasant": {"pos": "adjective", "pos_all": "adjective"},
+        "smooth": {"pos": "adjective", "pos_all": "adjective"},
+        "comfortable": {"pos": "adjective", "pos_all": "adjective"},
+    })
+    for w in ("afraid", "brave", "calm", "fearless", "worried", "cozy", "pleasant", "smooth", "comfortable"):
+        engine.cefr_map[w] = "B1"
+
+    captured_payloads = []
+
+    def stub_llm(messages):
+        user_msg = messages[-1]["content"]
+        items_line = [ln for ln in user_msg.splitlines() if ln.startswith("Items: ")][0]
+        captured_payloads.extend(json.loads(items_line[len("Items: "):]))
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "worried",
+                    "siblings": [{"word": "afraid"}, {"word": "calm"}, {"word": "brave"}, {"word": "fearless"}],
+                },
+                {
+                    "id": 2,
+                    "word": "brave",
+                    "siblings": [{"word": "afraid"}, {"word": "fearless"}, {"word": "calm"}, {"word": "worried"}],
+                },
+                {
+                    "id": 3,
+                    "word": "uncomfortable",
+                    "siblings": [{"word": "afraid"}, {"word": "cozy"}, {"word": "pleasant"}, {"word": "smooth"}],
+                },
+            ]
+        }
+
+    # 1. Predicative slots followed by prepositions/clauses/adverbs -> "predicative", allowing `afraid`
+    sk_prep = _make_skeleton(
+        "worried",
+        pos="adj",
+        frame="... are ____ of the storm",
+        quote="The villagers are worried of the storm.",
+        anchor_type="collocation",
+    )
+    sk_comp = _make_skeleton(
+        "brave",
+        pos="adj",
+        frame="... felt ____ than before",
+        quote="She felt brave than before.",
+        anchor_type="collocation",
+    )
+    # 2 & 3. Attributive frame with mismatched predicative quote -> aligns slot_sentence to frame & rejects `afraid`
+    sk_mismatch = _make_skeleton(
+        "uncomfortable",
+        pos="adj",
+        frame="... the ____ feeling",
+        quote="Invariably the background was the same: dirt and poverty, and very uncomfortable.",
+        anchor_type="modified_noun",
+    )
+
+    proposer = LexicalDistractorProposer(engine, llm_client=stub_llm)
+    eligible = proposer._collect_eligible([sk_prep, sk_comp, sk_mismatch], passage_level="B1")
+    assert [e["position"] for e in eligible] == ["predicative", "predicative", "attributive"]
+    # Mismatched predicative quote replaced with attributive frame so LLM sees consistent slot_sentence
+    assert eligible[2]["slot_sentence"] == "... the ____ feeling"
+
+    # Also verify non-anchor predicative frames like "... is ____ enough" and "... are ____ with"
+    assert proposer._infer_adj_position("collocation", "... is ____ enough") == "predicative"
+    assert proposer._infer_adj_position("collocation", "... are ____ with") == "predicative"
+    assert proposer._infer_adj_position("collocation", "... a glass of ____ water") == "attributive"
+
+    proposer.propose_for_skeletons([sk_prep, sk_comp, sk_mismatch], passage_level="B1", enabled=True)
+    assert [it["position"] for it in captured_payloads] == ["predicative", "predicative", "attributive"]
+    # In predicative slot, `afraid` is allowed; in attributive slot, `afraid` is still blocked.
+    assert "afraid" in sk_prep["prescribed_options"]
+    assert "afraid" in sk_comp["prescribed_options"]
+    assert "afraid" not in sk_mismatch["prescribed_options"]
+
+
+def test_adj_frame_reconciles_anchor_type_and_prevents_split():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    # 1. Pure unit tests on _reconcile_adj_anchor_with_frame (no pedlex required)
+    assert LE._reconcile_adj_anchor_with_frame("... felt ____ at promoting", "animal", "modified_noun") == ("at", "prep")
+    assert LE._reconcile_adj_anchor_with_frame("... a car is ____ to run", "car", "modified_noun") == ("to", "to_inf")
+    assert LE._reconcile_adj_anchor_with_frame("... to work ____", "researcher", "modified_noun") == ("researcher", "verb_copula")
+    assert LE._reconcile_adj_anchor_with_frame("... the ____ feeling", "be", "verb_copula") == ("feeling", "modified_noun")
+    assert LE._reconcile_adj_anchor_with_frame("... remained ____ to man", "man", "modified_noun") == ("to", "prep")
+    assert LE._reconcile_adj_anchor_with_frame("... remained ____ to his father", "to", "prep") == ("to", "prep")
+
+    # Frame-first proposer checks even with contradictory anchor_type
+    proposer = LexicalDistractorProposer(_StubEngine())
+    assert proposer._infer_adj_position("modified_noun", "... felt ____ at promoting") == "predicative"
+    assert proposer._infer_adj_position("modified_noun", "... a car is ____ to run") == "predicative"
+    assert proposer._infer_adj_position("verb_copula", "... the ____ feeling") == "attributive"
+
+    if not LE._ensure_ldoce_conn():
+        return
+
+    # 2. Live integration check on Lesson 41 cases: resentful & economical
+    sk_res = LE.build_precomputed_target_skeletons([{
+        "word": "resentful",
+        "part_of_speech": "adj",
+        "quote": "Apart from any moral considerations this is a stupid method of training, for it produces a resentful animal who at a later stage may well turn man-killer.",
+    }], target_count=1)[0]
+    assert sk_res.get("cloze_slot_frame") == "... felt ____ at promoting"
+    assert sk_res.get("anchor_type") == "prep"
+    assert sk_res.get("context_anchor") == "at"
+
+    eligible_res = proposer._collect_eligible([sk_res], passage_level="B2")
+    if eligible_res:
+        assert eligible_res[0]["position"] == "predicative"
+        assert eligible_res[0]["slot_sentence"] == "... felt ____ at promoting"
+
+    sk_eco = LE.build_precomputed_target_skeletons([{
+        "word": "economical",
+        "part_of_speech": "adj",
+        "quote": "The most economical age to capture an elephant for training is between fifteen and twenty years, for it is then almost ready to undertake heavy work and can begin to earn its keep straight away.",
+    }], target_count=1)[0]
+    assert sk_eco.get("cloze_slot_frame") == "... a car is ____ to run"
+    assert sk_eco.get("anchor_type") == "to_inf"
+    assert sk_eco.get("context_anchor") == "to"
+
+    eligible_eco = proposer._collect_eligible([sk_eco], passage_level="B2")
+    if eligible_eco:
+        assert eligible_eco[0]["position"] == "predicative"

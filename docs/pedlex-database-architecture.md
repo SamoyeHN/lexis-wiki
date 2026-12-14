@@ -577,19 +577,22 @@ Because `pedlex.db` records all attested syntactic patterns for every headword, 
 
 At runtime (<0.2ms), `LinguisticEngine.query_cxn_contrast_distractors(contrast_groups, ban_groups, pos)` executes a parameterized SQL set-difference query ordered by `zipf_score DESC`, filtered by `cefrpy` level and WordNet synset disjointness.
 
-### 8.3 Physical Sense Gating & Declarative Construction Whitelist (`pedlex_cxn_sense_whitelist.json`)
+### 8.3 Physical Sense Gating, Sense-Evidence Gate & Declarative Whitelist (`pedlex_cxn_sense_whitelist.json`)
 
-To prevent **Cross-Sense Construction Hijacking** (where polysemous words indiscriminately project syntax from irrelevant senses):
+To prevent **Cross-Sense Construction Hijacking** (where polysemous words indiscriminately project syntax from irrelevant senses) and eliminate database-level sense broadcast pollution (an offline audit found `831 / 2,818` `sense_idx >= 0` rows in `pedlex_cxn_index` lacking matching sense patterns, heavily concentrated in `V_IT_ADJ_INF`, `ADJ_TOUGH_BOTH`, `V_INF_ONLY`, `V_GERUND_ONLY`, `N_SHELL_*`, and `V_MANDATIVE_SUBJ`):
 1. **The Polysemy Dilemma**:
    - `suggest`: Sense 0 ("propose/advise") triggers mandative subjunctive (`that sb (should) do sth`) and gerund (`suggest doing sth`), whereas Sense 1 (epistemic "evidence suggests that...") strictly forbids mandative subjunctives.
    - `insist`: Sense 0 ("say firmly that something is true", e.g. *insisted that he had not entered*) takes standard indicative tenses, whereas Sense 1 ("demand that something happen") triggers mandative subjunctive.
    - `resist`: Sense 0 ("withstand urge/temptation") triggers `cannot resist doing sth`, Sense 1 ("oppose change") triggers `resist changing`, whereas Sense 2 ("use force against", e.g. *resist arrest*) forbids gerund complementation.
    - `hard`: Sense 0 ("solid/firm", e.g. *hard floor*) is an attributive physical property, whereas Sense 1 ("difficult") triggers tough-movement (`it is hard to do`).
+   - `device`: Sense 0 ("machine or tool") can appear with purpose infinitives (*device to measure...*), whereas only Sense 2 ("plan or trick") belongs in `N_SHELL_TO_DO`.
 2. **Declarative External Whitelist (`librarian/data/pedlex_cxn_sense_whitelist.json`)**:
-   - Externalizes exact allowed sense indices (`sense_idx`) for 37 core polysemous headwords across all 8 construction families.
-   - Enables **0-code expansion and calibration**: adding or adjusting construction test points requires editing pure JSON without writing brittle Python regexes or exception branches.
-3. **Physical Runtime Gate (`is_cxn_subcat_allowed_for_sense`)**:
-   - Gated during `get_word_cxn_specs()` and `_preprocess_skeleton_target()`: if a word is present in the whitelist, only senses explicitly registered in the JSON whitelist are permitted to activate that subcategorization spec. Unlisted words fall back to deterministic pattern/grammar inspection inside the locked sense's own payload.
+   - Externalizes exact allowed sense indices (`sense_idx`) for **42 core polysemous headwords** where identical `patterns` cover distinct grammatical sub-regimes or require explicit index calibration (`device` `N_SHELL_TO_DO: [2]`, `demand` `V_INF_ONLY: [5]`, `agree` `V_INF_ONLY: [1, 2]`, `admit` `V_OBJ_PREP_TO`/`INTO: [2, 3]`).
+   - Validated in CI by `test_whitelist_entries_valid_against_pedlex` (in-bounds `sense_idx` + POS prefix match against `pedlex.db`) to prevent future index drift.
+3. **Shared Runtime & Build-Time Sense-Evidence Gate (`check_sense_subcat_evidence`)**:
+   - Both `is_cxn_subcat_allowed_for_sense()` / `get_word_cxn_specs()` in `librarian/linguistics_core/pedlex_cxn_traps.py` (at runtime, auto-resolving `locked_sense` when `sense_idx >= 0`) and the offline index builder `scripts/upgrade_pedlex_db.py` (when populating `pedlex_cxn_index` and `s["cxn_specs"]` from `SEED_SUBCAT_WORDS`) enforce the same strict gate for unwhitelisted entries:
+     - **POS Prefix Hard Check**: `V_*` $\rightarrow$ `verb`, `N_*` $\rightarrow$ `noun`, `ADJ_*` $\rightarrow$ `adj`, `ADV_*` $\rightarrow$ `adv`.
+     - **Strict Pattern/Grammar Evidence**: Requires attested `patterns`/`grammar`/`definition` cues inside the locked sense (no permissive `examples` regexes, and excludes pronoun placeholders like `something`/`anything` from `-ing` gerund matching), blocking broadcast-polluted rows both immediately at runtime and cleanly on subsequent database rebuilds.
 
 ### 8.4 Pre-Mined Minimal-Pair Error Traps (`pedlex_error_traps` & `get_word_error_traps`)
 
