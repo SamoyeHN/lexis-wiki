@@ -515,9 +515,15 @@ class LexicalDistractorProposer:
                 scalar_advs = {str(x).strip().lower() for x in (grad.get("scalar_degree_adverbs") or [])}
 
         target_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(base_w) or ())}
+        fw_syn_groups = (
+            getattr(self.engine, "_FUNCTION_WORD_SYNONYM_GROUPS", ())
+            if pos in ("prep", "conj")
+            else ()
+        )
 
         survivors: List[str] = []
         seen_norms: Set[str] = set()
+        survivor_syns: Set[str] = set()
 
         for sib in raw_siblings:
             if len(survivors) >= 3:
@@ -582,6 +588,8 @@ class LexicalDistractorProposer:
             cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(w_clean) or ())}
             if w_clean in target_syns or base_w in cand_syns:
                 continue
+            if w_clean in survivor_syns or bool(cand_syns & seen_norms):
+                continue
 
             collides, _ = self.engine.double_key_collision(
                 base_w,
@@ -595,6 +603,11 @@ class LexicalDistractorProposer:
                 continue
 
             seen_norms.add(w_clean)
+            survivor_syns.add(w_clean)
+            survivor_syns.update(cand_syns)
+            for _sg in fw_syn_groups:
+                if w_clean in _sg:
+                    survivor_syns.update(_sg)
             survivors.append(surface)
 
         return survivors

@@ -126,6 +126,62 @@ class CefrCalibrationMixin:
 
     _FUNCTION_WORD_INDEX = None
 
+    _FUNCTION_WORD_SYNONYM_GROUPS = (
+        {"regarding", "concerning", "about"},
+        {"despite", "in spite of", "notwithstanding"},
+        {"although", "though", "even though"},
+        {"beneath", "below", "underneath", "under"},
+        {"toward", "towards"},
+        {"because of", "due to", "owing to", "on account of"},
+        {"because", "since"},
+        {"besides", "in addition to", "as well as"},
+        {"given", "considering"},
+        {"alongside", "beside"},
+        {"if", "assuming", "provided", "providing", "supposing", "provided that", "providing that", "as long as"},
+        {"so that", "in order that"},
+        {"in order to", "so as to"},
+        {"as if", "as though"},
+    )
+
+    @classmethod
+    def _select_function_word_family(
+        cls,
+        t_clean: str,
+        entries: List[Tuple[str, str]],
+        definition: Optional[str] = None,
+        quote: Optional[str] = None,
+    ) -> Tuple[str, str]:
+        """Pick the contextually appropriate (family, syntactic_type) for multi-family function words."""
+        if len(entries) <= 1:
+            return entries[0]
+        def_l = str(definition or "").lower()
+        q_l = str(quote or "").lower()
+        entry_set = set(entries)
+
+        if ("time", "clausal") in entry_set and (
+            ("concession", "clausal") in entry_set or ("cause", "clausal") in entry_set
+        ):
+            temporal_re = r"\b(?:during|at the same time|period of time|from a particular time|after a time|until now|time)\b"
+            non_temporal_re = r"\b(?:although|whereas|contrast|despite|because|reason)\b"
+            if re.search(temporal_re, def_l) and not re.search(non_temporal_re, def_l):
+                return ("time", "clausal")
+
+        if ("noun_clause", "clausal") in entry_set and ("condition", "clausal") in entry_set:
+            if re.search(r"\b(?:whether|doubt|choice|ask|indirect question)\b", def_l):
+                return ("noun_clause", "clausal")
+
+        if ("scope", "prepositional") in entry_set and ("time", "prepositional") in entry_set:
+            if re.search(r"\b(?:every part of|place|area|country|building|region)\b", def_l) and not re.search(
+                r"\b(?:period|time|year|day|night)\b", def_l
+            ):
+                return ("scope", "prepositional")
+
+        if ("addition", "adverbial") in entry_set and ("addition", "prepositional") in entry_set:
+            if re.search(r"(?:^|[.?!;]\s*)besides\s*,", q_l):
+                return ("addition", "adverbial")
+
+        return entries[0]
+
     @classmethod
     def _get_function_word_index(cls) -> Dict[str, List[Tuple[str, str]]]:
         if cls._FUNCTION_WORD_INDEX is None:
@@ -149,7 +205,9 @@ class CefrCalibrationMixin:
         cls,
         target_word: str,
         target_count: int = 3,
-        exclude_words: Optional[Set[str]] = None
+        exclude_words: Optional[Set[str]] = None,
+        definition: Optional[str] = None,
+        quote: Optional[str] = None,
     ) -> Tuple[List[str], Dict[str, str]]:
         """
         Synthesizes high-discrimination closed-class distractors for function words/connectives.
@@ -165,22 +223,8 @@ class CefrCalibrationMixin:
         idx = cls._get_function_word_index()
         exclude = set(exclude_words or set())
         exclude.add(t_clean)
-        _SYNONYM_GROUPS = (
-            {"regarding", "concerning", "about"},
-            {"despite", "in spite of", "notwithstanding"},
-            {"although", "though", "even though"},
-            {"beneath", "below", "underneath", "under"},
-            {"toward", "towards"},
-            {"because of", "due to", "owing to", "on account of"},
-            {"besides", "in addition to", "as well as"},
-            {"given", "considering"},
-            {"alongside", "beside"},
-            {"if", "assuming", "provided", "providing", "supposing", "provided that", "providing that", "as long as"},
-            {"so that", "in order that"},
-            {"in order to", "so as to"},
-            {"as if", "as though"},
-        )
-        for _sg in _SYNONYM_GROUPS:
+        syn_groups = cls._FUNCTION_WORD_SYNONYM_GROUPS
+        for _sg in syn_groups:
             if t_clean in _sg:
                 exclude.update(_sg)
 
@@ -192,7 +236,7 @@ class CefrCalibrationMixin:
             _fb_preps = [w for w in _generic_preps if w not in exclude][:target_count]
             if len(_fb_preps) < target_count:
                 syn_ban = {t_clean}
-                for _sg in _SYNONYM_GROUPS:
+                for _sg in syn_groups:
                     if t_clean in _sg:
                         syn_ban.update(_sg)
                 for _w in _generic_preps:
@@ -210,7 +254,7 @@ class CefrCalibrationMixin:
                 meta[_d] = "function_word_generic_prep"
             return _fb_preps, meta
 
-        fam, stype = idx[t_clean][0]
+        fam, stype = cls._select_function_word_family(t_clean, idx[t_clean], definition=definition, quote=quote)
         fam_dict = cls._FUNCTION_WORD_PARADIGMS[fam]
 
         if fam in ("scope", "contrast_prep"):
@@ -269,7 +313,7 @@ class CefrCalibrationMixin:
                 continue
             dedup_pool.append(cand)
             seen_syn_excl.add(c_low)
-            for _sg in _SYNONYM_GROUPS:
+            for _sg in syn_groups:
                 if c_low in _sg:
                     seen_syn_excl.update(_sg)
 

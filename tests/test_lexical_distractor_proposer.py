@@ -691,3 +691,67 @@ def test_proposer_skips_indexed_preps_and_catches_unindexed_prep_safety_net():
     assert sk_given["prescribed_options"] == ["given", "refusal", "margin", "debt"]
     assert sk_alongside["prescribed_options"] == ["alongside", "refusal", "margin", "debt"]
     assert "llm_func_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS
+
+
+def test_proposer_deduplicates_mutually_synonymous_distractors():
+    engine = _StubEngine()
+    engine.ldoce_entries.update({
+        "predictable": {"pos": "adjective", "pos_all": "adjective"},
+        "anticipated": {"pos": "adjective", "pos_all": "adjective"},
+        "routine": {"pos": "adjective", "pos_all": "adjective"},
+        "deliberate": {"pos": "adjective", "pos_all": "adjective"},
+        "because": {"pos": "conjunction", "pos_all": "conjunction"},
+        "since": {"pos": "conjunction", "pos_all": "conjunction|preposition"},
+        "unless": {"pos": "conjunction", "pos_all": "conjunction"},
+        "although": {"pos": "conjunction", "pos_all": "conjunction"},
+    })
+    engine.synonyms.update({
+        "predictable": {"anticipated"},
+        "anticipated": {"predictable"},
+    })
+    engine._FUNCTION_WORD_SYNONYM_GROUPS = ({"because", "since"},)
+
+    def stub_llm(_msgs):
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "unforeseen",
+                    "siblings": [
+                        {"word": "predictable"},
+                        {"word": "anticipated"},
+                        {"word": "routine"},
+                        {"word": "deliberate"},
+                    ],
+                },
+                {
+                    "id": 2,
+                    "word": "lest",
+                    "siblings": [
+                        {"word": "because"},
+                        {"word": "since"},
+                        {"word": "unless"},
+                        {"word": "although"},
+                    ],
+                },
+            ]
+        }
+
+    sk_adj = _make_skeleton(
+        "unforeseen",
+        pos="adj",
+        frame="... some ____ emergency",
+        quote="They planned for an unforeseen emergency.",
+    )
+    sk_conj = _make_skeleton(
+        "lest",
+        pos="conjunction",
+        frame="... ____ [clause]",
+        quote="Workers reinforced the levee lest floodwater enter.",
+    )
+
+    proposer = LexicalDistractorProposer(engine, llm_client=stub_llm)
+    updated = proposer.propose_for_skeletons([sk_adj, sk_conj], passage_level="C1", enabled=True)
+    assert updated == 2
+    assert sk_adj["prescribed_options"] == ["unforeseen", "predictable", "routine", "deliberate"]
+    assert sk_conj["prescribed_options"] == ["lest", "because", "unless", "although"]

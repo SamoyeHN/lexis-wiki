@@ -522,3 +522,45 @@ def test_purpose_manner_paradigms_and_conjunction_direct_notes():
         assert any(str(v).startswith("function_word_") for v in mechs.values()), (mw_k, mechs)
         opts_l = {o.lower() for o in sk["prescribed_options"]}
         assert not (opts_l & {"concern with", "predicament", "damned"}), (mw_k, opts_l)
+
+
+def test_multi_family_function_word_selects_family_by_definition():
+    w_time, meta_wt = LE.get_function_word_distractors(
+        "while",
+        definition="during the time that something is happening",
+    )
+    w_conc, meta_wc = LE.get_function_word_distractors(
+        "while",
+        definition="used to contrast two things; although; whereas",
+    )
+    assert meta_wt["paradigm_family"] == "time", (w_time, meta_wt)
+    assert meta_wc["paradigm_family"] == "concession", (w_conc, meta_wc)
+
+    s_time, meta_st = LE.get_function_word_distractors(
+        "since",
+        definition="from a particular time in the past until now",
+    )
+    s_cause, meta_sc = LE.get_function_word_distractors(
+        "since",
+        definition="because of something or for the reason that",
+    )
+    assert meta_st["paradigm_family"] == "time", (s_time, meta_st)
+    assert meta_sc["paradigm_family"] == "cause", (s_cause, meta_sc)
+
+    t_scope, meta_ts = LE.get_function_word_distractors(
+        "throughout",
+        definition="in every part of a place, area, or country",
+    )
+    t_time, meta_tt = LE.get_function_word_distractors(
+        "throughout",
+        definition="during the whole period of time of an event or year",
+    )
+    assert meta_ts["paradigm_family"] == "scope", (t_scope, meta_ts)
+    assert meta_tt["paradigm_family"] == "time", (t_time, meta_tt)
+
+    b_adv, meta_ba = LE.get_function_word_distractors(
+        "besides",
+        definition="used when adding another point to support an argument",
+        quote="I don't want to go; besides, it is much too late.",
+    )
+    assert meta_ba["syntactic_type"] == "adverbial", (b_adv, meta_ba)

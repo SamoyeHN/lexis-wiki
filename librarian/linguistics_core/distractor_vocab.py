@@ -62,6 +62,8 @@ class DistractorVocabMixin(
                     clean_target,
                     target_count=target_count,
                     exclude_words=exclude_words,
+                    definition=definition,
+                    quote=quote,
                 )
                 if len(f_dists) >= target_count or is_explicit_func:
                     if return_metadata:

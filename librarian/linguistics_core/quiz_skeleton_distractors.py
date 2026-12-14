@@ -202,6 +202,8 @@ class QuizSkeletonDistractorsMixin:
                     w_lower,
                     target_count=8,
                     exclude_words=excl_set | set(cleared_list),
+                    definition=it.get("definition"),
+                    quote=it.get("quote"),
                 )
                 for cand in fw_pool:
                     if len(cleared_list) >= 3:
@@ -411,6 +413,8 @@ class QuizSkeletonDistractorsMixin:
                 w_lower,
                 target_count=3,
                 exclude_words=set(used_distractors) | (set(batch_target_words or set()) - {w_lower}),
+                definition=it.get("definition"),
+                quote=it.get("quote"),
             )
         elif len(distractors) < 3 and canonical_pos != "phrase":
             pos_char = "v" if canonical_pos == "verb" else ("a" if canonical_pos == "adj" else ("r" if canonical_pos == "adv" else "n"))
@@ -647,6 +651,8 @@ class QuizSkeletonDistractorsMixin:
                         w_lower,
                         target_count=8,
                         exclude_words=excl_set | set(cleared_list),
+                        definition=it.get("definition"),
+                        quote=it.get("quote"),
                     )
                     for cand in fw_pool:
                         if len(cleared_list) >= 3:
