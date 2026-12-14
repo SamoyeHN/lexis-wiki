@@ -316,7 +316,7 @@ class QuizReadingBlueprintsMixin:
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.EXTREME_WORD,
-                        blueprint_instruction="Add an extreme qualifier like 'only' or 'strictly' to restrict the fact in a plausible way.",
+                        blueprint_instruction="Narrow the scope or omit a condition so a secondary factor is framed as the primary cause.",
                         target_misconception="Exaggerating manageable facts into an urgent or absolute extreme.",
                     ),
                     ReadingDistractorSpec(
@@ -352,7 +352,7 @@ class QuizReadingBlueprintsMixin:
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.EXTREME_WORD,
-                        blueprint_instruction="Frame the factual detail as an absolute or universal phenomenon.",
+                        blueprint_instruction="Extend a conditional or limited factual detail to a broader group or omit its stated scope condition.",
                         target_misconception="Unwarranted generalization from a specific case.",
                     ),
                     ReadingDistractorSpec(
@@ -388,7 +388,7 @@ class QuizReadingBlueprintsMixin:
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                        blueprint_instruction="Broaden this specific condition or finding into a sweeping, unqualified rule or universal requirement that goes beyond the passage.",
+                        blueprint_instruction="Distort the scope or condition of this finding (e.g., applying a narrow subset to a broader group or swapping primary vs. secondary factors) without using extreme absolutes.",
                         target_misconception="Sensationalizing a routine operational constraint.",
                     ),
                     ReadingDistractorSpec(
@@ -617,8 +617,8 @@ class QuizReadingBlueprintsMixin:
             gist_distractors = [
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.EXTREME_WORD,
-                    blueprint_instruction="Overgeneralize the main idea using restrictive qualifiers (e.g. 'only', 'always'), keeping the phrasing plausible rather than cartoonish.",
-                    target_misconception="Falling for an overstatement with extreme words like 'only' or 'always'.",
+                    blueprint_instruction="Overgeneralize the main idea by treating one supporting point or narrow group as the passage's broader focus, without using extreme absolutes.",
+                    target_misconception="Falling for an overstatement that broadens a specific point into the main claim.",
                 ),
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.OPPOSITE_FACT,
@@ -651,7 +651,7 @@ class QuizReadingBlueprintsMixin:
             gist_distractors = [
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.EXTREME_WORD,
-                    blueprint_instruction="Overgeneralize the thesis by turning a nuanced or conditional point into an unqualified, sweeping generalization without cartoonish extremes.",
+                    blueprint_instruction="Extend a nuanced or conditional point to a broader group or drop its key condition while keeping a realistic tone.",
                     target_misconception="Selecting an overgeneralized statement with absolute scope.",
                 ),
                 ReadingDistractorSpec(
@@ -692,7 +692,7 @@ class QuizReadingBlueprintsMixin:
                 ),
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                    blueprint_instruction="Convert the author's nuanced macro-argument into an unqualified, overly deterministic claim that exaggerates scope or certainty in a plausible academic register.",
+                    blueprint_instruction="Upgrade the author's hedged or conditional macro-argument into an established factual certainty or broader claim in a plausible academic register.",
                     target_misconception="Conflating conditional or hedged claims with categorical certainty.",
                 ),
                 ReadingDistractorSpec(
@@ -792,7 +792,7 @@ class QuizReadingBlueprintsMixin:
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.EXTREME_WORD,
-                        blueprint_instruction="Introduce an extreme qualifier ('always', 'never', 'completely') that exaggerates the detail.",
+                        blueprint_instruction="Distort the detail's scope or condition (e.g., broadening a specific case or overstating its certainty) without using extreme absolutes.",
                         target_misconception="Overgeneralizing a specific narrative detail.",
                     ),
                     ReadingDistractorSpec(
@@ -829,7 +829,7 @@ class QuizReadingBlueprintsMixin:
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.EXTREME_WORD,
-                        blueprint_instruction="Use 'never' or 'completely' to exaggerate the outcome.",
+                        blueprint_instruction="Overstate the outcome's certainty or scope (e.g., framing a partial effect as settled or widespread) without using extreme absolutes.",
                         target_misconception="Overgeneralizing a specific reason into an absolute rule.",
                     ),
                     ReadingDistractorSpec(
@@ -882,7 +882,7 @@ class QuizReadingBlueprintsMixin:
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.EXTREME_WORD,
-                        blueprint_instruction="Claim that this cause is the 'only' factor responsible for the outcome.",
+                        blueprint_instruction="Frame this contributing factor as the primary or decisive driver of the outcome while omitting other stated conditions.",
                         target_misconception="Attributing an effect exclusively to a single factor when others exist.",
                     ),
                     ReadingDistractorSpec(
@@ -919,7 +919,7 @@ class QuizReadingBlueprintsMixin:
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                        blueprint_instruction="Over-generalize this causal link into an unqualified rule or portray this factor as the single decisive cause of the broader outcome.",
+                        blueprint_instruction="Overstate a partial correlation or contributing factor as a direct, decisive causal mechanism while omitting stated conditions.",
                         target_misconception="Sensationalizing an empirical correlation into an unavoidable certainty.",
                     ),
                     ReadingDistractorSpec(
@@ -1029,8 +1029,8 @@ class QuizReadingBlueprintsMixin:
                         ),
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.EXTREME_WORD,
-                            blueprint_instruction="Overgeneralize the detail into an absolute requirement or universal condition (e.g. 'all people always...', 'requires everyone to...'), keeping the tone plausible rather than cartoonish.",
-                            target_misconception="Overgeneralizing a specific factual detail into an absolute requirement.",
+                            blueprint_instruction="Extend a specific detail to a broader group or misstate its limiting condition, keeping the tone plausible.",
+                            target_misconception="Overgeneralizing a specific factual detail into an unqualified condition.",
                         ),
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.TRUE_BUT_IRRELEVANT,
@@ -1065,7 +1065,7 @@ class QuizReadingBlueprintsMixin:
                         ),
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.EXTREME_WORD,
-                            blueprint_instruction="Exaggerate the detail into a universal obligation or absolute condition.",
+                            blueprint_instruction="Drop the limiting context so a situational practice is presented as applying to a broader group or different metric.",
                             target_misconception="Unwarranted generalization from a specific case.",
                         ),
                         ReadingDistractorSpec(
@@ -1101,7 +1101,7 @@ class QuizReadingBlueprintsMixin:
                         ),
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.EXTREME_WORD,
-                            blueprint_instruction="Assert that this operational detail is an unavoidable absolute.",
+                            blueprint_instruction="Drop the stated condition so a context-dependent mechanism is presented as applying beyond the cases described.",
                             target_misconception="Sensationalizing a routine operational detail.",
                         ),
                         ReadingDistractorSpec(
@@ -1152,7 +1152,7 @@ class QuizReadingBlueprintsMixin:
                         ),
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.EXTREME_WORD,
-                            blueprint_instruction="Broaden a limited comparison into a sweeping generalization across all cases.",
+                            blueprint_instruction="Broaden a limited comparison into a general rule applying beyond the specific context described.",
                             target_misconception="Confusing a mild contrast with an absolute extreme.",
                         ),
                         ReadingDistractorSpec(
@@ -1207,7 +1207,7 @@ class QuizReadingBlueprintsMixin:
                         ),
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.EXTREME_WORD,
-                            blueprint_instruction="Exaggerate the distinction into an irreconcilable or complete opposition.",
+                            blueprint_instruction="Overstate a qualified distinction or partial difference as a sharp boundary without the passage's nuances.",
                             target_misconception="Amplifying a nuanced comparative difference into total incompatibility.",
                         ),
                         ReadingDistractorSpec(
@@ -1255,7 +1255,7 @@ class QuizReadingBlueprintsMixin:
                         ),
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                            blueprint_instruction="Escalate the contrast into an absolute incompatibility (e.g. 'fundamentally precludes', 'strictly incompatible').",
+                            blueprint_instruction="Escalate a nuanced tension or trade-off into a rigid barrier or decisive exclusion in a plausible academic register.",
                             target_misconception="Amplifying a nuanced comparative difference into total incompatibility.",
                         ),
                         ReadingDistractorSpec(
@@ -1377,7 +1377,7 @@ class QuizReadingBlueprintsMixin:
                 ),
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.EXTREME_WORD,
-                    blueprint_instruction="Add an absolute quantifier or extreme adverb ('always', 'never', 'only') not supported by the text.",
+                    blueprint_instruction="Broaden a specific scope or remove a qualifying condition in a plausible way without relying on extreme absolutes.",
                     target_misconception="Overgeneralizing a specific detail into an absolute claim.",
                 ),
                 ReadingDistractorSpec(
@@ -1438,7 +1438,7 @@ class QuizReadingBlueprintsMixin:
             modality_distractors = [
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.EXTREME_WORD,
-                    blueprint_instruction="Turn the tentative recommendation or possibility into an absolute requirement or certainty (e.g. using 'always', 'never', or 'must' to overstate a tentative claim), avoiding cartoonish phrasing.",
+                    blueprint_instruction="Present a tentative recommendation or possibility as an established requirement or settled outcome, avoiding extreme absolutes.",
                     target_misconception="Turning a tentative recommendation into a mandatory rule or certainty.",
                 ),
                 ReadingDistractorSpec(
@@ -1503,7 +1503,7 @@ class QuizReadingBlueprintsMixin:
             modality_distractors = [
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                    blueprint_instruction="Upgrade the tentative or hedged prospect into a settled certainty or guaranteed outcome.",
+                    blueprint_instruction="Present a tentative or hedged prospect as an already observed trend or settled outcome without using extreme absolutes.",
                     target_misconception="Conflating tentative prospects with definitive guarantees.",
                 ),
                 ReadingDistractorSpec(
@@ -1582,9 +1582,9 @@ class QuizReadingBlueprintsMixin:
                     "(10 to 16 words, zero 3-gram verbatim copying)."
                 )
             mod_esc_instruction = (
-                "Overstate the author's evaluation into an unqualified, universal claim unsupported by the text."
+                "Overstate the author's evaluation into an unqualified, broader claim unsupported by the limiting conditions in the text."
                 if (not attr_source and not is_attributed_modality and is_strong_stance)
-                else "Elevate the cautious hypothesis into a settled, proven empirical certainty unsupported by the text."
+                else "Elevate the cautious hypothesis into a settled empirical finding or established causal link unsupported by the text."
             )
             modality_distractors = [
                 ReadingDistractorSpec(
@@ -1814,6 +1814,18 @@ class QuizReadingBlueprintsMixin:
                         d_lines.append(
                             f"     * Choice Trap {i} (`true_but_irrelevant`): State an accurate detail from a DIFFERENT paragraph (NOT Paragraph {task['paragraph']}) that does not answer this question."
                         )
+                elif d["operator"] == DistractorFallacyOperator.EXTREME_WORD.value:
+                    clean_inst = re.sub(r"\s*\[S-\d+\]", "", str(d["instruction"])).strip()
+                    d_lines.append(
+                        f"     * Choice Trap {i} (`scope_overclaim`): {clean_inst} "
+                        "Build a subtle CET-4/6-style micro-scope or condition slip (e.g., applying a narrow detail to a broader group, dropping an explicit condition, or treating a secondary factor as primary), with zero giveaway absolute modifiers."
+                    )
+                elif d["operator"] == DistractorFallacyOperator.MODALITY_ESCALATION.value:
+                    clean_inst = re.sub(r"\s*\[S-\d+\]", "", str(d["instruction"])).strip()
+                    d_lines.append(
+                        f"     * Choice Trap {i} (`certainty_overclaim`): {clean_inst} "
+                        "Frame as a subtle certainty/evidence slip (e.g., treating a tentative trend, hypothesis, or correlation as an established finding), with zero extreme certainty adverbs."
+                    )
                 else:
                     clean_inst = re.sub(r"\s*\[S-\d+\]", "", str(d["instruction"])).strip()
                     d_lines.append(f"     * Choice Trap {i} (`{d['operator']}`): {clean_inst}")

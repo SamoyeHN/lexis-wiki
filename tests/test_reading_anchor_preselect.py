@@ -351,7 +351,24 @@ def test_format_reading_micro_task_blueprints_omits_stem_guide_and_avoids_cartoo
     assert "**Paraphrase Target**:" in formatted
     assert "**Prescribed Distractor Operators**:" in formatted
 
-    for forbidden in ("will guarantee", "every single", "solely determines", "exclusively guarantees", "indisputably proves"):
+    assert "`extreme_word`" not in formatted
+    assert "`modality_escalation`" not in formatted
+    assert "`scope_overclaim`" in formatted or "`certainty_overclaim`" in formatted
+
+    for forbidden in (
+        "will guarantee",
+        "every single",
+        "solely determines",
+        "exclusively guarantees",
+        "indisputably proves",
+        "'always'",
+        "'never'",
+        "'only'",
+        "'completely'",
+        "'fundamentally precludes'",
+        "universal requirement",
+        "sweeping, unqualified",
+    ):
         assert forbidden not in formatted.lower()
 
     # Passive attribution subject ("As no pumas had been reported...") must never produce "the no pumas"
