@@ -48,11 +48,19 @@ class ExtractionVocabExtractorMixin:
             ]
             if len(filtered_pool) >= want_n:
                 rerank_pool = filtered_pool
-        if cefr_label in ("A1", "A2", "B1"):
+        if cefr_label in ("A1", "A2"):
             tier_guidance = (
                 f"2. Match the passage's CEFR {cefr_label} difficulty tier (prioritize core verbs, "
                 "descriptive adjectives, key thematic nouns, and high-utility spatial/temporal/logical "
-                f"prepositions or connectives matching CEFR {cefr_label} evenly across all paragraphs)."
+                f"prepositions or connectives at CEFR {cefr_label}-B1 evenly across all paragraphs)."
+            )
+        elif cefr_label == "B1":
+            tier_guidance = (
+                "2. Match the passage's CEFR B1 difficulty tier with an i+1 pedagogical horizon "
+                "(prioritize central thematic vocabulary and high-utility verbs, descriptive adjectives, "
+                "key thematic nouns, AWL academic words, and connectives at CEFR B1-B2 — including "
+                "higher-level thematic words essential to the passage's argument — evenly across all "
+                "paragraphs, over trivial A1/A2 everyday words)."
             )
         else:
             tier_guidance = (

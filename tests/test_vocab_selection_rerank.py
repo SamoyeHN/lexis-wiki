@@ -564,3 +564,73 @@ def test_multi_family_function_word_selects_family_by_definition():
         quote="I don't want to go; besides, it is much too late.",
     )
     assert meta_ba["syntactic_type"] == "adverbial", (b_adv, meta_ba)
+
+
+def test_cefr_rescue_for_passage_and_b1_i_plus_one_guidance():
+    # 1. _calibrated_word_cefr_float rescues cefrpy false-A1/A2 words when PedLex/OALD rank is C1/C2
+    assert LE._calibrated_word_cefr_float("disillusionment", 6.0) >= 5.0
+    assert LE._calibrated_word_cefr_float("resent", 5.0) >= 5.0
+    assert LE._calibrated_word_cefr_float("happy", 1.0) <= 2.0
+
+    # 2. B1 vocab selection rerank prompt uses i+1 B1-B2 + AWL guidance (not rigid B1-only lock)
+    cands = [
+        {"word": "attitude", "pos": "noun", "cefr": "B1", "quote": "A positive attitude helps."},
+        {"word": "inevitable", "pos": "adj", "cefr": "B2", "quote": "Change is inevitable."},
+        {"word": "disillusionment", "pos": "noun", "cefr": "C2", "quote": "Disillusionment set in."},
+        {"word": "forgive", "pos": "verb", "cefr": "B1", "quote": "Learn to forgive."},
+    ]
+    captured_sys = []
+
+    class _FakeClient:
+        def chat(self, messages, **_kwargs):
+            captured_sys.append(messages[0]["content"])
+            return {"selected": ["inevitable", "disillusionment", "attitude"]}
+
+    with patch("librarian.llm.LLMClient", return_value=_FakeClient()):
+        LE._rerank_vocab_candidates_via_llm(
+            "Sample B1 passage text.",
+            cands,
+            target_count=3,
+            passage_cefr="B1",
+            enable_llm_selection=True,
+        )
+    assert len(captured_sys) == 1
+    assert "B1-B2" in captured_sys[0] and "i+1" in captured_sys[0], captured_sys[0]
+
+    if LE._is_ldoce_disabled() or not LE._ensure_ldoce_conn():
+        return
+
+    # 3. _fast_cefr_lemma_and_score rescues C1/C2 words mis-scored as A1/A2 by cefrpy
+    analyzer = LE.get_cefr_analyzer()
+    for w in ("disillusionment", "infallibility", "unreasoning", "secretive", "resent"):
+        _lem, sc = LE._fast_cefr_lemma_and_score(w, analyzer)
+        assert sc is not None and sc >= 5.0, (w, _lem, sc)
+    _cow_lem, cow_sc = LE._fast_cefr_lemma_and_score("cowed", analyzer)
+    assert cow_sc is not None and cow_sc <= 2.0, (_cow_lem, cow_sc)
+
+    # 4. Adolescence passage evaluates to B2 (not crushed to B1 by cefrpy false A1/A2 scores)
+    adolescence_passage = (
+        "Parents are often upset when their children praise the homes of their friends and regard it as a slur on "
+        "their own cooking, or cleaning, or furniture, and often are foolish enough to let the adolescents see "
+        "that they are annoyed. They may even accuse them of disloyalty, or make some spiteful remark about the "
+        "friends' parents. Such a loss of dignity and descent into childish behaviour on the part of the adults "
+        "deeply shocks the adolescents, and makes them resolve that in future they will not talk to their parents "
+        "about the places or people they visit.\n\n"
+        "Disillusionment with the parents, however good and adequate they may be both as parents and as "
+        "individuals, is to some degree inevitable. Most children have such a high ideal of their parents, unless "
+        "the parents themselves have been unsatisfactory, that it can hardly hope to stand up to a realistic "
+        "evaluation. Parents would be greatly surprised and deeply touched if they realized how much belief their "
+        "children usually have in their character and infallibility, and how much this faith means to a child. "
+        "If parents were prepared for this adolescent reaction, and realized that it was a sign that the child "
+        "was growing up and developing valuable powers of observation and independent judgment, they would not "
+        "be so hurt, and therefore would not drive the child into opposition by resenting and resisting it. "
+        "The adolescent, with his passion for sincerity, always respects a parent who admits that he is wrong, "
+        "or ignorant, or even that he has been unfair or unjust. What the child cannot forgive is the parent's "
+        "refusal to admit these charges if the child knows them to be true.\n\n"
+        "Victorian parents believed that they kept their dignity by retreating behind an unreasoning authoritarian "
+        "attitude; in fact they did nothing of the kind, but children were then too cowed to let them know how "
+        "they really felt. Today we tend to go to the other extreme, but on the whole this is a healthier attitude "
+        "both for the child and the parent. It is always wiser and safer to face up to reality, however painful "
+        "it may be at the moment."
+    )
+    assert LE.calculate_text_cefr(adolescence_passage) == "B2"

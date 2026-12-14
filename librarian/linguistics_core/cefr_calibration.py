@@ -612,6 +612,7 @@ class CefrCalibrationMixin:
         Maps inflected surface forms ('electrodes', 'diodes', 'emitting', 'compared') to their
         canonical base lemma without invoking spaCy pipelines.
         """
+        orig_w = w
         if cls._IRREGULAR_SURFACE_TO_BASE is None:
             cls._IRREGULAR_SURFACE_TO_BASE = {
                 f: base
@@ -621,49 +622,83 @@ class CefrCalibrationMixin:
             }
         if w in cls._IRREGULAR_SURFACE_TO_BASE:
             base = cls._IRREGULAR_SURFACE_TO_BASE[w]
-            return base, analyzer.get_average_word_level_float(base)
+            w, w_lvl = base, analyzer.get_average_word_level_float(base)
+        else:
+            cands = cls._headword_candidates(w)
+            w_lvl = analyzer.get_average_word_level_float(w)
+            if len(cands) > 1:
+                best_lem: Optional[str] = None
+                best_lvl: Optional[float] = None
+                for c in cands[1:]:
+                    if len(c) < 3:
+                        continue
+                    if c in cls._CEFR_FUNCTION_WORDS:
+                        return c, 1.0
+                    clvl = analyzer.get_average_word_level_float(c)
+                    if clvl is not None and (best_lvl is None or clvl < best_lvl):
+                        best_lem = c
+                        best_lvl = clvl
 
-        cands = cls._headword_candidates(w)
-        w_lvl = analyzer.get_average_word_level_float(w)
-        if len(cands) > 1:
-            best_lem: Optional[str] = None
-            best_lvl: Optional[float] = None
-            for c in cands[1:]:
-                if len(c) < 3:
-                    continue
-                if c in cls._CEFR_FUNCTION_WORDS:
-                    return c, 1.0
-                clvl = analyzer.get_average_word_level_float(c)
-                if clvl is not None and (best_lvl is None or clvl < best_lvl):
-                    best_lem = c
-                    best_lvl = clvl
+                if best_lem is not None and best_lvl is not None:
+                    if w_lvl is None or best_lvl <= w_lvl:
+                        w, w_lvl = best_lem, best_lvl
+                    elif w.endswith("s") and not w.endswith(("ss", "us", "is", "as", "os")) and best_lvl <= 5.95:
+                        w, w_lvl = best_lem, best_lvl
 
-            if best_lem is not None and best_lvl is not None:
-                if w_lvl is None or best_lvl <= w_lvl:
-                    w, w_lvl = best_lem, best_lvl
-                elif w.endswith("s") and not w.endswith(("ss", "us", "is", "as", "os")) and best_lvl <= 5.95:
-                    w, w_lvl = best_lem, best_lvl
+            # Compositional derivational prefix-base monotonicity guard:
+            # Productive negative/degree prefixes ('dis-', 'under-', 'over-', 'mis-', 'counter-', 'non-')
+            # attached to an attested B1+ stem ('dissimilarity' <- 'similarity', 'disproportionate' <-
+            # 'proportionate', 'underperforming' <- 'performing') cannot have a lower CEFR level than
+            # their simpler morphological base.
+            for pref in ("dis", "under", "over", "mis", "counter", "non"):
+                if w.startswith(pref) and len(w) - len(pref) >= 6:
+                    stem = w[len(pref):]
+                    b_lvl = analyzer.get_average_word_level_float(stem)
+                    if b_lvl is None and stem.endswith("ing") and len(stem) >= 6:
+                        b_lvl = analyzer.get_average_word_level_float(stem[:-3])
+                    if b_lvl is not None and b_lvl <= 5.5 and (
+                        (w_lvl is None and b_lvl >= 1.5)
+                        or (b_lvl >= 3.0 and w_lvl is not None and w_lvl <= b_lvl)
+                    ):
+                        bonus = 1.5 if w.endswith(("ity", "tion", "sion", "ment", "ance", "ence", "ate")) else 1.0
+                        w_lvl = min(5.3, max(4.0 if w_lvl is None else w_lvl, b_lvl + bonus))
+                        break
 
-        # Compositional derivational prefix-base monotonicity guard:
-        # Productive negative/degree prefixes ('dis-', 'under-', 'over-', 'mis-', 'counter-', 'non-')
-        # attached to an attested B1+ stem ('dissimilarity' <- 'similarity', 'disproportionate' <-
-        # 'proportionate', 'underperforming' <- 'performing') cannot have a lower CEFR level than
-        # their simpler morphological base.
-        for pref in ("dis", "under", "over", "mis", "counter", "non"):
-            if w.startswith(pref) and len(w) - len(pref) >= 6:
-                stem = w[len(pref):]
-                b_lvl = analyzer.get_average_word_level_float(stem)
-                if b_lvl is None and stem.endswith("ing") and len(stem) >= 6:
-                    b_lvl = analyzer.get_average_word_level_float(stem[:-3])
-                if b_lvl is not None and b_lvl <= 5.5 and (
-                    (w_lvl is None and b_lvl >= 1.5)
-                    or (b_lvl >= 3.0 and w_lvl is not None and w_lvl <= b_lvl)
-                ):
-                    bonus = 1.5 if w.endswith(("ity", "tion", "sion", "ment", "ance", "ence", "ate")) else 1.0
-                    w_lvl = min(5.3, max(4.0 if w_lvl is None else w_lvl, b_lvl + bonus))
-                    break
+        if (
+            (w_lvl is None or w_lvl <= 2.75)
+            and not cls._is_ldoce_disabled()
+            and w not in cls._CEFR_FUNCTION_WORDS
+            and orig_w not in cls._CEFR_FUNCTION_WORDS
+        ):
+            p_orig = cls.get_word_cefr(orig_w)
+            p_lem = cls.get_word_cefr(w) if w != orig_w else None
+            if p_orig in ("C1", "C2"):
+                w = orig_w
+                w_lvl = 5.6 if p_orig == "C2" else 5.0
+            elif p_lem in ("C1", "C2"):
+                w_lvl = 5.6 if p_lem == "C2" else 5.0
+            elif (p_orig == "B2" or p_lem == "B2") and (w_lvl is None or w_lvl <= 2.5):
+                if p_orig == "B2" and w != orig_w and p_lem in ("A1", "A2", None):
+                    w = orig_w
+                w_lvl = 4.0
 
         return w, w_lvl
+
+    @classmethod
+    def _calibrated_word_cefr_float(cls, word: str, fallback_rank: float) -> float:
+        """Return calibrated float CEFR score, rescuing cefrpy false-A1/A2 ratings via PedLex rank."""
+        analyzer = cls.get_cefr_analyzer()
+        raw = (
+            analyzer.get_average_word_level_float(word)
+            if analyzer is not None and hasattr(analyzer, "get_average_word_level_float")
+            else None
+        )
+        if raw is None:
+            return float(fallback_rank)
+        raw_f = float(raw)
+        if raw_f <= 2.75 and fallback_rank >= 5.0:
+            return 5.6 if fallback_rank >= 6.0 else 5.0
+        return raw_f
 
     @classmethod
     def _compute_syntactic_complexity_bonus(cls, text: str) -> float:

@@ -2188,10 +2188,7 @@ class DistractorVocabHarvestMixin:
         if tier2_hyponyms or tier3_coordinates or wn_pos == "n":
             t_lvl_str = cls._lexicon_profile(clean_target)[2] or "B1"
             t_rank = min(cls.CEFR_ORDER.get(t_lvl_str, 3), 4)
-            analyzer = cls.get_cefr_analyzer()
-            t_float = analyzer.get_average_word_level_float(clean_target) if hasattr(analyzer, "get_average_word_level_float") else float(t_rank)
-            if t_float is None:
-                t_float = float(t_rank)
+            t_float = cls._calibrated_word_cefr_float(clean_target, float(cls.CEFR_ORDER.get(t_lvl_str, 3)))
             p_code_coord = {"n": "n", "v": "v", "a": "adj", "r": "adv"}.get(wn_pos or "n", "n")
 
             def _coord_sort_key(cand_w: str) -> Tuple[int, int, int, int, int, int, int, int, int, int]:
@@ -2221,9 +2218,7 @@ class DistractorVocabHarvestMixin:
                 c_lvl_raw = cls._lexicon_profile(cand_w)[2]
                 c_lvl = c_lvl_raw or "C1"
                 c_rank = cls.CEFR_ORDER.get(c_lvl, 5)
-                c_float = analyzer.get_average_word_level_float(cand_w) if hasattr(analyzer, "get_average_word_level_float") else float(c_rank)
-                if c_float is None:
-                    c_float = float(c_rank)
+                c_float = cls._calibrated_word_cefr_float(cand_w, float(c_rank))
                 diff_overshoot = 1 if (c_float > t_float + 0.6) else 0
                 has_ldoce_core = 0 if int(c_ent.get("core_level") or 0) > 0 else 1
                 is_curated_peer = 0 if coord_hyper_overlap.get(cand_w, 0) >= 20 else 1
