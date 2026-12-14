@@ -385,6 +385,14 @@ class LexicalDistractorProposer:
             base_w = str(sk.get("base_headword") or self.engine.lemma_of(tw.lower())).strip().lower()
             if pos in ("adv", "verb", "prep", "conj") and hasattr(self.engine, "is_function_word") and self.engine.is_function_word(base_w):
                 continue
+            if raw_pos == "function_word" and not (
+                hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled()
+            ):
+                ent = self.engine.get_ldoce_entry(base_w)
+                if self._entry_has_pos(ent, ("conjunction", "conj")) and not self._entry_has_pos(
+                    ent, ("preposition", "prep")
+                ):
+                    pos = "conj"
             if pos == "adv":
                 if neg_inv_advs is None:
                     neg_inv_advs = {str(x).strip().lower() for x in get_negative_inversion_adverbs()}

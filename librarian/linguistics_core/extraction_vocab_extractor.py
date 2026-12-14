@@ -58,9 +58,9 @@ class ExtractionVocabExtractorMixin:
             tier_guidance = (
                 f"2. Match the passage's CEFR {cefr_label} difficulty tier (prioritize B2-C2 core verbs, "
                 "descriptive adjectives, key thematic nouns, AWL academic words, and high-value "
-                "discourse/participial prepositions or connectives such as 'given', 'pending', 'barring', "
-                "'notwithstanding', or 'alongside' evenly across all paragraphs over trivial A1/A2 or "
-                "generic B1 adverbs/nouns)."
+                "discourse/participial prepositions or subordinating conjunctions such as 'given', "
+                "'pending', 'barring', 'notwithstanding', 'whereas', 'albeit', or 'lest' evenly "
+                "across all paragraphs over trivial A1/A2 or generic B1 adverbs/nouns)."
             )
         sys_prompt = (
             f"You are an experienced ESL curriculum designer selecting the {want_n} most pedagogically "

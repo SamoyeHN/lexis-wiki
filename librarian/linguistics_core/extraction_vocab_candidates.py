@@ -29,8 +29,8 @@ class ExtractionVocabCandidatesMixin:
     })
 
     @classmethod
-    def _has_ldoce_preposition_sense(cls, word: str) -> bool:
-        """Return True when `word` is an authoritative non-derived LDOCE preposition entry."""
+    def _has_ldoce_pos_sense(cls, word: str, target_pos: str) -> bool:
+        """Return True when `word` is a non-derived LDOCE headword carrying `target_pos`."""
         if not word:
             return False
         ent = cls.get_ldoce_entry(word)
@@ -38,18 +38,28 @@ class ExtractionVocabCandidatesMixin:
             return False
         if str(ent.get("word") or "").strip().lower() != word:
             return False
-        if "preposition" in str(ent.get("pos") or "").lower():
+        if target_pos in str(ent.get("pos") or "").lower():
             return True
         pos_all = ent.get("pos_all")
         if isinstance(pos_all, (list, tuple)):
-            if any("preposition" in str(p or "").lower() for p in pos_all):
+            if any(target_pos in str(p or "").lower() for p in pos_all):
                 return True
-        elif "preposition" in str(pos_all or "").lower():
+        elif target_pos in str(pos_all or "").lower():
             return True
         return any(
-            isinstance(s, dict) and "preposition" in str(s.get("pos") or "").lower()
+            isinstance(s, dict) and target_pos in str(s.get("pos") or "").lower()
             for s in (ent.get("senses") or [])
         )
+
+    @classmethod
+    def _has_ldoce_preposition_sense(cls, word: str) -> bool:
+        """Return True when `word` is an authoritative non-derived LDOCE preposition entry."""
+        return cls._has_ldoce_pos_sense(word, "preposition")
+
+    @classmethod
+    def _has_ldoce_conjunction_sense(cls, word: str) -> bool:
+        """Return True when `word` is an authoritative non-derived LDOCE conjunction entry."""
+        return cls._has_ldoce_pos_sense(word, "conjunction")
 
     @classmethod
     def mine_vocabulary_skeletons(
@@ -321,19 +331,19 @@ class ExtractionVocabCandidatesMixin:
 
                     f_idx = cls._get_function_word_index()
                     _fam, stype = f_idx[lemma][0]
-                    # Map syntactic complement type to schema-supported POS
+                    # Map syntactic complement type to schema-supported POS; never overwrite clausal conjunctions
                     assigned_pos = (
-                        "preposition"
-                        if (_is_participial_prep or stype == "prepositional")
-                        else ("conjunction" if stype == "clausal" else "adverb")
+                        "conjunction"
+                        if stype == "clausal"
+                        else ("preposition" if (stype == "prepositional" or _is_participial_prep) else "adverb")
                     )
                     w_cefr = (
-                        cls.get_word_pos_cefr(lemma, "preposition") or cls.get_word_cefr(lemma)
-                        if assigned_pos == "preposition"
+                        cls.get_word_pos_cefr(lemma, assigned_pos) or cls.get_word_cefr(lemma)
+                        if assigned_pos in ("preposition", "conjunction")
                         else cls.get_word_cefr(lemma)
                     )
                     is_awl = (w_cefr in ("B2", "C1", "C2")) or _is_participial_prep
-                    score = (34.0 if is_awl else 12.0) + min(len(lemma), 8) * 0.3
+                    score = (36.5 if is_awl else 12.0) + min(len(lemma), 8) * 0.3
                     _add_or_update_candidate(lemma, sid, sent_clean, assigned_pos, is_awl, round(score, 2), is_connective_val=True)
                     continue
                 if _is_participial_prep or (
@@ -347,8 +357,21 @@ class ExtractionVocabCandidatesMixin:
                         continue
                     w_cefr = cls.get_word_pos_cefr(surf_low, "preposition") or cls.get_word_cefr(surf_low) or "B2"
                     is_awl = (w_cefr in ("B2", "C1", "C2")) or _is_participial_prep
-                    score = (34.0 if is_awl else 12.0) + min(len(surf_low), 8) * 0.3
+                    score = (36.5 if is_awl else 12.0) + min(len(surf_low), 8) * 0.3
                     _add_or_update_candidate(surf_low, sid, sent_clean, "preposition", is_awl, round(score, 2), is_connective_val=True)
+                    continue
+                if (
+                    token.pos_ == "SCONJ"
+                    and surf_low.isalpha()
+                    and len(surf_low) >= 3
+                    and cls._has_ldoce_conjunction_sense(surf_low)
+                ):
+                    if surf_low in blocked_func_words or surf_low in WH_AND_PRONOUN_STOPS:
+                        continue
+                    w_cefr = cls.get_word_pos_cefr(surf_low, "conjunction") or cls.get_word_cefr(surf_low) or "B2"
+                    is_awl = w_cefr in ("B2", "C1", "C2")
+                    score = (36.5 if is_awl else 12.0) + min(len(surf_low), 8) * 0.3
+                    _add_or_update_candidate(surf_low, sid, sent_clean, "conjunction", is_awl, round(score, 2), is_connective_val=True)
                     continue
 
                 # 2. Open-Class Content Words (Noun, Verb, Adjective, Adverb)

@@ -167,6 +167,7 @@ class CefrCalibrationMixin:
             {"besides", "in addition to", "as well as"},
             {"given", "considering"},
             {"alongside", "beside"},
+            {"if", "assuming", "provided", "providing", "supposing", "provided that", "providing that", "as long as"},
         )
         for _sg in _SYNONYM_GROUPS:
             if t_clean in _sg:

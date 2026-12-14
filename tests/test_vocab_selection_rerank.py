@@ -113,11 +113,14 @@ def _ldoce_prep_fallback(orig_get):
         "pending", "barring", "following", "amidst", "opposite",
         "through", "given", "regarding", "between", "despite",
     }
+    _conjs = {"lest"}
 
     def _mock(word, *args, **kwargs):
         wl = str(word or "").strip().lower()
         if wl in _preps:
             return {"word": wl, "kind": "article", "pos": "preposition", "pos_all": ["preposition"]}
+        if wl in _conjs:
+            return {"word": wl, "kind": "article", "pos": "conjunction", "pos_all": ["conjunction"]}
         return orig_get(word, *args, **kwargs)
 
     return _mock
@@ -314,3 +317,90 @@ def test_preposition_skeletons_survive_gate3_and_route_unindexed_to_proposer():
     by_target = {s["target_word"]: s for s in skels}
     assert "llm_func_taxonomy" in (by_target["pending"].get("distractor_mechanisms") or {}).values()
     assert "llm_func_taxonomy" in (by_target["barring"].get("distractor_mechanisms") or {}).values()
+
+
+def test_conjunction_recall_pos_and_proposer_routing():
+    from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+
+    text = (
+        "Northern factories adopted robotics, whereas southern plants retained manual assembly. "
+        "Regulators approved the merger, albeit on a smaller scale than expected. "
+        "Autonomous shuttles may run overnight, provided engineers certify the firmware. "
+        "Clinics will remain solvent, assuming subsidies arrive before winter. "
+        "Workers reinforced the coastal levee lest storm surges inundate nearby homes."
+    )
+    if LE._is_ldoce_disabled():
+        with patch.object(LE, "get_ldoce_entry", side_effect=_ldoce_prep_fallback(LE.get_ldoce_entry)):
+            cands = LE.mine_vocabulary_skeletons(text, target_count=50, passage_cefr="C1")
+    else:
+        cands = LE.mine_vocabulary_skeletons(text, target_count=50, passage_cefr="C1")
+
+    by_word = {c["word"]: c for c in cands}
+    for w in ("whereas", "albeit", "provided", "assuming", "lest"):
+        assert w in by_word, f"missing conjunction '{w}' in {list(by_word)}"
+        assert by_word[w]["part_of_speech"] == "conjunction", by_word[w]
+        assert by_word[w].get("is_connective") is True, by_word[w]
+
+    items = [
+        {
+            "word": "whereas",
+            "part_of_speech": "conjunction",
+            "definition": "used to compare two facts and show a contrast",
+            "quote": "Northern factories adopted robotics, whereas southern plants retained manual assembly.",
+        },
+        {
+            "word": "albeit",
+            "part_of_speech": "conjunction",
+            "definition": "used to add information that reduces the force of what you just said",
+            "quote": "Regulators approved the merger, albeit on a smaller scale than expected.",
+        },
+        {
+            "word": "provided",
+            "part_of_speech": "conjunction",
+            "definition": "only if a particular thing happens or is true",
+            "quote": "Autonomous shuttles may run overnight, provided engineers certify the firmware.",
+        },
+        {
+            "word": "lest",
+            "part_of_speech": "conjunction",
+            "definition": "in order to make sure that something will not happen",
+            "quote": "Workers reinforced the coastal levee lest storm surges inundate nearby homes.",
+        },
+    ]
+    skels = LE.build_precomputed_target_skeletons(items, target_count=4, passage_level="C1")
+    assert {s["target_word"] for s in skels} == {"whereas", "albeit", "provided", "lest"}, skels
+
+    proposer = LexicalDistractorProposer(LE)
+    captured = []
+
+    def _fake_llm(eligible):
+        captured.extend((e["target_word"], e["pos"]) for e in eligible)
+        return {
+            "items": [
+                {
+                    "id": e["id"],
+                    "siblings": [
+                        {"word": "unless", "distinction": "negative condition"},
+                        {"word": "although", "distinction": "concession"},
+                        {"word": "whereas", "distinction": "contrast"},
+                        {"word": "provided", "distinction": "positive condition"},
+                    ],
+                }
+                for e in eligible
+            ]
+        }
+
+    with patch.object(proposer, "_call_llm", side_effect=_fake_llm):
+        updated = proposer.propose_for_skeletons(skels, passage_level="C1", enabled=True)
+
+    assert len(captured) == 1 and captured[0][0] == "lest", captured
+    if not LE._is_ldoce_disabled():
+        assert captured[0][1] == "conj", captured
+    else:
+        assert captured[0][1] in ("prep", "conj"), captured
+    assert updated == 1
+    lest_sk = next(s for s in skels if s["target_word"] == "lest")
+    assert "llm_func_taxonomy" in (lest_sk.get("distractor_mechanisms") or {}).values()
+
+    ass_dists, _ = LE.get_function_word_distractors("assuming", target_count=3)
+    assert "if" not in ass_dists and "provided" not in ass_dists, ass_dists
