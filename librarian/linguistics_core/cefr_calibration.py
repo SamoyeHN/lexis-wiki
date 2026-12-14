@@ -173,13 +173,30 @@ class CefrCalibrationMixin:
                 exclude.update(_sg)
 
         if t_clean not in idx:
-            _fb_preps = [w for w in ("beyond", "within", "despite", "without", "across", "throughout") if w not in exclude]
-            return _fb_preps[:target_count], {
+            _generic_preps = (
+                "beyond", "within", "despite", "without", "across", "throughout",
+                "beneath", "unlike", "against", "between", "before", "after",
+            )
+            _fb_preps = [w for w in _generic_preps if w not in exclude][:target_count]
+            if len(_fb_preps) < target_count:
+                syn_ban = {t_clean}
+                for _sg in _SYNONYM_GROUPS:
+                    if t_clean in _sg:
+                        syn_ban.update(_sg)
+                for _w in _generic_preps:
+                    if len(_fb_preps) >= target_count:
+                        break
+                    if _w not in syn_ban and _w not in _fb_preps:
+                        _fb_preps.append(_w)
+            meta = {
                 "target_word": t_clean,
                 "paradigm_family": "generic_prep",
                 "syntactic_type": "prepositional",
                 "distractor_strategy": "scope_preposition_contrast",
             }
+            for _d in _fb_preps:
+                meta[_d] = "function_word_generic_prep"
+            return _fb_preps, meta
 
         fam, stype = idx[t_clean][0]
         fam_dict = cls._FUNCTION_WORD_PARADIGMS[fam]
@@ -226,13 +243,33 @@ class CefrCalibrationMixin:
                 pool = opp_candidates[:2] + cross_candidates[:2] + same_candidates
                 strategy = "syntactic_complement_contrast"
 
-        distractors = pool[:target_count]
+        # Deduplicate mutually synonymous candidates (e.g. 'although' & 'though', 'because of' & 'due to')
+        dedup_pool: List[str] = []
+        seen_syn_excl: Set[str] = set(exclude)
+        ordered_pool = (
+            pool + [w for w in ("despite", "without", "although", "unless", "beyond", "within", "across") if w not in pool]
+            if len(pool) > 1
+            else pool
+        )
+        for cand in ordered_pool:
+            c_low = cand.strip().lower()
+            if c_low in seen_syn_excl or cand in dedup_pool:
+                continue
+            dedup_pool.append(cand)
+            seen_syn_excl.add(c_low)
+            for _sg in _SYNONYM_GROUPS:
+                if c_low in _sg:
+                    seen_syn_excl.update(_sg)
+
+        distractors = dedup_pool[:target_count]
         meta = {
             "target_word": t_clean,
             "paradigm_family": fam,
             "syntactic_type": stype,
-            "distractor_strategy": strategy
+            "distractor_strategy": strategy,
         }
+        for _d in distractors:
+            meta[_d] = f"function_word_{strategy}"
         return distractors, meta
 
     @classmethod

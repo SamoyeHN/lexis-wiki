@@ -50,13 +50,20 @@ class DistractorVocabMixin(
             # Closed Grammatical Paradigms Gate:
             # If target word is an indexed function word (connective, clausal conjunction, preposition),
             # retrieve psychometrically calibrated distractors directly from closed paradigms.
-            if cls.is_function_word(clean_target):
+            is_explicit_func = str(pos or "").strip().lower() in (
+                "function_word",
+                "prep",
+                "preposition",
+                "conj",
+                "conjunction",
+            )
+            if cls.is_function_word(clean_target) or is_explicit_func:
                 f_dists, f_meta = cls.get_function_word_distractors(
                     clean_target,
                     target_count=target_count,
                     exclude_words=exclude_words,
                 )
-                if len(f_dists) >= target_count:
+                if len(f_dists) >= target_count or is_explicit_func:
                     if return_metadata:
                         return f_dists, f_meta
                     return f_dists

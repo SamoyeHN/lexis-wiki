@@ -131,7 +131,10 @@ class QuizSkeletonDistractorsMixin:
         anchor_type = ctx.anchor_type
         it = ctx.it
 
-        near_s, ants_s = cls.semantic_fields(w_lower, pos=canonical_pos)
+        if canonical_pos == "function_word":
+            near_s, ants_s = set(), set()
+        else:
+            near_s, ants_s = cls.semantic_fields(w_lower, pos=canonical_pos)
         near_only_s = near_s - ants_s
         excl_set = set(used_distractors) | set(extra_exclude or set())
         cleared_list: List[str] = []
@@ -194,7 +197,19 @@ class QuizSkeletonDistractorsMixin:
                     ):
                         continue
                     cleared_list.append(cand)
-            if len(cleared_list) < 3 and canonical_pos != "phrase":
+            if len(cleared_list) < 3 and canonical_pos == "function_word":
+                fw_pool, fw_meta = cls.get_function_word_distractors(
+                    w_lower,
+                    target_count=8,
+                    exclude_words=excl_set | set(cleared_list),
+                )
+                for cand in fw_pool:
+                    if len(cleared_list) >= 3:
+                        break
+                    if cand and cand not in cleared_list and cand not in excl_set and cls._is_valid_distractor(ctx, cand):
+                        cleared_list.append(cand)
+                        r_meta[cand] = (fw_meta or {}).get(cand) or "function_word_paradigm_refill"
+            if len(cleared_list) < 3 and canonical_pos not in ("phrase", "function_word"):
                 pos_char = "v" if canonical_pos == "verb" else ("a" if canonical_pos == "adj" else ("r" if canonical_pos == "adv" else "n"))
                 try:
                     for cand in cls.generate_zero_collision_distractors(w_lower, pos=pos_char, count=3):
@@ -206,7 +221,7 @@ class QuizSkeletonDistractorsMixin:
                             cleared_list.append(cand)
                 except Exception:
                     pass
-            if len(cleared_list) < 3:
+            if len(cleared_list) < 3 and canonical_pos != "function_word":
                 pos_char = "v" if canonical_pos == "verb" else ("a" if canonical_pos == "adj" else ("r" if canonical_pos == "adv" else "n"))
                 needed = 3 - len(cleared_list)
                 pref_vowel: Optional[bool] = None
@@ -225,7 +240,7 @@ class QuizSkeletonDistractorsMixin:
                         break
                     if cand != w_lower and cand not in cleared_list and cand not in excl_set and cls._is_valid_distractor(ctx, cand):
                         cleared_list.append(cand)
-            if len(cleared_list) < 3:
+            if len(cleared_list) < 3 and canonical_pos != "function_word":
                 needed = 3 - len(cleared_list)
                 fb_cands = cls.get_corpus_fallback_candidates(
                     target_word=w_lower,
@@ -390,8 +405,14 @@ class QuizSkeletonDistractorsMixin:
                 passage_level=ctx.passage_cefr,
             )
 
-        # Ensure we have valid distractors; fallback to zero_collision if needed
-        if len(distractors) < 3 and canonical_pos != "phrase":
+        # Ensure we have valid distractors; fallback to zero_collision (or function-word paradigm) if needed
+        if len(distractors) < 3 and canonical_pos == "function_word":
+            distractors, dist_meta = cls.get_function_word_distractors(
+                w_lower,
+                target_count=3,
+                exclude_words=set(used_distractors) | (set(batch_target_words or set()) - {w_lower}),
+            )
+        elif len(distractors) < 3 and canonical_pos != "phrase":
             pos_char = "v" if canonical_pos == "verb" else ("a" if canonical_pos == "adj" else ("r" if canonical_pos == "adv" else "n"))
             distractors = cls.generate_zero_collision_distractors(w_lower, pos=pos_char, count=3)
 
@@ -560,7 +581,10 @@ class QuizSkeletonDistractorsMixin:
             return cls.is_cefr_compliant_distractor(cand, w_lower)
 
         def _clear_and_refill_distractors(curr_distractors: List[str], curr_meta: Dict[str, str], extra_exclude: Optional[Set[str]] = None) -> Tuple[List[str], Dict[str, str]]:
-            near_s, ants_s = cls.semantic_fields(w_lower, pos=canonical_pos)
+            if canonical_pos == "function_word":
+                near_s, ants_s = set(), set()
+            else:
+                near_s, ants_s = cls.semantic_fields(w_lower, pos=canonical_pos)
             near_only_s = near_s - ants_s
             excl_set = set(used_distractors) | set(extra_exclude or set()) | (set(batch_target_words or set()) - {w_lower})
             cleared_list: List[str] = []
@@ -618,7 +642,19 @@ class QuizSkeletonDistractorsMixin:
                         ):
                             continue
                         cleared_list.append(cand)
-                if len(cleared_list) < 3 and canonical_pos != "phrase":
+                if len(cleared_list) < 3 and canonical_pos == "function_word":
+                    fw_pool, fw_meta = cls.get_function_word_distractors(
+                        w_lower,
+                        target_count=8,
+                        exclude_words=excl_set | set(cleared_list),
+                    )
+                    for cand in fw_pool:
+                        if len(cleared_list) >= 3:
+                            break
+                        if cand and cand not in cleared_list and cand not in excl_set and _is_valid_distractor(cand):
+                            cleared_list.append(cand)
+                            r_meta[cand] = (fw_meta or {}).get(cand) or "function_word_paradigm_refill"
+                if len(cleared_list) < 3 and canonical_pos not in ("phrase", "function_word"):
                     pos_char = "v" if canonical_pos == "verb" else ("a" if canonical_pos == "adj" else ("r" if canonical_pos == "adv" else "n"))
                     try:
                         for cand in cls.generate_zero_collision_distractors(w_lower, pos=pos_char, count=3):
@@ -630,7 +666,7 @@ class QuizSkeletonDistractorsMixin:
                                 cleared_list.append(cand)
                     except Exception:
                         pass
-                if len(cleared_list) < 3:
+                if len(cleared_list) < 3 and canonical_pos != "function_word":
                     pos_char = "v" if canonical_pos == "verb" else ("a" if canonical_pos == "adj" else ("r" if canonical_pos == "adv" else "n"))
                     needed = 3 - len(cleared_list)
                     pref_vowel: Optional[bool] = None
@@ -648,7 +684,7 @@ class QuizSkeletonDistractorsMixin:
                             break
                         if cand != w_lower and cand not in cleared_list and cand not in excl_set and _is_valid_distractor(cand):
                             cleared_list.append(cand)
-                if len(cleared_list) < 3:
+                if len(cleared_list) < 3 and canonical_pos != "function_word":
                     needed = 3 - len(cleared_list)
                     fb_cands = cls.get_corpus_fallback_candidates(
                         target_word=w_lower,

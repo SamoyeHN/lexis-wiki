@@ -10,6 +10,47 @@ logger = logging.getLogger("librarian.linguistics")
 
 
 class ExtractionVocabCandidatesMixin:
+    _CORE_STRUCTURAL_FUNC_WORDS = frozenset({
+        "in", "at", "on", "to", "for", "with", "from", "by", "of", "about",
+        "out", "off", "up", "down", "like",
+        "and", "but", "or", "nor", "so", "yet",
+        "if", "when", "as", "than", "that", "because",
+    })
+    _ELEMENTARY_FUNC_WORDS = frozenset({
+        "into", "onto", "under", "above", "below", "between", "among",
+        "around", "behind", "across", "through", "before", "after",
+        "during", "until", "till", "since", "while", "without",
+        "once", "where", "wherever", "whenever", "against", "towards", "toward",
+        "over", "along", "near", "past",
+    })
+    _INTERMEDIATE_FUNC_WORDS = frozenset({
+        "although", "though", "unless", "whether", "within", "beyond",
+        "besides", "except", "despite", "throughout", "upon",
+    })
+
+    @classmethod
+    def _has_ldoce_preposition_sense(cls, word: str) -> bool:
+        """Return True when `word` is an authoritative non-derived LDOCE preposition entry."""
+        if not word:
+            return False
+        ent = cls.get_ldoce_entry(word)
+        if not isinstance(ent, dict) or ent.get("kind") == "derived":
+            return False
+        if str(ent.get("word") or "").strip().lower() != word:
+            return False
+        if "preposition" in str(ent.get("pos") or "").lower():
+            return True
+        pos_all = ent.get("pos_all")
+        if isinstance(pos_all, (list, tuple)):
+            if any("preposition" in str(p or "").lower() for p in pos_all):
+                return True
+        elif "preposition" in str(pos_all or "").lower():
+            return True
+        return any(
+            isinstance(s, dict) and "preposition" in str(s.get("pos") or "").lower()
+            for s in (ent.get("senses") or [])
+        )
+
     @classmethod
     def mine_vocabulary_skeletons(
         cls,
@@ -41,6 +82,11 @@ class ExtractionVocabCandidatesMixin:
         eff_cefr = (passage_cefr or cls.calculate_text_cefr(text) or "B1").strip().upper()
         _CEFR_RANK = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
         eff_cefr_rank = _CEFR_RANK.get(eff_cefr, 3)
+        blocked_func_words = set(cls._CORE_STRUCTURAL_FUNC_WORDS)
+        if eff_cefr_rank >= 3:
+            blocked_func_words.update(cls._ELEMENTARY_FUNC_WORDS)
+        if eff_cefr_rank >= 4:
+            blocked_func_words.update(cls._INTERMEDIATE_FUNC_WORDS)
         prior_words_l = {str(w).strip().lower() for w in (prior_words or set()) if w}
         prior_wp_l = {str(wp).strip().lower() for wp in (prior_word_pos or set()) if wp}
         _POS_TO_LEDGER = {
@@ -239,6 +285,24 @@ class ExtractionVocabCandidatesMixin:
                         )
                     ):
                         lemma = surf_low
+                _is_participial_prep = False
+                if (
+                    surf_low.isalpha()
+                    and len(surf_low) >= 3
+                    and surf_low != lemma
+                    and not (surf_low == "following" and token.i > 0 and doc[token.i - 1].text.lower() == "the")
+                ):
+                    _prep_dep_ok = token.dep_ in ("prep", "case", "mark") or (
+                        token.dep_ in ("advcl", "acl")
+                        and not any(c.dep_ in ("aux", "auxpass", "nsubj", "nsubjpass", "xcomp") for c in token.children)
+                        and (
+                            any(c.dep_ in ("pobj", "dobj", "obj") for c in token.children)
+                            or (token.i + 1 < len(doc) and doc[token.i + 1].pos_ in ("PRON", "DET", "NOUN", "PROPN", "NUM"))
+                        )
+                    )
+                    if _prep_dep_ok and (cls.is_function_word(surf_low) or cls._has_ldoce_preposition_sense(surf_low)):
+                        lemma = surf_low
+                        _is_participial_prep = True
                 if len(lemma) < 3 or not lemma.isalpha() or lemma in WH_AND_PRONOUN_STOPS:
                     continue
                 if token.text and token.text[0].islower():
@@ -248,33 +312,43 @@ class ExtractionVocabCandidatesMixin:
                 if token.ent_type_ == "ORDINAL" or lemma in _NUMBER_WORDS:
                     continue
 
-                # 1. Academic Closed-Paradigm Function Word Gate:
-                # If lemma belongs to our curated high-utility closed paradigms (e.g. 'whereas',
-                # 'nonetheless', 'notwithstanding', 'albeit'), bypass spaCy's stopword filter and POS restriction!
+                # 1. Academic Closed-Paradigm Function Word & Preposition Gate:
+                # Recall closed-paradigm connectives and non-basic LDOCE prepositions (CEFR-tiered),
+                # bypassing spaCy's stopword filter and verb-lemma lock on participial prepositions.
                 if cls.is_function_word(lemma):
-                    # Filter out elementary/common prepositions and conjunctions so passage mining focuses on academic lexis
-                    ULTRA_BASIC_FUNC_WORDS = frozenset({
-                        "in", "at", "on", "to", "for", "with", "from", "by", "of", "about",
-                        "and", "but", "or", "nor", "so", "for", "yet",
-                        "if", "when", "as", "than", "that", "because",
-                        "without", "within", "upon", "onto", "into", "until", "till",
-                        "since", "while", "though", "although", "despite", "throughout",
-                        "during", "whether", "before", "after", "under", "above", "below",
-                        "between", "among", "around", "against", "towards", "toward",
-                        "through", "across", "behind", "beyond", "besides", "except",
-                        "unless", "once", "where", "wherever", "whenever"
-                    })
-                    if lemma in ULTRA_BASIC_FUNC_WORDS:
+                    if lemma in blocked_func_words:
                         continue
 
                     f_idx = cls._get_function_word_index()
                     _fam, stype = f_idx[lemma][0]
                     # Map syntactic complement type to schema-supported POS
-                    assigned_pos = "preposition" if stype == "prepositional" else ("conjunction" if stype == "clausal" else "adverb")
-                    w_cefr = cls.get_word_cefr(lemma)
-                    is_awl = w_cefr in ("B2", "C1", "C2")
-                    score = (24.0 if is_awl else 12.0) + min(len(lemma), 8) * 0.3
+                    assigned_pos = (
+                        "preposition"
+                        if (_is_participial_prep or stype == "prepositional")
+                        else ("conjunction" if stype == "clausal" else "adverb")
+                    )
+                    w_cefr = (
+                        cls.get_word_pos_cefr(lemma, "preposition") or cls.get_word_cefr(lemma)
+                        if assigned_pos == "preposition"
+                        else cls.get_word_cefr(lemma)
+                    )
+                    is_awl = (w_cefr in ("B2", "C1", "C2")) or _is_participial_prep
+                    score = (34.0 if is_awl else 12.0) + min(len(lemma), 8) * 0.3
                     _add_or_update_candidate(lemma, sid, sent_clean, assigned_pos, is_awl, round(score, 2), is_connective_val=True)
+                    continue
+                if _is_participial_prep or (
+                    token.pos_ == "ADP"
+                    and token.dep_ != "prt"
+                    and surf_low.isalpha()
+                    and len(surf_low) >= 3
+                    and cls._has_ldoce_preposition_sense(surf_low)
+                ):
+                    if surf_low in blocked_func_words or surf_low in WH_AND_PRONOUN_STOPS:
+                        continue
+                    w_cefr = cls.get_word_pos_cefr(surf_low, "preposition") or cls.get_word_cefr(surf_low) or "B2"
+                    is_awl = (w_cefr in ("B2", "C1", "C2")) or _is_participial_prep
+                    score = (34.0 if is_awl else 12.0) + min(len(surf_low), 8) * 0.3
+                    _add_or_update_candidate(surf_low, sid, sent_clean, "preposition", is_awl, round(score, 2), is_connective_val=True)
                     continue
 
                 # 2. Open-Class Content Words (Noun, Verb, Adjective, Adverb)

@@ -42,18 +42,32 @@ class ExtractionVocabExtractorMixin:
             filtered_pool = [
                 c
                 for c in candidates
-                if str(c.get("cefr") or cls.get_word_cefr(str(c.get("word") or "")) or "").upper()
+                if c.get("is_connective")
+                or str(c.get("cefr") or cls.get_word_cefr(str(c.get("word") or "")) or "").upper()
                 not in ("A1", "A2")
             ]
             if len(filtered_pool) >= want_n:
                 rerank_pool = filtered_pool
+        if cefr_label in ("A1", "A2", "B1"):
+            tier_guidance = (
+                f"2. Match the passage's CEFR {cefr_label} difficulty tier (prioritize core verbs, "
+                "descriptive adjectives, key thematic nouns, and high-utility spatial/temporal/logical "
+                f"prepositions or connectives matching CEFR {cefr_label} evenly across all paragraphs)."
+            )
+        else:
+            tier_guidance = (
+                f"2. Match the passage's CEFR {cefr_label} difficulty tier (prioritize B2-C2 core verbs, "
+                "descriptive adjectives, key thematic nouns, AWL academic words, and high-value "
+                "discourse/participial prepositions or connectives such as 'given', 'pending', 'barring', "
+                "'notwithstanding', or 'alongside' evenly across all paragraphs over trivial A1/A2 or "
+                "generic B1 adverbs/nouns)."
+            )
         sys_prompt = (
             f"You are an experienced ESL curriculum designer selecting the {want_n} most pedagogically "
             f"valuable vocabulary words from a CEFR {cefr_label} reading passage for learners.\n"
             "Select STRICTLY from `candidates` words that:\n"
             "1. Are central to understanding the passage's main ideas, arguments, or vivid imagery across the ENTIRE passage (opening through closing paragraphs).\n"
-            f"2. Match the passage's CEFR {cefr_label} difficulty tier (prioritize B2-C2 core verbs, "
-            "descriptive adjectives, key thematic nouns, and AWL academic words evenly across all paragraphs over trivial A1/A2 or generic B1 adverbs/nouns).\n"
+            f"{tier_guidance}\n"
             "3. NEVER invent words outside `candidates`.\n"
             'Return ONLY JSON: {"selected": ["w1", "w2", ...]}'
         )
@@ -63,7 +77,12 @@ class ExtractionVocabExtractorMixin:
             pos = str(c.get("part_of_speech") or c.get("pos") or "").strip()
             lvl = str(c.get("cefr") or cls.get_word_cefr(w) or "").strip()
             is_pedlex_awl = bool((cls.get_ldoce_entry(w) or {}).get("is_awl"))
-            meta_str = ", ".join(p for p in (pos, lvl, "AWL" if is_pedlex_awl else "") if p)
+            display_lvl = (
+                "connective"
+                if (cefr_label in ("B2", "C1", "C2") and c.get("is_connective") and lvl.upper() in ("A1", "A2", ""))
+                else lvl
+            )
+            meta_str = ", ".join(p for p in (pos, display_lvl, "AWL" if is_pedlex_awl else "") if p)
             cand_lines.append(f"{idx}. {w} ({meta_str})" if meta_str else f"{idx}. {w}")
 
         user_prompt = (

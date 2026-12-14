@@ -346,7 +346,7 @@ class LexicalDistractorProposer:
                 pos = "adv"
             elif raw_pos in ("verb", "v"):
                 pos = "verb"
-            elif raw_pos in ("prep", "preposition"):
+            elif raw_pos in ("prep", "preposition", "function_word"):
                 pos = "prep"
             elif raw_pos in ("conj", "conjunction"):
                 pos = "conj"
