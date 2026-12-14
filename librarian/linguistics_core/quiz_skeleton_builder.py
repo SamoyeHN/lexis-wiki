@@ -197,16 +197,34 @@ class QuizSkeletonBuilderMixin:
         finally:
             cls.reset_current_passage_cefr(token)
 
-        # Balance single-word headwords vs multi-word expressions (e.g. 100% single words by default)
-        skeletons = cls._balance_single_and_multi_word(skeletons, target_count=target_count, multi_word_ratio=multi_word_ratio)
-
-        # Batched LLM lexical distractor proposal (noun, adj, adv & pure-semantic verb + symbolic gates)
+        # Batched LLM lexical distractor proposal (noun, adj, adv, pure-semantic verb & unindexed prep/conj)
         LexicalDistractorProposer(cls).propose_for_skeletons(
             skeletons,
             passage_level=eff_passage,
             batch_target_words=batch_target_words,
             enabled=enable_llm_rerank,
         )
+
+        # Gate 3 (Evidence & Distractor Completeness Gate): drop items that still remain predominantly
+        # on fallback distractors even after LexicalDistractorProposer has had a chance to rescue them.
+        if has_multiple_candidates and skeletons:
+            kept_skeletons: List[Dict[str, Any]] = []
+            for sk in skeletons:
+                drop_sk, fb_cnt, d_list = cls._is_fallback_heavy_skeleton(sk)
+                if drop_sk:
+                    logging.getLogger(__name__).info(
+                        "🚫 Gate 3 (DROP_FALLBACK_HEAVY_ITEM): '%s' degraded to %d/%d fallback distractors (%s) — dropped.",
+                        sk.get("target_word"),
+                        fb_cnt,
+                        len(d_list),
+                        d_list,
+                    )
+                    continue
+                kept_skeletons.append(sk)
+            skeletons = kept_skeletons
+
+        # Balance single-word headwords vs multi-word expressions (e.g. 100% single words by default)
+        skeletons = cls._balance_single_and_multi_word(skeletons, target_count=target_count, multi_word_ratio=multi_word_ratio)
 
         # Single-construct SEMANTIC_ANTONYM batched LLM distractor rerank (strict subset & anti-recycling locks)
         cls._rerank_semantic_distractors_via_llm(

@@ -755,3 +755,86 @@ def test_proposer_deduplicates_mutually_synonymous_distractors():
     assert updated == 2
     assert sk_adj["prescribed_options"] == ["unforeseen", "predictable", "routine", "deliberate"]
     assert sk_conj["prescribed_options"] == ["lest", "because", "unless", "although"]
+
+
+def test_gate3_runs_after_proposer_so_rescued_items_survive_and_unrescued_drop():
+    from unittest.mock import patch
+    from librarian.linguistics import LinguisticEngine as LE
+
+    items = [
+        {
+            "word": "shelter",
+            "part_of_speech": "noun",
+            "definition": "a building where people without a home can stay for a short time",
+            "quote": "Volunteers opened a temporary shelter after the flood.",
+        },
+        {
+            "word": "refuge",
+            "part_of_speech": "noun",
+            "definition": "a place that gives protection from danger or bad weather",
+            "quote": "Hikers sought a mountain refuge during the storm.",
+        },
+    ]
+
+    # Force both skeletons to start with 3/3 corpus_fallback distractors so Gate 3 would have dropped them prematurely.
+    def _fake_single(it, **_kwargs):
+        w = it["word"]
+        return {
+            "target_word": w,
+            "base_headword": w,
+            "part_of_speech": "noun",
+            "is_multi_word": False,
+            "context_anchor": None,
+            "anchor_type": "collocation",
+            "anchor_downgrade": None,
+            "cloze_slot_frame": "... a ____",
+            "definition": it["definition"],
+            "authentic_example": it["quote"],
+            "prescribed_options": [w, "window", "pencil", "carpet"] if w == "shelter" else [w, "banana", "sofa", "curtain"],
+            "distractor_mechanisms": (
+                {"window": "corpus_fallback", "pencil": "corpus_fallback", "carpet": "corpus_fallback"}
+                if w == "shelter"
+                else {"banana": "corpus_fallback", "sofa": "corpus_fallback", "curtain": "corpus_fallback"}
+            ),
+            "micro_task": f"- Target Word: {w}\n- Required Stem Frame: ... a ____",
+            "correct_answer_index": 0,
+        }
+
+    # Proposer rescues item 1 ('shelter') with valid noun siblings, while item 2 ('refuge') returns empty and remains fallback-heavy.
+    def _fake_propose(self, eligible):
+        out = []
+        for e in eligible:
+            if e["base_w"] == "shelter":
+                out.append({
+                    "id": e["id"],
+                    "siblings": [
+                        {"word": "clinic"},
+                        {"word": "hostel"},
+                        {"word": "canteen"},
+                    ],
+                })
+            else:
+                out.append({"id": e["id"], "siblings": []})
+        return {"items": out}
+
+    def _safe_ldoce(word, *args, **kwargs):
+        wl = str(word or "").strip().lower()
+        if wl in {"shelter", "clinic", "hostel", "canteen"}:
+            return {"word": wl, "kind": "article", "pos": "noun", "pos_all": ["noun"], "senses": [{"pos": "noun", "grammar": "[countable]"}]}
+        return None
+
+    with (
+        patch.object(LE, "_build_single_item_skeleton", side_effect=_fake_single),
+        patch.object(LE, "get_ldoce_entry", side_effect=_safe_ldoce),
+        patch.object(LE, "is_cefr_compliant_distractor", return_value=True),
+        patch.object(LE, "double_key_collision", return_value=(False, "")),
+        patch.object(LE, "_rerank_semantic_distractors_via_llm", return_value=None),
+        patch.object(LexicalDistractorProposer, "_call_llm", _fake_propose),
+    ):
+        skels = LE.build_precomputed_target_skeletons(
+            items, target_count=2, passage_level="B2", enable_llm_rerank=True
+        )
+
+    assert [s["target_word"] for s in skels] == ["shelter"], skels
+    assert set(skels[0]["prescribed_options"]) == {"shelter", "clinic", "hostel", "canteen"}
+    assert all(m == "llm_noun_taxonomy" for m in skels[0]["distractor_mechanisms"].values())

@@ -11,6 +11,40 @@ from .quiz_skeleton_context import CXN_ANCHOR_TYPES, SkeletonContext
 
 class QuizSkeletonFramesMixin:
     @classmethod
+    def _is_fallback_heavy_skeleton(cls, skel: Dict[str, Any]) -> Tuple[bool, int, List[str]]:
+        """Evaluate Gate 3 fallback-heavy status on a skeleton after distractor proposal."""
+        target_low = str(skel.get("target_word") or "").strip().lower()
+        dist_list = [
+            str(o)
+            for o in (skel.get("prescribed_options") or [])
+            if str(o).strip().lower() != target_low
+        ]
+        dist_meta = skel.get("distractor_mechanisms") or {}
+        cloze_slot_frame = str(skel.get("cloze_slot_frame") or "").strip()
+        anchor_downgrade = skel.get("anchor_downgrade")
+
+        fallback_dist_count = sum(
+            1 for d_w in dist_list if str(dist_meta.get(d_w) or "").endswith("fallback")
+        )
+        bare_frame_zero_content = bool(
+            not cloze_slot_frame
+            or re.match(
+                r"^\.\.\.\s*(?:a|an|the|each|every|his|her|their|its|our|my|your|another)?\s*_{2,}\s*$",
+                cloze_slot_frame,
+                re.IGNORECASE,
+            )
+        )
+        should_drop = bool(
+            dist_list
+            and (
+                (anchor_downgrade == "sense_recognition" and fallback_dist_count == len(dist_list))
+                or fallback_dist_count >= 2
+                or (bare_frame_zero_content and fallback_dist_count >= 1)
+            )
+        )
+        return should_drop, fallback_dist_count, dist_list
+
+    @classmethod
     def is_object_experiencer_psych_verb(cls, lemma: str) -> bool:
         """Detect Object-Experiencer Psych-Verbs via LDOCE + WordNet dual signals (zero wordlists)."""
         w = (lemma or "").strip().lower()
@@ -2240,35 +2274,8 @@ class QuizSkeletonFramesMixin:
             else:
                 anchor_source = "dictionary"
 
-        # Gate 3 (Evidence & Distractor Completeness Gate): drop items whose distractors
-        # degraded predominantly (>= 2/3) to random corpus/domain fallback, or bare determiner-only frames
-        # that still rely on fallback distractors, when spare candidates exist in the unit.
-        _fallback_dist_count = sum(
-            1 for d_w in dist_list if str((dist_meta or {}).get(d_w) or "").endswith("fallback")
-        )
-        _bare_frame_zero_content = bool(
-            not cloze_slot_frame
-            or re.match(
-                r"^\.\.\.\s*(?:a|an|the|each|every|his|her|their|its|our|my|your|another)?\s*_{2,}\s*$",
-                cloze_slot_frame.strip(),
-                re.IGNORECASE,
-            )
-        )
-        if (
-            dist_list
-            and (
-                (anchor_downgrade == "sense_recognition" and _fallback_dist_count == len(dist_list))
-                or _fallback_dist_count >= 2
-                or (_bare_frame_zero_content and _fallback_dist_count >= 1)
-            )
-            and has_multiple_candidates
-        ):
-            logging.getLogger(__name__).info(
-                f"🚫 Gate 3 (DROP_FALLBACK_HEAVY_ITEM): '{final_target}' degraded to {_fallback_dist_count}/{len(dist_list)} "
-                f"fallback distractors ({dist_list}) — dropped."
-            )
-            return None
-
+        # Gate 3 (DROP_FALLBACK_HEAVY_ITEM) now executes in QuizSkeletonBuilderMixin after
+        # LexicalDistractorProposer so eligible open-class and unindexed items can be rescued first.
 
         if canonical_pos == "verb" and cloze_slot_frame:
             _m_slot_prep = re.search(r"____\s+([a-z]+)\b", cloze_slot_frame.lower())
