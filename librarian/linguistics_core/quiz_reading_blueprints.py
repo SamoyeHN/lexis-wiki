@@ -1250,8 +1250,8 @@ class QuizReadingBlueprintsMixin:
                     contrast_distractors = [
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.POLARITY_INVERSION,
-                            blueprint_instruction="Assert that the author dismisses or invalidates the contrasted premise rather than qualifying it.",
-                            target_misconception="Misinterpreting a concessive hedge as an outright refutation.",
+                            blueprint_instruction="Reverse the comparative emphasis across the contrastive marker by claiming the author prioritizes or favors the conceded side over the main point.",
+                            target_misconception="Reversing the author's comparative emphasis across a concessive or contrastive junction.",
                         ),
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.MODALITY_ESCALATION,
