@@ -44,15 +44,15 @@ ALLOWED_BAND_MAP: Dict[str, str] = {
     "C2": "B2-C2 (B2-C1 solid exam words; NO A1/A2/B1 basic words)",
 }
 
-_PROTECTED_ANCHOR_TYPES = frozenset(CXN_ANCHOR_TYPES) | frozenset(
-    {"partitive", "discourse", "correlative", "quantifier"}
+_HYBRID_ELIGIBLE_ANCHOR_TYPES = frozenset({"gerund", "to_inf"})
+
+_PROTECTED_ANCHOR_TYPES = (
+    (frozenset(CXN_ANCHOR_TYPES) - _HYBRID_ELIGIBLE_ANCHOR_TYPES)
+    | frozenset({"partitive", "discourse", "correlative", "quantifier"})
 )
 
 _PROTECTED_MECHANISM_FRAGMENTS = (
     "phrase_slot_peer",
-    "cxn_contrast",
-    "preposition_valency",
-    "valency_clash",
     "quantifier_collocation_contrast",
     "gradability",
     "negative_inversion",
@@ -60,8 +60,18 @@ _PROTECTED_MECHANISM_FRAGMENTS = (
     "noun_latin_root",
 )
 
-_ADJ_POST_BLANK_PREP_RE = re.compile(
-    r"_{2,}\s+(?:to\s+\[verb\]|(?:to|into|upon|against|with|from|for|of|in|on|at)\b)",
+_HYBRID_SENSITIVE_MECHANISM_FRAGMENTS = (
+    "cxn_contrast",
+    "preposition_valency",
+    "valency_clash",
+)
+
+_HYBRID_PREPS = ("to", "into", "upon", "against", "with", "from", "for", "of", "in", "on", "at")
+
+_ADJ_TO_INF_RE = re.compile(r"_{2,}\s+to\s+\[verb\]", re.IGNORECASE)
+
+_POST_BLANK_PREP_ONLY_RE = re.compile(
+    r"_{2,}\s+(to|into|upon|against|with|from|for|of|in|on|at)\b(?!\s+(?:\[verb\]|do\b))",
     re.IGNORECASE,
 )
 
@@ -72,10 +82,14 @@ _ADV_INVERSION_SLOT_RE = re.compile(
     re.IGNORECASE,
 )
 
-_VERB_PROTECTED_POST_RE = re.compile(
-    r"_{2,}\s+(?:\[[^\]]+\]\s+)?(?:to\s+\[verb\]|(?:to|into|upon|against|with|from|for|of|in|on|at)\b)",
+_VERB_OBJ_TO_INF_RE = re.compile(
+    r"_{2,}\s+\[[^\]]+\]\s+to\s+(?:\[verb\]|do\b)",
     re.IGNORECASE,
 )
+
+_VERB_GERUND_RE = re.compile(r"_{2,}\s+\[doing\b", re.IGNORECASE)
+
+_VERB_TO_INF_RE = re.compile(r"_{2,}\s+to\s+(?:\[verb\]|do\b)", re.IGNORECASE)
 
 _VERB_PASSIVE_RE = re.compile(
     r"\b(?:be|been|being|is|are|was|were|get|got)\s+_{2,}",
@@ -100,7 +114,7 @@ _SYSTEM_PROMPT = (
 _USER_PROMPT_TEMPLATE = """For each test item below (`id`, `word`, `pos`, `cefr`, `allowed_distractor_cefr`, plus `countability` for nouns, `position` for adjectives, or `transitivity` for verbs, `sense_gloss`, `slot_sentence`), propose EXACTLY 8 single-word distractors of the SAME `pos` from the SAME thematic/discourse domain (ordered from best to weakest) that grammatically fit `____` in `slot_sentence` while producing a clearly FALSE or opposite meaning.
 
 Hard rules for EVERY distractor:
-1. Single-word English word matching `pos` in standard British/LDOCE spelling (no spaces, hyphens, phrasal verbs, or obscure jargon).
+1. Single-word English word matching `pos` in standard British/LDOCE spelling (STRICTLY ONE word only — NEVER 2-word phrases like "honest effort", hyphens, phrasal verbs, or obscure jargon).
 2. CEFR CALIBRATION: Must stay strictly within `allowed_distractor_cefr`.
 3. POS-SPECIFIC GRAMMAR & COLLOCATION:
    - If `pos` is `"noun"`: strictly match `countability` (`"uncountable"` vs `"countable"`) and fit the syntax around `____` naturally; never use generic out-of-domain fillers like "guidance" or "software".
@@ -254,6 +268,31 @@ class LexicalDistractorProposer:
             ("preposition", "prep", "conjunction", "conj"),
         )
 
+    def _word_takes_prep(self, w_clean: str, pos: str, prep: str) -> bool:
+        """Check symbolically whether `w_clean` governs `prep` in BBI or LDOCE patterns."""
+        if not prep:
+            return False
+        prep_pat = re.compile(rf"\b{re.escape(prep)}\b", re.IGNORECASE)
+        if hasattr(self.engine, "get_bbi_valency"):
+            try:
+                bbi_pos = "adjective" if pos == "adj" else pos
+                row = self.engine.get_bbi_valency(w_clean, bbi_pos)
+                if isinstance(row, dict):
+                    pats = list(row.get("prep_patterns") or []) + list(row.get("tr_prep_patterns") or [])
+                    if any(prep_pat.search(str(p or "")) for p in pats):
+                        return True
+            except Exception:
+                pass
+        if not (hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled()):
+            ent = self.engine.get_ldoce_entry(w_clean)
+            if isinstance(ent, dict):
+                for s in ent.get("senses") or []:
+                    if isinstance(s, dict):
+                        for p in s.get("patterns") or []:
+                            if prep_pat.search(str(p or "")):
+                                return True
+        return False
+
     def _verb_transitivity_flags(self, w_clean: str) -> Tuple[bool, bool]:
         if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
             return (True, True)
@@ -362,24 +401,61 @@ class LexicalDistractorProposer:
             anc_type = str(sk.get("anchor_type") or "").strip().lower()
             if anc_type in _PROTECTED_ANCHOR_TYPES:
                 continue
-            if pos == "adj" and anc_type in ("prep", "gradability"):
+            if pos == "adj" and anc_type == "gradability":
                 continue
             if pos == "adv" and anc_type in ("gradability", "negative_inversion", "discourse"):
                 continue
-            if pos == "verb" and anc_type in ("prep", "v_obj_pp", "to_inf", "gerund", "v_obj_to_inf"):
-                continue
-
-            mechs = sk.get("distractor_mechanisms") or {}
-            if any(
-                any(frag in str(m_val or "").lower() for frag in _PROTECTED_MECHANISM_FRAGMENTS)
-                for m_val in mechs.values()
-            ):
+            if pos == "verb" and anc_type in ("v_obj_pp", "v_obj_to_inf"):
                 continue
 
             frame = str(sk.get("cloze_slot_frame") or "").strip()
-            if pos == "adj" and frame and _ADJ_POST_BLANK_PREP_RE.search(frame):
-                continue
-            if pos == "verb" and frame and _VERB_PROTECTED_POST_RE.search(frame):
+            syntax_mode: Optional[str] = None
+            syntax_prep: Optional[str] = None
+            if pos == "adj":
+                if frame and _ADJ_TO_INF_RE.search(frame):
+                    continue
+                m_prep = _POST_BLANK_PREP_ONLY_RE.search(frame) if frame else None
+                if anc_type == "prep" or m_prep:
+                    syntax_mode = "prep"
+                    if m_prep:
+                        syntax_prep = m_prep.group(1).lower()
+                    else:
+                        anc_cand = str(sk.get("context_anchor") or "").strip().lower()
+                        if anc_cand in _HYBRID_PREPS:
+                            syntax_prep = anc_cand
+            elif pos == "verb":
+                if frame and _VERB_OBJ_TO_INF_RE.search(frame):
+                    continue
+                if anc_type == "gerund" or (frame and _VERB_GERUND_RE.search(frame)):
+                    syntax_mode = "gerund"
+                elif anc_type == "to_inf":
+                    syntax_mode = "to_inf"
+                elif frame and _VERB_TO_INF_RE.search(frame):
+                    if _VERB_PASSIVE_RE.search(frame):
+                        continue
+                    syntax_mode = "to_inf"
+                else:
+                    m_prep = _POST_BLANK_PREP_ONLY_RE.search(frame) if frame else None
+                    if anc_type == "prep" or m_prep:
+                        syntax_mode = "prep"
+                        if m_prep:
+                            syntax_prep = m_prep.group(1).lower()
+                        else:
+                            anc_cand = str(sk.get("context_anchor") or "").strip().lower()
+                            if anc_cand in _HYBRID_PREPS:
+                                syntax_prep = anc_cand
+
+            mechs = sk.get("distractor_mechanisms") or {}
+            is_hybrid_syntax = pos in ("verb", "adj") and syntax_mode in ("prep", "gerund", "to_inf")
+            prot_frags = (
+                _PROTECTED_MECHANISM_FRAGMENTS
+                if is_hybrid_syntax
+                else _PROTECTED_MECHANISM_FRAGMENTS + _HYBRID_SENSITIVE_MECHANISM_FRAGMENTS
+            )
+            if any(
+                any(frag in str(m_val or "").lower() for frag in prot_frags)
+                for m_val in mechs.values()
+            ):
                 continue
 
             base_w = str(sk.get("base_headword") or self.engine.lemma_of(tw.lower())).strip().lower()
@@ -432,6 +508,8 @@ class LexicalDistractorProposer:
                 "anchor": sk.get("context_anchor"),
                 "anchor_type": anc_type or "collocation",
                 "quote": quote,
+                "syntax_mode": syntax_mode,
+                "syntax_prep": syntax_prep,
             }
             if pos == "noun":
                 entry["countability"] = self._infer_countability(base_w, is_plural, frame, defn)
@@ -442,7 +520,11 @@ class LexicalDistractorProposer:
             elif pos == "verb":
                 vtag = str(sk.get("verb_form_tag") or "VB").upper()
                 entry["vtag"] = vtag
-                entry["transitivity"] = self._infer_verb_transitivity(anc_type, vtag, frame)
+                entry["transitivity"] = (
+                    "transitive"
+                    if syntax_mode in ("gerund", "to_inf")
+                    else self._infer_verb_transitivity(anc_type, vtag, frame)
+                )
             eligible.append(entry)
         return eligible
 
@@ -464,6 +546,17 @@ class LexicalDistractorProposer:
                 item_d["position"] = e["position"]
             elif e["pos"] == "verb":
                 item_d["transitivity"] = e["transitivity"]
+            s_mode = e.get("syntax_mode")
+            s_prep = e.get("syntax_prep")
+            if s_mode == "gerund":
+                item_d["syntax_note"] = "Slot takes V-ing; mix same-domain semantic opposites and V_INF_ONLY syntactic traps."
+            elif s_mode == "to_inf":
+                item_d["syntax_note"] = "Slot takes to-infinitive; mix same-domain semantic opposites and V_GERUND_ONLY syntactic traps."
+            elif s_mode == "prep" and s_prep:
+                item_d["syntax_note"] = (
+                    f'Slot is followed by "{s_prep}"; mix same-domain opposites taking "{s_prep}" '
+                    f'and valency traps not taking "{s_prep}".'
+                )
             payload_items.append(item_d)
 
         messages = [
@@ -521,12 +614,23 @@ class LexicalDistractorProposer:
             else ()
         )
 
+        syntax_mode = entry.get("syntax_mode")
+        syntax_prep = entry.get("syntax_prep")
+        cxn_trap_set: Set[str] = set()
+        if syntax_mode in ("gerund", "to_inf") and hasattr(self.engine, "get_cxn_banned_words"):
+            try:
+                grp = "V_INF_ONLY" if syntax_mode == "gerund" else "V_GERUND_ONLY"
+                cxn_trap_set = {str(x).strip().lower() for x in (self.engine.get_cxn_banned_words([grp]) or ())}
+            except Exception:
+                cxn_trap_set = set()
+
         survivors: List[str] = []
+        survivor_norms: List[Tuple[str, str]] = []
         seen_norms: Set[str] = set()
         survivor_syns: Set[str] = set()
 
         for sib in raw_siblings:
-            if len(survivors) >= 3:
+            if not syntax_mode and len(survivors) >= 3:
                 break
             raw_w = sib.get("word", "") if isinstance(sib, dict) else str(sib)
             w_raw = str(raw_w).strip().lower()
@@ -564,11 +668,12 @@ class LexicalDistractorProposer:
             elif pos in ("prep", "conj"):
                 surface = w_clean
             else:
-                can_t, can_i = self._verb_transitivity_flags(w_clean)
-                if entry.get("transitivity") == "transitive" and not can_t:
-                    continue
-                if entry.get("transitivity") == "intransitive" and not can_i:
-                    continue
+                if syntax_mode != "prep":
+                    can_t, can_i = self._verb_transitivity_flags(w_clean)
+                    if entry.get("transitivity") == "transitive" and not can_t:
+                        continue
+                    if entry.get("transitivity") == "intransitive" and not can_i:
+                        continue
                 surface = (
                     (self.engine._inflect_verb(w_clean, vtag) or w_clean)
                     if vtag in ("VBD", "VBG", "VBN", "VBZ")
@@ -609,8 +714,27 @@ class LexicalDistractorProposer:
                 if w_clean in _sg:
                     survivor_syns.update(_sg)
             survivors.append(surface)
+            survivor_norms.append((w_clean, surface))
 
-        return survivors
+        if syntax_mode in ("prep", "gerund", "to_inf") and len(survivors) > 3:
+            sem_opps: List[str] = []
+            traps: List[str] = []
+            for w_clean, surf in survivor_norms:
+                if syntax_mode == "prep":
+                    is_trap = bool(syntax_prep and not self._word_takes_prep(w_clean, pos, syntax_prep))
+                else:
+                    is_trap = w_clean in cxn_trap_set
+                (traps if is_trap else sem_opps).append(surf)
+            blended: List[str] = []
+            if sem_opps:
+                blended.append(sem_opps.pop(0))
+            while traps and len(blended) < 3:
+                blended.append(traps.pop(0))
+            while sem_opps and len(blended) < 3:
+                blended.append(sem_opps.pop(0))
+            return blended[:3]
+
+        return survivors[:3]
 
     @staticmethod
     def _apply_survivors(

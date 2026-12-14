@@ -398,11 +398,11 @@ def test_proposer_handles_adjectives_participial_stems_and_position_gates():
         quote="Findings are analogous with earlier tests.",
         anchor_type="prep",
     )
-    sk_aspiring = _make_skeleton(
-        "aspiring",
+    sk_eager_inf = _make_skeleton(
+        "eager",
         pos="adj",
-        frame="... was ____ to fame",
-        quote="He was aspiring to fame.",
+        frame="... was ____ to [verb]",
+        quote="He was eager to learn.",
     )
     sk_grad = _make_skeleton(
         "impossible",
@@ -412,8 +412,16 @@ def test_proposer_handles_adjectives_participial_stems_and_position_gates():
         mechanisms={"m": "gradability"},
     )
 
-    updated = LexicalDistractorProposer(engine, llm_client=stub_llm).propose_for_skeletons(
-        [sk_carb, sk_susp, sk_analogous, sk_aspiring, sk_grad],
+    proposer = LexicalDistractorProposer(engine, llm_client=stub_llm)
+    elig = proposer._collect_eligible([sk_carb, sk_susp, sk_analogous, sk_eager_inf, sk_grad], "B2")
+    assert [(e["target_word"], e.get("syntax_mode"), e.get("syntax_prep")) for e in elig] == [
+        ("carbonated", None, None),
+        ("suspect", None, None),
+        ("analogous", "prep", "with"),
+    ]
+
+    updated = proposer.propose_for_skeletons(
+        [sk_carb, sk_susp, sk_analogous, sk_eager_inf, sk_grad],
         passage_level="B2",
         enabled=True,
     )
@@ -423,9 +431,9 @@ def test_proposer_handles_adjectives_participial_stems_and_position_gates():
     assert all(m == "llm_adj_taxonomy" for m in sk_carb["distractor_mechanisms"].values())
     assert sk_susp["prescribed_options"] == ["suspect", "reliable", "dependable", "secure"]
     assert all(m == "llm_adj_taxonomy" for m in sk_susp["distractor_mechanisms"].values())
-    # Protected adj skeletons untouched
+    # Protected adj skeletons untouched; hybrid analogous gets no stub items so fallback stays intact
     assert sk_analogous["prescribed_options"] == ["analogous", "refusal", "margin", "debt"]
-    assert sk_aspiring["prescribed_options"] == ["aspiring", "refusal", "margin", "debt"]
+    assert sk_eager_inf["prescribed_options"] == ["eager", "refusal", "margin", "debt"]
     assert sk_grad["prescribed_options"] == ["impossible", "refusal", "margin", "debt"]
     assert "llm_adv_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS
 
@@ -597,23 +605,25 @@ def test_proposer_handles_pure_semantic_verbs_transitivity_inflection_and_guards
     sk_vbg["base_headword"] = "decline"
     sk_vbg["verb_form_tag"] = "VBG"
 
-    # Protected valency / prep / infinitive verbs must be skipped cleanly
-    sk_beware = _make_skeleton("beware", pos="verb", frame="... ____ of dogs", anchor_type="prep")
+    # Object-control / passive-purpose / v_obj_pp stay skipped while prep verbs become hybrid-eligible
+    sk_vobjpp = _make_skeleton("accuse", pos="verb", frame="... ____ [sb] of", anchor_type="v_obj_pp")
     sk_trust = _make_skeleton("trusted", pos="verb", frame="... ____ [someone] to [verb]")
     sk_comm = _make_skeleton("commercialized", pos="verb", frame="... will be ____ to [verb]")
+    sk_beware = _make_skeleton("beware", pos="verb", frame="... ____ of dogs", anchor_type="prep")
 
     proposer = LexicalDistractorProposer(engine, llm_client=stub_llm)
     eligible = proposer._collect_eligible(
-        [sk_vb, sk_vbn, sk_vbg, sk_beware, sk_trust, sk_comm], "B2"
+        [sk_vb, sk_vbn, sk_vbg, sk_vobjpp, sk_trust, sk_comm, sk_beware], "B2"
     )
-    assert [(e["word"] if "word" in e else e["base_w"], e["transitivity"]) for e in eligible] == [
-        ("sterilize", "transitive"),
-        ("smash", "transitive"),
-        ("decline", "intransitive"),
+    assert [(e["base_w"], e["transitivity"], e.get("syntax_mode"), e.get("syntax_prep")) for e in eligible] == [
+        ("sterilize", "transitive", None, None),
+        ("smash", "transitive", None, None),
+        ("decline", "intransitive", None, None),
+        ("beware", "intransitive", "prep", "of"),
     ]
 
     updated = proposer.propose_for_skeletons(
-        [sk_vb, sk_vbn, sk_vbg, sk_beware, sk_trust, sk_comm],
+        [sk_vb, sk_vbn, sk_vbg, sk_vobjpp, sk_trust, sk_comm],
         passage_level="B2",
         enabled=True,
     )
@@ -622,7 +632,7 @@ def test_proposer_handles_pure_semantic_verbs_transitivity_inflection_and_guards
     assert sk_vbn["prescribed_options"] == ["smashed", "repaired", "restored", "polished"]
     assert sk_vbg["prescribed_options"] == ["declining", "improving", "recovering", "advancing"]
     assert all(m == "llm_verb_taxonomy" for m in sk_vbg["distractor_mechanisms"].values())
-    assert sk_beware["prescribed_options"] == ["beware", "refusal", "margin", "debt"]
+    assert sk_vobjpp["prescribed_options"] == ["accuse", "refusal", "margin", "debt"]
     assert sk_trust["prescribed_options"] == ["trusted", "refusal", "margin", "debt"]
     assert sk_comm["prescribed_options"] == ["commercialized", "refusal", "margin", "debt"]
     assert "llm_verb_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS
@@ -838,3 +848,78 @@ def test_gate3_runs_after_proposer_so_rescued_items_survive_and_unrescued_drop()
     assert [s["target_word"] for s in skels] == ["shelter"], skels
     assert set(skels[0]["prescribed_options"]) == {"shelter", "clinic", "hostel", "canteen"}
     assert all(m == "llm_noun_taxonomy" for m in skels[0]["distractor_mechanisms"].values())
+
+
+def test_hybrid_prep_gerund_to_inf_referee_blending():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    engine = _StubEngine()
+    engine.ldoce_entries.update({
+        "ignorant": {"pos": "adjective", "pos_all": "adjective", "senses": [{"pos": "adjective", "patterns": ["be ignorant of sth"]}]},
+        "unconscious": {"pos": "adjective", "pos_all": "adjective", "senses": [{"pos": "adjective", "patterns": ["unconscious of sth"]}]},
+        "blind": {"pos": "adjective", "pos_all": "adjective", "senses": [{"pos": "adjective", "patterns": ["blind to sth"]}]},
+        "deaf": {"pos": "adjective", "pos_all": "adjective", "senses": [{"pos": "adjective", "patterns": ["deaf to sth"]}]},
+        "agree": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[intransitive, transitive]"}]},
+        "volunteer": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[intransitive, transitive]"}]},
+        "avoid": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[transitive]"}]},
+        "finish": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[transitive]"}]},
+    })
+    engine.get_cxn_banned_words = lambda groups: (
+        {"avoid", "finish"} if "V_GERUND_ONLY" in (groups or []) else set()
+    )
+
+    def stub_llm(_msgs):
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "aware",
+                    "siblings": [
+                        {"word": "ignorant"},
+                        {"word": "unconscious"},
+                        {"word": "blind"},
+                        {"word": "deaf"},
+                    ],
+                },
+                {
+                    "id": 2,
+                    "word": "refuse",
+                    "siblings": [
+                        {"word": "agree"},
+                        {"word": "volunteer"},
+                        {"word": "avoid"},
+                        {"word": "finish"},
+                    ],
+                },
+            ]
+        }
+
+    sk_aware = _make_skeleton(
+        "aware",
+        pos="adj",
+        frame="... are ____ of the danger",
+        quote="The children are aware of the danger.",
+        anchor_type="prep",
+        mechanisms={"m": "preposition_valency"},
+    )
+    sk_aware["context_anchor"] = "of"
+    sk_refuse = _make_skeleton(
+        "refuse",
+        pos="verb",
+        frame="... ____ to do [sth]",
+        quote="I absolutely refuse to take part.",
+        anchor_type="to_inf",
+        mechanisms={"m": "cxn_contrast"},
+    )
+    sk_refuse["context_anchor"] = "to_inf"
+
+    proposer = LexicalDistractorProposer(engine, llm_client=stub_llm)
+    updated = proposer.propose_for_skeletons([sk_aware, sk_refuse], passage_level="B2", enabled=True)
+    assert updated == 2
+    # Blended output prioritizes 1 sem_opp + up to 2 valency/cxn traps!
+    assert sk_aware["prescribed_options"] == ["aware", "ignorant", "blind", "deaf"]
+    assert sk_refuse["prescribed_options"] == ["refuse", "agree", "avoid", "finish"]
+
+    # Device whitelist check: sense 0 (machine/tool) NOT allowed for N_SHELL_TO_DO; sense 2 (trick) IS allowed.
+    assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 0) is False
+    assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 2) is True

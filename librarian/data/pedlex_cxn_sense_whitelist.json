@@ -158,6 +158,9 @@
       "N_SHELL_TO_DO": [0],
       "V_INF_ONLY": [3]
     },
+    "device": {
+      "N_SHELL_TO_DO": [2]
+    },
     "doubt": {
       "N_SHELL_THAT_ONLY": [0]
     },
