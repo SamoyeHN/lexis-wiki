@@ -165,11 +165,13 @@ class QuizReadingBlueprintsMixin:
                     _PRON = {"it", "they", "he", "she", "we", "you", "i", "this", "that", "these", "those", "one"}
                     for tok in doc:
                         if tok.lemma_.lower() in _REP_VERBS and tok.pos_ == "VERB":
-                            subj = next((c for c in tok.children if c.dep_ in ("nsubj", "nsubjpass")), None)
+                            subj = next((c for c in tok.children if c.dep_ == "nsubj"), None)
                             if subj is None or subj.text.lower() in _PRON:
                                 continue
                             chunk_match = next((c for c in doc.noun_chunks if c.root == subj), None)
                             raw_src = chunk_match.text.strip() if chunk_match else subj.text.strip()
+                            if re.match(r"^(?:no|neither|none|few|little)\b", raw_src, re.I):
+                                continue
                             raw_src = re.sub(r"^(?:a\s+)?(new|recent)\s+", lambda _m: f"the {_m.group(1).lower()} ", raw_src, flags=re.I)
                             words = raw_src.split()
                             if 1 <= len(words) <= 5 and raw_src.lower() not in _PRON:
@@ -386,7 +388,7 @@ class QuizReadingBlueprintsMixin:
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                        blueprint_instruction="Escalate this specific detail into an unconditional, all-encompassing mandate or claim it applies universally without exception (e.g., 'exclusively requires', 'guarantees in every case').",
+                        blueprint_instruction="Broaden this specific condition or finding into a sweeping, unqualified rule or universal requirement that goes beyond the passage.",
                         target_misconception="Sensationalizing a routine operational constraint.",
                     ),
                     ReadingDistractorSpec(
@@ -649,7 +651,7 @@ class QuizReadingBlueprintsMixin:
             gist_distractors = [
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.EXTREME_WORD,
-                    blueprint_instruction="Overgeneralize the thesis using restrictive or absolute qualifiers (e.g. 'exclusively', 'must always').",
+                    blueprint_instruction="Overgeneralize the thesis by turning a nuanced or conditional point into an unqualified, sweeping generalization without cartoonish extremes.",
                     target_misconception="Selecting an overgeneralized statement with absolute scope.",
                 ),
                 ReadingDistractorSpec(
@@ -690,7 +692,7 @@ class QuizReadingBlueprintsMixin:
                 ),
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                    blueprint_instruction="Convert the author's nuanced macro-argument into an unconditional, absolute claim using categorical assertions (e.g., 'inevitably requires', 'solely determines').",
+                    blueprint_instruction="Convert the author's nuanced macro-argument into an unqualified, overly deterministic claim that exaggerates scope or certainty in a plausible academic register.",
                     target_misconception="Conflating conditional or hedged claims with categorical certainty.",
                 ),
                 ReadingDistractorSpec(
@@ -917,7 +919,7 @@ class QuizReadingBlueprintsMixin:
                     ),
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                        blueprint_instruction="Over-generalize this causal link into an absolute, universal rule or claim it is the sole factor governing all outcomes (e.g., 'solely determines', 'exclusively guarantees').",
+                        blueprint_instruction="Over-generalize this causal link into an unqualified rule or portray this factor as the single decisive cause of the broader outcome.",
                         target_misconception="Sensationalizing an empirical correlation into an unavoidable certainty.",
                     ),
                     ReadingDistractorSpec(
@@ -1150,7 +1152,7 @@ class QuizReadingBlueprintsMixin:
                         ),
                         ReadingDistractorSpec(
                             operator=DistractorFallacyOperator.EXTREME_WORD,
-                            blueprint_instruction="Use 'every single' or 'all' to turn the comparison into an absolute claim.",
+                            blueprint_instruction="Broaden a limited comparison into a sweeping generalization across all cases.",
                             target_misconception="Confusing a mild contrast with an absolute extreme.",
                         ),
                         ReadingDistractorSpec(
@@ -1501,7 +1503,7 @@ class QuizReadingBlueprintsMixin:
             modality_distractors = [
                 ReadingDistractorSpec(
                     operator=DistractorFallacyOperator.MODALITY_ESCALATION,
-                    blueprint_instruction="Convert the cautious prospect into an inevitable certainty using 'will guarantee'.",
+                    blueprint_instruction="Upgrade the tentative or hedged prospect into a settled certainty or guaranteed outcome.",
                     target_misconception="Conflating tentative prospects with definitive guarantees.",
                 ),
                 ReadingDistractorSpec(
@@ -1580,9 +1582,9 @@ class QuizReadingBlueprintsMixin:
                     "(10 to 16 words, zero 3-gram verbatim copying)."
                 )
             mod_esc_instruction = (
-                "Overstate the author's evaluation into an absolute, universal claim unsupported by the text."
+                "Overstate the author's evaluation into an unqualified, universal claim unsupported by the text."
                 if (not attr_source and not is_attributed_modality and is_strong_stance)
-                else "Upgrade the cautious hypothetical into an unassailable empirical fact (e.g. 'indisputably proves')."
+                else "Elevate the cautious hypothesis into a settled, proven empirical certainty unsupported by the text."
             )
             modality_distractors = [
                 ReadingDistractorSpec(
@@ -1654,7 +1656,7 @@ class QuizReadingBlueprintsMixin:
                 inf_distractors = [
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.EXPLICIT_RESTATEMENT,
-                        blueprint_instruction="State an explicitly mentioned literal procedural step or minor detail from the text (a literal fact, but not the main inferred conclusion).",
+                        blueprint_instruction="State a minor explicit detail from a DIFFERENT sentence or paragraph that is literally true in the text but does NOT answer the specific inference asked in the stem (NEVER restate the anchor sentence's own conclusion).",
                         target_misconception="Picking an explicitly stated fact instead of an implied conclusion.",
                     ),
                     ReadingDistractorSpec(
@@ -1681,7 +1683,7 @@ class QuizReadingBlueprintsMixin:
                 inf_distractors = [
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.EXPLICIT_RESTATEMENT,
-                        blueprint_instruction="Provide an option that merely repeats an explicit factual detail from the text rather than deriving an unstated deduction.",
+                        blueprint_instruction="Paraphrase an explicit surface detail from a DIFFERENT sentence or paragraph that is true in isolation but fails to answer the specific inference question in the stem (NEVER restate the anchor sentence's core claim).",
                         target_misconception="Confusing an explicit textual restatement with an implicit logical inference.",
                     ),
                     ReadingDistractorSpec(
@@ -1708,7 +1710,7 @@ class QuizReadingBlueprintsMixin:
                 inf_distractors = [
                     ReadingDistractorSpec(
                         operator=DistractorFallacyOperator.EXPLICIT_RESTATEMENT,
-                        blueprint_instruction="Present an explicit textual proposition from the paragraph as if it were an unstated deductive presupposition.",
+                        blueprint_instruction="Cite an explicit background fact from a DIFFERENT sentence or paragraph that is true in the text but does NOT address the specific unstated presupposition asked in the stem (NEVER restate the anchor sentence's core proposition).",
                         target_misconception="Confusing an explicit textual restatement with an implicit logical inference.",
                     ),
                     ReadingDistractorSpec(
@@ -1847,7 +1849,6 @@ class QuizReadingBlueprintsMixin:
                 f"- **Discourse Skill**: `{task['skill_type']}` ({task['tier']} tier)\n"
                 f"- **Target Paragraph**: Paragraph {task['paragraph']}{sec_header}\n"
                 f"- **Anchor Sentence**: \"{task['anchor_text']}\"\n"
-                f"- **Question Stem Guide (Adapt for Natural Phrasing)**: \"{task['question_stem']}\"\n"
                 f"- **Paraphrase Target**: {clean_para_target}\n"
                 f"- **Prescribed Distractor Operators**:\n"
                 f"{distractor_block}"

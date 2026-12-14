@@ -328,3 +328,35 @@ def test_config_clamps_reading_count_to_max_10():
     cfg.data["quiz_defaults"] = {"reading": {"count": 19}}
     assert cfg.get_quiz_config("reading", "count") == 10
 
+
+def test_format_reading_micro_task_blueprints_omits_stem_guide_and_avoids_cartoonish_extremes():
+    passage = (
+        "Paragraph 1\n"
+        "Experts investigated reports of a puma because eyewitness descriptions were extraordinarily similar. "
+        "As no pumas had been reported missing from any zoo, this animal must have belonged to a private collector.\n\n"
+        "Paragraph 2\n"
+        "Because the puma traveled twenty miles between morning and evening, the search proved extremely difficult. "
+        "However, the hunt continued for several weeks across quiet valleys and wooded hills.\n\n"
+        "Paragraph 3\n"
+        "People now believe that a dangerous wild animal may still roam freely through the countryside."
+    )
+    bps = LinguisticEngine.build_discourse_blueprints(passage, count=6, cefr_level="B2")
+    assert len(bps) == 5 or len(bps) == 6
+    formatted = LinguisticEngine.format_reading_micro_task_blueprints(bps)
+
+    assert "Question Stem Guide" not in formatted
+    assert "**Discourse Skill**:" in formatted
+    assert "**Target Paragraph**:" in formatted
+    assert "**Anchor Sentence**:" in formatted
+    assert "**Paraphrase Target**:" in formatted
+    assert "**Prescribed Distractor Operators**:" in formatted
+
+    for forbidden in ("will guarantee", "every single", "solely determines", "exclusively guarantees", "indisputably proves"):
+        assert forbidden not in formatted.lower()
+
+    # Passive attribution subject ("As no pumas had been reported...") must never produce "the no pumas"
+    for bp in bps:
+        assert "the no pumas" not in (bp.question_stem_prompt or "").lower()
+        assert "attributed to no pumas" not in (bp.paraphrase_target_instruction or "").lower()
+
+
