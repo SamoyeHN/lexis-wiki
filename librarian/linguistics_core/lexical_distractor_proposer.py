@@ -665,6 +665,15 @@ class LexicalDistractorProposer:
         seen_norms: Set[str] = set()
         survivor_syns: Set[str] = set()
 
+        frame_banned: Set[str] = set()
+        if pos in ("noun", "verb", "adj", "adv") and entry.get("frame"):
+            frame_raw = re.sub(r"\[[^\]]*\]", " ", str(entry.get("frame") or ""))
+            for ft in re.findall(r"\b[a-z]{2,}\b", frame_raw.lower()):
+                frame_banned.add(ft)
+                lem_ft = (self.engine.lemma_of(ft) or "").strip().lower()
+                if lem_ft and len(lem_ft) >= 2:
+                    frame_banned.add(lem_ft)
+
         is_hyphen_target = bool(entry.get("is_hyphen_target"))
         for sib in raw_siblings:
             if not syntax_mode and len(survivors) >= 3:
@@ -690,7 +699,15 @@ class LexicalDistractorProposer:
                     continue
                 lookup_w = w_clean
 
-            if w_clean in seen_norms or w_clean in (base_w, tw_low) or lookup_w in (base_w, tw_low) or w_clean in banned or lookup_w in banned:
+            if (
+                w_clean in seen_norms
+                or w_clean in (base_w, tw_low)
+                or lookup_w in (base_w, tw_low)
+                or w_clean in banned
+                or lookup_w in banned
+                or w_clean in frame_banned
+                or lookup_w in frame_banned
+            ):
                 continue
             if (
                 self.engine.are_same_word_family(base_w, lookup_w)
@@ -733,7 +750,7 @@ class LexicalDistractorProposer:
                 )
 
             surf_low = surface.lower()
-            if surf_low in (base_w, tw_low) or surf_low in banned or batch_used[surf_low] >= 2:
+            if surf_low in (base_w, tw_low) or surf_low in banned or surf_low in frame_banned or batch_used[surf_low] >= 2:
                 continue
 
             if pos in ("prep", "conj"):

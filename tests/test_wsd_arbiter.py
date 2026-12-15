@@ -412,5 +412,31 @@ def test_canonicalize_nonstandard_hyphen_to_ldoce_headword_and_preserve_true_hyp
     assert items_parttime and items_parttime[0]["word"] == "part-time"
 
 
+def test_lexical_distractor_proposer_bans_tokens_already_in_stem_frame():
+    from collections import Counter
+    from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+
+    sk = {
+        "target_word": "recycle",
+        "part_of_speech": "verb",
+        "anchor_type": "object",
+        "cloze_slot_frame": "... ____ waste materials in",
+        "distractor_mechanisms": {},
+        "base_headword": "recycle",
+    }
+    proposer = LexicalDistractorProposer(LinguisticEngine)
+    eligible = proposer._collect_eligible([sk], "A2")
+    assert len(eligible) == 1
+    survivors = proposer._filter_candidates(
+        [{"word": "burn"}, {"word": "waste"}, {"word": "ignore"}, {"word": "discard"}],
+        eligible[0],
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="A2",
+    )
+    assert "waste" not in survivors
+    assert survivors == ["burn", "ignore", "discard"]
+
+
 
 

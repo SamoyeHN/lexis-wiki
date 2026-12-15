@@ -2362,6 +2362,23 @@ class QuizSkeletonFramesMixin:
         # Gate 3 (DROP_FALLBACK_HEAVY_ITEM) now executes in QuizSkeletonBuilderMixin after
         # LexicalDistractorProposer so eligible open-class and unindexed items can be rescued first.
 
+        # Guard against symbolic distractors that already appear verbatim in cloze_slot_frame
+        if canonical_pos in ("noun", "verb", "adj", "adv") and cloze_slot_frame and len(distractors) > 1:
+            _fr_raw = re.sub(r"\[[^\]]*\]", " ", str(cloze_slot_frame))
+            _fr_toks: Set[str] = set()
+            for _ft in re.findall(r"\b[a-z]{2,}\b", _fr_raw.lower()):
+                _fr_toks.add(_ft)
+                _lem_ft = (cls.lemma_of(_ft) or "").strip().lower()
+                if _lem_ft and len(_lem_ft) >= 2:
+                    _fr_toks.add(_lem_ft)
+            _kept_dists = [
+                d for d in distractors
+                if str(d).strip().lower() not in _fr_toks
+                and (cls.lemma_of(str(d).strip().lower()) or "") not in _fr_toks
+            ]
+            if _kept_dists and len(_kept_dists) < len(distractors):
+                distractors = _kept_dists
+
         if canonical_pos == "verb" and cloze_slot_frame:
             _m_slot_prep = re.search(r"____\s+([a-z]+)\b", cloze_slot_frame.lower())
             if (
