@@ -712,6 +712,8 @@ def _detect_task_type(task: str, parsed: Any) -> str:
         return "expert_audit"
     if "reading_anchor_preselect" in t:
         return "reading_anchor_preselect"
+    if "lexical_distractor_propose" in t:
+        return "lexical_distractor_propose"
     if isinstance(parsed, dict):
         if ("pass_audit" in parsed and "blind_solve_accuracy" in parsed) or (
             "summary_verdict" in parsed and isinstance(parsed.get("questions"), list)

@@ -374,18 +374,29 @@ class QuizHydratorMixin:
             has_custom_title = bool(sec_title and not sec_title.lower().startswith("paragraph "))
 
             needs_stem_repair = False
+            collides_with_other = False
             if not cur_stem or len(cur_stem) < 8:
                 needs_stem_repair = True
             elif has_custom_title:
                 stem_lower = cur_stem.lower()
                 sec_lower = sec_title.lower()
+                para_num = spec.get("paragraph")
+                has_own_para = bool(
+                    para_num is not None
+                    and re.search(rf"\bparagraph\s+{int(para_num)}\b", stem_lower)
+                )
                 collides_with_other = any(other_t.lower() in stem_lower for other_t in used_section_titles)
-                if collides_with_other or (sec_lower not in stem_lower):
+                if collides_with_other or (sec_lower not in stem_lower and not has_own_para):
                     needs_stem_repair = True
 
-            if needs_stem_repair and spec.get("question_stem"):
-                _set("question", spec.get("question_stem"))
-                cur_stem = spec.get("question_stem")
+            fallback_stem = str(spec.get("question_stem") or "").strip()
+            fallback_has_placeholder = bool(
+                ("[" in fallback_stem and "]" in fallback_stem)
+                or "anchor sentence" in fallback_stem.lower()
+            )
+            if needs_stem_repair and fallback_stem and (collides_with_other or not (len(cur_stem) >= 8 and fallback_has_placeholder)):
+                _set("question", fallback_stem)
+                cur_stem = fallback_stem
 
             if has_custom_title:
                 used_section_titles.add(sec_title)

@@ -422,4 +422,58 @@ def test_log_auditor_evaluates_reading_anchor_preselect_uniqueness():
     assert any("duplicate" in f.lower() for f in dup_res["flags"])
 
 
+def test_hydrate_reading_never_overwrites_valid_stem_with_placeholder_template():
+    from librarian.processor_core.quiz_hydrators import QuizHydratorMixin
+
+    clean_stem = "What is one result of recycling mentioned in Paragraph 7?"
+    quiz_obj = {
+        "questions": [
+            {
+                "question": clean_stem,
+                "options": ["A", "B", "C", "D"],
+                "correct_answer_index": 0,
+                "category": "Detail/Recall",
+            }
+        ]
+    }
+    specs = [
+        {
+            "item_index": 5,
+            "skill_type": "factual_mechanism",
+            "paragraph": 7,
+            "section_title": "Recycle",
+            "anchor_id": "S-19",
+            "question_stem": 'In the "Recycle" section, what does the author describe about [the main subject of the anchor sentence]?',
+            "prescribed_distractor_operators": [],
+        }
+    ]
+    hydrated = QuizHydratorMixin.hydrate_reading_blueprint_items(quiz_obj, specs)
+    assert hydrated["questions"][0]["question"] == clean_stem
+
+
+def test_log_auditor_evaluates_lexical_distractor_propose():
+    from librarian.evaluator_core.log_auditor import LogEvaluator
+
+    entry = {
+        "log_name": "test_lex_prop.log",
+        "task": "lexical_distractor_propose_JSON_MODE",
+        "model": "gemma4:31b-it-qat",
+        "status": "SUCCESS",
+        "parsed_json": {
+            "items": [
+                {"id": 1, "distractors": ["expand", "raise", "double"]},
+                {"id": 2, "distractors": ["release", "drop", "wrap"]},
+            ]
+        },
+        "user_prompt": "Propose distractors",
+        "raw_response": "{}",
+    }
+    res = LogEvaluator.evaluate_log(entry)
+    assert res["task_type"] == "lexical_distractor_propose"
+    assert res["n_items"] == 2
+    assert res["composite_score"] == 100.0
+    assert res["flags"] == []
+
+
+
 

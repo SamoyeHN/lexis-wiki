@@ -318,4 +318,36 @@ def test_plural_headword_merges_singular_lemma_into_wsd_pool():
     assert items and items[0]["word"] == "desert"
 
 
+def test_locked_np_activates_for_plural_surface_form_and_excludes_verb():
+    calls = []
+    sent = "How's the weather in your country now? Let us know in the comments."
+    orig_disamb = LinguisticEngine.disambiguate_via_llm.__func__
+
+    @classmethod
+    def spy_disamb(cls, item_name, sentence, candidates, **kwargs):
+        poses = [str(c.get("pos") or "").strip().lower() for c in candidates]
+        calls.append((item_name, poses))
+        return 0
+
+    LinguisticEngine.disambiguate_via_llm = spy_disamb
+    try:
+        items = LinguisticEngine.extract_deterministic_vocabulary(
+            sent,
+            syllabus_vocab=["comment"],
+            target_count=1,
+            enable_llm_disambiguation=True,
+        )
+    finally:
+        LinguisticEngine.disambiguate_via_llm = classmethod(orig_disamb)
+
+    comment_calls = [c for c in calls if c[0].lower() == "comment"]
+    assert comment_calls, "Expected WSD disambiguation for polysemous noun 'comment'"
+    assert all(p == "noun" for p in comment_calls[0][1]), (
+        f"Expected plural 'in the comments' to lock noun POS and exclude verb, got {comment_calls[0][1]}"
+    )
+    assert items and items[0]["word"] == "comment"
+    assert items[0]["part_of_speech"] == "noun"
+
+
+
 

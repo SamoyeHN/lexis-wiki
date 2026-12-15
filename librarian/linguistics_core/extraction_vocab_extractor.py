@@ -460,12 +460,22 @@ class ExtractionVocabExtractorMixin:
                 cand_pool = cls.build_top_k_vocab_candidates(
                     w, matching_sent, pos=pos, k=12, discourse_context=discourse_ctx
                 ) if matching_sent else []
+                surf_toks_h = (
+                    [
+                        t for t in re.findall(r"\b[a-z]+(?:-[a-z]+)*\b", matching_sent.lower())
+                        if t == w or cls.form_matches(t, w)
+                    ]
+                    if matching_sent
+                    else []
+                )
+                np_forms = sorted({w} | set(surf_toks_h), key=len, reverse=True)
+                np_alt = "|".join(re.escape(f) for f in np_forms)
                 is_locked_np = (
                     str(pos or "").strip().lower() == "noun"
                     and bool(
                         matching_sent
                         and re.search(
-                            rf"\b(?:from|of|in|on|at|with|by|for|into|between|among|the|a|an|this|that|these|those|my|your|his|her|its|our|their)\s+{re.escape(w)}\b",
+                            rf"\b(?:from|of|in|on|at|with|by|for|into|between|among|the|a|an|this|that|these|those|my|your|his|her|its|our|their)\s+(?:{np_alt})\b",
                             matching_sent.lower(),
                         )
                     )
@@ -478,14 +488,6 @@ class ExtractionVocabExtractorMixin:
                             is_locked_np = False
                     except Exception:
                         pass
-                surf_toks_h = (
-                    [
-                        t for t in re.findall(r"\b[a-z]+(?:-[a-z]+)*\b", matching_sent.lower())
-                        if t == w or cls.form_matches(t, w)
-                    ]
-                    if matching_sent
-                    else []
-                )
                 if (
                     cand_pool
                     and enable_llm_disambiguation
