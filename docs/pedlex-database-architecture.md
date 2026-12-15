@@ -686,5 +686,20 @@ Manual corrections applied to `librarian/data/pedlex.db` when upstream LDOCE sou
    - **Root Bug**: [`quiz_patterns.py`](../librarian/linguistics_core/quiz_patterns.py#L1134-L1157) only blocks `collocations_corpus` when a curated sense example ends with `.?!` (`_has_curated_sense_sent`). Consequently, `trap` sense 15's clean curated phrase `"solar panels that trap the sun's heat"` (which slices directly to `... ____ the sun's heat`) failed `_has_curated_sense_sent` and opened the gate to noisy `collocations_corpus` candidates.
    - **Mandatory Fix**: For slot slicing, if a curated `sense_example` / `pattern_bundle_gramexa` contains the target word and slices cleanly into a valid frame, block `collocations_corpus` fallback even when the curated example is a non-punctuated phrase fragment.
 
+### 9.6 PedLex v3 Architecture Direction: OALD 10 as Primary Sense & Collocation Backbone
+
+Empirical inspection of `oaldpex.mdx` (Oxford Advanced Learner's Dictionary, 10th Edition) vs. LDOCE 6 (`wilderness`, `obligation`, `trap`, `celebration`, `sharp`, `charge`) shows that OALD 10 resolves LDOCE 6's structural weaknesses at the dictionary source:
+
+1. **Sense-Locked Assets by Construction (Zero Offline Corpus WSD)**:
+   - **Sense-Level CEFR (`li.sense[cefr]`)**: Native `a1`–`c2` grading per sense rather than only headword-level frequency.
+   - **Explicit Valency Patterns (`span.cf`)**: Clean, sense-bound syntactic frames with voice and animacy (e.g. `obligation to do something`, `celebration of something`, `in celebration of something`, `be trapped by something`, `trap somebody (into doing something)`), eliminating `gramexa` vs. `colloinexa` conflation.
+   - **Sense-Locked Oxford Collocations Dictionary (`unbox="snippet"`) & `extra_examples`**: Embedded directly inside each `li.sense` (`adjective`, `verb + N`, `N + noun`, `preposition`, `phrases`, e.g. `charge[0]` *impose/introduce/levy* vs. `charge[4]` *bring/file/lay*, `trap[0]` *animal/bear* vs. `trap[1]` *lay/set*), plus 852 `synonyms`, 210 `which_word`, 250 `wordfamily`, and 73 `grammar` boxes.
+2. **Cleaner Neuro-Symbolic Quiz Split**:
+   - Valency-governed senses (`prep`, `to_inf`, `passive`, fixed expressions) lock hard slots directly from `span.cf`.
+   - Open semantic-collocation senses (`verb + obj`, `adj + noun`, `verb + adv`) can pass minimal sense-locked collocation pairs from `unbox="snippet"` + inflection/countability constraints directly to the LLM for free, natural sentence generation without brittle long-example slicing.
+3. **Minimal LDOCE 6 Supplemental Retention**:
+   - Retain only LDOCE 6's `grammar_boxes` (611 boxes across 579 words — light enough for ~2 min offline alignment + audit) and `language_activator` (read-only lookup table), retiring LDOCE 6's noisy `source == "corpus"` collocations and over-fragmented sense tree.
+
+
 
 
