@@ -177,10 +177,38 @@ class ExtractionSourceMixin:
         body = fm_match.group(2) if fm_match else text_norm
 
         syllabus_suffix = ""
-        m_appendix = re.search(r"(?mi)^(?:#+\s*(?:Syllabus\s+Vocabulary|Appendix)\b.*)$", body)
+        m_appendix = re.search(
+            r"(?mi)^(?:#+\s*(?:Syllabus(?:\s+(?:Vocabulary|Grammar|Expressions))?|Appendix)\b.*)$",
+            body,
+        )
         if m_appendix:
             syllabus_suffix = body[m_appendix.start():]
             body = body[:m_appendix.start()]
+
+        def _normalize_ocr_chars(chunk: str, strip_footnotes: bool = False) -> str:
+            # Strip invisible zero-width & soft-hyphen characters
+            chunk = re.sub(r"[\u200b\u200c\u200d\ufeff\u00ad]", "", chunk)
+            # Expand PDF ligatures
+            for lig, rep in (
+                ("\ufb00", "ff"),
+                ("\ufb01", "fi"),
+                ("\ufb02", "fl"),
+                ("\ufb03", "ffi"),
+                ("\ufb04", "ffl"),
+            ):
+                chunk = chunk.replace(lig, rep)
+            # Normalize curly apostrophes inside words/contractions
+            chunk = re.sub(r"(?<=[A-Za-z])[\u2018\u2019](?=[A-Za-z])", "'", chunk)
+            chunk = re.sub(r"(?<=[A-Za-z])[\u2018\u2019](?=\s|$|[.,;:!?])", "'", chunk)
+            if strip_footnotes:
+                # Strip Unicode superscript digits and inline numeric citations attached to words/punctuation
+                chunk = re.sub(r"(?<=[A-Za-z.,;:!?\"”'’\)])[\u00b9\u00b2\u00b3\u2070\u2074-\u2079]+", "", chunk)
+                chunk = re.sub(r"(?<=[A-Za-z.,;:!?\"”'’\)])\[\d{1,2}\](?!\()", "", chunk)
+            return chunk
+
+        body = _normalize_ocr_chars(body, strip_footnotes=True)
+        if syllabus_suffix:
+            syllabus_suffix = _normalize_ocr_chars(syllabus_suffix, strip_footnotes=False)
 
         nlp = cls.get_spacy()
         raw_lines = body.split("\n")
@@ -585,7 +613,10 @@ class ExtractionSourceMixin:
             cleaned_lines.append(s)
 
         new_body = "\n".join(cleaned_lines)
-        reconstructed = frontmatter + new_body + syllabus_suffix
+        if syllabus_suffix:
+            reconstructed = frontmatter + new_body.rstrip() + "\n\n" + syllabus_suffix.lstrip()
+        else:
+            reconstructed = frontmatter + new_body
 
         if source_path is not None and reconstructed != text:
             try:
@@ -618,7 +649,10 @@ class ExtractionSourceMixin:
         # Strip trailing curriculum appendix sections (e.g. '## Syllabus Vocabulary', '## Appendix')
         # so bare vocabulary lists are never tokenized as passage evidence sentences.
         syllabus_suffix = ""
-        m_appendix = re.search(r"(?mi)^(?:#+\s*(?:Syllabus\s+Vocabulary|Appendix)\b.*)$", body)
+        m_appendix = re.search(
+            r"(?mi)^(?:#+\s*(?:Syllabus(?:\s+(?:Vocabulary|Grammar|Expressions))?|Appendix)\b.*)$",
+            body,
+        )
         if m_appendix:
             syllabus_suffix = body[m_appendix.start():]
             body = body[:m_appendix.start()]
@@ -779,7 +813,8 @@ class ExtractionSourceMixin:
                 )
                 if cls._is_byline_or_meta_line(sent_clean):
                     continue
-                words = [t for t in nlp(sent_clean) if t.is_alpha]
+                sent_for_spacy = re.sub(r"\*{1,2}([^*\n]+)\*{1,2}", r"\1", sent_clean)
+                words = [t for t in nlp(sent_for_spacy) if t.is_alpha]
                 if len(words) < 2 and not sent_clean.endswith((".", "?", "!")):
                     para_sent_parts.append(raw_sent)
                     continue

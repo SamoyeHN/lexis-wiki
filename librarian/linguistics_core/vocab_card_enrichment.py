@@ -129,9 +129,12 @@ class VocabCardEnrichmentMixin:
         - `thesaurus_note`: Sense-aligned `THESAURUS` synonym distinctions and `[grammar]` constraints.
         """
         out: Dict[str, str] = {
+            "ipa": "",
             "collocations": "",
             "grammar_usage": "",
+            "grammar_box_note": "",
             "thesaurus_note": "",
+            "word_family": "",
         }
         raw_w = str(word or "").strip()
         if " " in raw_w:
@@ -696,6 +699,102 @@ class VocabCardEnrichmentMixin:
                 contrast_chunks = [item[2] for item in scored_peers[:3]]
                 if contrast_chunks:
                     out["thesaurus_note"] = "\n" + "\n".join(contrast_chunks)
+
+        # 4. IPA Pronunciation (aligned to locked homograph/POS when available)
+        prons = entry.get("pronunciations") or []
+        if isinstance(prons, list) and prons:
+            locked_hom = locked_sense.get("homograph_num") if locked_sense else None
+            chosen_pron = None
+            for pr in prons:
+                if not isinstance(pr, dict):
+                    continue
+                if locked_hom is not None and pr.get("homograph_num") == locked_hom:
+                    chosen_pron = pr
+                    break
+            if chosen_pron is None and p_code:
+                for pr in prons:
+                    if isinstance(pr, dict) and cls._pos_code(pr.get("pos")) == p_code:
+                        chosen_pron = pr
+                        break
+            if chosen_pron is None:
+                chosen_pron = next((pr for pr in prons if isinstance(pr, dict)), None)
+            if chosen_pron:
+                raw_ipa = str(chosen_pron.get("raw") or chosen_pron.get("bre") or chosen_pron.get("ipa") or "").strip()
+                if raw_ipa:
+                    if not (raw_ipa.startswith("/") and raw_ipa.endswith("/")):
+                        raw_ipa = f"/{raw_ipa.strip('/')}/"
+                    out["ipa"] = raw_ipa
+
+        # 5. Sense-Locked Grammar Box / Usage Alert (multi-line for Markdown & collapsible HTML)
+        gb_lines: List[str] = []
+        if gb_alert:
+            gb_title = str(gb_alert.get("title") or "").strip()
+            if gb_title:
+                gb_lines.append(f"**{gb_title}**")
+            peer_details = gb_alert.get("peer_details") or []
+            if peer_details:
+                for pd in peer_details[:4]:
+                    if not isinstance(pd, dict):
+                        continue
+                    pw = str(pd.get("word") or "").strip()
+                    if not pw:
+                        continue
+                    pexs = [str(e).strip() for e in (pd.get("examples") or []) if str(e).strip()]
+                    pbads = [str(b).strip() for b in (pd.get("bad_examples") or []) if str(b).strip()]
+                    p_line = f"**{pw}**"
+                    if pexs:
+                        p_line += f" — *{pexs[0]}*"
+                    if pbads:
+                        p_line += f" (✗ *{pbads[0]}*)"
+                    gb_lines.append(p_line)
+            else:
+                gb_rules = []
+                for r in (gb_alert.get("rules") or []):
+                    r_s = str(r.get("text") if isinstance(r, dict) else r or "").strip()
+                    r_s = re.sub(r"^[•·\-\*]\s*", "", r_s).strip()
+                    r_s = re.sub(r"\s*Grammar guide\s*[‒–—-]\s*[A-Z\s]+$", "", r_s).strip()
+                    if r_s:
+                        gb_rules.append(r_s)
+                gb_lines.extend(gb_rules[:3])
+                joined_rules_low = " ".join(gb_rules).lower()
+                for b_ex in (gb_alert.get("bad_examples") or [])[:2]:
+                    b_s = str(b_ex).strip()
+                    if b_s and b_s.lower() not in joined_rules_low:
+                        gb_lines.append(f"✗ Don't say: *{b_s}*")
+            if gb_lines:
+                out["grammar_box_note"] = "\n    " + "\n    ".join(gb_lines)
+        else:
+            traps = cls.get_word_error_traps(w_clean, pos=p_code, sense_idx=t_s_idx)
+            if traps:
+                t0 = traps[0]
+                trap_parts: List[str] = []
+                r_note = str(t0.get("rule_note") or "").strip()
+                b_ex = str(t0.get("bad_example") or "").strip()
+                g_ex = str(t0.get("good_example") or "").strip()
+                if r_note:
+                    trap_parts.append(r_note)
+                if b_ex:
+                    trap_parts.append(f"✗ *{b_ex}*")
+                if g_ex:
+                    trap_parts.append(f"✓ *{g_ex}*")
+                if trap_parts:
+                    out["grammar_box_note"] = " | ".join(trap_parts)
+
+        # 6. Word Family (compact single-line POS summary)
+        wf_raw = entry.get("word_family")
+        if isinstance(wf_raw, dict) and wf_raw:
+            pos_order = ["noun", "verb", "adjective", "adverb"]
+            ordered_keys = [k for k in pos_order if k in wf_raw] + sorted(k for k in wf_raw if k not in pos_order)
+            wf_groups: List[str] = []
+            has_other_form = False
+            for k in ordered_keys[:4]:
+                vals = [str(v).strip() for v in (wf_raw.get(k) or []) if str(v).strip()][:4]
+                if vals:
+                    if any(v.lower() != w_clean for v in vals):
+                        has_other_form = True
+                    wf_groups.append(f"{k}: {', '.join(vals)}")
+            if wf_groups and has_other_form:
+                out["word_family"] = " | ".join(wf_groups)
 
         return out
 

@@ -146,6 +146,11 @@ def export_unit_to_directory(unit_name: str, custom_target_dir: Optional[Union[s
                 display_title = tm.group(1).strip()
             clean_source = re.sub(
                 r"<syllabus>[\s\S]*?</syllabus>", "", raw_text, flags=re.IGNORECASE
+            )
+            clean_source = re.sub(
+                r"(?mi)^#+\s*(?:Syllabus(?:\s+(?:Vocabulary|Grammar|Expressions))?|Appendix)\b[\s\S]*",
+                "",
+                clean_source,
             ).strip()
             source_html = render_markdown_to_standalone_html(
                 clean_source,
@@ -156,11 +161,11 @@ def export_unit_to_directory(unit_name: str, custom_target_dir: Optional[Union[s
             out_source_html.write_text(source_html, encoding="utf-8")
             extracted_files.append(
                 {
-                    "title": "Source Text",
+                    "title": "Source",
                     "filename": f"{clean_unit}_source.html",
                     "rel_path": f"extractions/{clean_unit}_source.html",
                     "category": "source",
-                    "description": "Original passage with clean pedagogical typography",
+                    "description": "Original passage",
                 }
             )
         except (OSError, IOError, ValueError) as e:
@@ -180,8 +185,8 @@ def export_unit_to_directory(unit_name: str, custom_target_dir: Optional[Union[s
                     card_title = f.stem.replace(clean_unit, "").replace("_", " ").strip().title()
                     if "_vocabulary" in f.name:
                         cat = "vocabulary"
-                        card_title = "Vocabulary Focus"
-                        desc = "Sense-locked headwords, valency cascades & patterns"
+                        card_title = "Vocabulary"
+                        desc = "Key words, collocations & usage notes"
                         cefr_m = re.search(
                             r'overall_cefr_level:\s*["\']?(.*?)["\']?\s*$', md_text, re.MULTILINE
                         )
@@ -189,12 +194,12 @@ def export_unit_to_directory(unit_name: str, custom_target_dir: Optional[Union[s
                             cefr_level = cefr_m.group(1).strip().upper()
                     elif "_grammar" in f.name:
                         cat = "grammar"
-                        card_title = "Grammar Patterns"
-                        desc = "Syntactic frames, constructions & SLA contrast pairs"
+                        card_title = "Grammar"
+                        desc = "Core patterns & common mistakes"
                     elif "_summary" in f.name:
                         cat = "summary"
-                        card_title = "Discourse Summary"
-                        desc = "Discourse organization, macro-propositions & outline"
+                        card_title = "Summary"
+                        desc = "Passage outline & key takeaways"
 
                     html_doc = render_markdown_to_standalone_html(
                         md_text,
@@ -223,11 +228,11 @@ def export_unit_to_directory(unit_name: str, custom_target_dir: Optional[Union[s
                         shutil.copy2(json_cand, export_extractions_dir / json_cand.name)
                     extracted_files.append(
                         {
-                            "title": "Knowledge Mind Map",
+                            "title": "Mind Map",
                             "filename": f.name,
                             "rel_path": f"extractions/{f.name}",
                             "category": "mindmap",
-                            "description": "Hierarchical concept graph & structural visualization",
+                            "description": "Visual concept & structure map",
                         }
                     )
                 except (OSError, IOError, ValueError) as e:
@@ -256,22 +261,22 @@ def export_unit_to_directory(unit_name: str, custom_target_dir: Optional[Union[s
                 q_desc = "Interactive assessment"
                 if "vocabulary" in q_name:
                     q_title = "Vocabulary Quiz"
-                    q_desc = "Single-fit context clozes with diagnostic lexicographic feedback"
+                    q_desc = "Context-based word choice"
                 elif "cloze" in q_name:
-                    q_title = "Discourse Cloze"
-                    q_desc = "Pure open cloze assessment with acceptable-word scoring"
+                    q_title = "Cloze Quiz"
+                    q_desc = "Open discourse cloze"
                 elif "reading" in q_name:
-                    q_title = "Reading Comprehension"
-                    q_desc = "Discourse reasoning and fallacy-audited reading comprehension"
+                    q_title = "Reading Quiz"
+                    q_desc = "Passage comprehension & reasoning"
                 elif "translation" in q_name:
-                    q_title = "Translation Practice"
-                    q_desc = "SLA minimal-pair error injection & structural contrast"
+                    q_title = "Translation Quiz"
+                    q_desc = "Sentence translation & contrast"
                 elif "listening" in q_name:
-                    q_title = "Listening Comprehension"
-                    q_desc = "Conversation analysis multi-turn dialogues with authentic native audio"
+                    q_title = "Listening Quiz"
+                    q_desc = "Audio dialogue & role-play"
                 elif "video" in q_name:
-                    q_title = "Video Comprehension"
-                    q_desc = "Timestamp-anchored interactive multimodal video comprehension"
+                    q_title = "Video Quiz"
+                    q_desc = "Interactive video comprehension"
 
                 quiz_files.append(
                     {
@@ -283,6 +288,19 @@ def export_unit_to_directory(unit_name: str, custom_target_dir: Optional[Union[s
                 )
             except (OSError, IOError, ValueError) as e:
                 logger.warning(f"Failed to export quiz {f.name}: {e}")
+
+    # Sort cards in canonical pedagogical order matching dashboard tabs
+    _ext_order = {"source": 0, "vocabulary": 1, "grammar": 2, "summary": 3, "mindmap": 4}
+    extracted_files.sort(key=lambda item: _ext_order.get(item.get("category", ""), 99))
+    _quiz_order = {
+        "Vocabulary Quiz": 0,
+        "Cloze Quiz": 1,
+        "Reading Quiz": 2,
+        "Translation Quiz": 3,
+        "Listening Quiz": 4,
+        "Video Quiz": 5,
+    }
+    quiz_files.sort(key=lambda item: _quiz_order.get(item.get("title", ""), 99))
 
     # 4. Generate exports/index.html navigation portal
     index_html = render_index_portal_html(

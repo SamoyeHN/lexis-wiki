@@ -782,6 +782,7 @@ class SyllabusAndMarkdownMixin:
 
                     authoritative_pos = ""
                     gram_tag_inline = ""
+                    ipa_inline = ""
                     if primary_key == "word":
                         raw_quote = next((v for k, v in body_entries if k.lower() in ("quoted_sentence", "quote")), "")
                         raw_defn = next((v for k, v in body_entries if k.lower() == "definition"), "")
@@ -789,7 +790,7 @@ class SyllabusAndMarkdownMixin:
                         current_pos_val = next((v for k, v in body_entries if k.lower() == "part_of_speech"), None)
                         authoritative_pos = LinguisticEngine.resolve_item_pos(headword, str(raw_quote), manual_pos=current_pos_val)
 
-                        # Zero-Token Pedagogical Enrichment (<GRAM>, Collocations, Pattern Note, Thesaurus)
+                        # Zero-Token Pedagogical Enrichment (<GRAM>, IPA, Collocations, Pattern, Grammar Box, Thesaurus, Word Family)
                         existing_keys = {k.lower() for k, _ in body_entries}
                         enrichment = LinguisticEngine.get_vocab_card_enrichment(
                             word=headword,
@@ -798,12 +799,17 @@ class SyllabusAndMarkdownMixin:
                             quote=str(raw_quote or "")
                         )
                         gram_tag_inline = str(enrichment.get("grammar_tag") or "").strip()
+                        ipa_inline = str(enrichment.get("ipa") or "").strip()
                         if enrichment.get("collocations") and "collocations" not in existing_keys:
                             body_entries.append(("collocations", enrichment["collocations"]))
-                        if enrichment.get("pattern_note") and "pattern" not in existing_keys and "grammar_usage" not in existing_keys:
+                        if enrichment.get("pattern_note") and "pattern" not in existing_keys:
                             body_entries.append(("pattern", enrichment["pattern_note"]))
+                        if enrichment.get("grammar_box_note") and "grammar_usage" not in existing_keys:
+                            body_entries.append(("grammar_usage", enrichment["grammar_box_note"]))
                         if enrichment.get("thesaurus_note") and "thesaurus_note" not in existing_keys:
                             body_entries.append(("thesaurus_note", enrichment["thesaurus_note"]))
+                        if enrichment.get("word_family") and "word_family" not in existing_keys:
+                            body_entries.append(("word_family", enrichment["word_family"]))
 
                     # Remove part_of_speech and word_cefr_level from bullet entries (moved to header line)
                     body_entries = [
@@ -818,6 +824,8 @@ class SyllabusAndMarkdownMixin:
                     if gram_tag_inline:
                         fmt_gram = gram_tag_inline if gram_tag_inline.startswith("`") else f"`{gram_tag_inline}`"
                         header_suffix_parts.append(fmt_gram)
+                    if ipa_inline:
+                        header_suffix_parts.append(ipa_inline)
 
                 header_line = f"## {header_val}"
                 if header_suffix_parts:
@@ -842,7 +850,8 @@ class SyllabusAndMarkdownMixin:
                         "collocations",
                         "pattern",
                         "grammar_usage",
-                        "thesaurus_note"
+                        "thesaurus_note",
+                        "word_family",
                     ],
                     "expressions": [
                         "part_of_speech",
@@ -871,6 +880,7 @@ class SyllabusAndMarkdownMixin:
                     "pattern": "Pattern",
                     "grammar_usage": "Grammar & Usage",
                     "thesaurus_note": "Thesaurus Note",
+                    "word_family": "Word Family",
                 }
 
                 # Pre-fetch sentence pool for deterministic quote snapping if source content is available

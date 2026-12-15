@@ -78,9 +78,29 @@ def render_markdown_to_standalone_html(
     sections: List[str] = []
     current_card: Optional[Dict[str, Union[str, List[str]]]] = None
     intro_lines: List[str] = []
+    active_fold: Optional[Dict[str, Union[str, List[str]]]] = None
+    has_folds = False
+
+    def flush_fold():
+        nonlocal active_fold, has_folds
+        if active_fold:
+            body_html = "\n".join(active_fold["body_lines"])
+            fold_html = (
+                f'<details class="lex-fold lex-fold-{active_fold["kind"]}">'
+                f'<summary><span class="lex-fold-label">{active_fold["label"]}</span></summary>'
+                f'<div class="lex-fold-body">{body_html}</div>'
+                f"</details>"
+            )
+            has_folds = True
+            if current_card:
+                current_card["body_lines"].append(fold_html)
+            else:
+                intro_lines.append(fold_html)
+            active_fold = None
 
     def flush_card():
         nonlocal current_card
+        flush_fold()
         if current_card:
             body_html = "\n".join(current_card["body_lines"])
             sections.append(
@@ -112,6 +132,7 @@ def render_markdown_to_standalone_html(
                 hw = html.escape(hw_match.group(1))
                 tail = hw_match.group(2).strip()
                 attr_parts = []
+                ipa_html = ""
                 if tail:
                     gram_tags = []
 
@@ -124,6 +145,15 @@ def render_markdown_to_standalone_html(
                         return ""
 
                     tail_no_gram = re.sub(r"`\[([^\]]+)\]`", extract_gram, tail).strip()
+
+                    def extract_ipa(m):
+                        nonlocal ipa_html
+                        ipa_val = m.group(1).strip()
+                        if ipa_val:
+                            ipa_html = f' <span class="lex-ipa">/{html.escape(ipa_val)}/</span>'
+                        return ""
+
+                    tail_no_ipa = re.sub(r"(?<!\S)/([^/\n]{1,40})/(?!\S)", extract_ipa, tail_no_gram).strip()
                     cefr_badge = ""
 
                     def extract_cefr(m):
@@ -131,7 +161,7 @@ def render_markdown_to_standalone_html(
                         cefr_badge = f'<span class="lex-pill lex-pill-cefr">{m.group(1)}</span>'
                         return ""
 
-                    tail_no_cefr = re.sub(r"\b(A1|A2|B1|B2|C1|C2)\b", extract_cefr, tail_no_gram).strip()
+                    tail_no_cefr = re.sub(r"\b(A1|A2|B1|B2|C1|C2)\b", extract_cefr, tail_no_ipa).strip()
                     pos_badge = (
                         f'<span class="lex-pill lex-pill-pos">{html.escape(tail_no_cefr)}</span>'
                         if tail_no_cefr
@@ -142,7 +172,7 @@ def render_markdown_to_standalone_html(
                 badges_html = (
                     f' <span class="lex-badges">{" ".join(attr_parts)}</span>' if attr_parts else ""
                 )
-                header_html = f'<h2 class="lex-entry-title"><span class="lex-headword">{hw}</span>{badges_html}</h2>'
+                header_html = f'<h2 class="lex-entry-title"><span class="lex-headword">{hw}</span>{ipa_html}{badges_html}</h2>'
             else:
                 header_html = f'<h2 class="lex-entry-title"><span class="lex-headword">{format_inline_lexis_markdown(h2_body)}</span></h2>'
 
@@ -153,22 +183,45 @@ def render_markdown_to_standalone_html(
             continue
 
         if trimmed.startswith("### "):
+            flush_fold()
             rendered_line = (
                 f'<h3 class="lex-subheading">{format_inline_lexis_markdown(trimmed[4:].strip())}</h3>'
             )
         elif trimmed.startswith("- ") or trimmed.startswith("* "):
+            flush_fold()
+            bullet_body = trimmed[2:].strip()
+            fold_match = (
+                re.match(r"^\*\*(Grammar & Usage|Thesaurus Note|Word Family)\*\*:\s*(.*)$", bullet_body, re.IGNORECASE)
+                if (category or "").lower() == "vocabulary"
+                else None
+            )
+            if fold_match:
+                raw_lbl = fold_match.group(1).strip()
+                lbl_low = raw_lbl.lower()
+                kind = "grammar" if "grammar" in lbl_low else ("thesaurus" if "thesaurus" in lbl_low else "family")
+                inline_rest = fold_match.group(2).strip()
+                active_fold = {"kind": kind, "label": html.escape(raw_lbl), "body_lines": []}
+                if inline_rest:
+                    active_fold["body_lines"].append(
+                        f'<p class="lex-paragraph">{format_inline_lexis_markdown(inline_rest)}</p>'
+                    )
+                continue
             bullet_style = (
                 f' style="padding-left: {0.25 + indent_rem:.2f}rem;"' if indent_rem > 0 else ""
             )
-            rendered_line = f'<div class="lex-bullet-row"{bullet_style}><span class="lex-bullet-dot">&bull;</span><div class="lex-bullet-text">{format_inline_lexis_markdown(trimmed[2:].strip())}</div></div>'
+            rendered_line = f'<div class="lex-bullet-row"{bullet_style}><span class="lex-bullet-dot">&bull;</span><div class="lex-bullet-text">{format_inline_lexis_markdown(bullet_body)}</div></div>'
         elif trimmed.startswith("✗"):
             rendered_line = f'<div class="lex-contrast-row lex-wrong"{indent_style}><span class="lex-mark-wrong">&#10007;</span><span>{format_inline_lexis_markdown(trimmed[1:].strip())}</span></div>'
         elif trimmed.startswith("✓"):
             rendered_line = f'<div class="lex-contrast-row lex-right"{indent_style}><span class="lex-mark-right">&#10003;</span><span>{format_inline_lexis_markdown(trimmed[1:].strip())}</span></div>'
         else:
+            if active_fold and leading_spaces == 0:
+                flush_fold()
             rendered_line = f'<p class="lex-paragraph"{indent_style}>{format_inline_lexis_markdown(trimmed)}</p>'
 
-        if current_card:
+        if active_fold:
+            active_fold["body_lines"].append(rendered_line)
+        elif current_card:
             current_card["body_lines"].append(rendered_line)
         else:
             intro_lines.append(rendered_line)
@@ -190,6 +243,18 @@ def render_markdown_to_standalone_html(
     )
 
     body_sections_html = "\n".join(sections)
+    if has_folds:
+        fold_toolbar = (
+            '<div class="lex-fold-toolbar">'
+            '<button type="button" class="lex-fold-toggle-btn" id="lex-fold-toggle-all" onclick="'
+            "var d=document.querySelectorAll('.lex-fold'),open=this.dataset.open==='1';"
+            "for(var i=0;i<d.length;i++){d[i].open=!open;}"
+            "this.dataset.open=open?'0':'1';"
+            "this.textContent=open?'Expand All Notes':'Collapse All Notes';"
+            '">Expand All Notes</button>'
+            "</div>"
+        )
+        body_sections_html = fold_toolbar + "\n" + body_sections_html
 
     template = get_template("handout.html")
     # Inline handout.css to preserve the 100% self-contained offline delivery invariant

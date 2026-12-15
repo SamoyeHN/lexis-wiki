@@ -1156,8 +1156,11 @@
                 return res.text();
             })
             .then(text => {
-                // Strip internal <syllabus> block from student-facing source reading handout if present
-                const cleanSource = text.replace(/<syllabus>[\s\S]*?<\/syllabus>/gi, '').trim();
+                // Strip internal <syllabus> / ## Syllabus block from student-facing source reading handout if present
+                const cleanSource = text
+                    .replace(/<syllabus>[\s\S]*?<\/syllabus>/gi, '')
+                    .replace(/^#+\s*(?:Syllabus(?:\s+(?:Vocabulary|Grammar|Expressions))?|Appendix)\b[\s\S]*/im, '')
+                    .trim();
                 const htmlDoc = buildStandaloneExtractionHtml(cleanSource, `${baseName.replace(/_/g, ' ')} — Source Text`, 'source');
                 triggerHtmlBlobDownload(htmlDoc, `${baseName}_source.html`);
             })

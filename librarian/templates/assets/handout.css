@@ -249,3 +249,93 @@ body {
     font-size: 0.93rem;
     line-height: 1.65;
 }
+.lex-ipa {
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: #475569;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 5px;
+    padding: 0.08rem 0.42rem;
+    margin-left: 0.35rem;
+    vertical-align: baseline;
+}
+.lex-fold-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 0.75rem;
+}
+.lex-fold-toggle-btn {
+    cursor: pointer;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #0369a1;
+    background: #f0f9ff;
+    border: 1px solid #bae6fd;
+    border-radius: 6px;
+    padding: 0.32rem 0.75rem;
+    transition: background-color 0.15s ease;
+}
+.lex-fold-toggle-btn:hover {
+    background: #e0f2fe;
+}
+.lex-fold {
+    margin: 0.45rem 0;
+    border-radius: 7px;
+    border: 1px solid #e2e8f0;
+    border-left: 3px solid #64748b;
+    background: #f8fafc;
+    overflow: hidden;
+}
+.lex-fold-grammar {
+    border-left-color: #0284c7;
+    background: #f0f9ff;
+    border-color: #bae6fd;
+    border-left-width: 3px;
+}
+.lex-fold-thesaurus {
+    border-left-color: #7c3aed;
+    background: #faf5ff;
+    border-color: #e9d5ff;
+    border-left-width: 3px;
+}
+.lex-fold-family {
+    border-left-color: #059669;
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    border-left-width: 3px;
+}
+.lex-fold summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 0.42rem 0.75rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-main);
+    user-select: none;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+.lex-fold summary::-webkit-details-marker {
+    display: none;
+}
+.lex-fold summary::before {
+    content: "\25B6";
+    font-size: 0.65rem;
+    color: #64748b;
+    transition: transform 0.15s ease;
+}
+.lex-fold[open] summary::before {
+    transform: rotate(90deg);
+}
+.lex-fold-body {
+    padding: 0.25rem 0.8rem 0.55rem 0.8rem;
+    border-top: 1px dashed rgba(148, 163, 184, 0.35);
+    font-size: 0.88rem;
+}
+.lex-fold-body .lex-paragraph {
+    margin: 0.25rem 0;
+    font-size: 0.87rem;
+}

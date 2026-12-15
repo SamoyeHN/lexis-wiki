@@ -67,7 +67,7 @@ class QuizSanitizerMixin:
                 sent = m.group(1).strip()
                 if sent:
                     banned_sentences.append(sent)
-            elif re.match(r'^\s*-\s*\*\*(?:Collocations|Grammar & Usage|Pattern|Thesaurus Note)\*\*:\s*(.*)', line, re.IGNORECASE):
+            elif re.match(r'^\s*-\s*\*\*(?:Collocations|Grammar & Usage|Pattern|Thesaurus Note|Word Family)\*\*:\s*(.*)', line, re.IGNORECASE):
                 continue
             elif re.match(r'^\s{2,}\*\*', line):
                 continue
