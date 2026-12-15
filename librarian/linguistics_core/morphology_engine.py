@@ -1359,6 +1359,9 @@ class MorphologyEngineMixin:
                 pat = rf"(?<![a-zA-Z0-9\-])\b{re.escape(f)}\b(?![a-zA-Z0-9\-])"
                 if re.search(pat, body):
                     return True
+                if len(f) >= 4 and "-" in body and " " not in f:
+                    if any(tok.replace("-", "") == f for tok in re.findall(r"\b[a-z]+(?:-[a-z]+)+\b", body)):
+                        return True
             else:
                 pat = rf"\b{re.escape(f)}\b"
                 if re.search(pat, body):

@@ -328,6 +328,13 @@ class ExtractionVocabExtractorMixin:
                 w = cand["word"].strip().lower()
                 if not w or w in seen_words or w in excl_set:
                     continue
+                if "-" in w and " " not in w:
+                    _ld_canon_ent = cls.get_ldoce_entry(w)
+                    _ld_canon_w = str((_ld_canon_ent or {}).get("word") or "").strip().lower()
+                    if _ld_canon_w and _ld_canon_w != w and _ld_canon_w == w.replace("-", ""):
+                        w = _ld_canon_w
+                        if w in seen_words or w in excl_set:
+                            continue
                 if not cand.get("is_syllabus"):
                     base_adj = cls.deinflect_comparative_superlative(w)
                     cand_quote = cand.get("quote", "")
@@ -362,8 +369,10 @@ class ExtractionVocabExtractorMixin:
                     if shown and w.islower():
                         non_propn_shown = []
                         for sid_s, sent_s in shown:
-                            # Fast check: if any lowercase occurrence exists, keep immediately
-                            if any(re.search(rf"(?<![a-zA-Z-]){re.escape(f)}(?![a-zA-Z-])", sent_s) for f in ({w} | cls.inflected_forms(w))):
+                            # Fast check: if any lowercase occurrence (or lowercase hyphenated equivalent) exists, keep immediately
+                            if any(re.search(rf"(?<![a-zA-Z-]){re.escape(f)}(?![a-zA-Z-])", sent_s) for f in ({w} | cls.inflected_forms(w))) or (
+                                "-" in sent_s and any(tok.replace("-", "") == w for tok in re.findall(r"\b[a-z]+(?:-[a-z]+)+\b", sent_s))
+                            ):
                                 non_propn_shown.append((sid_s, sent_s))
                                 continue
                             # Otherwise check via spaCy whether all occurrences are mid-sentence PROPN / capitalized title-case compounds

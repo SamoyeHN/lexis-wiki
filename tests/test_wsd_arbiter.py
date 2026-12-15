@@ -388,5 +388,29 @@ def test_lexical_distractor_proposer_enforces_hyphen_symmetry_for_hyphenated_tar
     assert "network" not in survivors and "profile" not in survivors
 
 
+def test_canonicalize_nonstandard_hyphen_to_ldoce_headword_and_preserve_true_hyphen():
+    assert LinguisticEngine.text_contains_form(
+        "If you're leaving your computer for a while, put it on stand-by.", "standby"
+    ) is True
+    assert LinguisticEngine.text_contains_form("waste-prone", "prone") is False
+
+    items_standby = LinguisticEngine.extract_deterministic_vocabulary(
+        "If you're leaving your computer for a while, put it on stand-by.",
+        syllabus_vocab=["stand-by"],
+        target_count=1,
+        enable_llm_disambiguation=False,
+    )
+    assert items_standby and items_standby[0]["word"] == "standby"
+    assert "stand-by" in items_standby[0]["quoted_sentence"].lower()
+
+    items_parttime = LinguisticEngine.extract_deterministic_vocabulary(
+        "She works a part-time job at the local library.",
+        syllabus_vocab=["part-time"],
+        target_count=1,
+        enable_llm_disambiguation=False,
+    )
+    assert items_parttime and items_parttime[0]["word"] == "part-time"
+
+
 
 
