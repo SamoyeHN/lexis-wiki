@@ -369,7 +369,7 @@ class QuizSkeletonFramesMixin:
 
         # 2. Metasyntax placeholder unification
         p_clean = re.sub(
-            r"\[(?:someone's|somebody's|sb's|one's)\]|(?<![\[/])\b(?:someone's|somebody's|sb's|one's)\b(?![\]/])",
+            r"\[(?:someone's|somebody's|sb's|one's)\]|(?<![\[/])\b(?:someone's|somebody's|sb's|one's|my|your|our)\b(?![\]/])",
             "[someone's]",
             p_clean,
             flags=re.IGNORECASE,
@@ -1523,7 +1523,7 @@ class QuizSkeletonFramesMixin:
                             used_pattern_first
                             and _pat_rt_ok
                             and _pat_has_anc
-                            and _pat_word_count <= 5
+                            and 2 <= _pat_word_count <= 5
                             and _sliced_word_count > 5
                         )
                         if not _pat_rt_ok or (not _keep_concise_pat and not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj):

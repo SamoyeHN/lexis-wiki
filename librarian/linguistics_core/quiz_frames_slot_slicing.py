@@ -2508,7 +2508,8 @@ class QuizFramesSlotSlicingMixin:
                 else:
                     np_mid = f"{det_str} " if det_str else ""
                 if prep_tail:
-                    return f"... {s_str}{cop_txt} {np_mid}____{prep_tail}"
+                    _s_keep = s_str if s_str.strip().lower() == "there" else ""
+                    return f"... {_s_keep}{cop_txt} {np_mid}____{prep_tail}"
                 return f"... {s_str}{cop_txt} {np_mid}____".strip()
 
         # 4b. Pre-nominal adjective modifier + noun (+ optional prep) (`a personal ____ for`, `an economic ____`)

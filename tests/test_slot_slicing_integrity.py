@@ -286,7 +286,7 @@ def test_authentic_indefinite_article_preserved_for_uncountable_sense():
         "noun",
         is_pure_uncountable_target=True,
     )
-    assert frame == "... the show is a ____ of new young talent"
+    assert frame == "... is a ____ of new young talent"
 
 
 def test_bare_plural_existential_and_countability_preserve_zero_article():
@@ -1198,6 +1198,46 @@ def test_quiz_pipeline_blocks_corpus_collocations_for_trap():
         skels = LinguisticEngine.build_precomputed_target_skeletons(items, target_count=1, passage_level="A2")
     assert len(skels) == 1
     assert skels[0].get("cloze_slot_frame") == "... ____ the sun's heat"
+
+
+def test_minimal_projection_corner_celebration_and_pattern_your():
+    """Verify minimal projection for `corner`, `celebration`, and `your` -> `[someone's]` in patterns."""
+    from unittest.mock import patch
+
+    p_tip = LinguisticEngine._project_dictionary_pattern_to_frame(
+        raw_pattern="tip your hat",
+        final_target="tipped",
+        base_word="tip",
+        canonical_pos="verb",
+    )
+    assert p_tip == "... ____ [someone's] hat"
+
+    f_cel = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The show is a celebration of new young talent.",
+        "celebration",
+        "celebration",
+        "noun",
+        anchor="of",
+        anchor_type="prep",
+    )
+    assert f_cel == "... is a ____ of new young talent"
+
+    md_corner = """## [[corner]] noun A2 `[countable]`
+- **Definition**: a distant place in another part of the world
+- **Quoted Sentence**: Within one day, they can carry people to nearly any corner of the earth.
+- **Example Usage**: She's gone off to work in some remote corner of the world.
+- **Collocations**: corner of; the four corners of the world
+- **Pattern**: *corner of*
+"""
+    with patch(
+        "librarian.linguistics_core.lexical_distractor_proposer.LexicalDistractorProposer.propose_for_skeletons",
+        return_value={},
+    ):
+        skels = LinguisticEngine.build_precomputed_target_skeletons(md_corner, target_count=1, passage_level="A2")
+    assert len(skels) == 1
+    fr_corner = skels[0].get("cloze_slot_frame") or ""
+    assert fr_corner != "... ____ of"
+    assert "of the world" in fr_corner.lower()
 
 
 
