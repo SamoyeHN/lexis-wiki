@@ -125,7 +125,7 @@ _SYSTEM_PROMPT = (
 _USER_PROMPT_TEMPLATE = """For each test item below (`id`, `word`, `pos`, `cefr`, `allowed_distractor_cefr`, plus `countability` for nouns, `position` for adjectives, or `transitivity` for verbs, `sense_gloss`, `slot_sentence`), propose EXACTLY 8 single-word distractors of the SAME `pos` from the SAME thematic/discourse domain (ordered from best to weakest) that grammatically fit `____` in `slot_sentence` while producing a clearly FALSE or opposite meaning.
 
 Hard rules for EVERY distractor:
-1. Single-word English word matching `pos` in standard British/LDOCE spelling (STRICTLY ONE word only — NEVER 2-word phrases like "honest effort", hyphens, phrasal verbs, or obscure jargon).
+1. Single-word English word matching `pos` in standard British/LDOCE spelling (STRICTLY ONE word only — NEVER 2-word phrases like "honest effort", phrasal verbs, or obscure jargon; avoid hyphens UNLESS `syntax_note` explicitly requests hyphenated compounds).
 2. CEFR CALIBRATION: Must stay strictly within `allowed_distractor_cefr`.
 3. POS-SPECIFIC GRAMMAR & COLLOCATION:
    - If `pos` is `"noun"`: strictly match `countability` (`"uncountable"` vs `"countable"`) and fit the syntax around `____` naturally; never use generic out-of-domain fillers like "guidance" or "software".
@@ -552,6 +552,7 @@ class LexicalDistractorProposer:
                     if syntax_mode in ("gerund", "to_inf")
                     else self._infer_verb_transitivity(anc_type, vtag, frame)
                 )
+            entry["is_hyphen_target"] = "-" in tw
             eligible.append(entry)
         return eligible
 
@@ -583,6 +584,14 @@ class LexicalDistractorProposer:
                 item_d["syntax_note"] = (
                     f'Slot is followed by "{s_prep}"; mix same-domain opposites taking "{s_prep}" '
                     f'and valency traps not taking "{s_prep}".'
+                )
+            if e.get("is_hyphen_target"):
+                hyphen_note = (
+                    "Target is a hyphenated compound; EVERY proposed distractor MUST also be a real "
+                    "hyphenated English compound matching pos (containing '-') to preserve morphological symmetry."
+                )
+                item_d["syntax_note"] = (
+                    f"{item_d['syntax_note']} {hyphen_note}" if item_d.get("syntax_note") else hyphen_note
                 )
             payload_items.append(item_d)
 
@@ -656,47 +665,63 @@ class LexicalDistractorProposer:
         seen_norms: Set[str] = set()
         survivor_syns: Set[str] = set()
 
+        is_hyphen_target = bool(entry.get("is_hyphen_target"))
         for sib in raw_siblings:
             if not syntax_mode and len(survivors) >= 3:
                 break
             raw_w = sib.get("word", "") if isinstance(sib, dict) else str(sib)
             w_raw = str(raw_w).strip().lower()
-            if not re.fullmatch(r"[a-z]+", w_raw):
-                continue
+            if is_hyphen_target:
+                if not re.fullmatch(r"[a-z]+-[a-z]+(?:-[a-z]+)*", w_raw):
+                    continue
+                w_clean = w_raw
+                lookup_w = (
+                    w_clean
+                    if self._is_ldoce_pos(w_clean, pos)
+                    else (w_clean.replace("-", "") if self._is_ldoce_pos(w_clean.replace("-", ""), pos) else "")
+                )
+                if not lookup_w:
+                    continue
+            else:
+                if not re.fullmatch(r"[a-z]+", w_raw):
+                    continue
+                w_clean = self._normalize_uk_spelling(w_raw, pos=pos)
+                if not self._is_ldoce_pos(w_clean, pos):
+                    continue
+                lookup_w = w_clean
 
-            w_clean = self._normalize_uk_spelling(w_raw, pos=pos)
-            if w_clean in seen_norms or w_clean in (base_w, tw_low) or w_clean in banned:
+            if w_clean in seen_norms or w_clean in (base_w, tw_low) or lookup_w in (base_w, tw_low) or w_clean in banned or lookup_w in banned:
                 continue
-            if self.engine.are_same_word_family(base_w, w_clean) or self.engine.shares_derivational_root(base_w, w_clean):
-                continue
-
-            if not self._is_ldoce_pos(w_clean, pos):
+            if (
+                self.engine.are_same_word_family(base_w, lookup_w)
+                or self.engine.shares_derivational_root(base_w, lookup_w)
+            ):
                 continue
 
             if pos == "noun":
                 countability = entry["countability"]
-                is_u = bool(self.engine._is_primarily_uncountable_noun(w_clean))
-                is_c = bool(self.engine._is_primarily_countable_noun(w_clean))
+                is_u = bool(self.engine._is_primarily_uncountable_noun(lookup_w))
+                is_c = bool(self.engine._is_primarily_countable_noun(lookup_w))
                 if countability == "uncountable" and is_c and not is_u:
                     continue
                 if countability == "countable" and is_u and not is_c:
                     continue
-                if is_plural and not self.engine.can_pluralize_noun_distractor(w_clean):
+                if is_plural and not self.engine.can_pluralize_noun_distractor(lookup_w):
                     continue
                 surface = self.engine.pluralize_noun(w_clean) if is_plural else w_clean
             elif pos == "adj":
-                if entry.get("position") == "attributive" and w_clean in pred_only:
+                if entry.get("position") == "attributive" and lookup_w in pred_only:
                     continue
                 surface = w_clean
             elif pos == "adv":
-                if scalar_advs and w_clean in scalar_advs:
+                if scalar_advs and lookup_w in scalar_advs:
                     continue
                 surface = w_clean
             elif pos in ("prep", "conj"):
                 surface = w_clean
             else:
                 if syntax_mode != "prep":
-                    can_t, can_i = self._verb_transitivity_flags(w_clean)
+                    can_t, can_i = self._verb_transitivity_flags(lookup_w)
                     if entry.get("transitivity") == "transitive" and not can_t:
                         continue
                     if entry.get("transitivity") == "intransitive" and not can_i:
@@ -717,15 +742,15 @@ class LexicalDistractorProposer:
             elif not self.engine.is_cefr_compliant_distractor(surface, base_w, passage_level=eff_passage):
                 continue
 
-            cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(w_clean) or ())}
-            if w_clean in target_syns or base_w in cand_syns:
+            cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w) or ())}
+            if lookup_w in target_syns or base_w in cand_syns:
                 continue
-            if w_clean in survivor_syns or bool(cand_syns & seen_norms):
+            if lookup_w in survivor_syns or bool(cand_syns & seen_norms):
                 continue
 
             collides, _ = self.engine.double_key_collision(
                 base_w,
-                w_clean,
+                lookup_w,
                 anchor,
                 anchor_type,
                 pos=pos,

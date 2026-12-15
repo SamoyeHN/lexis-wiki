@@ -1089,6 +1089,18 @@ class ExtractionVocabCandidatesMixin:
                     if re.match(r"^(?:(?:the\s+)?(?:past\s+participle|past\s+tense|present\s+participle|plural|comparative|superlative)\s+of\b|=)", s_defn_c.strip()):
                         return True
 
+                    # 4. Plural surface noun ('comments') cannot match exclusively [uncountable] sense
+                    if (
+                        s_p_c == "n"
+                        and target_p == "n"
+                        and not target_w_clean_p.endswith("s")
+                        and matched_surf_toks
+                        and all(st != target_w_clean_p and st.endswith("s") for st in matched_surf_toks)
+                    ):
+                        s_gram_c = str(s_c.get("grammar") or "").lower()
+                        if "[uncountable]" in s_gram_c and "[countable]" not in s_gram_c and "[plural]" not in s_gram_c:
+                            return True
+
                     return False
 
                 pruned_trace = [

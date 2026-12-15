@@ -341,12 +341,51 @@ def test_locked_np_activates_for_plural_surface_form_and_excludes_verb():
         LinguisticEngine.disambiguate_via_llm = classmethod(orig_disamb)
 
     comment_calls = [c for c in calls if c[0].lower() == "comment"]
-    assert comment_calls, "Expected WSD disambiguation for polysemous noun 'comment'"
-    assert all(p == "noun" for p in comment_calls[0][1]), (
-        f"Expected plural 'in the comments' to lock noun POS and exclude verb, got {comment_calls[0][1]}"
+    assert len(comment_calls) == 0, (
+        f"Expected plural 'in the comments' to lock countable noun deterministically without WSD LLM call, got {comment_calls}"
     )
     assert items and items[0]["word"] == "comment"
     assert items[0]["part_of_speech"] == "noun"
+    assert "opinion" in items[0]["definition"].lower()
+
+
+def test_lexical_distractor_proposer_enforces_hyphen_symmetry_for_hyphenated_targets():
+    from collections import Counter
+    from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+
+    sk_hyphen = {
+        "target_word": "stand-by",
+        "part_of_speech": "noun",
+        "anchor_type": "prep",
+        "cloze_slot_frame": "If you're leaving your computer for a while, put it on ____.",
+        "distractor_mechanisms": {},
+        "base_headword": "stand-by",
+    }
+    captured_prompts = []
+
+    def fake_llm(messages):
+        captured_prompts.append(messages[1]["content"])
+        return '{"items": [{"id": 1, "word": "stand-by", "siblings": [{"word": "network"}, {"word": "set-up"}, {"word": "add-on"}, {"word": "follow-up"}, {"word": "profile"}]}]}'
+
+    proposer = LexicalDistractorProposer(LinguisticEngine, llm_client=fake_llm)
+    eligible = proposer._collect_eligible([sk_hyphen], "A2")
+    assert len(eligible) == 1
+    assert eligible[0]["target_word"] == "stand-by"
+    assert eligible[0]["is_hyphen_target"] is True
+
+    raw_resp = proposer._call_llm(eligible)
+    assert captured_prompts and "hyphenated" in captured_prompts[0].lower()
+
+    survivors = proposer._filter_candidates(
+        raw_resp["items"][0]["siblings"],
+        eligible[0],
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="A2",
+    )
+    assert len(survivors) == 3
+    assert all("-" in s for s in survivors), f"Expected all hyphenated survivors, got {survivors}"
+    assert "network" not in survivors and "profile" not in survivors
 
 
 
