@@ -36,7 +36,7 @@ def test_base_verb_preserves_infinitive_to():
         "verb",
         verb_form_tag="VB",
     )
-    assert frame == "... to ____ our profits"
+    assert frame == "... to ____ [someone's] profits"
 
 
 def test_predicate_adjective_preserves_finite_auxiliary():
@@ -968,6 +968,130 @@ def test_decline_in_this_way_does_not_fabricate_prep_in_and_reconciles_to_vbg():
     assert skel["verb_form_tag"] == "VBG"
     assert "has been ____" in str(skel["cloze_slot_frame"]).lower()
     assert all(str(opt).lower().endswith("ing") for opt in skel["prescribed_options"]), skel["prescribed_options"]
+
+
+def test_noun_amod_left_prep_drops_non_anchored_trailing_of_tail():
+    """Noun frame `prep + det + amod + ____` must not drag in unanchored trailing `of ...` modifier tails."""
+    from unittest.mock import patch
+
+    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "the re-emergence of Richard Nixon from the political wilderness of sectarian isolationism",
+        "wilderness",
+        "wilderness",
+        "noun",
+        anchor="political",
+        anchor_type="adj",
+    )
+    assert frame == "... from the political ____"
+
+    items = [
+        {
+            "word": "wilderness",
+            "pos": "noun",
+            "target_word": "wilderness",
+            "quote": "Education is the passport to the future, not a journey into the political wilderness.",
+            "selected_sense_index": 2,
+            "selected_sense_definition": (
+                "someone who is in the wilderness does not have power or is not involved in "
+                "something in an important way at a particular time"
+            ),
+            "selected_sense_patterns": ["political wilderness"],
+            "selected_sense_units": ["in/from/out of the wilderness"],
+        }
+    ]
+    with patch(
+        "librarian.linguistics_core.lexical_distractor_proposer.LexicalDistractorProposer.propose_for_skeletons",
+        return_value={},
+    ):
+        skels = LinguisticEngine.build_precomputed_target_skeletons(items, target_count=1, passage_level="B2")
+    assert len(skels) == 1
+    assert "sectarian" not in (skels[0].get("cloze_slot_frame") or "").lower()
+    assert skels[0].get("cloze_slot_frame") == "... from the political ____"
+
+
+def test_postpositive_adj_preserves_word_order():
+    """Postpositive adjectives (`resorts imaginable`, `means possible`) must keep post-nominal order."""
+    from unittest.mock import patch
+
+    f_imag = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "The travel brochure is full of the most wonderful resorts imaginable.",
+        "imaginable",
+        "imaginable",
+        "adj",
+        anchor="resort",
+        anchor_type="modified_noun",
+    )
+    assert f_imag == "... the most wonderful resorts ____"
+
+    f_poss = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "We tried every means possible to solve the problem.",
+        "possible",
+        "possible",
+        "adj",
+        anchor="means",
+        anchor_type="modified_noun",
+    )
+    assert f_poss == "... every means ____"
+
+    items = [
+        {
+            "word": "imaginable",
+            "pos": "adjective",
+            "target_word": "imaginable",
+            "quote": "It is hard to think of a more remarkable achievement imaginable.",
+            "selected_sense_index": 0,
+            "selected_sense_definition": "used to emphasize that something is the best, worst etc that can be imagined",
+            "selected_sense_patterns": [],
+            "selected_sense_units": [],
+        }
+    ]
+    with patch(
+        "librarian.linguistics_core.lexical_distractor_proposer.LexicalDistractorProposer.propose_for_skeletons",
+        return_value={},
+    ):
+        skels = LinguisticEngine.build_precomputed_target_skeletons(items, target_count=1, passage_level="B2")
+    assert len(skels) == 1
+    assert skels[0].get("cloze_slot_frame") != "... the ____ resort"
+    assert skels[0].get("cloze_slot_frame") == "... the most wonderful resorts ____"
+    assert skels[0].get("anchor_type") == "modified_noun"
+
+
+def test_verb_object_personal_possessive_generalized():
+    """Concrete personal possessives in verb-object frames generalize to `[someone's]`, while articles & 3rd-person subjects stay intact."""
+    f_my = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Restart my computer.",
+        "restart",
+        "restart",
+        "verb",
+    )
+    assert f_my == "... ____ [someone's] computer"
+
+    f_her = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "She restarted her computer.",
+        "restarted",
+        "restart",
+        "verb",
+        verb_form_tag="VBD",
+    )
+    assert f_her == "... she ____ [someone's] computer"
+
+    f_the = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Restart the computer.",
+        "restart",
+        "restart",
+        "verb",
+    )
+    assert f_the == "... ____ the computer"
+
+    f_subj = LinguisticEngine.derive_cloze_slot_frame_from_example(
+        "Her health has been declining progressively for several months.",
+        "declining",
+        "decline",
+        "verb",
+        verb_form_tag="VBG",
+    )
+    assert f_subj == "... her health has been ____ progressively"
+
 
 
 

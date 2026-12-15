@@ -51,9 +51,9 @@ class _SlotSlicingContext:
         d_l = (det_str or "").strip().lower()
         if not d_l:
             return ""
+        if d_l in ("my", "your", "our"):
+            return "[someone's]"
         if self.canonical_pos == "noun":
-            if d_l in ("my", "your", "our"):
-                return "[someone's]"
             if self.is_plural_noun:
                 if d_l in ("a", "an", "each", "every", "one"):
                     return ""
@@ -85,6 +85,8 @@ class _SlotSlicingContext:
                 return ""
             return "the"
         t_l = tok.text.strip().lower()
+        if tok.dep_ == "poss" and t_l in ("my", "your", "our"):
+            return "[someone's]"
         if t_l.endswith(("'s", "’s")):
             return "[someone's]" if tok.ent_type_ == "PERSON" else t_l
         return t_l
@@ -162,6 +164,8 @@ class _SlotSlicingContext:
                 if not tok_str:
                     i += 1
                     continue
+            elif (t.dep_ == "poss" or t.tag_ == "PRP$") and t.text.lower() in ("my", "your", "our"):
+                tok_str = "[someone's]"
             elif t.pos_ in ("NOUN", "PROPN"):
                 tok_str = self.tok_surface(t)
             else:
@@ -870,8 +874,22 @@ class QuizFramesSlotSlicingMixin:
                         else None
                     )
                     widened = ctx.render_contiguous_span(ext_left, ext_right, det_tok=adj_det)
+                    _widened_dangling_prep = bool(
+                        widened
+                        and ctx.canonical_pos == "noun"
+                        and ctx.anchor_type != "prep"
+                        and not result.rstrip().endswith(
+                            (" of", " in", " on", " at", " to", " for", " from", " with", " by")
+                        )
+                        and re.search(
+                            r"_{2,}\s+(?:of|in|on|at|to|for|from|with|by)\s*$",
+                            widened,
+                            re.IGNORECASE,
+                        )
+                    )
                     if (
                         widened
+                        and not _widened_dangling_prep
                         and all(re.search(rf"\b{re.escape(w)}\b", widened.lower()) for w in res_words)
                         and cls.validate_cloze_slot_frame_roundtrip(widened, final_target, canonical_pos)[0]
                     ):
@@ -1554,6 +1572,53 @@ class QuizFramesSlotSlicingMixin:
                 return f"... {ctx.doc[ctx.t_start_i - 1].text.lower()} ____ {head_txt}"
             return f"... {v_pref}____ {head_txt}".strip()
 
+        # Postpositive `Noun + Adj` (`the most wonderful resorts imaginable`, `every means possible`)
+        if (
+            eff_head.dep_ == "amod"
+            and eff_head.head
+            and eff_head.head.pos_ in ("NOUN", "PROPN")
+            and ctx.t_start_i > eff_head.head.i
+            and not ctx.has_intervening_blocker(eff_head.head, ctx.t_tok)
+        ):
+            head_n = eff_head.head
+            det_tok = next(
+                (c for c in head_n.children if c.dep_ in ("det", "poss") and c.i < head_n.i),
+                None,
+            )
+            mod_lefts = [
+                c.left_edge.i
+                for c in head_n.children
+                if c.dep_ in ("det", "poss", "amod", "compound", "nummod") and c.i < head_n.i
+            ]
+            left_i = min([head_n.i] + mod_lefts)
+            if ctx.t_end_i - left_i > 6 or ctx.has_intervening_blocker(ctx.doc[left_i], ctx.t_tok):
+                if det_tok is not None and not ctx.has_intervening_blocker(det_tok, ctx.t_tok):
+                    left_i = det_tok.i
+                else:
+                    left_i = head_n.i
+            span_frame = ctx.render_contiguous_span(left_i, ctx.t_end_i, det_tok=det_tok)
+            if span_frame:
+                return span_frame
+
+        # Postpositive misparse where preceding noun is tagged as `compound` child of target adj
+        if (
+            ctx.t_start_i > 0
+            and ctx.doc[ctx.t_start_i - 1].pos_ in ("NOUN", "PROPN")
+            and ctx.doc[ctx.t_start_i - 1].head == ctx.t_tok
+            and ctx.doc[ctx.t_start_i - 1].dep_ == "compound"
+        ):
+            mod_lefts = [
+                c.left_edge.i
+                for c in ctx.t_tok.children
+                if c.dep_ in ("det", "poss", "amod", "compound", "nummod") and c.i < ctx.t_start_i
+            ]
+            left_i = min([ctx.t_start_i - 1] + mod_lefts)
+            if ctx.t_end_i - left_i > 6 or ctx.has_intervening_blocker(ctx.doc[left_i], ctx.t_tok):
+                left_i = ctx.t_start_i - 1
+            span_frame = ctx.render_contiguous_span(left_i, ctx.t_end_i)
+            if span_frame:
+                return span_frame
+
         # Fallback if immediately followed by a noun in surface order
         if ctx.t_end_i < len(ctx.doc) and ctx.doc[ctx.t_end_i].pos_ in ("NOUN", "PROPN"):
             nxt_n = ctx.doc[ctx.t_end_i]
@@ -1872,11 +1937,18 @@ class QuizFramesSlotSlicingMixin:
                     else:
                         span_toks = [ctx.tok_surface(dobj_c)]
                 else:
-                    span_toks = [
-                        ctx.tok_surface(t)
-                        for t in raw_span
-                        if (t.is_alpha or t.like_num) and not ctx.is_forbidden(t.lemma_.lower())
-                    ]
+                    span_toks = []
+                    for idx, t in enumerate(raw_span):
+                        if not (t.is_alpha or t.like_num) or ctx.is_forbidden(t.lemma_.lower()):
+                            continue
+                        if (
+                            idx < len(raw_span) - 1
+                            and (t.dep_ == "poss" or t.tag_ == "PRP$")
+                            and t.text.lower() in ("my", "your", "his", "her", "our", "their")
+                        ):
+                            span_toks.append("[someone's]")
+                        else:
+                            span_toks.append(ctx.tok_surface(t))
 
                 # Enrich short verb frames or inanimate causal subjects with authentic subject noun/pronoun
                 subj_prefix = ""
@@ -2427,12 +2499,24 @@ class QuizFramesSlotSlicingMixin:
         if amod_tok is not None and amod_txt:
             np_mid = f"{det_for_amod} {amod_txt}".strip()
             if left_prep_tok is not None:
+                _keep_prep_tail_after_amod = bool(
+                    ctx.anchor_type == "prep"
+                    and prep_after is not None
+                    and prep_after.text.lower() == str(ctx.anchor or "").strip().lower()
+                )
+            else:
+                _keep_prep_tail_after_amod = bool(
+                    prep_tail
+                    and not (ctx.anchor_type != "prep" and len(prep_tail.split()) >= 3)
+                )
+            _eff_prep_tail = prep_tail if _keep_prep_tail_after_amod else ""
+            if left_prep_tok is not None:
                 _lp = left_prep_tok.text.lower()
-                if prep_tail:
-                    return f"... {_lp} {np_mid} ____{prep_tail}"
+                if _eff_prep_tail:
+                    return f"... {_lp} {np_mid} ____{_eff_prep_tail}"
                 return f"... {_lp} {np_mid} ____"
-            if prep_tail:
-                return f"... {np_mid} ____{prep_tail}"
+            if _eff_prep_tail:
+                return f"... {np_mid} ____{_eff_prep_tail}"
             # If target noun is direct object of a verb, preserve governing verb (e.g. 'replaces plastic ____', 'boost retail ____')
             if ctx.t_tok.dep_ in ("dobj", "obj") and ctx.t_tok.head and ctx.t_tok.head.pos_ == "VERB" and ctx.t_tok.head.i < ctx.t_tok.i:
                 v_head = ctx.t_tok.head

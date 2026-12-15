@@ -81,6 +81,19 @@ class QuizSkeletonFramesMixin:
 
         if not after or not first_tok or first_tok in _ADJ_FRAME_NON_NOUN_NEXT:
             if anchor_type == "modified_noun":
+                if not after:
+                    _before_toks = re.findall(r"[a-zA-Z]+", cloze_slot_frame.split("____", 1)[0])
+                    _prev_tok = _before_toks[-1].lower() if _before_toks else ""
+                    _non_noun_prev = {
+                        "be", "is", "are", "was", "were", "been", "being", "am",
+                        "become", "became", "feel", "felt", "seem", "seemed",
+                        "look", "looked", "remain", "remained", "stay", "stayed",
+                        "get", "got", "appear", "appeared", "sound", "sounded",
+                        "grow", "grew", "very", "so", "quite", "rather", "too",
+                        "more", "most", "extremely", "highly", "fairly", "as",
+                    }
+                    if _prev_tok and _prev_tok not in _non_noun_prev:
+                        return anchor, "modified_noun"
                 return anchor, "verb_copula"
             return anchor, anchor_type
 
@@ -1495,7 +1508,16 @@ class QuizSkeletonFramesMixin:
                         _pat_rt_ok = cls.validate_cloze_slot_frame_roundtrip(
                             cloze_slot_frame, final_target, canonical_pos
                         )[0]
-                        if not _pat_rt_ok or (not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj):
+                        _pat_word_count = len([w for w in re.findall(r"[a-zA-Z'\[\]]+", cloze_slot_frame) if w])
+                        _sliced_word_count = len([w for w in re.findall(r"[a-zA-Z'\[\]]+", sliced_frame) if w])
+                        _keep_concise_pat = bool(
+                            used_pattern_first
+                            and _pat_rt_ok
+                            and _pat_has_anc
+                            and _pat_word_count <= 5
+                            and _sliced_word_count > 5
+                        )
+                        if not _pat_rt_ok or (not _keep_concise_pat and not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj):
                             cloze_slot_frame = sliced_frame
 
         if cloze_slot_frame and not half_slice_frame and not cxn_override_frame and _other_batch_targets:
@@ -1630,7 +1652,15 @@ class QuizSkeletonFramesMixin:
                 if is_copula_adj:
                     cloze_slot_frame = f"... be ____ {anchor}" if (anchor and anchor_type == "prep" and _anc_in_ex) else "... be ____"
                 elif anchor and anchor_type == "modified_noun":
-                    cloze_slot_frame = f"... the ____ {anchor}"
+                    _postpos_src = (ldoce_pattern_example or _frame_quote or "").lower()
+                    _anc_pat = re.escape(anchor.strip().lower()) + r"s?"
+                    _tgt_pat = re.escape(final_target.strip().lower())
+                    _is_postpos = bool(
+                        _postpos_src
+                        and re.search(rf"\b{_anc_pat}\b(?:\s+[a-z']+){{0,2}}\s+\b{_tgt_pat}\b", _postpos_src)
+                        and not re.search(rf"\b{_tgt_pat}\b(?:\s+[a-z']+){{0,2}}\s+\b{_anc_pat}\b", _postpos_src)
+                    )
+                    cloze_slot_frame = f"... the {anchor} ____" if _is_postpos else f"... the ____ {anchor}"
                 elif anchor and anchor_type == "prep" and _anc_in_ex:
                     cloze_slot_frame = f"... ____ {anchor}"
                 else:
