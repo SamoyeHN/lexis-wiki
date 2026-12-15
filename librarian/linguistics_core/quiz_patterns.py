@@ -1058,6 +1058,8 @@ class QuizPatternsMixin:
                     if canonical_pos == "verb" and c_it.get("syntax_role") in ("ed_adj", "ing_adj", "other_pos"):
                         continue
                     c_src = str(c_it.get("source") or "entry").strip().lower()
+                    if c_src == "corpus":
+                        continue
                     c_colloc_str = str(c_it.get("collocation") or "").strip()
                     c_colloc_kws = {
                         w for w in re.findall(r"[a-z]{4,}", c_colloc_str.lower())
@@ -1279,6 +1281,8 @@ class QuizPatternsMixin:
                 if isinstance(_ccit, dict):
                     _colloc_items_pool.append(_ccit)
             for _cit in _colloc_items_pool:
+                if str(_cit.get("source") or "").strip().lower() == "corpus":
+                    continue
                 if (
                     _cit.get("pos")
                     and canonical_pos in ("noun", "verb", "adj", "adv")

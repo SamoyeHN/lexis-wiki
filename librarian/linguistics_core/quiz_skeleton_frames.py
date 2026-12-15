@@ -1695,7 +1695,7 @@ class QuizSkeletonFramesMixin:
                     _v_forms = {_anc_low} | set(cls.inflected_forms(_anc_low))
                     _v_alt = "|".join(re.escape(f) for f in sorted(_v_forms, key=len, reverse=True))
                     for _vc in ((target_entry or {}).get("collocations") or {}).get("verbs") or []:
-                        if isinstance(_vc, dict) and str(_vc.get("collocation") or "").strip().lower() == _anc_low:
+                        if isinstance(_vc, dict) and _vc.get("source") != "corpus" and str(_vc.get("collocation") or "").strip().lower() == _anc_low:
                             _vc_ex = str(_vc.get("example") or "").strip()
                             _m_vp_num = re.search(
                                 rf"\b(?:{_v_alt})\s+(at|to|in|on|by|for|from|with|into|of)\s+(?:\d+(?:[.,]\d+)?%?|a\s+rate\s+of)\b",

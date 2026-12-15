@@ -1161,6 +1161,45 @@ def test_sense_example_not_downgraded_by_colloinexa_or_colloc_self_voting():
     assert "to take care" not in (win_ex or "").lower()
 
 
+def test_quiz_pipeline_blocks_corpus_collocations_for_trap():
+    """Quiz anchor, example-selection, and frame-slicing must physically ignore `source == 'corpus'` collocations."""
+    from unittest.mock import patch
+
+    entry = LinguisticEngine.get_ldoce_entry("trap")
+    assert entry and len(entry.get("senses") or []) > 15
+    s15 = entry["senses"][15]
+    quote = "As we have learned, these greenhouse gases trap energy in the atmosphere and make the Earth warmer."
+
+    win_ex, _, win_tier = LinguisticEngine.select_optimal_five_source_example(
+        final_target="trap",
+        base_word="trap",
+        canonical_pos="verb",
+        target_entry=entry,
+        locked_sense=s15,
+        t_s_idx=15,
+        definition=s15.get("definition"),
+        quote=quote,
+    )
+    assert win_tier != "collocations_corpus"
+    assert "dams also render" not in (win_ex or "").lower()
+
+    items = [
+        {
+            "word": "trap",
+            "part_of_speech": "verb",
+            "definition": s15.get("definition"),
+            "quote": quote,
+        }
+    ]
+    with patch(
+        "librarian.linguistics_core.lexical_distractor_proposer.LexicalDistractorProposer.propose_for_skeletons",
+        return_value={},
+    ):
+        skels = LinguisticEngine.build_precomputed_target_skeletons(items, target_count=1, passage_level="A2")
+    assert len(skels) == 1
+    assert skels[0].get("cloze_slot_frame") == "... ____ the sun's heat"
+
+
 
 
 

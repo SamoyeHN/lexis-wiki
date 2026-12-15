@@ -647,7 +647,8 @@ class ZeroCollisionAnchorsMixin:
                 if not anchor and entry.get("collocations", {}).get("nouns"):
                     colloc_nouns = [
                         it_c for it_c in entry["collocations"]["nouns"]
-                        if not it_c.get("pos") or cls._pos_code(it_c.get("pos")) == "adj"
+                        if it_c.get("source") != "corpus"
+                        and (not it_c.get("pos") or cls._pos_code(it_c.get("pos")) == "adj")
                     ]
                     if sense_lemmas:
                         if is_polysemous:
@@ -686,7 +687,8 @@ class ZeroCollisionAnchorsMixin:
             if not anchor and entry.get("collocations", {}).get("phrases"):
                 colloc_phrases = [
                     it_c for it_c in entry["collocations"]["phrases"]
-                    if not it_c.get("pos") or cls._pos_code(it_c.get("pos")) == "adj"
+                    if it_c.get("source") != "corpus"
+                    and (not it_c.get("pos") or cls._pos_code(it_c.get("pos")) == "adj")
                 ]
                 if is_polysemous and sense_lemmas:
                     colloc_phrases = [it_c for it_c in colloc_phrases if _score_colloc_item(it_c) > 0]
@@ -711,7 +713,8 @@ class ZeroCollisionAnchorsMixin:
             if not anchor:
                 verb_collocs = [
                     it_c for it_c in (entry.get("collocations", {}).get("verbs", []) + entry.get("collocations", {}).get("adverbs", []))
-                    if not it_c.get("pos") or cls._pos_code(it_c.get("pos")) == "adj"
+                    if it_c.get("source") != "corpus"
+                    and (not it_c.get("pos") or cls._pos_code(it_c.get("pos")) == "adj")
                 ]
                 if is_polysemous and sense_lemmas:
                     verb_collocs = [it_c for it_c in verb_collocs if _score_colloc_item(it_c) > 0]
@@ -779,9 +782,9 @@ class ZeroCollisionAnchorsMixin:
                     nlp = None
                 colloc_nouns = [
                     it for it in entry["collocations"]["nouns"]
-                    if (not it.get("pos") or cls._pos_code(it.get("pos")) == "v")
+                    if it.get("source") != "corpus"
+                    and (not it.get("pos") or cls._pos_code(it.get("pos")) == "v")
                     and it.get("syntax_role") not in ("ed_adj", "ing_adj", "other_pos")
-                    and not (it.get("source") == "corpus" and it.get("syntax_role") == "passive_vbn")
                 ]
                 if sense_lemmas and nlp is not None:
                     if is_polysemous:
@@ -853,7 +856,8 @@ class ZeroCollisionAnchorsMixin:
             # Level 1: Agentive / Characteristic Subject Verbs (e.g. 'telephone rings', 'clock chimes', 'heart beats')
             subj_verb_collocs = [
                 it for it in entry.get("collocations", {}).get("verbs", [])
-                if not it.get("pos") or cls._pos_code(it.get("pos")) == "n"
+                if it.get("source") != "corpus"
+                and (not it.get("pos") or cls._pos_code(it.get("pos")) == "n")
             ]
             if is_polysemous and sense_lemmas:
                 subj_verb_collocs = [it_c for it_c in subj_verb_collocs if _score_colloc_item(it_c) > 0]
@@ -887,7 +891,8 @@ class ZeroCollisionAnchorsMixin:
             if not anchor:
                 c_verbs = [
                     it for it in entry.get("collocations", {}).get("verbs", [])
-                    if not it.get("pos") or cls._pos_code(it.get("pos")) == "n"
+                    if it.get("source") != "corpus"
+                    and (not it.get("pos") or cls._pos_code(it.get("pos")) == "n")
                 ]
                 if sense_lemmas and c_verbs:
                     if is_polysemous:
@@ -937,7 +942,8 @@ class ZeroCollisionAnchorsMixin:
             if not anchor:
                 c_adjs = [
                     it for it in entry.get("collocations", {}).get("adjectives", [])
-                    if not it.get("pos") or cls._pos_code(it.get("pos")) == "n"
+                    if it.get("source") != "corpus"
+                    and (not it.get("pos") or cls._pos_code(it.get("pos")) == "n")
                 ]
                 if sense_lemmas and c_adjs:
                     if is_polysemous:
@@ -1118,6 +1124,8 @@ class ZeroCollisionAnchorsMixin:
                         o_kws |= {w for w in re.findall(r"[a-z]{4,}", o_str) if w != tw_l and w not in cls._ANCHOR_STOPWORDS and w not in s_kws}
 
                 def _colloc_matches_locked_sense(item_obj: Dict[str, Any]) -> bool:
+                    if item_obj.get("source") == "corpus":
+                        return False
                     if item_obj.get("align_status") == "uncertain_ambiguous":
                         return False
                     if item_obj.get("pos") and locked_sense is not None:
@@ -1163,6 +1171,8 @@ class ZeroCollisionAnchorsMixin:
             if a_entry:
                 for items in (a_entry.get("collocations") or {}).values():
                     for item in items or []:
+                        if item.get("source") == "corpus":
+                            continue
                         if tw_re.search((item.get("collocation") or "").lower()) and item.get("example"):
                             return item["example"]
 
