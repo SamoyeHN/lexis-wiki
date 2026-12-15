@@ -661,4 +661,23 @@ Manual corrections applied to `librarian/data/pedlex.db` when upstream LDOCE sou
 | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-11 | `myriad` (Sense 0, `adjective`: *very many*) | `We were plagued by a myriad tiny flies.` | `We were plagued by myriad tiny flies.` | LDOCE printed an extraneous indefinite article `a` before attributive adjective `myriad` + plural noun `tiny flies` (conflating noun `a myriad of` with adjective `myriad`), causing adjective cloze slots to project ungrammatical `... a ____ tiny flies`. |
 
+### 9.5 Next-Rebuild Schema & Alignment Debt Memo
+
+1. **Preserve Structural Hierarchy (`gramexa` vs. `colloinexa`)**:
+   - **Root Architectural Debt (Symbolic Certainty $\rightarrow$ Statistical Scoring Regression)**:
+     During MDX ingestion (`build_ldoce_db.py` / `upgrade_pedlex_db.py`), LDOCE6's top-level grammatical valency patterns (`<span class="gramexa">`, e.g. `obligation to`) and subordinate bolded example collocations (`<span class="colloinexa">`, e.g. `have an obligation`, `moral obligation`, `are under a ... obligation to`) were flattened into a single `sense["patterns"]` array (and mixed inside `pattern_bundles`). Stripping the dictionary's native structural hierarchy turned a 100% deterministic symbolic fact into flat competition, forcing downstream [`quiz_patterns.py`](../librarian/linguistics_core/quiz_patterns.py) to compensate with statistical/heuristic scoring patches (`tier_bonuses`, `colloinexa` penalties, and candidate deduplication order).
+   - **Mandatory Fix for Next `pedlex.db` Rebuild**:
+     1. Keep `sense["patterns"]` strictly for canonical grammatical valency patterns (`gramexa` + `units`) — never mix `colloinexa` into `sense["patterns"]`.
+     2. Store example-level bolded collocations (`colloinexa`) in a separate `sense["colloc_in_examples"]` field (preserving their `(pattern, example)` pairs without polluting primary valency).
+     3. Once `pedlex.db` is rebuilt with this separation, simplify downstream `quiz_patterns.py` scoring back to deterministic symbolic priority (`gramexa` > `sense_example` > `colloc_in_examples` > external `collocations_entry`).
+
+2. **Corpus Collocation WSD Dependency & `NONE` Rejection + Zero Blind `object`-Anchor Fallback (`trap` / `water` Accident)**:
+   - **Root Bug**:
+     1. Offline `collocations` (`source == "corpus"`) alignment (`wsd_syntactic`) matched keywords anywhere in the sentence without verifying direct syntactic dependency — e.g. `trap` + `water` in *"trap them [the animals] when the water is drained"* was mislabeled as `sense[15]` (*prevent gas/water from escaping*) instead of `sense[11]` (*catch an animal*). Likewise, `wsd_llm` lacked a `NONE` rejection exit and strict POS guard, forcing standalone compounds/terms (`trap doors`, `booby-trapped`, `electron trap`) into wrong senses.
+     2. Downstream [`quiz_skeleton_frames.py`](../librarian/linguistics_core/quiz_skeleton_frames.py#L1664-L1665) then blindly synthesized `... ____ {anchor}` (`... ____ water`) even after `derive_cloze_slot_frame_from_example` failed to slice `water` as the object of `trap` (`None`), only appearing valid by sheer coincidence.
+   - **Mandatory Fix for Next `pedlex.db` Rebuild & Runtime**:
+     1. Enforce direct syntactic dependency (`dobj`/`nsubj`/`amod` to headword) in `wsd_syntactic`, strict POS gating, and a neutral `NONE` exit in `wsd_llm` during corpus collocation alignment.
+     2. Never blindly synthesize `... ____ {anchor}` from a corpus-derived `object` anchor when `derive_cloze_slot_frame_from_example` returns `None`; fall back to a verified `sense_example` or ontology slot (`[something]`).
+
+
 

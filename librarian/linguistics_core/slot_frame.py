@@ -203,11 +203,6 @@ class SlotFrame:
                 surface,
                 flags=re.IGNORECASE,
             )
-            if not any("Possessive slot:" in n for n in notes):
-                notes.append(
-                    "Possessive slot: replace '[someone's]' with a context-matching possessive "
-                    "(e.g. 'his', 'her', 'their', or a named person's possessive — never write literal 'someone's')."
-                )
         surface = re.sub(
             r"\[(?:sb/sth|sth/sb|something/someone|someone/something|somebody/something|something/somebody)\]"
             r"|\b(?:somebody/something|something/somebody|someone/something|something/someone|sb/sth|sth/sb)\b",
