@@ -418,7 +418,7 @@ class QuizSkeletonFramesMixin:
 
         # 3. Resolve non-placeholder slash alternatives outside [...] (take first/highest-freq option)
         if "/" in p_clean:
-            p_clean = re.sub(r"\b(into|in)/out\s+of\b", r"\1", p_clean, flags=re.IGNORECASE)
+            p_clean = re.sub(r"\b([a-z]+)(?:/[a-z]+)*/out\s+of\b", r"\1", p_clean, flags=re.IGNORECASE)
             p_clean = re.sub(
                 r"(?<!\[)\b([a-zA-Z'-]+)(?:/[a-zA-Z'-]+)+(?![a-zA-Z'\[\]/])",
                 r"\1",
@@ -1160,13 +1160,22 @@ class QuizSkeletonFramesMixin:
             if "/" in best_pattern:
                 ex_low_for_slash = (ldoce_pattern_example or "").lower()
                 anc_low_for_slash = str(anchor or "").strip().lower()
-                # Resolve multi-word preposition slash alternatives (`into/out of`, `in/out of`) before single-word slash splitting
+                # Resolve multi-word preposition slash alternatives (`into/out of`, `in/from/out of`) before single-word slash splitting
                 def _pick_multiword_prep_slash(m: re.Match) -> str:
-                    p1 = m.group(1)
-                    if anc_low_for_slash == "out of" or (ex_low_for_slash and "out of" in ex_low_for_slash and p1.lower() not in ex_low_for_slash):
-                        return "out of"
-                    return p1
-                best_pattern = re.sub(r"\b(into|in)/out\s+of\b", _pick_multiword_prep_slash, best_pattern, flags=re.IGNORECASE)
+                    mw_alts = [p.strip() for p in m.group(1).split("/") if p.strip()] + ["out of"]
+                    if anc_low_for_slash and anc_low_for_slash in [a.lower() for a in mw_alts]:
+                        return next(a for a in mw_alts if a.lower() == anc_low_for_slash)
+                    if ex_low_for_slash:
+                        for alt in mw_alts:
+                            if re.search(rf"\b{re.escape(alt.lower())}\b", ex_low_for_slash):
+                                return alt
+                    _def_low_for_slash = str((locked_sense or {}).get("definition") or "").lower()
+                    if _def_low_for_slash:
+                        for alt in mw_alts:
+                            if re.search(rf"\b{re.escape(alt.lower())}\b", _def_low_for_slash):
+                                return alt
+                    return mw_alts[0]
+                best_pattern = re.sub(r"\b([a-z]+(?:/[a-z]+)*)/out\s+of\b", _pick_multiword_prep_slash, best_pattern, flags=re.IGNORECASE)
                 def _pick_slash_alt(m: re.Match) -> str:
                     alts = [a for a in m.group(0).split("/") if a]
                     if set(a.lower() for a in alts) <= {"sb", "sth", "somebody", "something"}:

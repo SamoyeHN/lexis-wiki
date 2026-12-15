@@ -623,7 +623,7 @@ def test_station3_structural_pattern_borrows_vbn_passive_auxiliary():
     assert skels
     fr = skels[0]["cloze_slot_frame"]
     assert "to [something]" in fr or "to [(doing) something]" in fr, fr
-    assert re.search(r"\b(?:get|was|were|is|are|be|been)\s+____\b", fr), fr
+    assert re.search(r"\b(?:get|become|became|was|were|is|are|be|been)\s+____\b", fr), fr
 
 
 def test_station3_pioneering_v_gov_keeps_trailing_prep_compact():
@@ -1091,6 +1091,74 @@ def test_verb_object_personal_possessive_generalized():
         verb_form_tag="VBG",
     )
     assert f_subj == "... her health has been ____ progressively"
+
+
+def test_nway_out_of_slash_resolution_and_double_prep_gate():
+    """N-way `.../out of` slash units (e.g. `in/from/out of the wilderness`) must not leave orphan `of` (`... from of the ____`)."""
+    from unittest.mock import patch
+
+    proj = LinguisticEngine._project_dictionary_pattern_to_frame(
+        raw_pattern="in/from/out of the wilderness",
+        final_target="wilderness",
+        base_word="wilderness",
+        canonical_pos="noun",
+    )
+    assert proj == "... in the ____"
+
+    ok_bad, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... from of the ____", "wilderness", "noun")
+    assert not ok_bad
+    ok_out, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... out of the ____", "wilderness", "noun")
+    assert ok_out
+    ok_from, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... from the ____", "wilderness", "noun")
+    assert ok_from
+
+    items = [
+        {
+            "word": "wilderness",
+            "pos": "noun",
+            "target_word": "wilderness",
+            "quote": "Education in the wilderness is not a matter of monetary means.",
+            "selected_sense_index": 2,
+            "selected_sense_definition": (
+                "someone who is in the wilderness does not have power or is not involved in "
+                "something in an important way at a particular time"
+            ),
+            "selected_sense_patterns": ["political wilderness"],
+            "selected_sense_units": ["in/from/out of the wilderness"],
+        }
+    ]
+    with patch(
+        "librarian.linguistics_core.lexical_distractor_proposer.LexicalDistractorProposer.propose_for_skeletons",
+        return_value={},
+    ):
+        skels = LinguisticEngine.build_precomputed_target_skeletons(items, target_count=1, passage_level="B2")
+    assert len(skels) == 1
+    frame_low = (skels[0].get("cloze_slot_frame") or "").lower()
+    assert "from of" not in frame_low
+    assert frame_low in ("... from the political ____", "... in the ____", "... from the ____")
+
+
+def test_sense_example_not_downgraded_by_colloinexa_or_colloc_self_voting():
+    """Primary `sense_example` must not be downgraded to `pattern_bundle_colloinexa` (10 pts) or beaten by self-voting `collocations_entry`."""
+    entry = LinguisticEngine.get_ldoce_entry("obligation")
+    assert entry and entry.get("senses")
+    locked_sense = entry["senses"][0]
+    win_ex, _, win_tier = LinguisticEngine.select_optimal_five_source_example(
+        final_target="obligation",
+        base_word="obligation",
+        canonical_pos="noun",
+        target_entry=entry,
+        locked_sense=locked_sense,
+        t_s_idx=0,
+        definition="a moral or legal duty to do something",
+        quote="In primitive cultures the obligation to seek and to receive the traditional instruction is binding to all.",
+        anchor="to",
+        anchor_type="prep",
+        best_pattern="obligation to",
+    )
+    assert win_tier == "sense_example", (win_ex, win_tier)
+    assert win_ex != "We have a moral obligation to take care of our environment."
+    assert "to take care" not in (win_ex or "").lower()
 
 
 

@@ -494,6 +494,11 @@ class QuizFramesSlotSlicingMixin:
             reasons.append("article before quantifier + blank")
         if re.search(r"\b(?:and|or|but|that|which|who|a|an|the|a\(n\))\s*$", f_low):
             reasons.append("dangling tail token")
+        if re.search(
+            r"\b(?:from|in|into|to|for|with|at|on|by|under|over|about|against|between|through)\s+of\b",
+            f_low,
+        ):
+            reasons.append("illegal adjacent double preposition")
         if pos in ("noun", "phrase", "idiom_slot") and re.match(
             r"^(?:\.\.\.\s*)?(?:i|you|he|she|it|we|they|me|him|her|us|them)\s+_{2,}(?:\s*\.\.\.)?$",
             f_low,
@@ -874,10 +879,17 @@ class QuizFramesSlotSlicingMixin:
                         else None
                     )
                     widened = ctx.render_contiguous_span(ext_left, ext_right, det_tok=adj_det)
+                    _has_left_prep_res = bool(
+                        re.match(
+                            r"^\.\.\.\s*(?:in|on|at|from|to|for|with|by|into|under|over|out\s+of)\b",
+                            result.strip(),
+                            re.IGNORECASE,
+                        )
+                    )
                     _widened_dangling_prep = bool(
                         widened
                         and ctx.canonical_pos == "noun"
-                        and ctx.anchor_type != "prep"
+                        and (ctx.anchor_type != "prep" or _has_left_prep_res)
                         and not result.rstrip().endswith(
                             (" of", " in", " on", " at", " to", " for", " from", " with", " by")
                         )
@@ -2341,10 +2353,14 @@ class QuizFramesSlotSlicingMixin:
             pobj_txt = ctx.pobj_phrase(p_tok)
             if (
                 not pobj_txt
-                and p_tok.text.lower() in ("in", "at")
+                and p_tok.text.lower() in ("in", "at", "on")
                 and any(
                     c.dep_ == "pobj"
-                    and (c.pos_ == "PROPN" or c.ent_type_ in ("GPE", "PERSON", "ORG", "NORP", "LOC"))
+                    and (
+                        c.pos_ in ("PROPN", "NUM")
+                        or c.like_num
+                        or c.ent_type_ in ("GPE", "PERSON", "ORG", "NORP", "LOC", "DATE", "TIME")
+                    )
                     for c in p_tok.children
                 )
             ):
@@ -2503,6 +2519,7 @@ class QuizFramesSlotSlicingMixin:
                     ctx.anchor_type == "prep"
                     and prep_after is not None
                     and prep_after.text.lower() == str(ctx.anchor or "").strip().lower()
+                    and len(prep_tail.split()) < 3
                 )
             else:
                 _keep_prep_tail_after_amod = bool(

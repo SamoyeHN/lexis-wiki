@@ -968,19 +968,22 @@ class QuizPatternsMixin:
         # Source 2: Locked `Sense.pattern_bundles` & `Sense.examples`
         _gramexa_order_map: Dict[str, int] = {}
         if locked_sense:
-            for pb_idx, pb in enumerate(cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=quote or "")):
-                if pb.get("example"):
-                    src_tag = f"pattern_bundle_{pb.get('source') or 'native'}"
+            _sense_pbs = list(cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=quote or ""))
+            for pb_idx, pb in enumerate(_sense_pbs):
+                if pb.get("example") and (pb.get("source") or "native") == "gramexa":
                     pb_ex_str = str(pb["example"])
-                    raw_candidates.append((pb_ex_str, pb.get("pattern"), src_tag))
-                    if src_tag == "pattern_bundle_gramexa":
-                        _pb_ex_norm = re.sub(r"\s+", " ", pb_ex_str).strip().lower()
-                        if _pb_ex_norm and _pb_ex_norm not in _gramexa_order_map:
-                            _gramexa_order_map[_pb_ex_norm] = pb_idx
+                    raw_candidates.append((pb_ex_str, pb.get("pattern"), "pattern_bundle_gramexa"))
+                    _pb_ex_norm = re.sub(r"\s+", " ", pb_ex_str).strip().lower()
+                    if _pb_ex_norm and _pb_ex_norm not in _gramexa_order_map:
+                        _gramexa_order_map[_pb_ex_norm] = pb_idx
             for s_ex in (locked_sense.get("examples") or []):
                 s_ex_txt = s_ex.get("text") if isinstance(s_ex, dict) else str(s_ex or "")
                 if s_ex_txt:
                     raw_candidates.append((s_ex_txt, best_pattern, "sense_example"))
+            for pb in _sense_pbs:
+                if pb.get("example") and (pb.get("source") or "native") != "gramexa":
+                    src_tag = f"pattern_bundle_{pb.get('source') or 'native'}"
+                    raw_candidates.append((str(pb["example"]), pb.get("pattern"), src_tag))
 
         # Source 3: Sense-matched `LDOCE Thesaurus`
         if target_entry:
@@ -1434,7 +1437,7 @@ class QuizPatternsMixin:
             # Cross-Attested Everyday Collocation Bonus on sense-verified examples
             if _entry_colloc_votes and tier in (
                 "sense_example", "pattern_bundle_gramexa", "grammar_boxes",
-                "collocations_entry", "pattern_bundle_sense_verb_colloc", "cross_collocations",
+                "pattern_bundle_sense_verb_colloc",
             ):
                 _ex_toks_4 = {
                     w for w in re.findall(r"[a-z]{4,}", ex_norm)
