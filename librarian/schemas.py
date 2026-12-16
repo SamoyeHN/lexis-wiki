@@ -560,6 +560,9 @@ class TranslationQuiz:
 class ListeningQuizTurn:
     speaker: str = dataclasses.field(default="", metadata={"enum": ["{speaker_1_name}", "{speaker_2_name}"]})
     text: str = dataclasses.field(default="", metadata={"minLength": 1})
+    move: str = dataclasses.field(default="")
+    cue: str = dataclasses.field(default="")
+    key_phrases: List[str] = dataclasses.field(default_factory=list, metadata={"minItems": 1, "maxItems": 2})
 
 @dataclasses.dataclass
 class ListeningQuizQuestion:

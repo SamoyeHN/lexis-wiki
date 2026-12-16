@@ -173,6 +173,26 @@ def find_short_listening_script_turns(
             offenders.append((turn_idx, len(t_words), t_str))
     return offenders
 
+
+def find_overlong_listening_script_turns(
+    script_items: Any, cefr_level: str = "B2"
+) -> List[Tuple[int, int, str]]:
+    """Return `(1-based turn_idx, word_count, preview)` for lecture-like overlong turns."""
+    if not isinstance(script_items, list):
+        return []
+    tag = str(cefr_level or "B2").strip().upper()
+    max_words = 24 if tag in ("A1", "A2") else (32 if tag == "B1" else 40)
+    offenders: List[Tuple[int, int, str]] = []
+    for turn_idx, item in enumerate(script_items, 1):
+        t_str = (
+            str(item.get("text", "") if isinstance(item, dict) else getattr(item, "text", ""))
+            .strip()
+        )
+        t_words = re.findall(r"[A-Za-z0-9]+(?:'[A-Za-z]+)?", t_str)
+        if len(t_words) > max_words:
+            offenders.append((turn_idx, len(t_words), t_str[:80]))
+    return offenders
+
 # Module-level irregular verbs mapping (avoids re-allocation on every item)
 COMMON_IRREGULARS = {
     'lead': ('led',), 'led': ('lead',),

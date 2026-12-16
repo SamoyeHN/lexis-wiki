@@ -14,6 +14,7 @@ Composes:
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -243,16 +244,38 @@ class QuizGeneratorMixin(
             # 5. TTS for Listening Quiz (Base64 Embedding) & Role-Play English Cues
             audio_url = None
             if template_name == "listening":
-                if prompt_ctx.listening_turn_specs:
-                    turn_cues = [
+                script_items = (
+                    quiz_obj.get("script")
+                    if isinstance(quiz_obj, dict)
+                    else getattr(quiz_obj, "script", None)
+                ) or []
+                legacy_specs = prompt_ctx.listening_turn_specs or []
+                turn_cues = []
+                n_cues = max(len(script_items), len(legacy_specs))
+                for idx in range(n_cues):
+                    st = script_items[idx] if idx < len(script_items) else None
+                    lt = legacy_specs[idx] if idx < len(legacy_specs) else {}
+                    st_move = (st.get("move") if isinstance(st, dict) else getattr(st, "move", "")) if st is not None else ""
+                    st_cue = (st.get("cue") if isinstance(st, dict) else getattr(st, "cue", "")) if st is not None else ""
+                    st_kp = (st.get("key_phrases") if isinstance(st, dict) else getattr(st, "key_phrases", [])) if st is not None else []
+                    if not st_kp and st is not None:
+                        st_txt = str((st.get("text") if isinstance(st, dict) else getattr(st, "text", "")) or "").strip()
+                        _c_words = re.findall(r"[A-Za-z][A-Za-z']{2,}", st_txt)
+                        _stop = {"the", "and", "but", "for", "that", "this", "with", "you", "are", "was", "were", "have", "has", "not", "our", "they", "them", "too", "very"}
+                        _content = [w for w in _c_words if w.lower() not in _stop]
+                        if len(_content) >= 2:
+                            st_kp = [" ".join(_content[:2])]
+                        elif _c_words:
+                            st_kp = [_c_words[0]]
+                    turn_cues.append(
                         {
-                            "turn": int(t.get("turn_number", idx + 1)),
-                            "move": str(t.get("move_name") or ""),
-                            "cue": str(t.get("pragmatic_function") or ""),
-                            "patterns": list(t.get("recommended_chunks") or []) + list(t.get("optional_expressions") or []),
+                            "turn": int(lt.get("turn_number", idx + 1)) if isinstance(lt, dict) else idx + 1,
+                            "move": str(st_move or (lt.get("move_name") if isinstance(lt, dict) else "") or ""),
+                            "cue": str(st_cue or (lt.get("pragmatic_function") if isinstance(lt, dict) else "") or ""),
+                            "patterns": list(st_kp) if st_kp else (list(lt.get("recommended_chunks") or []) + list(lt.get("optional_expressions") or [])) if isinstance(lt, dict) else [],
                         }
-                        for idx, t in enumerate(prompt_ctx.listening_turn_specs)
-                    ]
+                    )
+                if turn_cues:
                     if isinstance(quiz_obj, dict):
                         quiz_obj["turn_cues"] = turn_cues
                     else:

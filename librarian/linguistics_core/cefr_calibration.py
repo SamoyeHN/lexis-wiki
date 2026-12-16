@@ -1417,7 +1417,7 @@ class CefrCalibrationMixin:
         An unrecognised level is read as B1, the middle of the syllabus.
         """
         key = str(passage_level or "").strip().upper()
-        table = cls.CEFR_TEXT_CEILING_BY_LEVEL if mode == "text" else cls.CEFR_CEILING_BY_LEVEL
+        table = cls.CEFR_TEXT_CEILING_BY_LEVEL if mode in ("text", "spoken") else cls.CEFR_CEILING_BY_LEVEL
         return table.get(key, table["B1"])
 
     @classmethod
@@ -1480,6 +1480,16 @@ class CefrCalibrationMixin:
                 # headword already licenses, the surface form is not new vocabulary.
                 if resolved in allowed or cls._surface_lemma(token) in allowed:
                     continue
+                if mode == "spoken":
+                    _sp_ent = cls.get_ldoce_entry(token) or (cls.get_ldoce_entry(resolved) if resolved else None)
+                    if isinstance(_sp_ent, dict):
+                        _sp_tags = set(_sp_ent.get("freq_tags") or [])
+                        _sp_core = int(_sp_ent.get("core_level") or 0)
+                        _lvl_tag = str(passage_level or "").strip().upper()
+                        if (_sp_tags & {"S1", "S2"}) or (
+                            "S3" in _sp_tags and (_sp_core >= 3 or _lvl_tag not in ("A1", "A2"))
+                        ):
+                            continue
                 if is_name(token):
                     continue
                 found[token] = level

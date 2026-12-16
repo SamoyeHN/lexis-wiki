@@ -58,8 +58,9 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
    - Rate `plausibility_rating` (`High`, `Medium`, or `Low (Flawed)`).
    - Provide a concise `elimination_rationale` citing specific speaker and dialogue evidence.
 
-4. **FINAL SUMMARY VERDICT**:
-   - Provide a concise assessment summary highlighting dialogue fidelity, speaker attribution rigor, and distractor plausibility.
+4. **DIALOGUE COHERENCE, ANTI-LECTURE & FINAL SUMMARY VERDICT**:
+   - Check the **DIALOGUE SCRIPT** for **Turn Uptake** (whether questions/proposals in Turn $N$ are genuinely answered in Turn $N+1$ instead of abrupt non-sequiturs) and **Spoken Naturalness** (flagging robotic lecture-style monologues or unrelated small talk).
+   - Provide a concise assessment summary highlighting dialogue coherence, speaker attribution rigor, and distractor plausibility.
 
 ### DIALOGUE SCRIPT:
 {source_text}

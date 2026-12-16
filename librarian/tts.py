@@ -289,11 +289,22 @@ class TTSService:
             )
         )
 
+        default_female = (
+            "en-US-AriaNeural"
+            if any(v["value"] == "en-US-AriaNeural" for v in female_list)
+            else (female_list[0]["value"] if female_list else "en-US-AriaNeural")
+        )
+        default_male = (
+            "en-GB-RyanNeural"
+            if any(v["value"] == "en-GB-RyanNeural" for v in male_list)
+            else (male_list[0]["value"] if male_list else "en-GB-RyanNeural")
+        )
+
         return {
             "female": female_list,
             "male": male_list,
-            "default_female": "en-US-AriaNeural",
-            "default_male": "en-GB-RyanNeural",
+            "default_female": default_female,
+            "default_male": default_male,
         }
 
     def _extract_kokoro_voices(self) -> dict:
@@ -596,15 +607,26 @@ class TTSService:
             return None
         return self._encode_pcm_to_mp3(samples, sr)
 
-    def _sanitize_voice_for_engine(self, engine: str, voice: str | None) -> str:
+    def _sanitize_voice_for_engine(
+        self, engine: str, voice: str | None, expected_gender: str | None = None
+    ) -> str:
         catalog = self.get_available_voices(engine)
-        all_valid = {
-            v["value"]
-            for v in (catalog.get("female", []) + catalog.get("male", []))
-        }
+        female_list = catalog.get("female", [])
+        male_list = catalog.get("male", [])
+        all_valid = {v["value"] for v in (female_list + male_list)}
         if voice and voice in all_valid:
             return voice
-        return catalog.get("default_female", "en-US-AriaNeural")
+        g_norm = str(expected_gender or "").strip().lower()
+        if g_norm == "male" or (not g_norm and voice and voice == getattr(self, "voice_b", None)):
+            dm = catalog.get("default_male")
+            if dm and dm in all_valid:
+                return dm
+            if male_list:
+                return male_list[0]["value"]
+        df = catalog.get("default_female")
+        if df and df in all_valid:
+            return df
+        return female_list[0]["value"] if female_list else "en-US-AriaNeural"
 
     def _fetch_audio_binary(self, text: str, voice: str | None, engine_override: str | None = None) -> bytes | None:
         """Synthesizes raw MP3 audio binary using the active in-process Python TTS engine."""
@@ -680,6 +702,12 @@ class TTSService:
             if speaker_2:
                 speaker_map[speaker_2] = self.voice_b
 
+        speaker_gender_map = {}
+        if speaker_1:
+            speaker_gender_map[speaker_1] = s1_g or voice_a_gender or "female"
+        if speaker_2:
+            speaker_gender_map[speaker_2] = s2_g or voice_b_gender or "male"
+
         unique_speakers = []
         for turn in script:
             s = turn.get("speaker", "Unknown")
@@ -691,6 +719,7 @@ class TTSService:
         for s in unique_speakers:
             if s not in speaker_map:
                 speaker_map[s] = voice_slots[voice_idx % 2]
+                speaker_gender_map.setdefault(s, "female" if voice_idx % 2 == 0 else "male")
                 voice_idx += 1
 
         combined_audio = b""
@@ -706,7 +735,11 @@ class TTSService:
                 text = turn.get("text", "").strip()
                 if not text:
                     continue
-                voice = self._sanitize_voice_for_engine("kokoro", speaker_map.get(speaker, self.voice_a))
+                voice = self._sanitize_voice_for_engine(
+                    "kokoro",
+                    speaker_map.get(speaker, self.voice_a),
+                    expected_gender=speaker_gender_map.get(speaker),
+                )
                 print(f"      [Turn {i+1}] {speaker} ({voice}): {text[:35]}...")
                 samples, sr = self._synthesize_kokoro_samples(text, voice)
                 if samples is not None and sr is not None:
@@ -731,7 +764,11 @@ class TTSService:
             for i, turn in enumerate(script):
                 speaker = turn.get("speaker", "Unknown")
                 text = turn.get("text", "").strip()
-                voice = self._sanitize_voice_for_engine("edge", speaker_map.get(speaker, self.voice_a))
+                voice = self._sanitize_voice_for_engine(
+                    "edge",
+                    speaker_map.get(speaker, self.voice_a),
+                    expected_gender=speaker_gender_map.get(speaker),
+                )
                 print(f"      [Turn {i+1}] {speaker} ({voice}): {text[:35]}...")
                 turn_tasks.append((i, text, voice))
 

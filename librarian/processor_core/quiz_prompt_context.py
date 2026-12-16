@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import os
 import re
 from typing import Any, Dict, List, Optional
 
@@ -488,21 +489,66 @@ def _build_listening_context(
         if m_sc:
             forced_scenario = m_sc.group(1).strip()
 
-    try:
-        listening_bp = LinguisticEngine.build_listening_micro_task_blueprints(
-            raw_v,
-            thematic_topic=thematic_topic_str,
-            target_count=count,
-            cefr_level=cefr,
-            speaker_1_name=s1_name,
-            speaker_2_name=s2_name,
-            forced_archetype_id=forced_arch,
-            forced_scenario_id=forced_scenario,
-            unit_title=u_t,
-        )
-    except (TypeError, ValueError, KeyError, RuntimeError) as e:
-        logger.warning(f"Failed to build listening micro-task blueprints: {e}")
-        listening_bp = None
+    listening_bp = None
+    if not forced_arch and not forced_scenario and not os.environ.get("PYTEST_CURRENT_TEST"):
+        try:
+            from librarian.linguistics_core.listening_scenario_planner import (
+                plan_listening_scenario,
+                render_slim_listening_blueprint,
+            )
+
+            if isinstance(raw_v, list):
+                _vocab_words = [
+                    str(it.get("word") or it.get("target_word") or "").strip()
+                    if isinstance(it, dict)
+                    else str(it or "").strip()
+                    for it in raw_v
+                ]
+                _vocab_words = [w for w in _vocab_words if w][:6]
+            else:
+                _vocab_words = [
+                    w.strip()
+                    for w in re.findall(r"##\s*\[\[([^\]]+)\]\]", str(raw_v or ""))
+                    if w.strip()
+                ][:6]
+            _scenario_plan = plan_listening_scenario(
+                thematic_topic=thematic_topic_str,
+                vocab_words=_vocab_words,
+                cefr_level=cefr,
+                speaker_1_name=s1_name,
+                speaker_2_name=s2_name,
+                target_count=count,
+                enable_llm=True,
+            )
+            if _scenario_plan:
+                listening_bp = render_slim_listening_blueprint(
+                    _scenario_plan,
+                    speaker_1_name=s1_name,
+                    speaker_2_name=s2_name,
+                    cefr_level=cefr,
+                    target_count=count,
+                    vocab_words=_vocab_words,
+                )
+        except Exception as e:
+            logger.warning(f"Stage 1 listening scenario planner failed (falling back): {e}")
+            listening_bp = None
+
+    if not listening_bp:
+        try:
+            listening_bp = LinguisticEngine.build_listening_micro_task_blueprints(
+                raw_v,
+                thematic_topic=thematic_topic_str,
+                target_count=count,
+                cefr_level=cefr,
+                speaker_1_name=s1_name,
+                speaker_2_name=s2_name,
+                forced_archetype_id=forced_arch,
+                forced_scenario_id=forced_scenario,
+                unit_title=u_t,
+            )
+        except (TypeError, ValueError, KeyError, RuntimeError) as e:
+            logger.warning(f"Failed to build listening micro-task blueprints: {e}")
+            listening_bp = None
 
     if isinstance(listening_bp, dict) and listening_bp.get("combined_prompt_block"):
         ctx.kwargs["vocabulary_content"] = listening_bp["combined_prompt_block"]

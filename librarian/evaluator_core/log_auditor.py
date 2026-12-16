@@ -34,6 +34,7 @@ from .eval_helpers import (
     _extract_items,
     _extract_json,
     _extract_target_skeletons,
+    find_overlong_listening_script_turns,
     find_short_listening_script_turns,
 )
 
@@ -383,6 +384,22 @@ class LogEvaluator:
                             repair_hint="Provide natural spoken dialogue text (>= 3 words) for every speaker turn; never leave a blank line.",
                             item_index=None,
                             code="empty_script_turn",
+                        )
+                    )
+                )
+            _m_cefr = re.search(r"\bCEFR\s+(A1|A2|B1|B2|C1|C2)\b", effective_prompt or "", re.IGNORECASE)
+            _script_cefr = _m_cefr.group(1).upper() if _m_cefr else "B2"
+            for turn_idx, word_count, _turn_preview in find_overlong_listening_script_turns(parsed["script"], cefr_level=_script_cefr):
+                turn_msg = f"❌ Listening Anti-Lecture Gate: Turn {turn_idx} is too long for CEFR {_script_cefr} ({word_count} words)"
+                flags.append(turn_msg)
+                defects.append(
+                    dataclasses.asdict(
+                        QADefect(
+                            field=f"script[{turn_idx - 1}].text",
+                            message=turn_msg,
+                            repair_hint="Keep each spoken turn concise and conversational without lecture-style monologues.",
+                            item_index=None,
+                            code="overlong_script_turn",
                         )
                     )
                 )

@@ -980,7 +980,7 @@ class QuizIntegrityGatesMixin:
                 # 2.1.2 Difficulty Ceiling (shared C1 helper: over_ceiling_tokens)
                 for opt in options:
                     over = LinguisticEngine.over_ceiling_tokens(
-                        str(opt), cefr_upper, mode="text",
+                        str(opt), cefr_upper, mode="spoken",
                         allow=combined_allow,
                     )
                     if over:
@@ -1025,7 +1025,7 @@ class QuizIntegrityGatesMixin:
                 defect_messages.append(f"Listening Item #{idx + 1}: Question stem is too short or empty: \"{stem}\"")
             else:
                 over = LinguisticEngine.over_ceiling_tokens(
-                    stem, cefr_upper, mode="text",
+                    stem, cefr_upper, mode="spoken",
                     allow=combined_allow,
                 )
                 if over:
