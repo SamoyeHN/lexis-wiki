@@ -96,6 +96,9 @@
     - *Bidirectional Psychometric Engine*:
       - **Paronym-First & Category Arena**: When synthesizing noun distractors, prioritize Latin morphological peers and sibling taxonomic categories to exploit orthographic/cognitive confusion while strictly guaranteeing semantic incompatibility in the stem context.
       - **Level-1 Code Gate Guard**: Enforce countability symmetry (`distractor_guards_countability.py`) and post-nominal prepositional clash validation before quiz delivery.
+- [x] **PedLex v3 Production Migration & Golden-Set v3 Benchmark (2026-12-16)**:
+  - Promoted PedLex v3 (`schema_version=3`, `224.9 MB`, `oaldpex.mdx` OALD 10 primary backbone + LDOCE 6 supplemental `freq_tags`/`grammar_boxes`/`S1–S3`/`is_awl`) to `librarian/data/pedlex.db`, wired `double_key_synonym_group` (ordered after `evaluate_syntactic_slot_clash`), `OPAL W` B1+ `is_awl`, `OPAL S` in `mode="spoken"`, and Wiki `thesaurus_note` + `ipa` enrichment (without `opal_badge`).
+  - Validated across all 5 `GOLDEN_SET_REGISTRY` units (A1–C1: 100% 10/10 vocab blueprints, 10/10 3-distractor fill, 5/5 translation traps, 0 cloze L1 defects), E2E LLM generation on A2/B1/C1 (73/73 items, 0 L1 defects), and `lexis golden-set` (5/5 units, 25 handouts, 0 defects). See [pedlex-database-architecture.md](pedlex-database-architecture.md#10-pedlex-v3-production-architecture-build-pipeline--golden-set-benchmark).
 - [ ] **Opportunistic Maintenance for Quiz Frame Slicing (`按需微调、不盲目大拆`)**:
   - **Scope**: `librarian/linguistics_core/quiz_frames_slot_slicing.py` and `librarian/linguistics_core/quiz_skeleton_frames.py`.
   - **Policy**: Both modules are currently stable with real-text end-to-end quiz scores at **91–93%**. Do **not** perform speculative large-scale rewrites or aggressive refactoring.
@@ -129,7 +132,7 @@
 - [ ] **Incremental Composition Refactoring of `LinguisticEngine` (按需渐进抽离 Mixin 为组合服务，绝不一口气大重写)**:
   - **触发原则（Trigger-Driven）**：1–2 行的局部修复直接修补并补充回归测试，不触发抽离；满足以下任一信号时顺手抽离对应服务：
     1. **结构性改动**：同一 Bug 或新需求需修改该域 $\ge 2$ 个方法，或需新增策略/阶段；
-    2. **测试阻力大**：编写单测时被迫加载完整 `LinguisticEngine`、清理全局类缓存或挂载 438MB 真实 `pedlex.db`；
+    2. **测试阻力大**：编写单测时被迫加载完整 `LinguisticEngine`、清理全局类缓存或挂载 ~225MB 真实 `pedlex.db`；
     3. **跨 Mixin 状态串台**：`self._xxx` 跨多个 Mixin 文件隐式共享，难以追踪定义与副作用。
   - **各服务的抽离时机与方法**:
 
@@ -146,17 +149,17 @@
   - **现状**：管线跨模块仍传递大量非类型化 `dict`，且 `librarian/` 中仍存在约 171 处静默 `except Exception: pass/return`。
   - **时机与方法（Boy Scout 渐进治理）**：每次修改管线边界或抽离组合服务时顺手执行：(1) 为该边界补全 `TypedDict` / `@dataclass` 契约（如 `UnitExtractionData`、`GrammarItem`、`VocabBlueprint`）；(2) 清理触及文件内的宽泛 `except Exception`——预期外部/降级异常收窄为具体异常类型并记录结构化 `logger.warning`，内部逻辑错误直接 fail-fast。
 - [ ] **Hermetic Unit Tests vs. Live-PedLex Benchmark Stratification (单测与真实词库基准分层)**:
-  - **现状**：部分单元测试仍强耦合本地 438MB `librarian/data/pedlex.db` 与 `~/nltk_data`，词库迭代易导致误报且阻碍轻量 CI 运行。
+  - **现状**：部分单元测试仍强耦合本地 ~225MB `librarian/data/pedlex.db` 与 `~/nltk_data`，词库迭代易导致误报且阻碍轻量 CI 运行。
   - **时机与方法**：(1) 在 `pyproject.toml` 注册 pytest markers（如 `live_pedlex`、`benchmark`），拆分纯逻辑单测与真实词库基准测试；(2) 后续每次抽离新服务（如 `GrammarExtractor`、`LexiconStore`）或修复核心 Bug 时，优先基于微缩内存/fixture SQLite 或 stub 编写 Hermetic 单测，真实 `pedlex.db` 仅用于 `live_pedlex` 基准验证层。
 - [ ] **Agent Skill & MCP Cloud Service Packaging (Pending / Cost Feasibility)**:
   - **Context**: Inbound interest (e.g., Agensi.io marketplace, Claude Code, Cursor/Windsurf tool calling) to package `lexis-wiki`'s neuro-symbolic quiz/wiki generator and psychometric gates as callable remote skills.
-  - **Bottleneck & Cost Constraint**: Hosting cloud-accessible endpoints requires dedicated VPS/container servers with Python runtime, `spaCy` transformer models, and ~400MB `pedlex.db` SQLite memory mapping, entailing non-trivial ongoing server rental/maintenance expenses.
+  - **Bottleneck & Cost Constraint**: Hosting cloud-accessible endpoints requires dedicated VPS/container servers with Python runtime, `spaCy` transformer models, and ~225MB `pedlex.db` SQLite memory mapping, entailing non-trivial ongoing server rental/maintenance expenses.
   - **Resolution**: Kept as a **Pending Exploration Track**. Prioritize local CLI, Docker self-hosting, and zero-cost local desktop execution first. Cloud marketplace deployment deferred until commercial viability, sponsorship, or subsidized server infrastructure is established.
 - [ ] **Exam Reading Reverse Deconstruction Skill & Big-Tech Model Interface (Pending / Market Validation)**:
   - **Market Demand**: High willingness-to-pay among domestic K-12 parents and test-takers for high-stakes exam reading explanations (Cambridge MSE KET/PET/FCE and IELTS). Off-the-shelf LLM explanations hallucinate or offer generic restatements ("answer is C because line 4"), failing to explain distractors.
   - **Asymmetric Feasibility**: Forward question generation is an unconstrained search problem with strict zero-collision invariants; reverse-engineering is an inverse problem where text, stem, key, and options are given facts, making symbolic alignment and trap classification vastly more deterministic and lightweight.
   - **Architecture ("Intel Inside" Division of Labor)**:
-    - **Symbolic Core (Lexis Wiki)**: Runs on lightweight CPU (2-core 2GB RAM, ~20–30 RMB/month or WeChat Cloud Base Serverless) with `pedlex.db` (400MB) + `spaCy`. Outputs deterministic paraphrase alignment, distractor fallacy labels (`causal_reversal`, `modality_overgeneralization`, `cross_paragraph_bait`, etc.), and discourse logic trees in <50ms.
+    - **Symbolic Core (Lexis Wiki)**: Runs on lightweight CPU (2-core 2GB RAM, ~20–30 RMB/month or WeChat Cloud Base Serverless) with `pedlex.db` (~225MB) + `spaCy`. Outputs deterministic paraphrase alignment, distractor fallacy labels (`causal_reversal`, `modality_overgeneralization`, `cross_paragraph_bait`, etc.), and discourse logic trees in <50ms.
     - **Big-Tech LLM API**: Commodity token APIs (DeepSeek, Qwen) format the symbolic diagnosis into a high-empathy, pedagogical masterclass card (~0.01–0.02 RMB per query).
     - **Delivery via Ecosystem Skill Interfaces**: Expose standard OpenAPI / Coze (扣子) / WeChat AI / MCP Skill endpoints so mobile users interact natively without local client or database installations.
 

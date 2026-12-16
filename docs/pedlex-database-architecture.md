@@ -6,7 +6,7 @@
 
 ## 1. Storage Overview
 
-The primary offline dictionary database resides at `librarian/data/pedlex.db`.
+The primary offline dictionary database resides at `librarian/data/pedlex.db` (**PedLex v3**, `schema_version=3`, `224.9 MB`, built on `oaldpex.mdx` OALD 10 as the primary sense/collocation backbone with LDOCE 6 supplemental `freq_tags`/`S1–S3`/`grammar_boxes`/`is_awl` layers).
 An accompanying full-text search index resides at `librarian/data/pedlex_fts.db`.
 
 Both databases are purely local SQLite files queried synchronously by [`LinguisticEngine`](../librarian/linguistics.py) with zero external network requests and <1ms latency per lookup.
@@ -711,6 +711,55 @@ A stratified 1/25 structural audit (2,782 entries, 3,955 senses, 6,461 examples)
    - **Never emit `[adv./prep.]` as a `Required Stem Frame` placeholder** (it breaks symbolic preposition valency filtering and L1 verification). Instead, use `be trapped + adv./prep.` as an **upstream parser signal** to lock passive/inflected surface form (`trapped`) and retain the concrete preposition/adverb from the accompanying example (`They were trapped in...` $\rightarrow$ `... were ____ in`).
 5. **Redirects (`@@@LINK=`) & DOM Isolation**: **76%** (`223,702 / 293,754`) of keys are `@@@LINK=` redirects, phrasal verbs (`pv-g`, 3,878 entries) and idioms (`idm-g`, 10,656 entries) sit inside parent entries, and 486 `@topic_*` keys are metadata. Strictly isolate `div.entry` vs. `pv-g` / `idm-g` during ingestion, and normalize OALD's compound grammar tags (`[intransitive, transitive]`, `[countable, uncountable]`, `[usually passive]`) via a deterministic `OALD_GRAMMAR_MAP`.
 6. **Text Cleanliness (Near-Zero Typos)**: **0.00%** typos or glued words (`0 / 1,332`), **0.00%** punctuation spacing errors, and **0.00%** leftover CJK after stripping `chn`/`xt`. Always extract text with `get_text('')` (not `get_text(' ')`, which injects spurious spaces before punctuation), and normalize `\u2009` thin spaces (`0.43%`, e.g. `£600\u2009000`, `6\u2009p.m.`).
+
+---
+
+## 10. PedLex v3 Production Architecture, Build Pipeline & Golden-Set Benchmark
+
+PedLex v3 (`schema_version=3`, `224.9 MB`, promoted to production `librarian/data/pedlex.db` on `2026-12-16`) transitions the primary dictionary backbone from LDOCE 6 to **OALD 10 (`oaldpex.mdx`)**, eliminating offline corpus collocation WSD noise while retaining LDOCE 6's `grammar_boxes`, `freq_tags` (`S1–S3`/`W1–W3`), and AWL flags as a supplemental layer.
+
+### 10.1 Production SQLite Table Inventory (`pedlex_meta` `schema_version=3`)
+
+| Table | Production Rows | Role in PedLex v3 |
+| :--- | ---: | :--- |
+| `ldoce` | **286,226** | OALD 10 primary entries + `@@@LINK=` redirects + supplemental LDOCE 6 merges (`freq_tags`: `3,357`, `grammar_boxes`: `561`, `spoken_s1_s3`: `2,719`, calibrated `is_awl`: `1,669` = LDOCE AWL $\cup$ `OPAL W` B1+) and OALD `synonym_groups` (`10,664` matched senses across `30,615` records) |
+| `ldoce_sense_cue_index` | **1,367,006** | Inverted cue-to-sense WSD index built from OALD definitions, examples, patterns, and sense-locked collocations |
+| `ldoce_phrase_index` | **41,516** | Multi-word phrasal verbs (`pv-g`), idioms (`idm-g`), and sense-pattern phrase index |
+| `oxford_thesaurus` | **26,062** | Lightweight headword/synonym-cluster companion table |
+| `pedlex_oxford_topics` | **29,917** | Oxford Topics semantic-field peer index |
+| `pedlex_oald_pos_cefr` | **64,779** | Sense/POS-level CEFR calibration table |
+| `pedlex_collocation_peers` | **162,582** | Distributional collocation bipartite graph peers |
+| `pedlex_bbi_valency` | **12,372** | BBI 3rd Edition grammatical valency & collocations |
+| `pedlex_error_traps` | **10,702** | Minimal-pair lexical/syntactic error traps (`GRAMBOX_BADEXA`, valency, `<gram>`, L1 traps) |
+| `pedlex_cxn_index` | **2,030** | Pre-compiled constructional frames across the 8 lexico-syntactic families |
+
+### 10.2 Build, Verification & Runtime Compatibility
+
+- **Offline Build & Verification**: Orchestrated by `scripts/build_pedlex_v3.py` (with `scripts/pedlex_v3/oald_parser.py`) and verified by `scripts/verify_pedlex_v3.py`.
+- **Runtime Compatibility & Calibration**:
+  - `pedlex_core.py`, `quiz_patterns.py`, `quiz_skeleton_frames.py`, `wsd_arbiter.py`, and `extraction_expressions_candidates.py` handle OALD 10 `senses[]`, `unbox="snippet"` collocations, 2-word `verb+particle` `pattern` classification as `phrasal verb`, and `See note at ...` xref stub stripping.
+  - **2a/2b Concrete Verb-Object Slot Selector**: Open transitive verbs select concrete generic objects (`poss=False > poss=True`) from sense-locked OALD `unbox="snippet"` + `examples`.
+  - **OALD `synonym_groups` Double-Key Guard (`distractor_guards_collision.py`)**: `are_oald_synonym_group_peers()` blocks same-group synonym peers (`double_key_synonym_group`) **after** `evaluate_syntactic_slot_clash()` so syntactic/aspectual slot-clash exemptions (e.g. `quick glance` vs. `stare`) remain preserved.
+  - **OPAL & Wiki Card Enrichment**: `OPAL W` (B1+) calibrates `is_awl`, `OPAL S` calibrates `mode="spoken"` exemptions in `cefr_calibration.py`, and `vocab_card_enrichment.py` surfaces `thesaurus_note` (`Synonyms (...)`) + `ipa` on Obsidian Wiki cards (with `opal_badge` intentionally omitted from card headers).
+
+### 10.3 Golden-Set v3 Multi-Level Benchmark (`2026-12-16`)
+
+1. **Symbolic & Blueprint Benchmark (All 5 `GOLDEN_SET_REGISTRY` Units, A1–C1)**:
+
+   | Unit | CEFR | Vocab Extracted (`ipa` / `thes` / `gbox` / `colloc`) | Vocab Blueprints (3/3 Dist / Frame) | Translation Blueprints (Trap / 0 Dup) | Discourse Cloze (Blanks / L1 Defects) |
+   | :--- | :---: | :---: | :---: | :---: | :---: |
+   | `Book_1_Unit_1_Passage_A` | A1 | 23 (`18/10/8/12`) | `10/10` (`10/10`, `10/10`) | `5/5` (`5/5`, `0`) | `10` (`0`) |
+   | `Book_1_Unit_2_Passage_A` | A2 | 24 (`19/10/9/15`) | `10/10` (`10/10`, `10/10`) | `5/5` (`5/5`, `0`) | `10` (`0`) |
+   | `Book_1_Unit_1_Section_A` | B1 | 25 (`20/15/8/16`) | `10/10` (`10/10`, `10/10`) | `5/5` (`5/5`, `0`) | `10` (`0`) |
+   | `Book_3_Unit_6_Section_A` | B2 | 25 (`20/13/3/11`) | `10/10` (`10/10`, `10/10`) | `5/5` (`5/5`, `0`) | `10` (`0`) |
+   | `Book_4_Unit_1_Section_A` | C1 | 24 (`19/3/3/4`) | `10/10` (`10/10`, `10/10`) | `5/5` (`5/5`, `0`) | `10` (`0`) |
+
+2. **End-to-End Real LLM Generation & L1 Audit (`gemma4:31b-it-qat`, A2 / B1 / C1)**:
+   - Fresh `compile -t vocabulary,grammar` + `quiz -t vocabulary,cloze,translation` on isolated source copies of `Book_1_Unit_2_Passage_A` (A2), `Book_1_Unit_1_Section_A` (B1), and `Book_4_Unit_1_Section_A` (C1) produced **73 / 73** valid items across 9 handouts (`vocabulary`: 10/10/10, `cloze`: 8/10/10, `translation`: 5/5/5) with **0 L1 code-gate defects**.
+   - Existing `lexis golden-set` regression suite: **5 / 5 units passed**, **25 handouts audited (0 defects)**, **0 extraction defects**.
+
+3. **Known Legacy Test-Suite Stratification & Recalibration Debt**:
+   - Full `pytest` baseline against PedLex v3 records `1075 passed, 276 failed` (across 49 files), primarily due to legacy LDOCE6-specific hardcoded sense indices (`sense_idx == 0`), LDOCE6-only definition strings/examples, and `librarian/data/pedlex_cxn_sense_whitelist.json` indices (e.g. `mind.V_GERUND_ONLY` index `49` vs. OALD `len=15`). Dedicated v3 compatibility and E2E suites (`tests/test_pedlex_v3_compat.py`, `tests/test_golden_set_e2e.py`) remain the active PedLex v3 regression gate until legacy v2 fixtures are stratified into `@pytest.mark.live_pedlex` or recalibrated.
 
 
 

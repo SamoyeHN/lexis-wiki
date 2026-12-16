@@ -485,5 +485,9 @@ For comprehensive technical specifications on cloze slot extraction, inflection 
      - Deployments on weaker checkpoints can disable `enable_llm_lexical_distractors` cleanly without touching symbolic fallbacks.
    - **Prepositions, Conjunctions & Gate 3 Deferral**:
      - Expanded recall covers CEFR-tiered prepositions, participial/adjectival prepositions (`following`, `pending`, `barring`, `opposite`, `given`, `alongside`), and `SCONJ` conjunctions (`albeit`, `lest`, conditional/purpose/manner paradigms) with pairwise distractor synonym deduplication and definition-aware multi-family routing. Gate 3 (`DROP_FALLBACK_HEAVY_ITEM`) now runs in `QuizSkeletonBuilderMixin` *after* `LexicalDistractorProposer` so open-class/unindexed items rescued by neuro nomination survive while unrescued fallback items still drop cleanly.
+8. **PedLex v3 (OALD 10 Backbone) Runtime Integration (`2026-12-16`)**:
+   - **2a/2b Concrete Verb-Object Slot Selection**: Open transitive verbs select non-possessive generic concrete objects (`poss=False > poss=True`) from sense-locked OALD `unbox="snippet"` collocations and `examples`.
+   - **`double_key_synonym_group` Guard Ordering (`distractor_guards_collision.py`)**: `are_oald_synonym_group_peers()` enforces OALD `synonym_groups` mutual exclusion **after** `evaluate_syntactic_slot_clash()`, ensuring syntactic/aspectual slot-clash exemptions (e.g., `quick glance` vs. `stare`) are never bypassed.
+   - **OPAL & Wiki Card Enrichment**: `OPAL W` (B1+) calibrates `is_awl`, `OPAL S` calibrates `mode="spoken"` exemptions in `cefr_calibration.py`, and `vocab_card_enrichment.py` surfaces `thesaurus_note` (`Synonyms (...)`) + `ipa` on Obsidian Wiki cards (`opal_badge` intentionally omitted from card headers).
 
 

@@ -304,13 +304,6 @@ class DistractorGuardsCollisionMixin:
             or cls.is_fronted_inversion_context(quote=quote, anchor=anchor, anchor_type=anchor_type, target=t)
         )
         is_lv_verb_cxn = bool(lv_slot_ctx)
-        if (
-            not is_phrase_pair
-            and not is_lv_verb_cxn
-            and not cls.is_curated_derivational_false_friend(t, d)
-            and cls.are_oald_synonym_group_peers(t_lem, d_lem, pos=pos)
-        ):
-            return True, "double_key_synonym_group"
         if anchor_type in (
             "it_extrapos", "gerund", "to_inf", "sb_to_do",
             "shell_to_do", "shell_of_doing", "shell_that",
@@ -366,6 +359,14 @@ class DistractorGuardsCollisionMixin:
                 if clash_reason.startswith("forbidden_frame_"):
                     return False, "none"
                 return False, "frame_only"
+
+        if (
+            not is_phrase_pair
+            and not is_lv_verb_cxn
+            and not cls.is_curated_derivational_false_friend(t, d)
+            and cls.are_oald_synonym_group_peers(t_lem, d_lem, pos=pos)
+        ):
+            return True, "double_key_synonym_group"
 
         near, antonyms = cls.semantic_fields(t, pos=pos)
         if t_lem != t:

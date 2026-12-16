@@ -448,3 +448,8 @@ def evaluate_distractor_by_construct(
   - **超纲专有梯次（$L_{noun} > L_{target}$）**：当搭配名词为更高阶专业词（如 `compulsory redundancy`，`redundancy` 为 C1），施加 **-50 分** 认知超载惩罚，自动降权并避让特殊行业搭配；
 - **全等级零蓝图膨胀自愈**：
   - 无需在 Prompt 蓝图中增加任何额外 `gloss`，纯靠符号层底层例句筛选自动完成最佳教学搭配锁定。全套金标与跨等级测试 100% 绿色通过。
+
+### 11.9 PedLex v3（OALD 10 主干）运行时协同说明（2026-12-16）
+- **OALD `synonym_groups` 同义词群双解防线与门禁顺序**：在 `distractor_guards_collision.py` 中，`are_oald_synonym_group_peers()`（`double_key_synonym_group`）置于 `evaluate_syntactic_slot_clash()` **之后**执行，确保存在硬句法/体貌冲突豁免（如 `quick glance` 排斥 `stare`）的候选不被误判为双解，同时无冲突的同群近义词（如 `duty` vs `obligation`）仍被严格拦截。
+- **开放及物动词 2a/2b 实体宾语槽位精选**：依托 OALD 10 义项内嵌 `unbox="snippet"` 搭配与例句，优先选取非领属通用宾语（`poss=False > poss=True`）构建高可辨识度题干框架。
+- **OPAL 学术/口语校准**：`OPAL W`（B1+）用于校准 `is_awl`，`OPAL S` 接入 `cefr_calibration.py` 的 `mode="spoken"` 口语豁免；Obsidian Wiki 卡片展示 `thesaurus_note` 与 `ipa`，不展示 `opal_badge`。
