@@ -587,6 +587,105 @@ class QuizPatternsMixin:
         }
 
     @classmethod
+    def select_verb_2a_2b_concrete_frame(
+        cls,
+        sense: Optional[Dict[str, Any]],
+        base_word: str,
+        final_target: str,
+        verb_form_tag: Optional[str] = None,
+    ) -> Optional[str]:
+        """Select a concrete verb+object slot frame from 2a (sense examples) validated by 2b (snippet).
+
+        Unwraps partitive quantifiers (`85% of its paper` -> `paper`, `a lot of heat` -> `heat`),
+        prioritizes `2a ∩ 2b` confirmed objects and non-possessive (`poss=False`) general objects
+        over narrow possessive examples (e.g. `restart a game` over `restart his heart`).
+        """
+        if not isinstance(sense, dict) or not base_word or not final_target:
+            return None
+        examples = [str(e).strip() for e in (sense.get("examples") or []) if str(e).strip()]
+        if not examples:
+            return None
+        nlp = cls.get_spacy() if hasattr(cls, "get_spacy") else None
+        if nlp is None:
+            return None
+
+        bw = base_word.strip().lower()
+        forms = {bw} | {f.lower() for f in (cls.inflected_forms(bw) or ())}
+        partitive_nouns = {"%", "percent", "percentage", "lot", "lots", "amount", "number", "plenty", "half", "most"}
+        skip_objs = {"it", "them", "this", "that", "these", "those", "something", "somebody", "someone", "everything", "anything", "nothing"}
+
+        # 2b tokens from OALD snippet collocations
+        toks_2b: Set[str] = set()
+        raw_collocs = sense.get("collocations")
+        if isinstance(raw_collocs, dict):
+            for vals in raw_collocs.values():
+                if isinstance(vals, list):
+                    for v in vals:
+                        for t in re.findall(r"[a-z]{3,}", str(v).lower()):
+                            if t not in ("the", "and", "can", "etc", "something", "somebody", "with", "from", "into", "for"):
+                                toks_2b.add(t)
+
+        candidates: List[Tuple[int, str]] = []  # (priority_tier, obj_phrase)
+        for ex in examples[:6]:
+            doc = nlp(ex)
+            for tok in doc:
+                if tok.pos_ != "VERB":
+                    continue
+                if tok.lemma_.lower() != bw and tok.text.lower() not in forms:
+                    continue
+                for ch in tok.children:
+                    if ch.dep_ not in ("dobj", "obj"):
+                        continue
+                    obj_phrase = ""
+                    is_poss = any(m.dep_ == "poss" for m in ch.lefts)
+                    if (
+                        ch.pos_ in ("PRON", "NUM")
+                        or ch.text.lower() in partitive_nouns
+                        or ch.lemma_.lower() in partitive_nouns
+                    ):
+                        # Unwrap `of <noun>` (e.g. `85% of its paper` -> `paper`, `a lot of heat` -> `heat`)
+                        for sub in ch.children:
+                            if sub.dep_ == "prep" and sub.text.lower() == "of":
+                                for pobj in sub.children:
+                                    if pobj.dep_ == "pobj" and pobj.pos_ in ("NOUN", "PROPN") and pobj.text.lower() not in skip_objs:
+                                        mods = [m.text.lower() for m in pobj.lefts if m.dep_ in ("compound", "amod")]
+                                        obj_phrase = " ".join(mods[-1:] + [pobj.text.lower()])
+                                        is_poss = is_poss or any(m.dep_ == "poss" for m in pobj.lefts)
+                                        break
+                    elif ch.pos_ in ("NOUN", "PROPN") and ch.text.lower() not in skip_objs:
+                        mods = [m.text.lower() for m in ch.lefts if m.dep_ in ("compound", "amod")]
+                        dets = [m.text.lower() for m in ch.lefts if m.dep_ == "det" and m.text.lower() in ("a", "an")]
+                        head_phrase = " ".join(mods[-1:] + [ch.text.lower()])
+                        obj_phrase = f"{dets[0]} {head_phrase}" if (dets and not mods and not is_poss) else head_phrase
+
+                    if not obj_phrase:
+                        continue
+                    obj_words = set(re.findall(r"[a-z]{3,}", obj_phrase))
+                    confirmed_2b = bool(toks_2b and (obj_words & toks_2b))
+                    if confirmed_2b and not is_poss:
+                        tier = 0
+                    elif not is_poss:
+                        tier = 1
+                    elif confirmed_2b:
+                        tier = 2
+                    else:
+                        continue  # skip unconfirmed narrow possessive objects like `his heart`
+                    candidates.append((tier, obj_phrase))
+
+        if not candidates:
+            return None
+        candidates.sort(key=lambda x: x[0])
+        is_base_v = verb_form_tag in (None, "VB") and final_target.lower() == bw
+        for _, obj_phrase in candidates:
+            frame = f"... to ____ {obj_phrase}" if (is_base_v and obj_phrase.startswith(("a ", "an "))) else f"... ____ {obj_phrase}"
+            if hasattr(cls, "validate_cloze_slot_frame_roundtrip"):
+                if cls.validate_cloze_slot_frame_roundtrip(frame, final_target, "verb")[0]:
+                    return frame
+            else:
+                return frame
+        return None
+
+    @classmethod
     def pick_atomic_pattern_bundle(
         cls,
         sense: Optional[Dict[str, Any]],

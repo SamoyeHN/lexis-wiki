@@ -1516,6 +1516,33 @@ class TestRequiredStemFrameOrderGate(unittest.TestCase):
         self.assertEqual(plan_res["composite_score"], 100.0)
         self.assertEqual(plan_res["flags"], [])
 
+    def test_vbz_verb_options_like_burns_ignores_do_not_trigger_inflection_mismatch(self):
+        vbz_quiz = {
+            "title": "VBZ Inflection Test",
+            "questions": [
+                {
+                    "target_word": "recycles",
+                    "question": "The city council ____ thirty percent of all household waste.",
+                    "options": ["recycles", "burns", "dumps", "ignores"],
+                    "correct_answer_index": 0,
+                    "explanation": "Option A is correct.",
+                }
+            ],
+        }
+        res = LogEvaluator.evaluate_log({
+            "log_name": "test_vbz_inflection.log",
+            "task": "Unit_quiz_vocabulary_JSON_MODE",
+            "model": "test-model",
+            "status": "SUCCESS",
+            "user_prompt": "- Target Word: recycles\n- Part of Speech: verb",
+            "parsed_json": vbz_quiz,
+            "raw_response": json.dumps(vbz_quiz),
+        })
+        self.assertFalse(
+            any("Verb option inflection mismatch" in f for f in res["flags"]),
+            res["flags"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

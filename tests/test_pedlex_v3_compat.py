@@ -71,3 +71,31 @@ class TestPedlexV3Compat(unittest.TestCase):
             LinguisticEngine.get_sense_snippet_collocations(accumulate_s0),
             {"phrases": ["accumulate over the years", "accumulate over time"]},
         )
+
+    def test_select_verb_2a_2b_concrete_frame_unwraps_partitives_and_prefers_non_possessive(self):
+        recycle_s0 = {
+            "examples": ["Denmark recycles nearly 85% of its paper."],
+            "collocations": {"phrases": ["can be recycled", "recycled waste, paper, materials, etc."]},
+        }
+        self.assertEqual(
+            LinguisticEngine.select_verb_2a_2b_concrete_frame(recycle_s0, "recycle", "recycles", "VBZ"),
+            "... ____ paper",
+        )
+
+        restart_s1 = {
+            "examples": ["The doctors struggled to restart his heart.", "to restart a game"],
+            "collocations": {},
+        }
+        self.assertEqual(
+            LinguisticEngine.select_verb_2a_2b_concrete_frame(restart_s1, "restart", "restart", "VB"),
+            "... to ____ a game",
+        )
+
+        absorb_s0 = {
+            "examples": ["Plants absorb carbon dioxide from the air."],
+            "collocations": {},
+        }
+        self.assertEqual(
+            LinguisticEngine.select_verb_2a_2b_concrete_frame(absorb_s0, "absorb", "absorb", "VB"),
+            "... ____ carbon dioxide",
+        )

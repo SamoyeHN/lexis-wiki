@@ -373,6 +373,24 @@ def validate_quiz_item(
                             inflected_form = LinguisticEngine._inflect_verb(o_base, t_verb_tag)
                             if inflected_form and inflected_form.lower() == o_head:
                                 continue
+                            # spaCy lemmatizes some 3rd-person singular verbs ending in -s (e.g. 'burns', 'ignores')
+                            # as plural nouns ('burns' -> 'burns'), making o_head == o_base falsely.
+                            if t_verb_tag == "VBZ" and o_head.endswith("s") and len(o_head) >= 4:
+                                _vbz_stems = []
+                                if o_head.endswith("ies") and len(o_head) > 4:
+                                    _vbz_stems.append(o_head[:-3] + "y")
+                                if o_head.endswith("es") and len(o_head) > 3:
+                                    _vbz_stems.append(o_head[:-2])
+                                _vbz_stems.append(o_head[:-1])
+                                if any(
+                                    (
+                                        LinguisticEngine._is_base_verb_lemma(st)
+                                        or bool(LinguisticEngine._wordnet_pos(st) & {"v"})
+                                    )
+                                    and (LinguisticEngine._inflect_verb(st, "VBZ") or "").lower() == o_head
+                                    for st in _vbz_stems
+                                ):
+                                    continue
                             base_clashing.append(o_str)
                     if base_clashing:
                         no_verb_inflection_clash = False

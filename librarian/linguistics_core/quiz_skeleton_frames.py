@@ -1572,6 +1572,50 @@ class QuizSkeletonFramesMixin:
         if cloze_slot_frame and re.search(r"\bto\s+do\s+\[?sth\]?", cloze_slot_frame, re.I):
             cloze_slot_frame = re.sub(r"\bto\s+do\s+\[?sth\]?", "to [verb]", cloze_slot_frame, flags=re.I)
 
+        # Tier 2 Open Transitive Verb 2a/2b Concrete Object Selection:
+        # Upgrade bare `[something]`, `[percentage/amount]`, narrow `[someone's] <noun>`, or `None`
+        # to a sense-locked concrete object (e.g. `... ____ energy`, `... ____ paper`, `... to ____ a game`)
+        # when no fixed preposition constrains the verb slot.
+        if (
+            canonical_pos == "verb"
+            and not _is_cxn_family
+            and not half_slice_frame
+            and not cxn_override_frame
+            and isinstance(locked_sense, dict)
+            and hasattr(cls, "select_verb_2a_2b_concrete_frame")
+        ):
+            _cur_f = (cloze_slot_frame or "").strip()
+            _has_fixed_prep = bool(
+                re.search(
+                    r"_{2,}\s+(?:\[[^\]]+\]\s+)?(?:to|with|from|on|for|in|into|against|at|upon|towards|toward|over|under|about|by|as)\b",
+                    _cur_f,
+                    re.I,
+                )
+            )
+            _needs_2a_2b_upgrade = (
+                not _cur_f
+                or bool(re.match(r"^\.\.\.\s*(?:to\s+)?_{2,}\s+\[?(?:something|someone|sb|sth|percentage/amount)\]?\s*$", _cur_f, re.I))
+                or bool(re.search(r"_{2,}\s+\[someone's\]\s+\w+", _cur_f, re.I))
+            )
+            if _needs_2a_2b_upgrade and not _has_fixed_prep:
+                _bw_2a = str((target_entry or {}).get("word") or w_lower).strip().lower()
+                _cand_2a = cls.select_verb_2a_2b_concrete_frame(
+                    locked_sense, _bw_2a, final_target, verb_form_tag=verb_form_tag
+                )
+                if _cand_2a:
+                    _cand_toks = re.findall(r"[a-z]+", _cand_2a.lower())
+                    if not (
+                        _other_batch_targets
+                        and any(
+                            len(tk) > 2
+                            and tk not in _self_tokens_for_gate
+                            and tk not in cls._COMMON_GRAMMAR_WORDS
+                            and cls._in_forbidden_word_set(tk, _other_batch_targets)
+                            for tk in _cand_toks
+                        )
+                    ):
+                        cloze_slot_frame = _cand_2a
+
         if cloze_slot_frame and not half_slice_frame and not cxn_override_frame and _other_batch_targets:
             _frame_toks = re.findall(
                 r"[a-z]+",
