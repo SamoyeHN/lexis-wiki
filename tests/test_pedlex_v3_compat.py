@@ -99,3 +99,33 @@ class TestPedlexV3Compat(unittest.TestCase):
             LinguisticEngine.select_verb_2a_2b_concrete_frame(absorb_s0, "absorb", "absorb", "VB"),
             "... ____ carbon dioxide",
         )
+
+    def test_attributive_adjective_excludes_noun_sense_from_wsd_candidates(self):
+        from unittest.mock import patch
+
+        fake_entry = {
+            "word": "unfortunate",
+            "pos": "adjective",
+            "kind": "article",
+            "senses": [
+                {"pos": "adjective", "definition": "having bad luck; caused by bad luck", "examples": ["It was an unfortunate accident."]},
+                {"pos": "noun", "definition": "a person who does not have much luck, money, etc.", "examples": ["one of life's unfortunates"]},
+            ],
+        }
+        with patch.object(LinguisticEngine, "get_pedlex_entry", return_value=fake_entry):
+            cands = LinguisticEngine.build_top_k_vocab_candidates(
+                "unfortunate",
+                "A man without an education is an unfortunate victim of adverse circumstances.",
+                pos="adjective",
+                k=8,
+            )
+            cands_untyped = LinguisticEngine.build_top_k_vocab_candidates(
+                "unfortunate",
+                "A man without an education is an unfortunate victim of adverse circumstances.",
+                pos=None,
+                k=8,
+            )
+        self.assertTrue(cands)
+        self.assertTrue(all(c.get("pos") == "adjective" for c in cands), cands)
+        self.assertTrue(cands_untyped)
+        self.assertTrue(all(c.get("pos") == "adjective" for c in cands_untyped), cands_untyped)

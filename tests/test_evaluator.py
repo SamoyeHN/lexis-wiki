@@ -1543,6 +1543,32 @@ class TestRequiredStemFrameOrderGate(unittest.TestCase):
             res["flags"],
         )
 
+        vbd_quiz = {
+            "title": "VBD Inflection Test",
+            "questions": [
+                {
+                    "target_word": "inherited",
+                    "question": "She ____ problems from her predecessor.",
+                    "options": ["created", "invented", "inherited", "abandoned"],
+                    "correct_answer_index": 2,
+                    "explanation": "Option C is correct.",
+                }
+            ],
+        }
+        res_vbd = LogEvaluator.evaluate_log({
+            "log_name": "test_vbd_inflection.log",
+            "task": "Unit_quiz_vocabulary_JSON_MODE",
+            "model": "test-model",
+            "status": "SUCCESS",
+            "user_prompt": "- Target Word: inherited\n- Part of Speech: verb",
+            "parsed_json": vbd_quiz,
+            "raw_response": json.dumps(vbd_quiz),
+        })
+        self.assertFalse(
+            any("Verb option inflection mismatch" in f for f in res_vbd["flags"]),
+            res_vbd["flags"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

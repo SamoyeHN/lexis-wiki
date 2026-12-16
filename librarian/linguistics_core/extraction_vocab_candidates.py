@@ -798,8 +798,32 @@ class ExtractionVocabCandidatesMixin:
             # noun (+ verb) senses but no standalone adjective sense: lock to noun senses.
             morph_poses = {"n"}
         elif not matched_surf_toks or w_low_clean in matched_surf_toks:
-            # Base uninflected form (e.g. 'trap', 'ride', 'stamp', 'present') is morphologically compatible with all entry POS
-            morph_poses = set(all_sense_poses) | ({target_p} if target_p else set())
+            # Base uninflected form (e.g. 'trap', 'ride', 'stamp', 'present') is morphologically compatible with all entry POS,
+            # EXCEPT when an explicit attributive adjective (`amod` preceding NOUN/PROPN) has both adj and noun senses
+            # (e.g. 'an unfortunate victim' must not leak marginal noun sense 'one of life's unfortunates').
+            _locked_amod_adj = False
+            if (
+                (not explicit_target_p or explicit_target_p == "adj")
+                and "adj" in all_sense_poses
+                and "n" in all_sense_poses
+                and not w_low_clean.endswith(("ed", "ing"))
+                and quote
+            ):
+                nlp = cls.get_spacy() if hasattr(cls, "get_spacy") else None
+                if nlp is not None:
+                    doc_q = nlp(quote)
+                    _locked_amod_adj = any(
+                        tok.text.lower() == w_low_clean
+                        and tok.pos_ == "ADJ"
+                        and tok.dep_ == "amod"
+                        and tok.head.pos_ in ("NOUN", "PROPN")
+                        and tok.i < tok.head.i
+                        for tok in doc_q
+                    )
+            if _locked_amod_adj:
+                morph_poses = {"adj"}
+            else:
+                morph_poses = set(all_sense_poses) | ({target_p} if target_p else set())
         else:
             for st in matched_surf_toks:
                 if st.endswith("ed"):

@@ -510,6 +510,24 @@ class ExtractionVocabExtractorMixin:
                     if len(dict_poses_h) > 1:
                         if w in surf_toks_h:
                             compat_alt_pos_codes = {cls._pos_code(p) for p in dict_poses_h if p}
+                            if (
+                                cls._pos_code(pos) == "adj"
+                                and not w.endswith(("ed", "ing"))
+                                and matching_sent
+                            ):
+                                try:
+                                    doc_adj = cls.get_spacy()(cls._strip_lexical_quotes(matching_sent))
+                                    if any(
+                                        t.text.lower() == w
+                                        and t.pos_ == "ADJ"
+                                        and t.dep_ == "amod"
+                                        and t.head.pos_ in ("NOUN", "PROPN")
+                                        and t.i < t.head.i
+                                        for t in doc_adj
+                                    ):
+                                        compat_alt_pos_codes = {"adj"}
+                                except Exception:
+                                    pass
                         else:
                             compat_alt_pos_codes = set()
                             for st_h in surf_toks_h:
