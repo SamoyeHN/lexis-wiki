@@ -61,6 +61,47 @@ class DistractorGuardsCollisionMixin:
         return None
 
     @classmethod
+    def are_oald_synonym_group_peers(
+        cls, target: str, distractor: str, pos: Optional[str] = None
+    ) -> bool:
+        """Return True if `target` and `distractor` share a sense-locked OALD `synonym_groups` cluster."""
+        t = (target or "").strip().lower()
+        d = (distractor or "").strip().lower()
+        if not t or not d or t == d or " " in t or " " in d:
+            return False
+        pos_code = cls._pos_code(pos) if pos else None
+        t_lem = cls.lemma_of(t)
+        d_lem = cls.lemma_of(d)
+        t_forms = {t, t_lem}
+        d_forms = {d, d_lem}
+
+        def _in_groups(host_w: str, peer_forms: Set[str]) -> bool:
+            ent = cls.get_ldoce_entry(host_w) if hasattr(cls, "get_ldoce_entry") else None
+            if not isinstance(ent, dict):
+                return False
+            for s in ent.get("senses") or []:
+                if not isinstance(s, dict):
+                    continue
+                if pos_code and s.get("pos") and cls._pos_code(s.get("pos")) != pos_code:
+                    continue
+                for sg in s.get("synonym_groups") or []:
+                    if not isinstance(sg, dict):
+                        continue
+                    sibs = {
+                        str(x).strip().lower()
+                        for x in (sg.get("siblings") or [])
+                        if isinstance(x, str) and " " not in x.strip()
+                    }
+                    ghw = str(sg.get("group_headword") or "").strip().lower()
+                    if ghw and " " not in ghw:
+                        sibs.add(ghw)
+                    if sibs & peer_forms:
+                        return True
+            return False
+
+        return _in_groups(t, d_forms) or _in_groups(d, t_forms)
+
+    @classmethod
     def double_key_collision(cls, target: str, distractor: str,
                              anchor: Optional[str] = None,
                              anchor_type: Optional[str] = None,
@@ -263,6 +304,13 @@ class DistractorGuardsCollisionMixin:
             or cls.is_fronted_inversion_context(quote=quote, anchor=anchor, anchor_type=anchor_type, target=t)
         )
         is_lv_verb_cxn = bool(lv_slot_ctx)
+        if (
+            not is_phrase_pair
+            and not is_lv_verb_cxn
+            and not cls.is_curated_derivational_false_friend(t, d)
+            and cls.are_oald_synonym_group_peers(t_lem, d_lem, pos=pos)
+        ):
+            return True, "double_key_synonym_group"
         if anchor_type in (
             "it_extrapos", "gerund", "to_inf", "sb_to_do",
             "shell_to_do", "shell_of_doing", "shell_that",

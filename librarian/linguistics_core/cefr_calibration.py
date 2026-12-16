@@ -1484,10 +1484,13 @@ class CefrCalibrationMixin:
                     _sp_ent = cls.get_ldoce_entry(token) or (cls.get_ldoce_entry(resolved) if resolved else None)
                     if isinstance(_sp_ent, dict):
                         _sp_tags = set(_sp_ent.get("freq_tags") or [])
+                        _sp_opal = set(_sp_ent.get("opal") or [])
                         _sp_core = int(_sp_ent.get("core_level") or 0)
                         _lvl_tag = str(passage_level or "").strip().upper()
-                        if (_sp_tags & {"S1", "S2"}) or (
-                            "S3" in _sp_tags and (_sp_core >= 3 or _lvl_tag not in ("A1", "A2"))
+                        if (
+                            (_sp_tags & {"S1", "S2"})
+                            or ("S3" in _sp_tags and (_sp_core >= 3 or _lvl_tag not in ("A1", "A2")))
+                            or ("S" in _sp_opal and _lvl_tag not in ("A1", "A2"))
                         ):
                             continue
                 if is_name(token):

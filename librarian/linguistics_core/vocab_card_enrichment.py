@@ -130,6 +130,7 @@ class VocabCardEnrichmentMixin:
         """
         out: Dict[str, str] = {
             "ipa": "",
+            "opal_badge": "",
             "collocations": "",
             "grammar_usage": "",
             "grammar_box_note": "",
@@ -712,6 +713,37 @@ class VocabCardEnrichmentMixin:
                 if contrast_chunks:
                     out["thesaurus_note"] = "\n" + "\n".join(contrast_chunks)
 
+        # 3b. PedLex v3 OALD `synonym_groups` fallback when LDOCE thesaurus is absent
+        if not out["thesaurus_note"] and locked_sense:
+            syn_groups = locked_sense.get("synonym_groups") or []
+            sg_lines: List[str] = []
+            for sg in syn_groups[:2]:
+                if not isinstance(sg, dict):
+                    continue
+                grp_hw = str(sg.get("group_headword") or w_clean).strip()
+                sibs = [
+                    str(x).strip()
+                    for x in (sg.get("siblings") or [])
+                    if str(x).strip() and str(x).strip().lower() != w_clean
+                ][:6]
+                gdef = str(sg.get("group_def") or "").strip()
+                gdef = re.sub(r"\bsth\b", "something", gdef)
+                gdef = re.sub(r"\bsb\b", "somebody", gdef)
+                if sibs:
+                    sib_str = ", ".join(sibs)
+                    sg_lines.append(
+                        f"    **Synonyms ({grp_hw})**: {sib_str}"
+                        + (f" — {gdef}" if gdef else "")
+                    )
+            if sg_lines:
+                out["thesaurus_note"] = "\n" + "\n".join(sg_lines)
+
+        # 3c. OALD OPAL badge (OPAL W / OPAL S) — B1+ words only (skip A1/A2 elementary words)
+        opal_list = (locked_sense.get("opal") if locked_sense else None) or entry.get("opal") or []
+        opal_cefr = str((locked_sense.get("cefr") if locked_sense else None) or entry.get("cefr") or "").strip().upper()
+        if isinstance(opal_list, list) and opal_list and opal_cefr not in ("A1", "A2"):
+            out["opal_badge"] = "OPAL " + "/".join(str(x).strip() for x in opal_list if str(x).strip())
+
         # 4. IPA Pronunciation (aligned to locked homograph/POS when available)
         prons = entry.get("pronunciations") or []
         if isinstance(prons, list) and prons:
@@ -736,6 +768,12 @@ class VocabCardEnrichmentMixin:
                     if not (raw_ipa.startswith("/") and raw_ipa.endswith("/")):
                         raw_ipa = f"/{raw_ipa.strip('/')}/"
                     out["ipa"] = raw_ipa
+            else:
+                first_str_ipa = next((str(pr).strip() for pr in prons if isinstance(pr, str) and str(pr).strip()), "")
+                if first_str_ipa:
+                    if not (first_str_ipa.startswith("/") and first_str_ipa.endswith("/")):
+                        first_str_ipa = f"/{first_str_ipa.strip('/')}/"
+                    out["ipa"] = first_str_ipa
 
         # 5. Sense-Locked Grammar Box / Usage Alert (multi-line for Markdown & collapsible HTML)
         gb_lines: List[str] = []

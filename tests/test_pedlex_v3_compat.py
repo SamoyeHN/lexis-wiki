@@ -129,3 +129,31 @@ class TestPedlexV3Compat(unittest.TestCase):
         self.assertTrue(all(c.get("pos") == "adjective" for c in cands), cands)
         self.assertTrue(cands_untyped)
         self.assertTrue(all(c.get("pos") == "adjective" for c in cands_untyped), cands_untyped)
+
+    def test_oald_synonym_group_double_key_guard_and_card_enrichment(self):
+        self.assertEqual(
+            LinguisticEngine.double_key_collision("abandon", "evacuate", pos="verb"),
+            (True, "double_key_synonym_group"),
+        )
+        self.assertEqual(
+            LinguisticEngine.double_key_collision("duty", "obligation", pos="noun"),
+            (True, "double_key_synonym_group"),
+        )
+        self.assertFalse(
+            LinguisticEngine.double_key_collision("abandon", "continue", pos="verb")[0]
+        )
+
+        duty_enr = LinguisticEngine.get_vocab_card_enrichment(
+            "duty",
+            pos="noun",
+            definition="something that you feel you have to do because it is your moral or legal responsibility",
+        )
+        self.assertEqual(duty_enr["opal_badge"], "OPAL S")
+        self.assertTrue(duty_enr["ipa"].startswith("/"), duty_enr)
+        self.assertIn("Synonyms (responsibility)", duty_enr["thesaurus_note"])
+        self.assertIn("obligation", duty_enr["thesaurus_note"])
+
+        again_ent = LinguisticEngine.get_ldoce_entry("again")
+        self.assertFalse(bool((again_ent or {}).get("is_awl")))
+        again_enr = LinguisticEngine.get_vocab_card_enrichment("again", pos="adverb")
+        self.assertEqual(again_enr["opal_badge"], "")
