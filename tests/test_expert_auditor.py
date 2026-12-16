@@ -572,6 +572,45 @@ class TestIntegrityGate(unittest.TestCase):
         self.assertEqual(reconciled["questions"][0]["triage_action"], "PASS")
         self.assertIn(reconciled["questions"][1]["triage_action"], ("REPAIR", "REWRITE"))
 
+    def test_reconcile_report_scores_downgrades_multiple_trivial_giveaways_to_repair(self):
+        report = {
+            "questions": [
+                {
+                    "item_index": 1,
+                    "single_fit_valid": True,
+                    "triage_action": "PASS",
+                    "pedagogical_score": 88,
+                    "distractors": [
+                        {"option_letter": "A", "trap_type": "None (Correct Answer)", "is_plausible": True},
+                        {"option_letter": "B", "trap_type": "Flawed / Trivial Giveaway", "plausibility_rating": "Low (Flawed)", "is_plausible": False},
+                        {"option_letter": "C", "trap_type": "Flawed / Trivial Giveaway", "plausibility_rating": "Low (Flawed)", "is_plausible": False},
+                        {"option_letter": "D", "trap_type": "Plausible Out-of-Scope Intrusion", "plausibility_rating": "Medium", "is_plausible": True},
+                    ],
+                },
+                {
+                    "item_index": 2,
+                    "single_fit_valid": True,
+                    "triage_action": "PASS",
+                    "pedagogical_score": 92,
+                    "distractors": [
+                        {"option_letter": "A", "trap_type": "None (Correct Answer)", "is_plausible": True},
+                        {"option_letter": "B", "trap_type": "Plausible Out-of-Scope Intrusion", "is_plausible": False},
+                        {"option_letter": "C", "trap_type": "Speaker Attribution Swap", "is_plausible": False},
+                        {"option_letter": "D", "trap_type": "Verbatim Catch Trap", "is_plausible": False},
+                    ],
+                },
+            ]
+        }
+        reconciled = ExpertAuditor.reconcile_report_scores(report, quiz_type="listening")
+        q0 = reconciled["questions"][0]
+        self.assertTrue(q0["single_fit_valid"])
+        self.assertEqual(q0["triage_action"], "REPAIR")
+        self.assertLessEqual(q0["pedagogical_score"], 75)
+
+        q1 = reconciled["questions"][1]
+        self.assertEqual(q1["triage_action"], "PASS")
+        self.assertEqual(q1["pedagogical_score"], 92)
+
     def test_inplace_surgical_cure_and_scoring(self):
         """Verify the in-place surgical cure and deterministic scoring pipeline."""
         from librarian.processor import WikiProcessor

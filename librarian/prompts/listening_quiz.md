@@ -7,7 +7,7 @@ Generate a realistic everyday spoken dialogue, a concise set of key spoken expre
 
 1. **Natural Spoken Dialogue, Light/Heavy Pacing & Turn Uptake**:
    - Execute the **Everyday Micro-Scene** between `{speaker_1_name}` and `{speaker_2_name}` specified below.
-   - **Light/Heavy Turn Alternation & Spoken Breathing Room**: Real conversations do NOT pack heavy information into every turn. Naturally mix **3–4 short Light Turns** (4–10 words of genuine reaction, surprise, backchanneling, or quick follow-up questions) with fuller **Heavy Turns** (carrying facts, reasoning, or `Bait -> Real Key` pivots). Never make every turn the same length.
+   - **Light/Heavy Turn Alternation & Spoken Breathing Room**: Real conversations do NOT pack heavy information into every turn. Naturally mix **3–4 short Light Turns** (2–8 words of genuine reaction, surprise, backchanneling, or quick follow-up questions) with fuller **Heavy Turns** (carrying facts, reasoning, or `Bait -> Real Key` pivots). Never make every turn the same length.
    - **Strict Turn Uptake (Zero Non-Sequiturs)**: Every question, suggestion, or surprise raised in Turn $N$ MUST be directly answered or reacted to in Turn $N+1$ before advancing the conversation.
    - **Anti-Lecture & Spoken Naturalness**: Keep every turn concise and within the **per-turn word cap** (`<= 18` words for A1/A2, `<= 24` for B1, `<= 30` for B2/C1). Use natural contractions (`I'm`, `don't`, `that's`) and NEVER write essay-style monologues or science lectures.
    - **Built-In Bait -> Real Key Shifts**: Naturally enact the **Bait -> Real Key** shifts in the dialogue so comprehension questions test real listening rather than verbatim copying.
@@ -19,10 +19,10 @@ Generate a realistic everyday spoken dialogue, a concise set of key spoken expre
      * In `question`, `options`, and `explanation`, ALWAYS refer to speakers by their actual names (`{speaker_1_name}` and `{speaker_2_name}`) — NEVER mention `'Turn X'`, `"Speaker 1"`, or `"Speaker 2"`.
 
 2. **Key Spoken Expressions (`key_expressions`, 5–8 items)**:
-   - Extract **5 to 8** high-value spoken vocabulary items, idioms/phrases, or conversational sentence patterns that **actually appear verbatim in your generated `script`** — mixing `"word"`, `"phrase"`, and `"pattern"` categories:
-     * `"word"`: a useful single word or compound word used in the dialogue (e.g. `"reusable"`, `"door-to-door"`).
-     * `"phrase"`: a natural spoken phrasal verb or multi-word expression (e.g. `"wipe out"`, `"eat up"`, `"ages away"`).
-     * `"pattern"`: a reusable spoken conversational frame or reaction (e.g. `"That's a fair point."`, `"Wait, don't do that!"`, `"isn't it?"`).
+   - Extract **5 to 8** high-value spoken vocabulary items, idioms/phrases, or conversational sentence patterns that **actually appear verbatim in your generated `script`** — mixing `"word"`, `"phrase"`, and `"pattern"` categories (include at least one `"word"` alongside `"phrase"` and `"pattern"` when natural in the dialogue):
+     * `"word"`: a useful single word or compound lexical item used naturally in the dialogue.
+     * `"phrase"`: a natural spoken phrasal verb, collocation, or multi-word expression.
+     * `"pattern"`: a reusable spoken conversational frame, reaction formula, or discourse marker.
    - For each item provide `expression` (copied verbatim from the dialogue), `category` (`"word" | "phrase" | "pattern"`), `meaning` (concise English learner-friendly explanation in context), and `turn` (1-based turn number where it appears).
 
 3. **Dialogue-Driven Question Blueprints**:
@@ -33,7 +33,7 @@ Generate a realistic everyday spoken dialogue, a concise set of key spoken expre
    - **Option Guidelines & Single-Fit Validity**:
      * Provide 4 concise, grammatically parallel options grounded in your generated dialogue ({option_complexity_guidance}). Never exceed the word limit (`<= 12` words for A1/A2, `<= 16` words for B1).
      * **Correct Answer (`options[correct_answer_index]`)**: Must be unambiguously supported by the dialogue, paraphrased naturally without copying 5+ consecutive words verbatim.
-     * **3 Plausible Distractors**: Use authentic listening traps grounded in the dialogue (the rejected *Bait* idea, speaker role swap, condition/scope shift, or plausible unmentioned detail). Never write absurd or extreme-absolute giveaways.
+     * **3 Plausible Distractors**: Use authentic listening traps grounded in the dialogue (the rejected *Bait* idea, speaker role swap, condition/scope shift, or plausible unmentioned detail). Never write absurd or extreme-absolute giveaways. On `Inference` / attitude questions, NEVER use cartoonish or off-context emotion giveaways that contradict the speaker's mild/ordinary tone; ground distractors in plausible misreadings of the speaker's tone, motivation, or intent.
 
 4. **Explanation & Option Alignment**:
    - `explanation`: Explain why `Option A`/`B`/`C`/`D` (matching `Prescribed Correct Answer Index`) is supported by `{speaker_1_name}` or `{speaker_2_name}`, and contrastively explain why the other 3 options (`Option A`, `Option B`, `Option C`, `Option D` — NEVER `"Option 0"`) are false.

@@ -57,6 +57,7 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
      - `Flawed / Trivial Giveaway`: Absurdly obvious filler or cartoonish extremes.
    - Rate `plausibility_rating` (`High`, `Medium`, or `Low (Flawed)`).
    - Provide a concise `elimination_rationale` citing specific speaker and dialogue evidence.
+   - **CEFR-Calibrated Triage Rule**: For foundational A1/A2 short dialogues, ordinary context-adjacent wrong options that are simply unmentioned belong under `Plausible Out-of-Scope Intrusion` and must NOT be penalized as `Flawed / Trivial Giveaway` or triaged as `REPAIR`. Reserve `REPAIR` for genuine defects (e.g., `>= 2` clearly absurd or grammatically broken `Flawed / Trivial Giveaway` distractors in a single item, or an ambiguous key/evidence issue). When issuing a `REPAIR` `cured_question`, replace ONLY the defective distractor(s) with options grounded in the dialogue's everyday setting rather than introducing off-topic distractors.
 
 4. **DIALOGUE COHERENCE, ANTI-LECTURE & FINAL SUMMARY VERDICT**:
    - Check the **DIALOGUE SCRIPT** for **Turn Uptake** (whether questions/proposals in Turn $N$ are genuinely answered in Turn $N+1$ instead of abrupt non-sequiturs) and **Spoken Naturalness** (flagging robotic lecture-style monologues or unrelated small talk).

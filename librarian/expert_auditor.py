@@ -689,6 +689,22 @@ class ExpertAuditor:
                 else:
                     qa["pedagogical_score"] = 90
 
+                # Enforce REPAIR triage when >= 2 non-key distractors are trivial giveaways
+                flawed_distractor_count = 0
+                for d in qa.get("distractors") or []:
+                    if not isinstance(d, dict):
+                        continue
+                    trap_t = str(d.get("trap_type", "")).strip()
+                    if trap_t == "None (Correct Answer)":
+                        continue
+                    rating = str(d.get("plausibility_rating", "")).strip()
+                    if rating == "Low (Flawed)" or "trivial giveaway" in trap_t.lower():
+                        flawed_distractor_count += 1
+                if flawed_distractor_count >= 2:
+                    qa["pedagogical_score"] = min(qa["pedagogical_score"], 75)
+                    if qa["triage_action"] == "PASS":
+                        qa["triage_action"] = "REPAIR"
+
         # Calculate translation accuracy or blind accuracy
         denom_items = max(len(audit_questions), total_items) if total_items else len(audit_questions)
         if quiz_type == "translation":

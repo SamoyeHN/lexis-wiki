@@ -354,9 +354,12 @@ def build_qa_tickets_from_defects(
         if not repairable or not field.strip() or not message.strip():
             continue
 
-        if field == ARRAY_LEVEL or item_index is None:
+        if field == ARRAY_LEVEL:
             target = f"`{array_key}` (array coverage — append the missing items)"
             lookup = array_lookup
+        elif item_index is None:
+            target = f"`{field}`"
+            lookup = fallback_header
         else:
             target = f"`{array_key}[{item_index}].{field}`"
             lookup = item_lookup

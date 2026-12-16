@@ -430,6 +430,27 @@ class TestStructuredQADefectsAndPromptSSOT(unittest.TestCase):
             self.assertEqual(Prompts.get_default_template(name).strip(), text.strip())
         self.assertTrue((prompts_dir / "translation_quiz.md").exists())
 
+    def test_build_qa_tickets_from_defects_routes_script_field_without_item_index(self):
+        from librarian.qa_ticket import format_qa_ticket_block
+
+        defects = [
+            QADefect(
+                field="script[2].text",
+                message="❌ Listening Script Gate: Turn 3 is empty or too short (0 words)",
+                repair_hint="Provide natural spoken dialogue text (>= 1 word) for every speaker turn.",
+                item_index=None,
+                code="empty_script_turn",
+            )
+        ]
+        tickets = build_qa_tickets_from_defects(
+            defects, task_name="quiz_listening", array_key="questions"
+        )
+        self.assertEqual(len(tickets), 1)
+        self.assertIn("- [FIELD]: `script[2].text`", tickets[0])
+        self.assertNotIn("`questions`", tickets[0])
+        block = format_qa_ticket_block(tickets)
+        self.assertIn("only fields you may change are `script[2].text`", block)
+
 
 if __name__ == "__main__":
     unittest.main()

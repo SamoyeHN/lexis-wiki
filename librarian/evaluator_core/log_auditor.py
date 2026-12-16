@@ -330,6 +330,67 @@ class LogEvaluator:
                 "flags": u_flags,
             }
 
+        if "listening_scenario_plan" in (task or "").lower():
+            scenario_title = (
+                (parsed.get("title") or parsed.get("scenario_title"))
+                if isinstance(parsed, dict)
+                else None
+            )
+            situation = (
+                (parsed.get("everyday_setting") or parsed.get("situation"))
+                if isinstance(parsed, dict)
+                else None
+            )
+            bait_and_shifts = parsed.get("bait_and_shifts") if isinstance(parsed, dict) else None
+            is_valid_plan = (
+                status != "FAILED"
+                and isinstance(parsed, dict)
+                and isinstance(scenario_title, str)
+                and bool(scenario_title.strip())
+                and isinstance(situation, str)
+                and bool(situation.strip())
+                and isinstance(bait_and_shifts, list)
+            )
+            if not is_valid_plan:
+                return {
+                    "log_name": log_name,
+                    "task": task,
+                    "task_type": "listening_scenario_plan",
+                    "model": model,
+                    "status": "FAILED",
+                    "failure_category": failure_category or "PLAN_FAILED",
+                    "n_items": 0,
+                    "composite_score": 0.0,
+                    "pre_cure_score": pre_cure_score,
+                    "post_cure_score": post_cure_score,
+                    "scores": {
+                        "schema_adherence": 0.0,
+                        "verbatim_faithfulness": None,
+                        "pedagogical_quality": None,
+                        "uniqueness": None,
+                    },
+                    "flags": ["❌ [LISTENING_SCENARIO_PLAN] Missing or invalid scenario plan fields"],
+                }
+            return {
+                "log_name": log_name,
+                "task": task,
+                "task_type": "listening_scenario_plan",
+                "model": model,
+                "status": "SUCCESS",
+                "failure_category": None,
+                "n_items": len(bait_and_shifts),
+                "composite_score": 100.0,
+                "pre_cure_score": pre_cure_score,
+                "post_cure_score": post_cure_score,
+                "scores": {
+                    "schema_adherence": W_SCHEMA,
+                    "verbatim_faithfulness": None,
+                    "pedagogical_quality": None,
+                    "uniqueness": None,
+                },
+                "flags": [],
+            }
+
         if status == "FAILED":
             err_line = next((ln.strip() for ln in (raw_response or "").splitlines() if ln.strip()), "LLM request failed")
             err_line = re.sub(r"^\[LLM_[A-Z_]+\]\s*", "", err_line)
@@ -381,7 +442,7 @@ class LogEvaluator:
                         QADefect(
                             field=f"script[{turn_idx - 1}].text",
                             message=turn_msg,
-                            repair_hint="Provide natural spoken dialogue text (>= 3 words) for every speaker turn; never leave a blank line.",
+                            repair_hint="Provide natural spoken dialogue text (>= 1 word) for every speaker turn; never leave a blank line.",
                             item_index=None,
                             code="empty_script_turn",
                         )

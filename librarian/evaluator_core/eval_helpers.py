@@ -157,7 +157,7 @@ FATAL_QA_FLAGS = (
 
 
 def find_short_listening_script_turns(
-    script_items: Any, min_words: int = 3
+    script_items: Any, min_words: int = 1
 ) -> List[Tuple[int, int, str]]:
     """Return `(1-based turn_idx, word_count, stripped_preview)` for empty/too-short turns."""
     if not isinstance(script_items, list):
@@ -732,6 +732,8 @@ def _detect_task_type(task: str, parsed: Any) -> str:
         return "expert_audit"
     if "reading_anchor_preselect" in t:
         return "reading_anchor_preselect"
+    if "listening_scenario_plan" in t:
+        return "listening_scenario_plan"
     if "lexical_distractor_propose" in t:
         return "lexical_distractor_propose"
     if isinstance(parsed, dict):

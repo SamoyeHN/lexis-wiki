@@ -57,6 +57,6 @@
 
 ## 5. Active Backlog (Open Tracks Only)
 
-- [x] **Paired Listening–Speaking Workbench (Act II Local Role-Play MVP Shipped)**: Local English muted-turn role-play with per-turn MP3 timings, 3-level fading scaffolding, and pragmatic pattern-targeted blanking in `listening.html` ([docs/paired-listening-speaking-workbench-architecture.md](docs/paired-listening-speaking-workbench-architecture.md)); further polish deferred.
+- [x] **Slim 2-Stage Listening & Interactive Transcript Workbench (Shipped)**: Stage 1 everyday scenario planner + Stage 2 Light/Heavy turn dialogue with `mode="spoken"` Longman `S1–S3` calibration, grounded `key_expressions`, and Video-Quiz-style transcript/expression study workbench in `listening.html` ([docs/listening-functional-dialogue-architecture.md](docs/listening-functional-dialogue-architecture.md)).
 - [ ] **ESP Specialized Domain Extension (Paused)**: Trade/logistics corpus, Incoterms/UCP600 consistency gates, `pedlex_esp.db` ([docs/esp-trade-logistics-roadmap-and-validation.md](docs/esp-trade-logistics-roadmap-and-validation.md)).
 - [ ] **External Skill / Exam Reading Deconstruction (Pending)**: Packaging symbolic core + big-tech LLM APIs as MCP / Agent Skills ([docs/project-evaluation-and-improvement-roadmap.md](docs/project-evaluation-and-improvement-roadmap.md)).

@@ -1480,6 +1480,42 @@ class TestRequiredStemFrameOrderGate(unittest.TestCase):
         self.assertIn(0, flagged, msgs)
         self.assertTrue(any("dangling anaphor 'This is'" in m for m in msgs), msgs)
 
+    def test_listening_light_turn_passes_and_scenario_plan_audits_cleanly(self):
+        from librarian.evaluator_core.eval_helpers import find_short_listening_script_turns
+
+        script = [
+            {"speaker": "Aria", "text": "Why are there so many plastic bags on the counter?"},
+            {"speaker": "Andrew", "text": "Oh, I thought I grabbed our reusable ones from the car."},
+            {"speaker": "Aria", "text": "Wait, really?"},
+            {"speaker": "Andrew", "text": "Actually, they are still in the trunk!"},
+        ]
+        self.assertEqual(find_short_listening_script_turns(script), [])
+
+        plan_payload = {
+            "title": "Forgotten Reusable Bags",
+            "everyday_setting": "Aria notices plastic bags on the kitchen counter after Andrew returns from shopping.",
+            "speaker_1_role": "roommate",
+            "speaker_2_role": "roommate",
+            "bait_and_shifts": [
+                {
+                    "bait": "Andrew thought he brought the reusable bags inside.",
+                    "real_key": "They are still in the car trunk.",
+                }
+            ],
+        }
+        plan_res = LogEvaluator.evaluate_log({
+            "log_name": "test_listening_scenario_plan.log",
+            "task": "listening_scenario_plan_JSON_MODE",
+            "model": "test-model",
+            "status": "SUCCESS",
+            "user_prompt": "Plan listening scenario",
+            "parsed_json": plan_payload,
+            "raw_response": json.dumps(plan_payload),
+        })
+        self.assertEqual(plan_res["task_type"], "listening_scenario_plan")
+        self.assertEqual(plan_res["composite_score"], 100.0)
+        self.assertEqual(plan_res["flags"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
