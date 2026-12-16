@@ -131,14 +131,26 @@ class WsdArbiter:
             )
             pats = list(cand.get("patterns") or ([cand["pattern"]] if cand.get("pattern") else []))
             if not pats and raw_s.get("collocations"):
-                for col_item in (raw_s.get("collocations") or [])[:2]:
-                    col_p = (
-                        col_item.get("pattern")
-                        if isinstance(col_item, dict)
-                        else str(col_item or "")
-                    )
-                    if col_p:
-                        pats.append(str(col_p))
+                raw_collocs = raw_s.get("collocations")
+                if isinstance(raw_collocs, dict):
+                    for bucket_vals in raw_collocs.values():
+                        if isinstance(bucket_vals, list):
+                            for v in bucket_vals:
+                                if v:
+                                    pats.append(str(v))
+                                    if len(pats) >= 2:
+                                        break
+                        if len(pats) >= 2:
+                            break
+                elif isinstance(raw_collocs, list):
+                    for col_item in raw_collocs[:2]:
+                        col_p = (
+                            col_item.get("pattern")
+                            if isinstance(col_item, dict)
+                            else str(col_item or "")
+                        )
+                        if col_p:
+                            pats.append(str(col_p))
             pat_str = f" [Pattern: {', '.join(str(p) for p in pats[:2] if p)}]" if pats else ""
             exs = cand.get("examples") or []
             ex_str = f' (e.g. "{str(exs[0]).strip()}")' if exs and str(exs[0]).strip() else ""

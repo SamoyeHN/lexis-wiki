@@ -413,7 +413,7 @@ class ExtractionExpressionsCandidatesMixin:
                             # indexing `h_entry.senses[s_idx]` here would mistakenly index main entry senses (e.g. noun sense 0 of 'factor').
                             continue
                         senses = h_entry.get('senses', [])
-                        if s_idx is not None and s_idx < len(senses):
+                        if s_idx is not None and 0 <= s_idx < len(senses):
                             s = senses[s_idx]
                             if is_verb_expr and cls._pos_code(s.get("pos")) in ("n", "adj", "adv"):
                                 continue

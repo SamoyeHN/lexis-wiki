@@ -1438,6 +1438,45 @@ class QuizSkeletonFramesMixin:
                     locked_sense=locked_sense,
                     best_pattern=best_pattern,
                 )
+            if not sliced_frame and isinstance(locked_sense, dict):
+                _tried_ex = {
+                    (ldoce_pattern_example or "").strip().lower(),
+                    (_raw_q or "").strip().lower(),
+                }
+                _cand_examples = list(locked_sense.get("examples") or [])
+                _snip_phrases = (
+                    cls.get_sense_snippet_collocations(locked_sense).get("phrases") or []
+                    if hasattr(cls, "get_sense_snippet_collocations")
+                    else []
+                )
+                for _ex_cand in _cand_examples + _snip_phrases:
+                    _ex_s = str(_ex_cand or "").strip()
+                    if not _ex_s or _ex_s.lower() in _tried_ex:
+                        continue
+                    _tried_ex.add(_ex_s.lower())
+                    sliced_frame = cls.derive_cloze_slot_frame_from_example(
+                        example_text=_ex_s,
+                        final_target=final_target,
+                        base_word=str((target_entry or {}).get("word") or w_lower).strip().lower(),
+                        canonical_pos=canonical_pos,
+                        anchor=anchor,
+                        anchor_type=anchor_type,
+                        is_copula_adj=is_copula_adj,
+                        is_attributive_only_adj=is_attributive_only_adj,
+                        is_plural_noun=is_plural_noun,
+                        is_pure_uncountable_target=is_pure_uncountable_target,
+                        is_target_strictly_countable=is_target_strictly_countable,
+                        is_singular_only_noun=("[singular]" in t_noun_gram_str),
+                        has_mixed_vc_initials=has_mixed_vc_initials,
+                        has_uncountable_contrast_foil=has_uncountable_contrast_foil,
+                        verb_form_tag=verb_form_tag,
+                        forbidden_words=batch_target_words,
+                        patient_ontology_slot=patient_ontology_slot,
+                        locked_sense=locked_sense,
+                        best_pattern=best_pattern,
+                    )
+                    if sliced_frame:
+                        break
             if sliced_frame:
                 _strong_pattern_first = bool(
                     used_pattern_first
@@ -1525,9 +1564,13 @@ class QuizSkeletonFramesMixin:
                             and _pat_has_anc
                             and 2 <= _pat_word_count <= 5
                             and _sliced_word_count > 5
+                            and not re.search(r"\bto\s+do\s+\[?sth\]?", cloze_slot_frame, re.I)
                         )
                         if not _pat_rt_ok or (not _keep_concise_pat and not (_pat_has_anc and not _sliced_has_anc) and not _pat_has_mid_obj):
                             cloze_slot_frame = sliced_frame
+
+        if cloze_slot_frame and re.search(r"\bto\s+do\s+\[?sth\]?", cloze_slot_frame, re.I):
+            cloze_slot_frame = re.sub(r"\bto\s+do\s+\[?sth\]?", "to [verb]", cloze_slot_frame, flags=re.I)
 
         if cloze_slot_frame and not half_slice_frame and not cxn_override_frame and _other_batch_targets:
             _frame_toks = re.findall(

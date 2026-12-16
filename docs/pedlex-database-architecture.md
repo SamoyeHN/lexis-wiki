@@ -700,6 +700,19 @@ Empirical inspection of `oaldpex.mdx` (Oxford Advanced Learner's Dictionary, 10t
 3. **Minimal LDOCE 6 Supplemental Retention**:
    - Retain only LDOCE 6's `grammar_boxes` (611 boxes across 579 words — light enough for ~2 min offline alignment + audit) and `language_activator` (read-only lookup table), retiring LDOCE 6's noisy `source == "corpus"` collocations and over-fragmented sense tree.
 
+#### Empirical Audit & Parsing Caveats (`oaldpex.mdx`: 293,754 keys / 69,566 real entries)
+
+A stratified 1/25 structural audit (2,782 entries, 3,955 senses, 6,461 examples) and 1,332-example spell/glue scan identified the exact ingestion and slot-projection rules required for PedLex v3:
+
+1. **Sense-Level CEFR Coverage (20.5% — `811 / 3,955` senses)**: Only Oxford 3000/5000 core senses carry `li.sense[cefr]`; keep `cefrpy` as fallback for ungraded/C2 senses.
+2. **Missing LDOCE-Exclusive Assets**: OALD 10 has **no** `S1–S3` / `W1–W3` spoken/written frequency bands (needed by `mode="spoken"` listening calibration) and only **73** `unbox="grammar"` boxes — retain LDOCE 6's `freq_tags` (`S1–S3`/`W1–W3`) and `grammar_boxes` as a supplemental layer.
+3. **Example Coverage & Cleaning**: **38.5%** (`1,523 / 3,955`) of senses lack primary `ul.examples` (harvest `unbox="extra_examples"` and keep `[DROP_INCOMPLETE_LEXICON]` for 0-example senses). Strip `chn` / `xt` Chinese nodes and `span.gl` parenthetical glosses (**4.4%** of examples), and split or mark `/` non-sentence fragments (**6.0%**, e.g. `wedding/victory celebrations`) so they are not fed raw to `spaCy` slot slicing.
+4. **`span.cf` Coverage (19.5%) & `+ adv./prep.` Handling**: `span.cf` contains slash variants (`261`), `to-inf` (`72`), `+ adv./prep.` (`67`), and `+ noun/adj.` (`10`), while open semantic senses rely on the **11,820** entries carrying `unbox="snippet"` collocations.
+   - **Never emit `[adv./prep.]` as a `Required Stem Frame` placeholder** (it breaks symbolic preposition valency filtering and L1 verification). Instead, use `be trapped + adv./prep.` as an **upstream parser signal** to lock passive/inflected surface form (`trapped`) and retain the concrete preposition/adverb from the accompanying example (`They were trapped in...` $\rightarrow$ `... were ____ in`).
+5. **Redirects (`@@@LINK=`) & DOM Isolation**: **76%** (`223,702 / 293,754`) of keys are `@@@LINK=` redirects, phrasal verbs (`pv-g`, 3,878 entries) and idioms (`idm-g`, 10,656 entries) sit inside parent entries, and 486 `@topic_*` keys are metadata. Strictly isolate `div.entry` vs. `pv-g` / `idm-g` during ingestion, and normalize OALD's compound grammar tags (`[intransitive, transitive]`, `[countable, uncountable]`, `[usually passive]`) via a deterministic `OALD_GRAMMAR_MAP`.
+6. **Text Cleanliness (Near-Zero Typos)**: **0.00%** typos or glued words (`0 / 1,332`), **0.00%** punctuation spacing errors, and **0.00%** leftover CJK after stripping `chn`/`xt`. Always extract text with `get_text('')` (not `get_text(' ')`, which injects spurious spaces before punctuation), and normalize `\u2009` thin spaces (`0.43%`, e.g. `£600\u2009000`, `6\u2009p.m.`).
+
+
 
 
 

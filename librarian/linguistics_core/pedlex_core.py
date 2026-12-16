@@ -755,6 +755,48 @@ class PedlexCoreMixin:
     #   alias            : the row is an empty pointer - follow base_word once
     # ------------------------------------------------------------------
 
+    _V3_GRAM_LABELS = {
+        "C": "countable",
+        "U": "uncountable",
+        "T": "transitive",
+        "I": "intransitive",
+        "S": "singular",
+        "P": "plural",
+    }
+
+    @classmethod
+    def _normalize_v3_entry_compat(cls, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Adapt PedLex v3 OALD payloads to v2 runtime expectations (no-op on v2 rows)."""
+        if not isinstance(data, dict) or not data:
+            return data
+        if isinstance(data.get("pos_all"), str):
+            data["pos_all"] = [p.strip() for p in data["pos_all"].split(",") if p.strip()]
+        if isinstance(data.get("core_level"), str):
+            cefr_str = data["core_level"].strip().upper()
+            data.setdefault("cefr", cefr_str)
+            data["core_level"] = {"A1": 1, "A2": 1, "B1": 2, "B2": 2, "C1": 3, "C2": 3}.get(cefr_str, 2)
+        data.setdefault("entry_status", "active")
+        data.setdefault("payload_headword", data.get("word", ""))
+        data.setdefault("collocations", {})
+
+        for s in data.get("senses") or []:
+            if not isinstance(s, dict):
+                continue
+            if isinstance(s.get("grammar"), list):
+                codes = list(s["grammar"])
+                s.setdefault("syntax_codes", codes)
+                labels = [cls._V3_GRAM_LABELS.get(c, c) for c in codes]
+                s["grammar"] = f"[{', '.join(labels)}]" if labels else ""
+            if isinstance(s.get("sensenum"), int):
+                s["sensenum"] = str(s["sensenum"])
+            s.setdefault("pattern_bundles", [])
+            s.setdefault("units", [])
+            s.setdefault("signpost", "")
+            s.setdefault("variety", "")
+            s.setdefault("synonym", "")
+            s.setdefault("opposite", "")
+        return data
+
     @classmethod
     def _ldoce_raw_row(
         cls, word: str
@@ -769,7 +811,7 @@ class PedlexCoreMixin:
             ).fetchone()
             if not row:
                 return None
-            return json.loads(row[0]), row[1], row[2]
+            return cls._normalize_v3_entry_compat(json.loads(row[0])), row[1], row[2]
         except Exception:
             return None
 

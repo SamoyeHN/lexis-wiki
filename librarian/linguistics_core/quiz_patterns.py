@@ -564,6 +564,29 @@ class QuizPatternsMixin:
         return bundles + verb_colloc_bundles
 
     @classmethod
+    def get_sense_snippet_collocations(
+        cls, sense: Optional[Dict[str, Any]]
+    ) -> Dict[str, List[str]]:
+        """Return OALD `unbox='snippet'` collocations for a sense, guarding shared boxes.
+
+        If `is_shared_snippet` is True and the sense carries dedicated `span.cf` valency
+        `patterns` (e.g. `celebration of something`), return `{}` so shared collocations
+        cannot override dedicated sense valency.
+        """
+        if not isinstance(sense, dict):
+            return {}
+        collocs = sense.get("collocations")
+        if not isinstance(collocs, dict) or not collocs:
+            return {}
+        if sense.get("is_shared_snippet") and (sense.get("patterns") or []):
+            return {}
+        return {
+            str(k): [str(v) for v in vals if str(v).strip()]
+            for k, vals in collocs.items()
+            if isinstance(vals, list) and vals
+        }
+
+    @classmethod
     def pick_atomic_pattern_bundle(
         cls,
         sense: Optional[Dict[str, Any]],

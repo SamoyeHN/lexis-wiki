@@ -279,11 +279,23 @@ class VocabCardEnrichmentMixin:
             "through", "without", "within", "before", "after", "about", "because", "though",
             "people", "person", "group", "groups", "place", "thing", "things",
         }
+        def _sense_colloc_strs(s_obj: Dict[str, Any]) -> List[str]:
+            raw_c = s_obj.get("collocations")
+            if isinstance(raw_c, list):
+                return [str(x) for x in raw_c if str(x).strip()]
+            if isinstance(raw_c, dict):
+                vals: List[str] = []
+                for b_vals in raw_c.values():
+                    if isinstance(b_vals, list):
+                        vals.extend(str(x) for x in b_vals if str(x).strip())
+                return vals
+            return []
+
         if locked_sense and len(senses) > 1:
             l_signpost = str(locked_sense.get("signpost") or "")
             l_syns = " ".join(str(x) for x in (locked_sense.get("synonyms") or []))
             l_exs = " ".join(str(x) for x in (locked_sense.get("examples") or [])[:4])
-            l_units = " ".join(str(x) for x in (locked_sense.get("units") or []) + (locked_sense.get("patterns") or []) + (locked_sense.get("collocations") or []))
+            l_units = " ".join(str(x) for x in (locked_sense.get("units") or []) + (locked_sense.get("patterns") or []) + _sense_colloc_strs(locked_sense))
             l_def_str = f"{l_signpost} {l_syns} {definition or cls.format_ldoce_definition(locked_sense) or ''} {l_exs} {l_units}".lower()
             for lw in re.findall(r"[a-z]{4,}", l_def_str):
                 if lw != w_clean and lw not in _colloc_stop and not cls.form_matches(lw, w_clean):
@@ -297,7 +309,7 @@ class VocabCardEnrichmentMixin:
                 o_signpost = str(s_other.get("signpost") or "")
                 o_syns = " ".join(str(x) for x in (s_other.get("synonyms") or []))
                 o_exs = " ".join(str(x) for x in (s_other.get("examples") or [])[:4])
-                o_units = " ".join(str(x) for x in (s_other.get("units") or []) + (s_other.get("patterns") or []) + (s_other.get("collocations") or []))
+                o_units = " ".join(str(x) for x in (s_other.get("units") or []) + (s_other.get("patterns") or []) + _sense_colloc_strs(s_other))
                 o_def_str = f"{o_signpost} {o_syns} {cls.format_ldoce_definition(s_other) or ''} {o_exs} {o_units}".lower()
                 for ow in re.findall(r"[a-z]{4,}", o_def_str):
                     if ow != w_clean and ow not in _colloc_stop and not cls.form_matches(ow, w_clean):
@@ -383,8 +395,8 @@ class VocabCardEnrichmentMixin:
 
         # Tier A: Locked sense authentic collocations, pattern bundles, patterns, and lexical units
         if locked_sense:
-            for c in locked_sense.get("collocations") or []:
-                _add_colloc(str(c))
+            for c in _sense_colloc_strs(locked_sense):
+                _add_colloc(c)
             for pb in locked_sense.get("pattern_bundles") or []:
                 _add_colloc(str(pb.get("pattern") or ""))
             for pat in locked_sense.get("patterns") or []:
