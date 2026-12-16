@@ -1254,7 +1254,18 @@ class SyllabusAndMarkdownMixin:
                 unit_cefr = cefr
             raw_src = source_path.read_text(encoding="utf-8")
             clean_passage, _, _, _ = self.parse_syllabus_sections(raw_src)
-            return {"passage": clean_passage.strip() if clean_passage else raw_src.strip(), "cefr_level": unit_cefr}
+            vocab_out: Any = json_vocab if json_vocab is not None else (
+                vocab_path.read_text(encoding="utf-8") if vocab_path.exists() else ""
+            )
+            grammar_out: Any = json_grammar if json_grammar is not None else (
+                grammar_path.read_text(encoding="utf-8") if grammar_path.exists() else ""
+            )
+            return {
+                "passage": clean_passage.strip() if clean_passage else raw_src.strip(),
+                "cefr_level": unit_cefr,
+                "vocab_list": vocab_out,
+                "grammar_list": grammar_out,
+            }
 
         elif quiz_type == "reading":
             if not source_path or not source_path.exists():
@@ -1267,7 +1278,18 @@ class SyllabusAndMarkdownMixin:
                 unit_cefr = cefr
             raw_src = source_path.read_text(encoding="utf-8")
             clean_passage, _, _, _ = self.parse_syllabus_sections(raw_src)
-            return {"passage": clean_passage.strip() if clean_passage else raw_src.strip(), "cefr_level": unit_cefr}
+            vocab_out: Any = json_vocab if json_vocab is not None else (
+                vocab_path.read_text(encoding="utf-8") if vocab_path.exists() else ""
+            )
+            grammar_out: Any = json_grammar if json_grammar is not None else (
+                grammar_path.read_text(encoding="utf-8") if grammar_path.exists() else ""
+            )
+            return {
+                "passage": clean_passage.strip() if clean_passage else raw_src.strip(),
+                "cefr_level": unit_cefr,
+                "vocab_list": vocab_out,
+                "grammar_list": grammar_out,
+            }
 
         elif quiz_type == "translation":
             vocab_out: Any = json_vocab if json_vocab is not None else vocab_path.read_text(encoding="utf-8")

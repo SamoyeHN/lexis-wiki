@@ -17,11 +17,20 @@ Implements authentic multi-paragraph discourse cloze assessment based on:
 6. 100% Pure Symbolic Pipeline (0 LLM Tokens, <50ms execution).
 """
 
-from dataclasses import dataclass, field, field
+from dataclasses import dataclass, field
 import hashlib
 import logging
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+
+from librarian.config import config
+
+from .cloze_llm_proposer import (
+    SlimClozeProposer,
+    clean_passage_for_cloze,
+    compute_effective_cloze_target,
+    extract_syllabus_cloze_anchors,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +180,7 @@ class ClozeCandidate:
     priority_score: float = 1.0
     accepted_answers: List[str] = field(default_factory=list)
     head_context: str = ""
+    explanation: str = ""
 
 
 class QuizClozeMixin:
@@ -200,11 +210,13 @@ class QuizClozeMixin:
         passage_text: str,
         target_min_tokens: int = 160,
         target_max_tokens: int = 280,
+        priority_terms: Optional[Set[str]] = None,
     ) -> Dict[str, Any]:
         """
         Deterministically selects an authentic, continuous discourse span of 180-260 tokens
         from the passage text, filtering out headers, metadata, and non-prose bullet lines.
         """
+        passage_text = clean_passage_for_cloze(passage_text)
         # 1. Clean markdown headers and bullet lists
         raw_paras = passage_text.split("\n\n")
         clean_paras: List[str] = []
@@ -266,6 +278,10 @@ class QuizClozeMixin:
                 prep_count = sum(1 for m in _BOUND_PREPOSITIONS if f" {m} " in text_slice)
 
                 fitness = 100.0 - length_penalty + (conn_count * 10.0) + (trans_count * 8.0) + (prep_count * 3.0)
+                if priority_terms:
+                    slice_words = set(re.findall(r"[a-z]+", text_slice))
+                    syllabus_hits = len(slice_words & priority_terms)
+                    fitness += min(60.0, syllabus_hits * 6.0)
 
                 if fitness > best_fitness:
                     best_fitness = fitness
@@ -727,14 +743,25 @@ class QuizClozeMixin:
         passage_text: str,
         target_count: int = 10,
         cefr_level: str = "B2",
+        vocab_content: Any = None,
+        grammar_content: Any = None,
+        enable_llm: Optional[bool] = None,
+        llm_caller: Optional[Callable[[str], Any]] = None,
     ) -> Dict[str, Any]:
         """
-        100% Pure Symbolic pipeline generating an authentic Discourse Cloze assessment
-        satisfying the Three Invariants of Alderson (2000) and Mode B scaffolding.
-        Zero LLM tokens used.
+        Builds a Pure Open Cloze assessment (Acceptable-Word Scoring). Uses optional
+        1-batch Slim Neuro-Symbolic selection anchored to unit syllabus with strict
+        Python physical invariants and automatic 0-token symbolic fallback.
         """
+        unit_vocab_lemmas, unit_vocab_prompts, unit_grammar_prompts = extract_syllabus_cloze_anchors(
+            vocab_content, grammar_content
+        )
+
         # 1. Select optimal continuous discourse span (180–260 tokens)
-        span_info = cls.select_optimal_discourse_span(passage_text)
+        span_info = cls.select_optimal_discourse_span(
+            passage_text,
+            priority_terms=unit_vocab_lemmas or None,
+        )
         span_text = span_info["span_text"]
 
         # 2. Parse span with spaCy
@@ -755,73 +782,89 @@ class QuizClozeMixin:
             lead_in_idx = 0
             lead_out_idx = num_sentences - 1
 
-        # 3. Harvest candidate tokens across sentences
-        candidates: List[ClozeCandidate] = []
+        effective_target = compute_effective_cloze_target(
+            sentences, lead_in_idx, lead_out_idx, target_count
+        )
 
-        for sent_idx, sent in enumerate(sentences):
-            # Alderson Invariant 1: Opening & Closing sentences are 100% unblanked
-            if sent_idx == lead_in_idx or sent_idx == lead_out_idx:
-                continue
-
-            for tok in sent:
-                cand = cls._categorize_cloze_token(tok, sent_idx, num_sentences)
-                if cand:
-                    candidates.append(cand)
-
-        # 4. Enforce Alderson Buffer Invariant (minimum 8-10 tokens between blanks)
-        # Sort by priority score first, then position
-        # We greedily select top candidates while preserving inter-blank buffer >= 8 tokens
-        candidates.sort(key=lambda c: c.priority_score, reverse=True)
-
+        use_llm = bool(config.get("enable_llm_cloze", True)) if enable_llm is None else bool(enable_llm)
         selected_candidates: List[ClozeCandidate] = []
         selected_token_indices: Set[int] = set()
         seen_targets: Set[str] = set()
-
-        # Pillar balance trackers (~30% P1 / ~40% P2 / ~30% P3)
         pillar_counts = {1: 0, 2: 0, 3: 0}
-        target_p1 = max(2, int(round(target_count * 0.3)))
-        target_p2 = max(3, int(round(target_count * 0.4)))
-        target_p3 = max(2, target_count - target_p1 - target_p2)
-        pillar_targets = {1: target_p1, 2: target_p2, 3: target_p3}
 
-        for cand in candidates:
-            target_key = cand.target.lower()
-            if target_key in seen_targets:
-                continue
+        if use_llm and effective_target > 0:
+            try:
+                llm_cands = SlimClozeProposer.propose_and_filter(
+                    sents=sentences,
+                    lead_in_idx=lead_in_idx,
+                    lead_out_idx=lead_out_idx,
+                    effective_target=effective_target,
+                    cefr_level=cefr_level,
+                    unit_vocab_lemmas=unit_vocab_lemmas,
+                    unit_vocab_prompts=unit_vocab_prompts,
+                    unit_grammar_prompts=unit_grammar_prompts,
+                    candidate_cls=ClozeCandidate,
+                    enable_llm=True,
+                    llm_caller=llm_caller,
+                )
+                for cand in llm_cands:
+                    selected_candidates.append(cand)
+                    selected_token_indices.add(cand.token_index)
+                    seen_targets.add(cand.target.lower())
+                    pillar_counts[cand.pillar] = pillar_counts.get(cand.pillar, 0) + 1
+            except (RuntimeError, ValueError, TypeError, OSError, KeyError) as exc:
+                logger.warning("Slim Neuro Open Cloze failed; falling back to 0-token symbolic mode: %s", exc)
 
-            # Check buffer distance against already selected tokens
-            too_close = any(abs(cand.token_index - existing_idx) < 7 for existing_idx in selected_token_indices)
-            if too_close:
-                continue
-
-            # Prioritize underrepresented pillars strictly when other pillars still need items
-            if pillar_counts[cand.pillar] >= pillar_targets[cand.pillar]:
-                if any(pillar_counts[p] < pillar_targets[p] for p in (1, 2, 3)):
+        # 3. Harvest symbolic candidates if pure symbolic mode or Slim Neuro needs top-up
+        if len(selected_candidates) < effective_target:
+            candidates: List[ClozeCandidate] = []
+            for sent_idx, sent in enumerate(sentences):
+                if sent_idx == lead_in_idx or sent_idx == lead_out_idx:
                     continue
+                for tok in sent:
+                    cand = cls._categorize_cloze_token(tok, sent_idx, num_sentences)
+                    if cand:
+                        if use_llm and cand.distractor_pool_key == "quantifier_amount":
+                            continue
+                        candidates.append(cand)
 
-            selected_candidates.append(cand)
-            selected_token_indices.add(cand.token_index)
-            seen_targets.add(target_key)
-            pillar_counts[cand.pillar] += 1
+            candidates.sort(key=lambda c: c.priority_score, reverse=True)
 
-            if len(selected_candidates) >= target_count:
-                break
+            target_p1 = max(2, int(round(effective_target * 0.3)))
+            target_p2 = max(3, int(round(effective_target * 0.4)))
+            target_p3 = max(1, effective_target - target_p1 - target_p2)
+            pillar_targets = {1: target_p1, 2: target_p2, 3: target_p3}
+            min_buf = 8 if selected_candidates else 7
 
-        # If we fell short of target_count, do a relaxed second pass with buffer >= 5 (still deduplicated)
-        if len(selected_candidates) < target_count:
             for cand in candidates:
                 target_key = cand.target.lower()
-                if cand.token_index in selected_token_indices or target_key in seen_targets:
+                if target_key in seen_targets:
                     continue
-                too_close = any(abs(cand.token_index - existing_idx) < 5 for existing_idx in selected_token_indices)
-                if too_close:
+                if any(abs(cand.token_index - existing_idx) < min_buf for existing_idx in selected_token_indices):
                     continue
+                if pillar_counts[cand.pillar] >= pillar_targets[cand.pillar]:
+                    if any(pillar_counts[p] < pillar_targets[p] for p in (1, 2, 3)):
+                        continue
                 selected_candidates.append(cand)
                 selected_token_indices.add(cand.token_index)
                 seen_targets.add(target_key)
                 pillar_counts[cand.pillar] += 1
-                if len(selected_candidates) >= target_count:
+                if len(selected_candidates) >= effective_target:
                     break
+
+            if not use_llm and len(selected_candidates) < effective_target:
+                for cand in candidates:
+                    target_key = cand.target.lower()
+                    if cand.token_index in selected_token_indices or target_key in seen_targets:
+                        continue
+                    if any(abs(cand.token_index - existing_idx) < 5 for existing_idx in selected_token_indices):
+                        continue
+                    selected_candidates.append(cand)
+                    selected_token_indices.add(cand.token_index)
+                    seen_targets.add(target_key)
+                    pillar_counts[cand.pillar] += 1
+                    if len(selected_candidates) >= effective_target:
+                        break
 
         # Sort selected candidates by appearance order in passage
         selected_candidates.sort(key=lambda c: c.token_index)
@@ -834,7 +877,7 @@ class QuizClozeMixin:
         char_replacements: List[Tuple[int, int, str]] = []
 
         for idx, cand in enumerate(selected_candidates, start=1):
-            explanation = cls._build_open_cloze_explanation(cand)
+            explanation = cand.explanation or cls._build_open_cloze_explanation(cand)
 
             # Exact character-offset masking inside sentence_text (fixes repeated-word mis-masking)
             sent_text = cand.sentence_text

@@ -121,7 +121,11 @@ class QuizGeneratorMixin(
                     return f"Error: No passage text found in sources for unit '{core_name}'."
 
                 cloze_res = LinguisticEngine.build_discourse_cloze_assessment(
-                    passage, target_count=count, cefr_level=cefr
+                    passage,
+                    target_count=count,
+                    cefr_level=cefr,
+                    vocab_content=data.get("vocab_list"),
+                    grammar_content=data.get("grammar_list"),
                 )
                 display_title = (
                     data.get("display_title")

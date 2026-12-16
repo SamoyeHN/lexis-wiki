@@ -141,3 +141,16 @@ Verified across **30 textbook units (`295 blanks`)**:
 
 - **Deliverable**: `wiki/<UnitName>/handouts/<UnitName>_cloze_quiz.html` (standalone single-file interactive HTML handout + print-friendly worksheet).
 - **Keyboard Automaticity**: `Tab` advances across inline underline blanks; `Enter` submits and grades immediately against `accepted_answers`.
+
+---
+
+## 7. Slim Neuro-Symbolic Open Cloze (`enable_llm_cloze`, 2026-12-17)
+
+To close the curriculum loop with `extractions/<Unit>_{vocabulary,grammar}.md` and eliminate under-constrained quantifiers or mechanical explanations while preserving 100% physical invariants, `quiz_cloze.py` supports an optional 1-batch Slim Neuro layer (`librarian/linguistics_core/cloze_llm_proposer.py`, controlled by `enable_llm_cloze` in `wiki_config.json`):
+
+- **Text Hygiene & Syllabus Anchoring**: `clean_passage_for_cloze()` strips YAML frontmatter and `(Posted on ...)` metadata; `extract_syllabus_cloze_anchors()` feeds unit vocabulary/collocations and grammar patterns into both `select_optimal_discourse_span(priority_terms=...)` and `SlimClozeProposer`.
+- **Dynamic Short-Passage Scaling**: `compute_effective_cloze_target()` scales target blanks down on short passages (`max(3, eligible_tokens // 14)`), preventing overcrowding on A1/A2 texts.
+- **Neuro Proposal + Python Symbolic Hard Gates**:
+  - **Main Track (~75%)**: Unit grammar structures, discourse linkers, relatives, bound prepositions, phrasal particles, and auxiliaries.
+  - **Unit Collocation Track (capped at $\le 3$ blanks)**: Allows unit-syllabus vocabulary words in strong collocations (e.g. `economic [slump]`, `work and [effort]`), while rejecting all non-unit open-class words.
+  - **Deterministic Hard Gates**: Rejects locked `S1`/`Sn` sentences, duplicate targets, `< 8`-token inter-blank buffer violations, contractions (`you've`), bare `and`, and multi-word `accepted_answers`, preserving contextual `explanation` and automatically falling back to the 0-token symbolic engine (`_categorize_cloze_token`) when `enable_llm_cloze=false` or offline.

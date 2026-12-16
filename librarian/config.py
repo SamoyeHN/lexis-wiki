@@ -50,6 +50,7 @@ DEFAULT_CONFIG = {
     "enable_llm_lexical_distractors": True,
     "enable_llm_vocab_selection": True,
     "enable_llm_reading_preselect": True,
+    "enable_llm_cloze": True,
     "judge_model": "",
     "num_ctx": 16384,
     "max_tokens": 8192,
