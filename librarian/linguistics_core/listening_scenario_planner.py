@@ -124,8 +124,9 @@ def plan_listening_scenario(
     speaker_2_name: str,
     target_count: int = 5,
     enable_llm: bool = True,
+    custom_scenario: str = "",
 ) -> Optional[Dict[str, Any]]:
-    """Run Stage 1 LLM planner to design an everyday micro-scene and spoken toolkit."""
+    """Run Stage 1 LLM planner to design an everyday micro-scene."""
     if not enable_llm:
         return None
 
@@ -134,7 +135,7 @@ def plan_listening_scenario(
     s2 = (speaker_2_name or "Ryan").strip()
     turn_target = "8" if cefr_tag in ("A1", "A2", "B1") else "8 to 10"
     word_cap = get_cefr_turn_word_cap(cefr_tag)
-    vocab_hint = ", ".join(vocab_words[:6]) if vocab_words else "(none)"
+    custom_sc = str(custom_scenario or "").strip()
 
     sys_prompt = (
         "You are an expert ESL Listening Curriculum Designer. Translate an abstract textbook unit theme "
@@ -155,9 +156,15 @@ def plan_listening_scenario(
         '"turn_plan": [{"turn": 1, "speaker": "...", "move": "...", "intent": "..."}]}'
     )
 
+    custom_block = (
+        f"REQUIRED CUSTOM SCENARIO / TOPIC (must center the conversation on this): {custom_sc}\n\n"
+        if custom_sc
+        else ""
+    )
     user_prompt = (
         f"UNIT THEME & CONTEXT (CEFR {cefr_tag}, {target_count} questions to follow):\n"
         f"{thematic_topic[:1500]}\n\n"
+        f"{custom_block}"
         f"SPEAKERS: {s1} (Turn 1, 3, 5...) and {s2} (Turn 2, 4, 6...)"
     )
 

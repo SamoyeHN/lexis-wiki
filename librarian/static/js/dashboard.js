@@ -3169,8 +3169,11 @@
         const count = document.getElementById('quiz-count-input').value;
         const archSelect = document.getElementById('listening-archetype-select');
         const scenarioSelect = document.getElementById('listening-scenario-select');
+        const scenarioInput = document.getElementById('listening-scenario-input');
         const listeningArchetype = (template === 'listening' && archSelect) ? archSelect.value : '';
-        const listeningScenario = (template === 'listening' && scenarioSelect) ? scenarioSelect.value : '';
+        const listeningScenario = (template === 'listening')
+            ? (scenarioInput ? scenarioInput.value.trim() : (scenarioSelect ? scenarioSelect.value : ''))
+            : '';
 
         if (!currentUnit) {
             showInfoModal("No Workspace Selected", "Please select a unit workspace first.");
@@ -3510,7 +3513,9 @@
         if (archContainer) {
             if (val === 'listening') {
                 archContainer.classList.remove('d-none');
-                onListeningArchetypeChange();
+                if (typeof onListeningArchetypeChange === 'function' && document.getElementById('listening-archetype-select')) {
+                    onListeningArchetypeChange();
+                }
             } else {
                 archContainer.classList.add('d-none');
             }

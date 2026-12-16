@@ -490,7 +490,9 @@ def _build_listening_context(
             forced_scenario = m_sc.group(1).strip()
 
     listening_bp = None
-    if not forced_arch and not forced_scenario and not os.environ.get("PYTEST_CURRENT_TEST"):
+    _is_legacy_forced = bool(forced_arch or (forced_scenario and forced_scenario.startswith("arch_")))
+    _custom_scenario = "" if _is_legacy_forced else forced_scenario
+    if not _is_legacy_forced and not os.environ.get("PYTEST_CURRENT_TEST"):
         try:
             from librarian.linguistics_core.listening_scenario_planner import (
                 plan_listening_scenario,
@@ -519,6 +521,7 @@ def _build_listening_context(
                 speaker_2_name=s2_name,
                 target_count=count,
                 enable_llm=True,
+                custom_scenario=_custom_scenario,
             )
             if _scenario_plan:
                 listening_bp = render_slim_listening_blueprint(

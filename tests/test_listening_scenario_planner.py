@@ -129,3 +129,29 @@ def test_over_ceiling_tokens_spoken_mode_exempts_high_freq_spoken_words():
     assert LinguisticEngine.over_ceiling_tokens("Buying new groceries", "A2", mode="spoken") == []
     flagged = LinguisticEngine.over_ceiling_tokens("Using ephemeral infrastructure", "A2", mode="spoken")
     assert any(tok == "ephemeral" for tok, _ in flagged), flagged
+
+
+def test_plan_listening_scenario_forwards_custom_scenario():
+    """Custom scenario text from Dashboard must be forwarded into Stage 1 LLM user prompt."""
+    import json
+    from unittest.mock import patch
+    from librarian.linguistics_core.listening_scenario_planner import plan_listening_scenario
+
+    captured = {}
+
+    def fake_chat(messages, **kwargs):
+        captured["messages"] = messages
+        return json.dumps(_sample_valid_plan())
+
+    with patch("librarian.llm.LLMClient.chat", side_effect=fake_chat):
+        res = plan_listening_scenario(
+            thematic_topic="Consumer Rights",
+            vocab_words=[],
+            cefr_level="A2",
+            speaker_1_name="Aria",
+            speaker_2_name="Ryan",
+            custom_scenario="Returning a broken phone charger",
+        )
+    assert res is not None
+    user_msg = captured["messages"][1]["content"]
+    assert "Returning a broken phone charger" in user_msg
