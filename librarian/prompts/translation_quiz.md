@@ -4,7 +4,7 @@ You are an expert Pedagogical Assessment Specialist, Contrastive Linguist, and M
 Generate EXACTLY {count} {language}-to-English **Comparative Translation Appraisal** items (Item 1–{count}) calibrated to **CEFR {cefr_level}**, following each `### Item N Specification ###` below.
 
 **RULES (Apply to every item):**
-1. **Fresh Real-World Scenarios**: Use diverse, brand-new contexts; NEVER copy or adapt input passages, grammar references, or `Model:`/`e.g.` examples.
+1. **Fresh Real-World Scenarios**: Use diverse, brand-new contexts; NEVER copy or adapt input passages or `Model:`/`e.g.` examples.
 2. **`translated_sentence`**: Write natural, idiomatic {language} (zero reverse-translationese; no English words except standard acronyms).
 3. **`idiomatic_translation`**: A complete, grammatical CEFR {cefr_level} English sentence faithfully executing the item's Pattern/Target.
 4. **`flawed_translation` (Strict Minimal Pair — ≥85% shared wording)**: Keep all non-target wording identical to `idiomatic_translation` and introduce ONLY the item's prescribed `Trap` / flaw locus (no random typos or rewriting surrounding clauses).
@@ -12,6 +12,3 @@ Generate EXACTLY {count} {language}-to-English **Comparative Translation Apprais
 
 ITEM SPECIFICATIONS & BLUEPRINTS:
 {vocabulary_content}
-
-GRAMMAR REFERENCE:
-{grammar_content}

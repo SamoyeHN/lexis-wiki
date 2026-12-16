@@ -275,6 +275,7 @@ class QuizTranslationMixin:
         text = re.sub(r"\s*:\s*(?=[.,;]|$)", "", text)
         text = re.sub(r"\s*,\s*(?=[.,;]|$)", "", text)
         text = re.sub(r"\s*:\s*(?=[A-Z])", ". ", text)
+        text = re.sub(r"\bSee\s+(?:also\s+)?(?:note\s+at\s+)?[^.;]*⇨.*$", "", text, flags=re.I)
         text = re.sub(r"\bCompare\s*[:.]?\s*$", "", text)
         text = re.sub(r"\s+", " ", text).strip(" .;,:")
         if len(text) > max_len:
@@ -316,7 +317,7 @@ class QuizTranslationMixin:
                 actions.append(f"adding erroneous `{wrong}`")
             elif wrong and right:
                 labels.append(f"use `{right}`, NOT `{wrong}`")
-                actions.append(f"replacing `{right}` with erroneous `{wrong}`")
+                actions.append(f"replacing `{right}` with erroneous `{wrong}` (keeping tense/inflection grammatical for the clause)")
         return ("; ".join(labels), "; ".join(actions))
 
     @classmethod
@@ -1486,12 +1487,9 @@ class QuizTranslationMixin:
 
                 micro_task_lines = [
                     f"### Item {idx} Specification ###",
-                    f"- Focus: Syntactic | Pattern: {target_grammar_display}",
+                    f"- Focus: Syntactic | Pattern: `{g_formula}`{gram_constraint} ({g_name}){zh_cue_part}",
                     f"- Trap: {prescribed_flaw_type}",
-                    "- 🎯 Micro-Task for LLM:",
-                    f"  - `translated_sentence`: Natural {target_language} sentence{zh_cue_part} expressing `{g_name}`.",
-                    f"  - `idiomatic_translation`: Apply `{g_formula}`{gram_constraint}.",
-                    f"  - `flawed_translation` (Minimal Pair): Introduce ONLY: {primary_corruption}.",
+                    f"- Minimal Pair Flaw (`flawed_translation`): Introduce ONLY {primary_corruption}.",
                 ]
                 micro_task_block = "\n".join(micro_task_lines)
 
@@ -1535,12 +1533,9 @@ class QuizTranslationMixin:
 
                 micro_task_lines = [
                     f"### Item {idx} Specification ###",
-                    f"- Focus: Lexical | Target: `{word}` ({pos}) — \"{defn}\" -> `{frame_line}`",
+                    f"- Focus: Lexical | Target: `{word}` ({pos}) — \"{defn}\" -> `{frame_line}`{zh_cue_part}",
                     f"- Trap: {prescribed_flaw_type}",
-                    "- 🎯 Micro-Task for LLM:",
-                    f"  - `translated_sentence`: Natural {target_language} sentence{zh_cue_part} requiring `{req_frame}`.",
-                    f"  - `idiomatic_translation`: Use `{req_frame}` in its idiomatic usage above.",
-                    f"  - `flawed_translation` (Minimal Pair): Introduce ONLY: {primary_corruption}.",
+                    f"- Minimal Pair Flaw (`flawed_translation`): Introduce ONLY {primary_corruption}.",
                 ]
                 micro_task_block = "\n".join(micro_task_lines)
 

@@ -367,7 +367,7 @@ class TestAnchoredTranslation(unittest.TestCase):
         for bp in blueprints:
             self.assertIn(bp["correct_answer_index"], (0, 1))
             self.assertIn("### Item", bp["micro_task_block"])
-            self.assertIn("🎯 Micro-Task for LLM:", bp["micro_task_block"])
+            self.assertIn("Minimal Pair Flaw (`flawed_translation`):", bp["micro_task_block"])
             self.assertIn("Minimal Pair", bp["micro_task_block"])
 
     def test_translation_fallback_to_syntax_when_no_authentic_traps(self):
@@ -857,7 +857,7 @@ class TestAnchoredTranslation(unittest.TestCase):
         rec_bps = [b for b in bps if b.get("focus_type") == "lexical" and b.get("target_keyword") == "recently"]
         self.assertTrue(rec_bps, f"Expected lexical blueprint for recently, got: {bps}")
         self.assertEqual(rec_bps[0]["required_lexical_frame"], "recently")
-        self.assertIn("Use `recently` in its idiomatic usage above.", rec_bps[0]["micro_task_block"])
+        self.assertIn("-> `recently`", rec_bps[0]["micro_task_block"])
         self.assertNotIn("More recently", rec_bps[0]["micro_task_block"])
 
         dummy_proc = SimpleNamespace(

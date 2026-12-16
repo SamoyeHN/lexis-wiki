@@ -312,7 +312,7 @@ class MultiwordSyntaxMixin:
                     head_is_verb = cls._is_base_verb_lemma(head) or bool(cls._wordnet_pos(head) & {"v"})
             if head_is_verb:
                 has_pv_blocks = bool(cls._unit_blocks(clean))
-                if has_pv_blocks or clean == "worry about":
+                if has_pv_blocks or "pattern" in tiers or clean == "worry about":
                     return "phrasal verb"
                 if cls._is_pedlex_disabled() or not cls._ensure_ldoce_conn():
                     return "phrasal verb"
