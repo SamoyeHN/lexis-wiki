@@ -130,7 +130,6 @@ class VocabCardEnrichmentMixin:
         """
         out: Dict[str, str] = {
             "ipa": "",
-            "opal_badge": "",
             "collocations": "",
             "grammar_usage": "",
             "grammar_box_note": "",
@@ -738,11 +737,6 @@ class VocabCardEnrichmentMixin:
             if sg_lines:
                 out["thesaurus_note"] = "\n" + "\n".join(sg_lines)
 
-        # 3c. OALD OPAL badge (OPAL W / OPAL S) — B1+ words only (skip A1/A2 elementary words)
-        opal_list = (locked_sense.get("opal") if locked_sense else None) or entry.get("opal") or []
-        opal_cefr = str((locked_sense.get("cefr") if locked_sense else None) or entry.get("cefr") or "").strip().upper()
-        if isinstance(opal_list, list) and opal_list and opal_cefr not in ("A1", "A2"):
-            out["opal_badge"] = "OPAL " + "/".join(str(x).strip() for x in opal_list if str(x).strip())
 
         # 4. IPA Pronunciation (aligned to locked homograph/POS when available)
         prons = entry.get("pronunciations") or []

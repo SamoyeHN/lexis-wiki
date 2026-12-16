@@ -799,7 +799,6 @@ class SyllabusAndMarkdownMixin:
                             quote=str(raw_quote or "")
                         )
                         gram_tag_inline = str(enrichment.get("grammar_tag") or "").strip()
-                        opal_inline = str(enrichment.get("opal_badge") or "").strip()
                         ipa_inline = str(enrichment.get("ipa") or "").strip()
                         if enrichment.get("collocations") and "collocations" not in existing_keys:
                             body_entries.append(("collocations", enrichment["collocations"]))
@@ -822,8 +821,6 @@ class SyllabusAndMarkdownMixin:
                         header_suffix_parts.append(authoritative_pos)
                     if derived_cefr:
                         header_suffix_parts.append(derived_cefr)
-                    if opal_inline:
-                        header_suffix_parts.append(f"`{opal_inline}`")
                     if gram_tag_inline:
                         fmt_gram = gram_tag_inline if gram_tag_inline.startswith("`") else f"`{gram_tag_inline}`"
                         header_suffix_parts.append(fmt_gram)
