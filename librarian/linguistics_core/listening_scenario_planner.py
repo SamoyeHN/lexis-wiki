@@ -1,15 +1,14 @@
 """Stage 1 Slim Neuro-Symbolic Listening Scenario Planner.
 
-Translates a unit's macro thematic topic and vocabulary into a concrete everyday
-micro-scene with Bait -> Real Key twists, dynamic turn intents, and a tailored
-spoken toolkit, leaving dialogue generation and Act II cue extraction to Stage 2.
+Translates a unit's macro thematic topic (or custom scenario) into a concrete
+everyday micro-scene with Bait -> Real Key twists, leaving turn pacing
+(Light/Heavy Turn Alternation) and dialogue generation to Stage 2.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from typing import Any, Dict, List, Optional
 
@@ -71,37 +70,28 @@ def validate_listening_scenario_plan(
     if not shifts:
         return None
 
-    raw_turns = raw_plan.get("turn_plan")
-    if not isinstance(raw_turns, list) or not (6 <= len(raw_turns) <= 10):
-        return None
-
     s1 = (speaker_1_name or "Speaker 1").strip()
     s2 = (speaker_2_name or "Speaker 2").strip()
+    raw_turns = raw_plan.get("turn_plan")
     turns: List[Dict[str, Any]] = []
-    for idx, t in enumerate(raw_turns):
-        if not isinstance(t, dict):
-            return None
-        move = str(t.get("move") or "").strip()
-        intent = str(t.get("intent") or "").strip()
-        if not move or not intent:
-            return None
-        expected_speaker = s1 if idx % 2 == 0 else s2
-        turns.append(
-            {
-                "turn": idx + 1,
-                "speaker": expected_speaker,
-                "move": move,
-                "intent": intent,
-            }
-        )
-
-    raw_toolkit = raw_plan.get("spoken_toolkit")
-    toolkit: List[str] = []
-    if isinstance(raw_toolkit, list):
-        for ph in raw_toolkit:
-            p_s = str(ph or "").strip()
-            if p_s and len(p_s.split()) <= 8 and p_s not in toolkit:
-                toolkit.append(p_s)
+    if isinstance(raw_turns, list) and 6 <= len(raw_turns) <= 10:
+        for idx, t in enumerate(raw_turns):
+            if not isinstance(t, dict):
+                turns = []
+                break
+            move = str(t.get("move") or "").strip()
+            intent = str(t.get("intent") or "").strip()
+            if not move or not intent:
+                turns = []
+                break
+            turns.append(
+                {
+                    "turn": idx + 1,
+                    "speaker": s1 if idx % 2 == 0 else s2,
+                    "move": move,
+                    "intent": intent,
+                }
+            )
 
     return {
         "title": title,
@@ -111,7 +101,6 @@ def validate_listening_scenario_plan(
         "practical_goal": goal,
         "bait_and_shifts": shifts,
         "turn_plan": turns,
-        "spoken_toolkit": toolkit[:10],
         "cefr_level": str(cefr_level or "B2").strip().upper(),
     }
 
@@ -133,7 +122,6 @@ def plan_listening_scenario(
     cefr_tag = str(cefr_level or "B2").strip().upper()
     s1 = (speaker_1_name or "Aria").strip()
     s2 = (speaker_2_name or "Ryan").strip()
-    turn_target = "8" if cefr_tag in ("A1", "A2", "B1") else "8 to 10"
     word_cap = get_cefr_turn_word_cap(cefr_tag)
     custom_sc = str(custom_scenario or "").strip()
 
@@ -143,17 +131,13 @@ def plan_listening_scenario(
         "Strict Rules:\n"
         "1. NEVER design a lecture, presentation, seminar, academic report, or two people explaining science.\n"
         "2. Ground the conversation in a specific everyday problem or decision (e.g. roommates checking a bill, "
-        "friends sorting recycling, planning a commute, fixing a gadget) tied to the unit theme.\n"
+        "friends sorting recycling, planning a trip, returning a broken item) tied to the unit theme.\n"
         "3. Design 1-2 natural 'bait_and_shifts' where an initial assumption/plan ('bait') is corrected or "
         "revised to a 'real_key' — these create authentic listening comprehension traps.\n"
-        f"4. Design {turn_target} alternating turns between {s1} (odd turns) and {s2} (even turns). "
-        "Each turn's 'intent' must describe a short communicative action (not a scripted English quote), "
-        "and Turn N+1 MUST directly respond to any question or proposal in Turn N.\n"
-        f"5. Target dialogue turns will be <= {word_cap} words each at CEFR {cefr_tag} — keep the scene lively and practical.\n\n"
+        f"4. Keep the scene lively and practical for CEFR {cefr_tag} (Stage 2 turns will be <= {word_cap} words).\n\n"
         "Return ONLY valid JSON with keys:\n"
         '{"title": "...", "everyday_setting": "...", "speaker_1_role": "...", "speaker_2_role": "...", '
-        '"practical_goal": "...", "bait_and_shifts": [{"bait": "...", "real_key": "..."}], '
-        '"turn_plan": [{"turn": 1, "speaker": "...", "move": "...", "intent": "..."}]}'
+        '"practical_goal": "...", "bait_and_shifts": [{"bait": "...", "real_key": "..."}]}'
     )
 
     custom_block = (
@@ -195,7 +179,7 @@ def plan_listening_scenario(
     if validated:
         logger.info(
             f"🎯 Neuro listening scenario planned: '{validated['title']}' "
-            f"({len(validated['turn_plan'])} turns, {len(validated['bait_and_shifts'])} shifts)"
+            f"({len(validated['bait_and_shifts'])} shifts)"
         )
     return validated
 
@@ -213,43 +197,26 @@ def render_slim_listening_blueprint(
     word_cap = get_cefr_turn_word_cap(cefr_tag)
     s1 = (speaker_1_name or "Aria").strip()
     s2 = (speaker_2_name or "Ryan").strip()
-    turns = list(plan.get("turn_plan") or [])
     shifts = list(plan.get("bait_and_shifts") or [])
-    toolkit = list(plan.get("spoken_toolkit") or [])
+    turn_guide = "8 turns" if cefr_tag in ("A1", "A2", "B1") else "8 to 10 turns"
+    n_turns = 8 if cefr_tag in ("A1", "A2", "B1") else 10
 
     lines: List[str] = [
-        f"### EVERYDAY MICRO-SCENE (CEFR {cefr_tag}) ###",
+        f"### EVERYDAY MICRO-SCENE & PACING (CEFR {cefr_tag}) ###",
         f"- **Suggested Title**: {plan['title']}",
         f"- **Everyday Setting**: {plan['everyday_setting']}",
         f"- **Speaker Roles**: `{s1}` ({plan['speaker_1_role']}) & `{s2}` ({plan['speaker_2_role']})",
         f"- **Practical Goal**: {plan['practical_goal']}",
-        f"- **Strict Anti-Lecture Turn Cap**: Keep EVERY turn natural, spoken, and <= **{word_cap} words** (use natural contractions; zero essay or lecture monologues).",
+        f"- **Recommended Length & Cap**: Write {turn_guide} alternating between `{s1}` and `{s2}`. Keep EVERY turn <= **{word_cap} words**.",
+        "- **Light/Heavy Turn Alternation & Spoken Breathing Room**: Vary turn lengths naturally! Mix **3–4 brief Light Turns** (4–10 words of genuine surprise, quick pushback, or short follow-up questions) with fuller **Heavy Turns** (carrying facts, reasoning, or `Bait -> Real Key` shifts). Do NOT pack every turn with heavy information.",
     ]
 
     lines.append("\n### BUILT-IN BAIT -> REAL KEY COMPREHENSION SHIFTS ###")
     for idx, sh in enumerate(shifts, 1):
-        lines.append(f"- **Shift {idx}**: Initial assumption/plan (*Bait*): {sh['bait']} -> Revised truth (*Real Key*): {sh['real_key']}")
-
-    lines.append("\n### DYNAMIC TURN INTENT PLAN (ANSWER EVERY QUESTION IN THE NEXT TURN) ###")
-    turn_specs: List[Dict[str, Any]] = []
-    for t in turns:
-        t_num = int(t["turn"])
-        spk = t["speaker"]
-        mv = t["move"]
-        intent = t["intent"]
-        lines.append(f"- **Turn {t_num} ({spk} — {mv})**: {intent}")
-        turn_specs.append(
-            {
-                "turn_number": t_num,
-                "speaker": spk,
-                "move_name": mv,
-                "pragmatic_function": intent,
-                "recommended_chunks": [],
-                "optional_expressions": [],
-            }
+        lines.append(
+            f"- **Shift {idx}**: Initial assumption/plan (*Bait*): {sh['bait']} -> Revised truth (*Real Key*): {sh['real_key']}"
         )
 
-    # Balanced category + correct_answer_index assignment
     if target_count <= 3:
         cat_cycle = ["Main Idea", "Detail", "Inference"]
     elif target_count == 4:
@@ -258,7 +225,6 @@ def render_slim_listening_blueprint(
         cat_cycle = ["Main Idea", "Detail", "Inference", "Detail", "Inference"]
 
     idx_pool = [0, 1, 2, 3]
-    n_turns = max(len(turns), 1)
     questions: List[Dict[str, Any]] = []
     lines.append(f"\n### QUESTION BLUEPRINTS ({target_count} ITEMS) ###")
 
@@ -303,7 +269,7 @@ def render_slim_listening_blueprint(
     return {
         "combined_prompt_block": "\n".join(lines),
         "questions": questions,
-        "turn_specs": turn_specs,
+        "turn_specs": [],
         "scenario_plan": plan,
         "cefr_level": cefr_tag,
         "per_turn_word_cap": word_cap,

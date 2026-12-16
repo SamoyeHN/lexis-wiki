@@ -14,7 +14,6 @@ Composes:
 from __future__ import annotations
 
 import logging
-import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -249,37 +248,47 @@ class QuizGeneratorMixin(
                     if isinstance(quiz_obj, dict)
                     else getattr(quiz_obj, "script", None)
                 ) or []
-                legacy_specs = prompt_ctx.listening_turn_specs or []
-                turn_cues = []
-                n_cues = max(len(script_items), len(legacy_specs))
-                for idx in range(n_cues):
-                    st = script_items[idx] if idx < len(script_items) else None
-                    lt = legacy_specs[idx] if idx < len(legacy_specs) else {}
-                    st_move = (st.get("move") if isinstance(st, dict) else getattr(st, "move", "")) if st is not None else ""
-                    st_cue = (st.get("cue") if isinstance(st, dict) else getattr(st, "cue", "")) if st is not None else ""
-                    st_kp = (st.get("key_phrases") if isinstance(st, dict) else getattr(st, "key_phrases", [])) if st is not None else []
-                    if not st_kp and st is not None:
-                        st_txt = str((st.get("text") if isinstance(st, dict) else getattr(st, "text", "")) or "").strip()
-                        _c_words = re.findall(r"[A-Za-z][A-Za-z']{2,}", st_txt)
-                        _stop = {"the", "and", "but", "for", "that", "this", "with", "you", "are", "was", "were", "have", "has", "not", "our", "they", "them", "too", "very"}
-                        _content = [w for w in _c_words if w.lower() not in _stop]
-                        if len(_content) >= 2:
-                            st_kp = [" ".join(_content[:2])]
-                        elif _c_words:
-                            st_kp = [_c_words[0]]
-                    turn_cues.append(
+                raw_exprs = (
+                    quiz_obj.get("key_expressions")
+                    if isinstance(quiz_obj, dict)
+                    else getattr(quiz_obj, "key_expressions", None)
+                ) or []
+                turn_texts = [
+                    str((st.get("text") if isinstance(st, dict) else getattr(st, "text", "")) or "")
+                    for st in script_items
+                ]
+                grounded_exprs = []
+                seen_exprs = set()
+                for ke in raw_exprs:
+                    expr = str((ke.get("expression") if isinstance(ke, dict) else getattr(ke, "expression", "")) or "").strip()
+                    cat = str((ke.get("category") if isinstance(ke, dict) else getattr(ke, "category", "phrase")) or "phrase").strip().lower()
+                    meaning = str((ke.get("meaning") if isinstance(ke, dict) else getattr(ke, "meaning", "")) or "").strip()
+                    if not expr or not meaning or expr.lower() in seen_exprs:
+                        continue
+                    if cat not in ("word", "phrase", "pattern"):
+                        cat = "phrase"
+                    matched_turn = None
+                    expr_low = expr.lower()
+                    for t_i, t_txt in enumerate(turn_texts, 1):
+                        if expr_low in t_txt.lower():
+                            matched_turn = t_i
+                            break
+                    if matched_turn is None:
+                        continue
+                    seen_exprs.add(expr_low)
+                    grounded_exprs.append(
                         {
-                            "turn": int(lt.get("turn_number", idx + 1)) if isinstance(lt, dict) else idx + 1,
-                            "move": str(st_move or (lt.get("move_name") if isinstance(lt, dict) else "") or ""),
-                            "cue": str(st_cue or (lt.get("pragmatic_function") if isinstance(lt, dict) else "") or ""),
-                            "patterns": list(st_kp) if st_kp else (list(lt.get("recommended_chunks") or []) + list(lt.get("optional_expressions") or [])) if isinstance(lt, dict) else [],
+                            "expression": expr,
+                            "category": cat,
+                            "meaning": meaning,
+                            "turn": matched_turn,
                         }
                     )
-                if turn_cues:
-                    if isinstance(quiz_obj, dict):
-                        quiz_obj["turn_cues"] = turn_cues
-                    else:
-                        setattr(quiz_obj, "turn_cues", turn_cues)
+                if isinstance(quiz_obj, dict):
+                    quiz_obj["key_expressions"] = grounded_exprs
+                else:
+                    from ..schemas import ListeningKeyExpression
+                    quiz_obj.key_expressions = [ListeningKeyExpression(**g) for g in grounded_exprs]
                 audio_url = synthesize_quiz_audio(
                     quiz_obj,
                     default_s1=prompt_ctx.kwargs.get("speaker_1_name", ""),

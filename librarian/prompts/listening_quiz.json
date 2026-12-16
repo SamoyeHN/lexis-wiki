@@ -77,6 +77,42 @@
         "additionalProperties": false
       }
     },
+    "key_expressions": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string",
+            "minLength": 1
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "word",
+              "phrase",
+              "pattern"
+            ]
+          },
+          "meaning": {
+            "type": "string",
+            "minLength": 1
+          },
+          "turn": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expression",
+          "category",
+          "meaning",
+          "turn"
+        ],
+        "additionalProperties": false
+      }
+    },
     "questions": {
       "type": "array",
       "maxItems": "{count}",
@@ -141,6 +177,7 @@
     "speaker_1_accent",
     "speaker_2_accent",
     "script",
+    "key_expressions",
     "questions"
   ],
   "additionalProperties": false

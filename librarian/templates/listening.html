@@ -478,15 +478,15 @@
             gap: 12px;
             align-items: center;
         }
-        .roleplay-header {
+        .study-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
             gap: 12px;
-            margin-bottom: 18px;
+            margin-bottom: 16px;
             flex-wrap: wrap;
         }
-        .roleplay-toolbar {
+        .study-toolbar {
             display: flex;
             flex-wrap: wrap;
             gap: 12px;
@@ -498,155 +498,153 @@
             padding: 12px 16px;
             margin-bottom: 18px;
         }
-        .pill-group {
-            display: inline-flex;
-            flex-wrap: wrap;
-            gap: 6px;
-            align-items: center;
+        .study-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+            gap: 18px;
+            align-items: start;
         }
-        .pill-label {
+        @media (max-width: 820px) {
+            .study-grid { grid-template-columns: 1fr; }
+        }
+        .study-pane-title {
             font-size: 12px;
-            font-weight: 700;
-            color: var(--color-text-muted-alt);
+            font-weight: 800;
             text-transform: uppercase;
-            letter-spacing: 0.04em;
-            margin-right: 4px;
+            letter-spacing: 0.05em;
+            color: var(--color-text-muted-alt);
+            margin-bottom: 10px;
         }
-        .pill-btn {
-            padding: 6px 12px;
-            border-radius: 9999px;
-            border: 1px solid var(--color-border-hover);
-            background: white;
-            color: var(--color-text-body);
-            font-size: 13px;
-            font-weight: 600;
+        .transcript-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-height: 520px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+        .transcript-line {
+            display: flex;
+            gap: 10px;
+            align-items: flex-start;
+            padding: 12px 14px;
+            border-radius: 12px;
+            border: 1px solid var(--color-border-subtle);
+            background: var(--color-container-bg);
             cursor: pointer;
             transition: all 0.15s ease;
-        }
-        .pill-btn.active {
-            background: var(--color-primary);
-            border-color: var(--color-primary);
-            color: white;
-        }
-        .turn-progress {
-            display: flex;
-            gap: 6px;
-            margin-bottom: 18px;
-        }
-        .turn-dot {
-            flex: 1;
-            height: 6px;
-            border-radius: 9999px;
-            background: var(--color-border-card);
-            transition: background 0.2s ease;
-        }
-        .turn-dot.done { background: var(--color-success-border); }
-        .turn-dot.active { background: var(--color-primary); }
-        .turn-stage {
-            border-radius: 18px;
-            padding: 24px;
-            border: 2px solid var(--color-border-subtle);
-            background: var(--color-container-bg);
             text-align: left;
-            margin-bottom: 20px;
         }
-        .turn-stage.user-turn {
+        .transcript-line:hover {
+            border-color: var(--color-primary);
+            background: var(--color-bg-subtle);
+        }
+        .transcript-line.active {
             border-color: var(--color-primary);
             background: var(--color-primary-light);
+            box-shadow: 0 2px 8px rgba(59, 47, 217, 0.08);
         }
-        .turn-stage.partner-turn {
-            border-color: var(--color-teal-text);
-            background: #F0FDFA;
-        }
-        .turn-stage-top {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            margin-bottom: 14px;
-            flex-wrap: wrap;
-        }
-        .turn-speaker-chip {
-            display: inline-flex;
-            align-items: center;
-            gap: 10px;
-        }
-        .turn-badge {
-            font-size: 12px;
+        .timestamp-badge {
+            flex-shrink: 0;
+            font-size: 11.5px;
             font-weight: 700;
-            padding: 4px 10px;
+            padding: 3px 8px;
             border-radius: 9999px;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
+            background: var(--color-slate-bg);
+            color: var(--color-primary-dark);
+            border: 1px solid var(--color-border-card);
+            margin-top: 2px;
         }
-        .turn-badge.muted {
+        .transcript-line.active .timestamp-badge {
             background: var(--color-primary);
             color: white;
+            border-color: var(--color-primary);
         }
-        .turn-badge.listening {
+        .transcript-body {
+            flex: 1;
+            min-width: 0;
+        }
+        .transcript-speaker {
+            font-size: 12px;
+            font-weight: 800;
+            color: var(--color-text-muted-alt);
+            margin-bottom: 3px;
+        }
+        .transcript-text {
+            font-size: 15px;
+            line-height: 1.55;
+            color: var(--color-text-main);
+        }
+        .expr-hl {
+            background: rgba(99, 102, 241, 0.16);
+            color: var(--color-primary-dark);
+            border-bottom: 2px solid rgba(99, 102, 241, 0.45);
+            border-radius: 4px;
+            padding: 0 3px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .expr-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-height: 520px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+        .expr-card {
+            border: 1px solid var(--color-border-subtle);
+            border-radius: 12px;
+            padding: 12px 14px;
+            background: var(--color-container-bg);
+            text-align: left;
+            transition: all 0.2s ease;
+        }
+        .expr-card.highlight-pulse {
+            border-color: var(--color-primary);
+            background: var(--color-primary-light);
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+        }
+        .expr-card-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+        .expr-cat {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            padding: 2px 8px;
+            border-radius: 9999px;
             background: var(--color-teal-bg);
             color: var(--color-teal-text);
         }
-        .turn-cue-box {
-            background: rgba(255, 255, 255, 0.85);
-            border: 1px solid var(--color-border-card);
-            border-radius: 12px;
-            padding: 12px 14px;
-            margin-bottom: 14px;
-            font-size: 13.5px;
-            color: var(--color-text-body);
-            line-height: 1.5;
-        }
-        .turn-cue-move {
-            display: inline-block;
-            font-size: 11.5px;
-            font-weight: 700;
-            color: var(--color-primary-dark);
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
+        .expr-cat.cat-word { background: #EEF2FF; color: #3730A3; }
+        .expr-cat.cat-phrase { background: #ECFEFF; color: #155E75; }
+        .expr-cat.cat-pattern { background: #FEF3C7; color: #92400E; }
+        .expr-head {
+            font-size: 15.5px;
+            font-weight: 800;
+            color: var(--color-text-main);
             margin-bottom: 4px;
         }
-        .turn-script-text {
-            font-size: 20px;
-            font-weight: 600;
-            line-height: 1.5;
-            color: var(--color-text-main);
-        }
-        .pace-track {
-            margin-top: 16px;
-            height: 6px;
-            border-radius: 9999px;
-            background: rgba(59, 47, 217, 0.14);
-            overflow: hidden;
-        }
-        .pace-fill {
-            height: 100%;
-            width: 0%;
-            background: var(--color-primary);
-            transition: width 0.1s linear;
-        }
-        .roleplay-controls {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-            justify-content: space-between;
-            align-items: center;
-        }
-        .roleplay-history {
-            margin-top: 20px;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            max-height: 170px;
-            overflow-y: auto;
-            text-align: left;
-        }
-        .history-row {
-            font-size: 13px;
+        .expr-meaning {
+            font-size: 13.5px;
             color: var(--color-text-body);
-            background: var(--color-slate-bg);
-            border-radius: 10px;
-            padding: 8px 12px;
+            line-height: 1.45;
+        }
+        .study-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--color-text-body);
+            cursor: pointer;
+            user-select: none;
         }
 
         @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
@@ -668,15 +666,9 @@
                 this.score = 0;
                 this.selected = null;
                 this.showFeedback = false;
-                this.rpTurnIdx = 0;
-                this.rpRole = data.speaker_1 || 'Aria';
-                this.rpScaffold = 1;
-                this.rpRevealed = false;
-                this.rpStatus = 'Ready';
-                this.rpAudio = null;
-                this.rpStopTimer = null;
-                this.rpPaceTimer = null;
-                this._bindKeyHandler();
+                this.activeTurnIdx = -1;
+                this.singleTurnMode = false;
+                this.studyStopAt = null;
                 this.render();
             }
 
@@ -688,40 +680,11 @@
                     .replace(/"/g, '&quot;');
             }
 
-            _bindKeyHandler() {
-                window.addEventListener('keydown', (e) => {
-                    if (this.state !== 'roleplay') return;
-                    if (e.target && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(e.target.tagName) && e.code !== 'ArrowRight') {
-                        return;
-                    }
-                    if (e.code === 'Space' || e.code === 'ArrowRight') {
-                        e.preventDefault();
-                        this.nextTurn();
-                    }
-                });
-            }
-
-            _stopRolePlayMedia() {
-                if (this.rpStopTimer) {
-                    clearInterval(this.rpStopTimer);
-                    this.rpStopTimer = null;
-                }
-                if (this.rpPaceTimer) {
-                    clearInterval(this.rpPaceTimer);
-                    this.rpPaceTimer = null;
-                }
-                if (this.rpAudio) {
-                    try { this.rpAudio.pause(); } catch (_) {}
-                }
-            }
-
-            _ensureRpAudio() {
-                if (!this.data.audio_url) return null;
-                if (!this.rpAudio) {
-                    this.rpAudio = new Audio(this.data.audio_url);
-                    this.rpAudio.preload = 'auto';
-                }
-                return this.rpAudio;
+            _formatTime(sec) {
+                const s = Math.max(0, Math.floor(Number(sec) || 0));
+                const mm = String(Math.floor(s / 60)).padStart(2, '0');
+                const ss = String(s % 60).padStart(2, '0');
+                return `${mm}:${ss}`;
             }
 
             _getTurnTiming(idx) {
@@ -731,8 +694,8 @@
                 if (exact && typeof exact.start === 'number' && typeof exact.end === 'number' && exact.end > exact.start) {
                     return { start: exact.start, end: exact.end };
                 }
-                const audio = this.rpAudio;
-                const totalDur = (audio && isFinite(audio.duration) && audio.duration > 0) ? audio.duration : script.length * 4.2;
+                const player = document.getElementById('study-player');
+                const totalDur = (player && isFinite(player.duration) && player.duration > 0) ? player.duration : script.length * 4.2;
                 const weights = script.map((t) => Math.max(3, String(t.text || '').trim().split(/\s+/).length));
                 const totalW = weights.reduce((a, b) => a + b, 0) || 1;
                 let acc = 0;
@@ -743,229 +706,49 @@
                 };
             }
 
-            _findPatternMatch(line, phrase, allowInflection = false) {
-                const words = String(phrase || '').trim().split(/\s+/).filter(Boolean);
-                if (!words.length) return null;
-                const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                const parts = words.map((w, idx) => {
-                    if (allowInflection && idx === 0 && w.length >= 4 && /^[a-zA-Z]+$/.test(w)) {
-                        const stem = esc(w.replace(/e$/i, ''));
-                        return `${stem}(?:e|s|es|ed|ing)?`;
+            _renderHighlightedTurnText(text, turnNum) {
+                const raw = String(text || '');
+                const exprs = Array.isArray(this.data.key_expressions) ? this.data.key_expressions : [];
+                const matches = [];
+                exprs.forEach((ke, keIdx) => {
+                    const expr = String(ke.expression || '').trim();
+                    if (!expr) return;
+                    const esc = expr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    const re = new RegExp(esc, 'i');
+                    const m = re.exec(raw);
+                    if (m) {
+                        matches.push({ start: m.index, end: m.index + m[0].length, keIdx, len: m[0].length });
                     }
-                    return esc(w);
                 });
-                const re = new RegExp(`\\b${parts.join('[\\s-]+')}\\b`, 'i');
-                const m = re.exec(line);
-                if (!m) return null;
-                return { start: m.index, end: m.index + m[0].length, matchedText: m[0] };
-            }
-
-            _maskKeyCues(text, patterns = []) {
-                const keepSet = new Set([
-                    'a','an','the','to','of','in','on','at','for','with','by','from','into','about',
-                    'is','am','are','was','were','be','been','have','has','had','do','does','did',
-                    'can','could','will','would','should','might','must','if','unless','as','because',
-                    'since','while','whereas','although','but','and','or','so','that','this','these',
-                    'those','it','i','you','we','they','he','she','my','your','our','their','his','her',
-                    'not','no','yes','just','also','only','what','when','where','why','how','which',
-                ]);
-                const rawText = String(text || '');
-                const patternList = Array.isArray(patterns) ? patterns : [];
-                const multiWord = [];
-                const singleWord = [];
-                const seenPhrases = new Set();
-
-                patternList.forEach((pat) => {
-                    const stripped = String(pat || '').replace(/\[[^\]]*\]/g, '|');
-                    stripped.split(/\||\.\.\.|…|—|--|;|,|\/|\?|!|\./).forEach((seg) => {
-                        const phrase = seg.trim().replace(/\s+/g, ' ');
-                        if (!phrase) return;
-                        const key = phrase.toLowerCase();
-                        if (seenPhrases.has(key)) return;
-                        seenPhrases.add(key);
-                        const wc = phrase.split(/\s+/).length;
-                        if (wc >= 2 && wc <= 6) {
-                            multiWord.push({ phrase, wc });
-                        } else if (wc === 1) {
-                            const cleanSingle = phrase.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9']+$/g, '').toLowerCase();
-                            if (cleanSingle.length >= 5 && !keepSet.has(cleanSingle)) {
-                                singleWord.push({ phrase, wc: 1 });
-                            }
-                        }
-                    });
-                });
-
-                // Prefer phrases in the 2-5 word sweet spot (closest to 3.5 words).
-                multiWord.sort((a, b) => {
-                    const da = Math.abs(a.wc - 3.5);
-                    const db = Math.abs(b.wc - 3.5);
-                    if (da !== db) return da - db;
-                    return b.wc - a.wc;
-                });
-
-                let match = null;
-                for (const cand of multiWord) {
-                    match = this._findPatternMatch(rawText, cand.phrase, false);
-                    if (match) break;
-                }
-                if (!match) {
-                    for (const cand of multiWord) {
-                        match = this._findPatternMatch(rawText, cand.phrase, true);
-                        if (match) break;
+                if (!matches.length) return this._escapeHtml(raw);
+                matches.sort((a, b) => (a.start !== b.start ? a.start - b.start : b.len - a.len));
+                const nonOverlapping = [];
+                let cursor = 0;
+                for (const m of matches) {
+                    if (m.start >= cursor) {
+                        nonOverlapping.push(m);
+                        cursor = m.end;
                     }
                 }
-                if (!match) {
-                    for (const cand of singleWord) {
-                        match = this._findPatternMatch(rawText, cand.phrase, false);
-                        if (match) break;
-                    }
+                let out = '';
+                let pos = 0;
+                for (const m of nonOverlapping) {
+                    out += this._escapeHtml(raw.slice(pos, m.start));
+                    out += `<mark class="expr-hl" onclick="event.stopPropagation(); app.focusExpression(${m.keIdx})" title="Click to view explanation">${this._escapeHtml(raw.slice(m.start, m.end))}</mark>`;
+                    pos = m.end;
                 }
-
-                if (match) {
-                    const totalWords = rawText.trim().split(/\s+/).filter(Boolean).length || 1;
-                    const matchWords = match.matchedText.trim().split(/\s+/).filter(Boolean).length;
-                    if (matchWords / totalWords >= 0.85) {
-                        const subTokens = match.matchedText.split(/(\s+)/);
-                        let bestTokIdx = -1;
-                        let bestLen = -1;
-                        subTokens.forEach((tok, idx) => {
-                            if (!tok || /^\s+$/.test(tok)) return;
-                            const clean = tok.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9']+$/g, '').toLowerCase();
-                            if (clean && !keepSet.has(clean) && clean.length > bestLen) {
-                                bestLen = clean.length;
-                                bestTokIdx = idx;
-                            }
-                        });
-                        if (bestTokIdx === -1) {
-                            subTokens.forEach((tok, idx) => {
-                                if (!tok || /^\s+$/.test(tok)) return;
-                                const clean = tok.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9']+$/g, '');
-                                if (clean.length > bestLen) {
-                                    bestLen = clean.length;
-                                    bestTokIdx = idx;
-                                }
-                            });
-                        }
-                        if (bestTokIdx >= 0) {
-                            const targetTok = subTokens[bestTokIdx];
-                            const lead = (targetTok.match(/^[^a-zA-Z0-9]*/) || [''])[0];
-                            const trail = (targetTok.match(/[^a-zA-Z0-9']*$/) || [''])[0];
-                            subTokens[bestTokIdx] = `${lead}____${trail}`;
-                            return rawText.slice(0, match.start) + subTokens.join('') + rawText.slice(match.end);
-                        }
-                    }
-                    return rawText.slice(0, match.start) + '____' + rawText.slice(match.end);
-                }
-
-                // Fallback when no blueprint pattern matches verbatim: evenly-spaced content words (max 2 blanks).
-                const words = rawText.split(/\s+/);
-                const collectCandidates = (minLen) => {
-                    const out = [];
-                    words.forEach((tok, i) => {
-                        if (i < 2) return;
-                        const clean = tok.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9']+$/g, '').toLowerCase();
-                        if (clean && clean.length >= minLen && !keepSet.has(clean)) {
-                            out.push(i);
-                        }
-                    });
-                    return out;
-                };
-                let candidates = collectCandidates(5);
-                if (candidates.length === 0) {
-                    candidates = collectCandidates(4);
-                }
-                if (candidates.length === 0) {
-                    return rawText;
-                }
-                const targetBlanks = Math.min(2, Math.max(1, Math.round(candidates.length / 5)));
-                const maskIndices = new Set();
-                for (let k = 0; k < targetBlanks; k++) {
-                    const pick = candidates[Math.floor(((k + 0.5) * candidates.length) / targetBlanks)];
-                    if (pick !== undefined) maskIndices.add(pick);
-                }
-                return words.map((tok, i) => {
-                    if (!maskIndices.has(i)) return tok;
-                    const lead = (tok.match(/^[^a-zA-Z0-9]*/) || [''])[0];
-                    const trail = (tok.match(/[^a-zA-Z0-9']*$/) || [''])[0];
-                    return `${lead}____${trail}`;
-                }).join(' ');
-            }
-
-            _playTurnSegment(idx, { onDone } = {}) {
-                this._stopRolePlayMedia();
-                const audio = this._ensureRpAudio();
-                if (!audio) {
-                    this.rpStatus = 'Audio unavailable — read turn cue below';
-                    const st = document.getElementById('rp-status-text');
-                    if (st) st.textContent = this.rpStatus;
-                    return;
-                }
-                const runPlayback = () => {
-                    const seg = this._getTurnTiming(idx);
-                    try {
-                        audio.currentTime = Math.max(0, seg.start);
-                    } catch (_) {}
-                    const playPromise = audio.play();
-                    if (playPromise && typeof playPromise.catch === 'function') {
-                        playPromise.catch(() => {
-                            this.rpStatus = 'Tap Replay Partner to start audio';
-                            const st = document.getElementById('rp-status-text');
-                            if (st) st.textContent = this.rpStatus;
-                        });
-                    }
-                    this.rpStopTimer = setInterval(() => {
-                        if (!this.rpAudio || this.state !== 'roleplay') {
-                            this._stopRolePlayMedia();
-                            return;
-                        }
-                        if (this.rpAudio.currentTime >= seg.end - 0.04 || this.rpAudio.ended) {
-                            this._stopRolePlayMedia();
-                            if (onDone) onDone();
-                        }
-                    }, 45);
-                };
-                if (audio.readyState >= 1) {
-                    runPlayback();
-                } else {
-                    const onMeta = () => {
-                        audio.removeEventListener('loadedmetadata', onMeta);
-                        runPlayback();
-                    };
-                    audio.addEventListener('loadedmetadata', onMeta);
-                    audio.load();
-                }
-            }
-
-            _startLearnerPaceBar(turnIdx) {
-                if (this.rpPaceTimer) {
-                    clearInterval(this.rpPaceTimer);
-                    this.rpPaceTimer = null;
-                }
-                const seg = this._getTurnTiming(turnIdx);
-                const estMs = Math.max(3200, Math.min(12000, ((seg.end - seg.start) || 4.0) * 1250));
-                const startedAt = Date.now();
-                this.rpPaceTimer = setInterval(() => {
-                    const bar = document.getElementById('rp-pace-fill');
-                    if (!bar || this.state !== 'roleplay') {
-                        clearInterval(this.rpPaceTimer);
-                        this.rpPaceTimer = null;
-                        return;
-                    }
-                    const pct = Math.min(100, ((Date.now() - startedAt) / estMs) * 100);
-                    bar.style.width = `${pct.toFixed(1)}%`;
-                    if (pct >= 100) {
-                        clearInterval(this.rpPaceTimer);
-                        this.rpPaceTimer = null;
-                    }
-                }, 80);
+                out += this._escapeHtml(raw.slice(pos));
+                return out;
             }
 
             render() {
                 const root = document.getElementById('root');
                 if (this.state === 'welcome') root.innerHTML = this.viewWelcome();
                 else if (this.state === 'quiz') root.innerHTML = this.viewQuiz();
-                else if (this.state === 'roleplay') root.innerHTML = this.viewRolePlay();
-                else root.innerHTML = this.viewResults();
+                else if (this.state === 'study') {
+                    root.innerHTML = this.viewStudy();
+                    this._bindStudyAudio();
+                } else root.innerHTML = this.viewResults();
             }
 
             getSpeakerAvatar(gender) {
@@ -1164,8 +947,8 @@
                                         </svg>
                                     </button>
                                     ${Array.isArray(this.data.script) && this.data.script.length > 0 ? `
-                                        <button class="btn btn-outline" onclick="app.startRolePlay()">
-                                            🎙️ Role-Play Practice
+                                        <button class="btn btn-outline" onclick="app.startStudy()">
+                                            📖 Transcript &amp; Expressions
                                         </button>
                                     ` : ''}
                                 </div>
@@ -1231,8 +1014,8 @@
                         </p>
                         <div class="welcome-actions" style="flex-direction: column;">
                             ${Array.isArray(this.data.script) && this.data.script.length > 0 ? `
-                                <button class="btn btn-full" onclick="app.startRolePlay()">
-                                    🎙️ Practice Speaking (Role-Play)
+                                <button class="btn btn-full" onclick="app.startStudy()">
+                                    📖 Review Transcript &amp; Expressions
                                 </button>
                             ` : ''}
                             <button class="btn btn-outline btn-full" onclick="location.reload()">
@@ -1243,232 +1026,146 @@
                 `;
             }
 
-            viewRolePlay() {
+            viewStudy() {
                 const script = Array.isArray(this.data.script) ? this.data.script : [];
-                const s1 = this.data.speaker_1 || 'Aria';
-                const s2 = this.data.speaker_2 || 'Ryan';
+                const exprs = Array.isArray(this.data.key_expressions) ? this.data.key_expressions : [];
                 if (!script.length) {
-                    return `<div class="card"><p>No dialogue script available for Role-Play Practice.</p><button class="btn" onclick="app.exitRolePlay()">Back</button></div>`;
+                    return `<div class="card"><p>No dialogue script available.</p><button class="btn" onclick="app.exitStudy()">Back</button></div>`;
                 }
-                const idx = Math.min(this.rpTurnIdx, script.length - 1);
-                const turn = script[idx] || {};
-                const turnSpeaker = turn.speaker || (idx % 2 === 0 ? s1 : s2);
-                const isUserTurn = String(turnSpeaker).toLowerCase() === String(this.rpRole).toLowerCase();
-                const isS1 = String(turnSpeaker).toLowerCase() === String(s1).toLowerCase();
-                const gender = isS1 ? (this.data.speaker_1_gender || 'female') : (this.data.speaker_2_gender || 'male');
-
-                const cues = Array.isArray(this.data.turn_cues) ? this.data.turn_cues : [];
-                const cueObj = cues.find((c) => Number(c.turn) === idx + 1) || cues[idx] || {};
-                const moveLabel = cueObj.move || `Turn ${idx + 1}`;
-                const cueText = cueObj.cue || `Respond naturally in character as ${turnSpeaker}.`;
-
-                let scriptHtml = '';
-                const rawLine = this._escapeHtml(turn.text || '');
-                if (!isUserTurn) {
-                    scriptHtml = this.rpScaffold === 3 && !this.rpRevealed
-                        ? '<span style="color: var(--color-text-muted); font-style: italic;">Listen closely to your partner...</span>'
-                        : rawLine;
-                } else if (this.rpScaffold === 1 || this.rpRevealed) {
-                    scriptHtml = rawLine;
-                } else if (this.rpScaffold === 2) {
-                    scriptHtml = this._escapeHtml(this._maskKeyCues(turn.text || '', cueObj.patterns));
-                } else {
-                    scriptHtml = '<span style="color: var(--color-primary-dark); font-style: italic;">Your turn is muted — speak aloud using the cue above!</span>';
-                }
-
-                const prevTurns = script.slice(Math.max(0, idx - 2), idx);
-
+                const catLabel = { word: 'Word', phrase: 'Phrase', pattern: 'Pattern' };
                 return `
-                    <div class="card" style="max-width: 760px; margin: 0 auto;">
-                        <div class="roleplay-header">
+                    <div class="card" style="max-width: 960px; margin: 0 auto;">
+                        <div class="study-header">
                             <div>
-                                <div class="question-meta" style="margin-bottom: 4px;">Act II · Muted-Turn Role-Play</div>
-                                <h2 style="font-size: 22px; color: var(--color-text-main);">${this._escapeHtml(this.data.title || 'Dialogue Practice')}</h2>
+                                <div class="question-meta" style="margin-bottom: 4px;">Intensive Listening · Transcript &amp; Vocabulary</div>
+                                <h2 style="font-size: 22px; color: var(--color-text-main);">${this._escapeHtml(this.data.title || 'Dialogue Study')}</h2>
                             </div>
-                            <button class="btn btn-outline btn-sm" onclick="app.exitRolePlay()">← Back</button>
+                            <button class="btn btn-outline btn-sm" onclick="app.exitStudy()">← Back</button>
                         </div>
 
-                        <div class="roleplay-toolbar">
-                            <div class="pill-group">
-                                <span class="pill-label">Your Role</span>
-                                <button class="pill-btn ${this.rpRole === s1 ? 'active' : ''}" onclick="app.setRolePlayRole('${this._escapeHtml(s1)}')">Play as ${this._escapeHtml(s1)}</button>
-                                <button class="pill-btn ${this.rpRole === s2 ? 'active' : ''}" onclick="app.setRolePlayRole('${this._escapeHtml(s2)}')">Play as ${this._escapeHtml(s2)}</button>
-                            </div>
-                            <div class="pill-group">
-                                <span class="pill-label">Scaffold</span>
-                                <button class="pill-btn ${this.rpScaffold === 1 ? 'active' : ''}" onclick="app.setScaffold(1)">1 · Full Script</button>
-                                <button class="pill-btn ${this.rpScaffold === 2 ? 'active' : ''}" onclick="app.setScaffold(2)">2 · Key Cues</button>
-                                <button class="pill-btn ${this.rpScaffold === 3 ? 'active' : ''}" onclick="app.setScaffold(3)">3 · Cue Only</button>
-                            </div>
+                        <div class="study-toolbar">
+                            <audio id="study-player" src="${this.data.audio_url || ''}" controls style="flex: 1; min-width: 240px;"></audio>
+                            <label class="study-toggle" title="Click any turn to play only that sentence and pause automatically.">
+                                <input type="checkbox" ${this.singleTurnMode ? 'checked' : ''} onchange="app.toggleSingleTurn(this.checked)">
+                                Single-Turn Mode
+                            </label>
                         </div>
 
-                        <div class="turn-progress">
-                            ${script.map((_, i) => `<div class="turn-dot ${i < idx ? 'done' : (i === idx ? 'active' : '')}"></div>`).join('')}
-                        </div>
-
-                        <div class="turn-stage ${isUserTurn ? 'user-turn' : 'partner-turn'}">
-                            <div class="turn-stage-top">
-                                <div class="turn-speaker-chip">
-                                    <span class="speaker-icon">${this.getSpeakerAvatar(gender)}</span>
-                                    <div>
-                                        <div style="font-size: 16px; font-weight: 800; color: var(--color-text-main);">${this._escapeHtml(turnSpeaker)}</div>
-                                        <div id="rp-status-text" style="font-size: 12px; color: var(--color-text-muted-alt);">
-                                            ${this._escapeHtml(this.rpStatus)} · Turn ${idx + 1} of ${script.length}
-                                        </div>
-                                    </div>
+                        <div class="study-grid">
+                            <div>
+                                <div class="study-pane-title">Interactive Transcript (${script.length} Turns · Click to Play)</div>
+                                <div class="transcript-list" id="study-transcript-list">
+                                    ${script.map((t, i) => {
+                                        const seg = this._getTurnTiming(i);
+                                        const isActive = this.activeTurnIdx === i;
+                                        return `
+                                            <div class="transcript-line ${isActive ? 'active' : ''}" id="study-turn-${i}" onclick="app.playTurn(${i})">
+                                                <span class="timestamp-badge">▶ ${this._formatTime(seg.start)}</span>
+                                                <div class="transcript-body">
+                                                    <div class="transcript-speaker">${this._escapeHtml(t.speaker || '')} · Turn ${i + 1}</div>
+                                                    <div class="transcript-text">${this._renderHighlightedTurnText(t.text || '', i + 1)}</div>
+                                                </div>
+                                            </div>
+                                        `;
+                                    }).join('')}
                                 </div>
-                                <span class="turn-badge ${isUserTurn ? 'muted' : 'listening'}">
-                                    ${isUserTurn ? '🎙️ Your Turn (Muted)' : '🎧 Partner Speaking'}
-                                </span>
                             </div>
-
-                            <div class="turn-cue-box">
-                                <div class="turn-cue-move">${this._escapeHtml(moveLabel)}</div>
-                                <div>${this._escapeHtml(cueText)}</div>
+                            <div>
+                                <div class="study-pane-title">Key Spoken Expressions (${exprs.length})</div>
+                                <div class="expr-list">
+                                    ${exprs.length ? exprs.map((ke, kIdx) => {
+                                        const cat = String(ke.category || 'phrase').toLowerCase();
+                                        const tNum = Math.max(1, Math.min(script.length, Number(ke.turn) || 1));
+                                        return `
+                                            <div class="expr-card" id="expr-card-${kIdx}">
+                                                <div class="expr-card-top">
+                                                    <span class="expr-cat cat-${this._escapeHtml(cat)}">${catLabel[cat] || 'Phrase'}</span>
+                                                    <button class="btn btn-outline btn-sm" style="padding: 3px 9px; font-size: 11.5px;" onclick="app.playTurn(${tNum - 1})">▶ Turn ${tNum}</button>
+                                                </div>
+                                                <div class="expr-head">${this._escapeHtml(ke.expression || '')}</div>
+                                                <div class="expr-meaning">${this._escapeHtml(ke.meaning || '')}</div>
+                                            </div>
+                                        `;
+                                    }).join('') : '<p style="color: var(--color-text-muted); font-size: 13.5px;">No key expressions extracted for this dialogue.</p>'}
+                                </div>
                             </div>
-
-                            <div class="turn-script-text">${scriptHtml}</div>
-
-                            ${isUserTurn ? `
-                                <div class="pace-track"><div id="rp-pace-fill" class="pace-fill"></div></div>
-                            ` : ''}
                         </div>
-
-                        <div class="roleplay-controls">
-                            <div class="pill-group">
-                                <button class="btn btn-outline btn-sm" onclick="app.replayPartner()">↺ Replay Partner</button>
-                                ${isUserTurn ? `
-                                    <button class="btn btn-outline btn-sm" onclick="app.hearModel()">🔊 Hear Model</button>
-                                ` : ''}
-                                ${(this.rpScaffold > 1 && !this.rpRevealed) ? `
-                                    <button class="btn btn-outline btn-sm" onclick="app.revealLine()">👁 Reveal Line</button>
-                                ` : ''}
-                            </div>
-                            <button class="btn btn-sm" onclick="app.nextTurn()">
-                                ${idx === script.length - 1 ? '↻ Practice Again' : 'Next Turn (Space) →'}
-                            </button>
-                        </div>
-
-                        ${prevTurns.length > 0 ? `
-                            <div class="roleplay-history">
-                                ${prevTurns.map((pt) => `<div class="history-row"><strong>${this._escapeHtml(pt.speaker)}:</strong> ${this._escapeHtml(pt.text)}</div>`).join('')}
-                            </div>
-                        ` : ''}
                     </div>
                 `;
             }
 
-            startRolePlay() {
-                this._stopRolePlayMedia();
-                this.state = 'roleplay';
-                this.rpTurnIdx = 0;
-                this.rpRole = this.data.speaker_1 || 'Aria';
-                this.rpRevealed = false;
-                this._enterCurrentTurn();
+            startStudy() {
+                this.state = 'study';
+                this.activeTurnIdx = -1;
+                this.studyStopAt = null;
+                this.render();
             }
 
-            exitRolePlay() {
-                this._stopRolePlayMedia();
+            exitStudy() {
+                const player = document.getElementById('study-player');
+                if (player) { try { player.pause(); } catch (_) {} }
+                this.studyStopAt = null;
                 this.state = 'welcome';
                 this.render();
             }
 
-            setRolePlayRole(roleName) {
-                this._stopRolePlayMedia();
-                this.rpRole = roleName;
-                this.rpTurnIdx = 0;
-                this.rpRevealed = false;
-                this._enterCurrentTurn();
+            toggleSingleTurn(checked) {
+                this.singleTurnMode = Boolean(checked);
             }
 
-            setScaffold(level) {
-                this.rpScaffold = level;
-                this.rpRevealed = false;
-                this.render();
-            }
-
-            revealLine() {
-                this.rpRevealed = true;
-                this.render();
-            }
-
-            _enterCurrentTurn() {
-                const script = Array.isArray(this.data.script) ? this.data.script : [];
-                if (!script.length) {
-                    this.render();
-                    return;
-                }
-                const idx = Math.min(this.rpTurnIdx, script.length - 1);
-                const turn = script[idx] || {};
-                const s1 = this.data.speaker_1 || 'Aria';
-                const s2 = this.data.speaker_2 || 'Ryan';
-                const turnSpeaker = turn.speaker || (idx % 2 === 0 ? s1 : s2);
-                const isUserTurn = String(turnSpeaker).toLowerCase() === String(this.rpRole).toLowerCase();
-
-                if (isUserTurn) {
-                    this._stopRolePlayMedia();
-                    this.rpStatus = 'Partner muted — speak aloud, then press Space or Next Turn';
-                    this.render();
-                    this._startLearnerPaceBar(idx);
-                } else {
-                    this.rpStatus = `${turnSpeaker} is speaking...`;
-                    this.render();
-                    this._playTurnSegment(idx, {
-                        onDone: () => {
-                            if (this.state !== 'roleplay') return;
-                            if (this.rpTurnIdx < script.length - 1) {
-                                this.rpTurnIdx += 1;
-                                this.rpRevealed = false;
-                                this._enterCurrentTurn();
-                            } else {
-                                this.rpStatus = 'Dialogue complete — replay or swap roles!';
-                                const st = document.getElementById('rp-status-text');
-                                if (st) st.textContent = `${this.rpStatus} · Turn ${idx + 1} of ${script.length}`;
-                            }
-                        }
-                    });
-                }
-            }
-
-            replayPartner() {
-                const script = Array.isArray(this.data.script) ? this.data.script : [];
-                if (!script.length) return;
-                let targetIdx = this.rpTurnIdx;
-                const turn = script[targetIdx] || {};
-                const turnSpeaker = turn.speaker || '';
-                if (String(turnSpeaker).toLowerCase() === String(this.rpRole).toLowerCase() && targetIdx > 0) {
-                    targetIdx -= 1;
-                }
-                this.rpStatus = `Replaying Turn ${targetIdx + 1}...`;
-                const st = document.getElementById('rp-status-text');
-                if (st) st.textContent = this.rpStatus;
-                this._playTurnSegment(targetIdx);
-            }
-
-            hearModel() {
-                this.rpStatus = 'Playing model line for comparison...';
-                const st = document.getElementById('rp-status-text');
-                if (st) st.textContent = this.rpStatus;
-                this._playTurnSegment(this.rpTurnIdx, {
-                    onDone: () => {
-                        this.rpStatus = 'Ready — press Space or Next Turn when finished';
-                        const st2 = document.getElementById('rp-status-text');
-                        if (st2) st2.textContent = this.rpStatus;
+            _bindStudyAudio() {
+                const player = document.getElementById('study-player');
+                if (!player) return;
+                player.ontimeupdate = () => {
+                    const cur = player.currentTime || 0;
+                    if (this.studyStopAt !== null && cur >= this.studyStopAt - 0.04) {
+                        player.pause();
+                        this.studyStopAt = null;
+                        return;
                     }
-                });
+                    const script = Array.isArray(this.data.script) ? this.data.script : [];
+                    let foundIdx = -1;
+                    for (let i = 0; i < script.length; i++) {
+                        const seg = this._getTurnTiming(i);
+                        if (cur >= seg.start - 0.05 && cur <= seg.end + 0.05) {
+                            foundIdx = i;
+                            break;
+                        }
+                    }
+                    if (foundIdx !== this.activeTurnIdx) {
+                        if (this.activeTurnIdx >= 0) {
+                            const prevEl = document.getElementById(`study-turn-${this.activeTurnIdx}`);
+                            if (prevEl) prevEl.classList.remove('active');
+                        }
+                        this.activeTurnIdx = foundIdx;
+                        if (foundIdx >= 0) {
+                            const nextEl = document.getElementById(`study-turn-${foundIdx}`);
+                            if (nextEl) nextEl.classList.add('active');
+                        }
+                    }
+                };
             }
 
-            nextTurn() {
-                const script = Array.isArray(this.data.script) ? this.data.script : [];
-                if (!script.length) return;
-                this._stopRolePlayMedia();
-                this.rpRevealed = false;
-                if (this.rpTurnIdx < script.length - 1) {
-                    this.rpTurnIdx += 1;
-                } else {
-                    this.rpTurnIdx = 0;
-                }
-                this._enterCurrentTurn();
+            playTurn(idx) {
+                const player = document.getElementById('study-player');
+                if (!player) return;
+                const seg = this._getTurnTiming(idx);
+                this.studyStopAt = this.singleTurnMode ? seg.end : null;
+                try {
+                    player.currentTime = Math.max(0, seg.start);
+                } catch (_) {}
+                const p = player.play();
+                if (p && typeof p.catch === 'function') p.catch(() => {});
+            }
+
+            focusExpression(kIdx) {
+                const card = document.getElementById(`expr-card-${kIdx}`);
+                if (!card) return;
+                card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                card.classList.remove('highlight-pulse');
+                void card.offsetWidth;
+                card.classList.add('highlight-pulse');
+                setTimeout(() => card.classList.remove('highlight-pulse'), 1600);
             }
 
             getBtnClass(i) {

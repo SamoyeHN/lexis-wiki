@@ -5,7 +5,7 @@ from librarian.linguistics_core.listening_scenario_planner import (
     render_slim_listening_blueprint,
     validate_listening_scenario_plan,
 )
-from librarian.schemas import ListeningQuizTurn
+from librarian.schemas import ListeningKeyExpression, ListeningQuizTurn
 
 
 def _sample_valid_plan():
@@ -56,6 +56,13 @@ def test_validate_listening_scenario_plan_rejects_lecture_and_accepts_everyday()
     assert ok_plan["turn_plan"][0]["speaker"] == "Aria"
     assert ok_plan["turn_plan"][1]["speaker"] == "Ryan"
 
+    # Also valid when Stage 1 omits turn_plan (Light/Heavy pacing handled freely in Stage 2)
+    minimal_plan = _sample_valid_plan()
+    minimal_plan.pop("turn_plan", None)
+    ok_min = validate_listening_scenario_plan(minimal_plan, "Aria", "Ryan", "C1")
+    assert ok_min is not None
+    assert ok_min["turn_plan"] == []
+
 
 def test_render_slim_listening_blueprint_balances_keys_and_word_caps():
     plan = validate_listening_scenario_plan(_sample_valid_plan(), "Aria", "Ryan", "A2")
@@ -69,11 +76,12 @@ def test_render_slim_listening_blueprint_balances_keys_and_word_caps():
         vocab_words=["electricity", "standby", "recycle"],
     )
     assert bp["per_turn_word_cap"] == 18
-    assert len(bp["turn_specs"]) == 8
+    assert bp["turn_specs"] == []
     assert len(bp["questions"]) == 5
     indices = [q["correct_answer_index"] for q in bp["questions"]]
     assert len(set(indices)) >= 3
     assert "Bait -> Real Key" in bp["combined_prompt_block"] or "BAIT -> REAL KEY" in bp["combined_prompt_block"]
+    assert "Light/Heavy Turn Alternation" in bp["combined_prompt_block"]
 
 
 def test_find_overlong_listening_script_turns_gate():
@@ -92,21 +100,19 @@ def test_find_overlong_listening_script_turns_gate():
     assert offenders[0][1] == 30
 
 
-def test_listening_quiz_turn_schema_backwards_compatible():
+def test_listening_quiz_turn_and_key_expression_schemas():
     t_legacy = ListeningQuizTurn(speaker="Aria", text="Long time no see!")
-    assert t_legacy.move == ""
-    assert t_legacy.cue == ""
-    assert t_legacy.key_phrases == []
+    assert t_legacy.speaker == "Aria"
+    assert t_legacy.text == "Long time no see!"
 
-    t_rich = ListeningQuizTurn(
-        speaker="Ryan",
-        text="Wait, really? Let's unplug it tonight.",
-        move="React & Act",
-        cue="Express surprise and suggest unplugging the device tonight.",
-        key_phrases=["Wait, really?", "unplug it tonight"],
+    ke = ListeningKeyExpression(
+        expression="wipe out",
+        category="phrase",
+        meaning="to completely eliminate or cancel out",
+        turn=3,
     )
-    assert t_rich.move == "React & Act"
-    assert len(t_rich.key_phrases) == 2
+    assert ke.category == "phrase"
+    assert ke.turn == 3
 
 
 def test_tts_sanitize_voice_preserves_male_gender_on_fallback():

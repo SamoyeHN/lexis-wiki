@@ -266,23 +266,26 @@ def test_dashboard_html_div_balance():
     assert opens == closes, f"Unbalanced div tags in dashboard.html: <div={opens}, </div>={closes}"
 
 
-def test_listening_roleplay_mode_english_only_and_renders_timings():
-    """Verify listening.html includes English muted role-play mode and serializes turn_timings/turn_cues."""
+def test_listening_study_workbench_english_only_and_renders_timings():
+    """Verify listening.html includes the Video-Quiz-style Transcript & Expressions workbench and serializes turn_timings/key_expressions."""
     import re
     from pathlib import Path
     from librarian.processor import WikiProcessor
-    from librarian.schemas import ListeningQuiz, ListeningQuizQuestion, ListeningQuizTurn
+    from librarian.schemas import (
+        ListeningKeyExpression,
+        ListeningQuiz,
+        ListeningQuizQuestion,
+        ListeningQuizTurn,
+    )
 
     html_tpl = (Path(__file__).resolve().parent.parent / "librarian" / "templates" / "listening.html").read_text(
         encoding="utf-8"
     )
     assert not re.search(r"[\u4e00-\u9fff]", html_tpl), "listening.html must keep all prompts/UI strictly in English"
-    for label in ("Role-Play Practice", "Hear Model", "2 · Key Cues", "3 · Cue Only", "Replay Partner"):
+    for label in ("Transcript &amp; Expressions", "Single-Turn Mode", "Key Spoken Expressions", "Interactive Transcript"):
         assert label in html_tpl
-    assert "Math.min(2," in html_tpl
-    assert "targetBlanks" in html_tpl
-    assert "_findPatternMatch" in html_tpl
-    assert "_maskKeyCues(turn.text || '', cueObj.patterns)" in html_tpl
+    assert "_renderHighlightedTurnText" in html_tpl
+    assert "focusExpression" in html_tpl
 
     wp = WikiProcessor()
     q_obj = ListeningQuiz(
@@ -293,6 +296,14 @@ def test_listening_roleplay_mode_english_only_and_renders_timings():
         script=[
             ListeningQuizTurn(speaker="Aria", text="Excuse me, could I ask about printing services?"),
             ListeningQuizTurn(speaker="Ryan", text="Of course, we offer standard or colour printing."),
+        ],
+        key_expressions=[
+            ListeningKeyExpression(
+                expression="could I ask about",
+                category="pattern",
+                meaning="polite way to start a request for information",
+                turn=1,
+            )
         ],
         questions=[
             ListeningQuizQuestion(
@@ -305,25 +316,10 @@ def test_listening_roleplay_mode_english_only_and_renders_timings():
         ],
     )
     q_obj.turn_timings = [{"turn": 1, "start": 0.0, "end": 2.4}, {"turn": 2, "start": 2.75, "end": 5.6}]
-    q_obj.turn_cues = [
-        {
-            "turn": 1,
-            "move": "Initial Enquiry",
-            "cue": "Ask politely about the service options.",
-            "patterns": ["Excuse me, could I ask about [topic]?"],
-        },
-        {
-            "turn": 2,
-            "move": "Outline Options",
-            "cue": "Introduce the two available printing options.",
-            "patterns": ["we offer [options]"],
-        },
-    ]
     rendered = wp._render_handout(q_obj, "listening", audio_url="data:audio/mp3;base64,AAAA")
     assert '"turn_timings"' in rendered
-    assert '"turn_cues"' in rendered
-    assert '"patterns"' in rendered
-    assert "Initial Enquiry" in rendered
+    assert '"key_expressions"' in rendered
+    assert "could I ask about" in rendered
 
 
 def test_estimate_mp3_duration_seconds():

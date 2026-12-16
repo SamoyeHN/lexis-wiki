@@ -36,7 +36,7 @@ class QuizRendererMixin:
         # 1. Convert to dict if it's a dataclass
         if dataclasses.is_dataclass(quiz_obj):
             data_dict = dataclasses.asdict(quiz_obj)
-            for extra_attr in ("_expert_audit", "passage", "transcript", "video_url", "video_type", "cefr_level", "vocabulary", "turn_timings", "turn_cues"):
+            for extra_attr in ("_expert_audit", "passage", "transcript", "video_url", "video_type", "cefr_level", "vocabulary", "turn_timings"):
                 if hasattr(quiz_obj, extra_attr) and getattr(quiz_obj, extra_attr) is not None:
                     data_dict[extra_attr] = getattr(quiz_obj, extra_attr)
         else:
