@@ -219,3 +219,40 @@ def test_log_auditor_scores_cloze_slim_proposer_blanks() -> None:
     assert res["n_items"] == 3
     assert res["composite_score"] == 100.0
     assert not any("No items to evaluate" in f for f in res["flags"])
+
+
+def test_reaudit_routes_open_cloze_to_l1_without_llm(monkeypatch) -> None:
+    from librarian import audit_batch
+
+    cloze_data = {
+        "mode": "open_cloze",
+        "cefr_level": "A1",
+        "passage": "In the past, it was a small stamp that helped friends keep in touch.",
+        "questions": [
+            {
+                "blank_index": 1,
+                "target_word": "in",
+                "raw_word": "in",
+                "accepted_answers": ["in"],
+                "options": [],
+                "question": "In the past, it was a small stamp that helped friends keep [1] ____ touch.",
+            }
+        ],
+    }
+
+    monkeypatch.setattr(audit_batch, "load_quiz_data", lambda _p, _root=None: cloze_data)
+    monkeypatch.setattr(audit_batch, "resolve_source_text", lambda _u, _root=None: cloze_data["passage"])
+
+    def _forbid_llm(*_args, **_kwargs):
+        raise AssertionError("ExpertAuditor.audit_quiz must not be called for open_cloze")
+
+    monkeypatch.setattr(audit_batch.ExpertAuditor, "audit_quiz", _forbid_llm)
+
+    row = audit_batch.audit_one(
+        {"unit": "Book_1_Unit_1_Passage_A", "template": "cloze", "path": "dummy_cloze_quiz.html"}
+    )
+    assert row["error"] is None
+    assert row["passed"] is True
+    assert row["overall_quality_score"] == 100
+    assert row["blind_solve_accuracy"] is None
+    assert row["report"]["audit_stage"] == "L1_DETERMINISTIC_GATE"

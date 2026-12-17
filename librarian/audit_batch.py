@@ -194,6 +194,39 @@ def audit_one(ref: Dict[str, Any], judge_model: Optional[str] = None,
             source_text = transcript_val.strip()
 
     unit_cefr = (quiz_data.get("cefr_level") or "B2").upper()
+    is_open_cloze = ref.get("template") == "cloze" and (
+        quiz_data.get("mode") == "open_cloze"
+        or all(not (q.get("options") or []) for q in quiz_data.get("questions", []))
+    )
+    if is_open_cloze:
+        from .processor import WikiProcessor
+
+        flagged, defects = WikiProcessor.audit_cloze_integrity(
+            quiz_data,
+            passage_text=quiz_data.get("passage") or source_text or "",
+            cefr_level=unit_cefr,
+        )
+        row["passed"] = len(defects) == 0
+        row["blind_solve_accuracy"] = None
+        row["overall_quality_score"] = 100 if not defects else max(0, 100 - len(defects) * 20)
+        row["confident_divergences"] = 0
+        row["verdict"] = (
+            "Pure Open Cloze passed L1 deterministic code gate (0 defects)."
+            if not defects
+            else f"Pure Open Cloze failed L1 code gate ({len(defects)} defect(s)): " + "; ".join(defects[:5])
+        )
+        row["report"] = {
+            "mode": "open_cloze",
+            "audit_stage": "L1_DETERMINISTIC_GATE",
+            "pass_audit": row["passed"],
+            "overall_quality_score": row["overall_quality_score"],
+            "defects": defects,
+            "flagged_indices": flagged,
+        }
+        if row["prev_passed"] is not None and row["passed"] is not None:
+            row["changed"] = row["prev_passed"] != row["passed"]
+        return row
+
     try:
         report = ExpertAuditor.audit_quiz(
             source_text or "",
