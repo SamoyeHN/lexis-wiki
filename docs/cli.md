@@ -131,15 +131,23 @@ Lexis features an automated **Two-Level Quality Audit Framework** (Deterministic
 # Analyzes all generation execution logs under logs/ and prints pedagogical benchmarks
 lexis audit
 
-# 2. Batch Re-Audit Handouts / Extractions (Read-Only Level-2 Judge)
-# Run the Level-2 Expert Judge across existing generated HTML quizzes
+# 2. Batch Re-Audit Handouts & Extractions (Unified Unit Paths: `UnitName` or `wiki/UnitName`)
+# Note: `compile`, `quiz`, `re-audit`, and `golden-set` all accept either `UnitName` or `wiki/UnitName` interchangeably.
+# Re-audit existing generated HTML quizzes (Level-2 Expert Judge, read-only):
 lexis re-audit
+lexis re-audit wiki/Book_1_Unit_1_Passage_A
 
-# Re-audit both extractions (vocabulary, grammar, summary, mindmap) and quizzes for a unit
+# Re-audit extraction / compile artifacts (`vocabulary`, `grammar`, `summary`, `mindmap`):
+lexis re-audit wiki/Book_1_Unit_1_Passage_A --target extraction            # 0-token L1 code gate (default)
+lexis re-audit wiki/Book_1_Unit_1_Passage_A --target extraction --llm      # + Level-2 LLM WSD sense audit
+lexis re-audit wiki/Book_1_Unit_1_Passage_A --target extraction --llm --fix # + auto-cure WSD sense defects
+
+# Re-audit both extractions and quizzes for a unit:
 lexis re-audit Book_4_Unit_1 --target all
 
 # 3. Targeted Re-Audit (CLI supports --workers override; Dashboard defaults to max_parallel in wiki_config.json)
 lexis re-audit Book_4_Unit_1 --template reading --workers 1
+lexis re-audit wiki/Book_1_Unit_1_Passage_A --target extraction --json
 
 # 4. Zero-Token Offline Blueprint & Double-Key Pre-Flight Audit
 # Scans all wiki/ vocabulary blueprints for slot-frame and back-substitution double-key collisions

@@ -59,3 +59,16 @@ def test_compile_and_quiz_unified_target_flag_and_all_default():
     assert parser.parse_args(["quiz", "Unit_A"]).template == "all"
     assert parser.parse_args(["quiz", "Unit_A", "-t", "vocabulary"]).template == "vocabulary"
     assert parser.parse_args(["quiz", "Unit_A", "--target", "reading,cloze"]).template == "reading,cloze"
+
+
+def test_reaudit_and_goldenset_normalize_unit_paths():
+    from librarian.cli_core.cmd_audit import _normalize_cli_unit_arg
+
+    assert _normalize_cli_unit_arg("Book_1_Unit_1_Passage_A") == "Book_1_Unit_1_Passage_A"
+    assert _normalize_cli_unit_arg("wiki/Book_1_Unit_1_Passage_A") == "Book_1_Unit_1_Passage_A"
+    assert _normalize_cli_unit_arg("wiki/Book_1_Unit_1_Passage_A/") == "Book_1_Unit_1_Passage_A"
+    assert (
+        _normalize_cli_unit_arg("wiki/Book_1_Unit_1_Passage_A/sources/Book_1_Unit_1_Passage_A.md")
+        == "Book_1_Unit_1_Passage_A"
+    )
+    assert _normalize_cli_unit_arg("Book_1_Unit_1_Passage_A_vocabulary.md") == "Book_1_Unit_1_Passage_A"

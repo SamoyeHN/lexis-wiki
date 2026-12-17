@@ -19,7 +19,7 @@ def register_subparser(subparsers: argparse._SubParsersAction) -> None:
 
     # Batch re-audit command (re-runs the Level 2 expert audit over existing handouts or extraction artifacts, read-only)
     reaudit_parser = subparsers.add_parser("re-audit", help="Re-run audit assessment over existing handouts or extraction artifacts")
-    reaudit_parser.add_argument("units", nargs="*", help="Specific unit(s) to re-audit (default: all units)")
+    reaudit_parser.add_argument("units", nargs="*", help="Specific unit(s) to re-audit (accepts UnitName or wiki/UnitName; default: all units)")
     reaudit_parser.add_argument("--target", choices=["quiz", "extraction", "all"], default="quiz", help="Target artifacts to re-audit: 'quiz', 'extraction', or 'all' (default: quiz)")
     reaudit_parser.add_argument("--template", "-t", choices=["vocabulary", "cloze", "reading", "translation", "listening", "video"], help="Only re-audit this quiz type")
     reaudit_parser.add_argument("--workers", "-w", type=int, default=2, help="Concurrent audit workers (default: 2)")
@@ -30,7 +30,7 @@ def register_subparser(subparsers: argparse._SubParsersAction) -> None:
 
     # Golden Set E2E regression benchmark command
     goldenset_parser = subparsers.add_parser("golden-set", help="Run E2E regression benchmarks over the 5 canonical Golden Set units (A1-C1)")
-    goldenset_parser.add_argument("units", nargs="*", help="Specific Golden Set unit(s) to benchmark (default: all 5)")
+    goldenset_parser.add_argument("units", nargs="*", help="Specific Golden Set unit(s) to benchmark (accepts UnitName or wiki/UnitName; default: all 5)")
     goldenset_parser.add_argument("--fast", action="store_true", help="Fast execution mode (L1 code gates only)")
     goldenset_parser.add_argument("--llm", action="store_true", help="Enable optional Level-2 LLM judge for extraction audit")
     goldenset_parser.add_argument("--json", action="store_true", help="Output benchmark results as JSON")
@@ -74,8 +74,36 @@ def handle_audit(args: argparse.Namespace) -> None:
                 print()
 
 
+def _normalize_cli_unit_arg(raw_arg: str) -> str:
+    """Normalize `UnitName`, `wiki/UnitName`, `wiki/UnitName/`, or file paths to `<UnitName>`."""
+    cleaned = str(raw_arg or "").strip().rstrip("/\\")
+    if not cleaned:
+        return ""
+    parts = Path(cleaned).parts
+    if "wiki" in parts:
+        idx = parts.index("wiki")
+        core = parts[idx + 1] if idx + 1 < len(parts) else parts[-1]
+    elif "raw" in parts:
+        idx = parts.index("raw")
+        core = parts[idx + 1] if idx + 1 < len(parts) else parts[-1]
+    else:
+        core = parts[-1]
+
+    for ext in (".md", ".txt"):
+        if core.endswith(ext):
+            core = core[:-len(ext)]
+            break
+    for suffix in ("_vocabulary", "_grammar", "_concepts"):
+        if core.endswith(suffix):
+            core = core[:-len(suffix)]
+            break
+    return core
+
+
 def handle_reaudit(args: argparse.Namespace) -> None:
     target = getattr(args, "target", "quiz")
+    normalized_units = [_normalize_cli_unit_arg(u) for u in (args.units or []) if str(u).strip()]
+    normalized_units = [u for u in normalized_units if u] or None
     has_errors = False
 
     if target in ("extraction", "all"):
@@ -93,7 +121,7 @@ def handle_reaudit(args: argparse.Namespace) -> None:
             print(f"  [{done}/{total}] {mark} {row['unit']} score {row.get('score', 0):.1f}")
 
         ext_summary = batch_audit_extractions(
-            unit_filter=args.units or None,
+            unit_filter=normalized_units,
             max_workers=args.workers,
             progress_cb=_ext_progress,
             enable_llm=enable_llm,
@@ -138,7 +166,7 @@ def handle_reaudit(args: argparse.Namespace) -> None:
             print(f"  [{done}/{total}] {mark} {row['unit']} [{row['template']}] blind {acc_s}")
 
         summary = run_batch(
-            unit_filter=args.units or None,
+            unit_filter=normalized_units,
             template_filter=args.template,
             max_workers=args.workers,
             progress_cb=_progress,
@@ -169,8 +197,10 @@ def handle_reaudit(args: argparse.Namespace) -> None:
 def handle_golden_set(args: argparse.Namespace) -> None:
     from ..golden_set import format_golden_set_summary, run_golden_set_benchmarks
 
+    normalized_units = [_normalize_cli_unit_arg(u) for u in (args.units or []) if str(u).strip()]
+    normalized_units = [u for u in normalized_units if u] or None
     summary = run_golden_set_benchmarks(
-        units=args.units or None,
+        units=normalized_units,
         fast=args.fast,
         enable_llm=args.llm,
     )
