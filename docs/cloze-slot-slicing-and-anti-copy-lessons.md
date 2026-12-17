@@ -191,18 +191,65 @@ Prefer direct deterministic projection from `locked_sense` native `pattern_bundl
 
 ---
 
-### 4.8 Three Slot-Generation Invariants & Six Context-Restricted Categories (2026-12-17)
+## 5. General Slot / Minimal-Projection Methodology & Linguistic Foundations (2026-12-17)
 
-Empirical audits on PedLex v3 (`pay`, `bear`, `afford`, `approve`) formalized three non-negotiable invariants for `Required Stem Frame` generation:
+### 5.1 Minimal-Projection Architecture & Three Non-Negotiable Invariants
 
-1. **Invariant 1 — Complements Preserve Grammatical Shells Only**: Never hard-lock example-specific complement verbs (`____ [someone] to sit`); generalize all infinitive/gerund complements to `to [verb]` / `[doing sth]`.
-2. **Invariant 2 — Concrete Words Only for Self-Contained 2-Word Collocations**: Keep concrete nouns/objects only when self-contained (`pay the bill`, `trap energy`, `compulsory education`). Never slice partial fragments from negated/ironic long sentences (e.g., *I don't pay you to sit around...* $\rightarrow$ `to sit`, or *I can't bear the thought of...* $\rightarrow$ `... ____ thought`).
+Under the **Direct-over-Instruct** boundary, the symbolic layer owns **syntactic shells and self-contained collocation anchors**, while the LLM owns **complete, CEFR-calibrated situational authoring**. Over-constraining `Required Stem Frame` with partial fragments from long, ironic, or negated dictionary sentences forces the LLM into unnatural contexts and triggers L2 failures.
+
+Empirical audits on PedLex v3 (`pay`, `bear`, `afford`, `approve`, `reap`, `affiliated`, `sheer`, `asleep`, `belongings`) formalized three non-negotiable invariants:
+
+1. **Invariant 1 — Complements Preserve Grammatical Shells Only**: Never hard-lock example-specific complement verbs (`____ [someone] to sit`); generalize infinitive and gerund complements to `to [verb]` / `[doing sth]` (e.g., `... ____ [someone] to [verb]`, `... ____ [doing sth]`).
+2. **Invariant 2 — Concrete Words Only for Self-Contained 2-Word Collocations**: Keep concrete nouns/objects only when self-contained outside their source sentence (`pay the bill`, `trap energy`, `compulsory education`, `attitude towards`). Never slice partial fragments from negated/ironic long sentences (e.g., *I don't pay you to sit around...* $\rightarrow$ `to sit`, or *I can't bear the thought of...* $\rightarrow$ `... ____ thought`).
 3. **Invariant 3 — Respect Dictionary/Syllabus Order & Preserve Polarity**: `pick_atomic_pattern_bundle` prioritizes curriculum `Pattern` (`+25`) and canonical dictionary indices (`0`/`1`), damping late-listed `b_idx >= 5` infinitive entries; polarity-bound verbs must never have `not`/`can't` stripped into a bare positive noun frame.
 
-**Six Context-Restricted Categories & Neuro-Symbolic Handling**:
-1. **NPI / Modal-Bound (`can't bear`, `can't afford`, `can't stand`)**: Dictionary `pattern` omits `not`, so `QuizSkeletonFramesMixin.is_npi_polarity_sense()` detects them statistically (`"in negative sentences"` / `"can't "` in definition OR $\ge 75\%$ negative/question examples), blocks Tier 2 bare-noun locking (`_is_npi_sense`), and emits a concise `Direct` polarity note.
-2. **Voice-Locked (`[usually passive]`, `[no passive]`)**: Driven by native OALD `grammar` tags.
-3. **Stative / Non-Progressive**: Locked to non-progressive inflections.
-4. **Position-Locked Adjectives (`[only before noun]`, `[not before noun]`)**: Enforced by positional frame + distractor symmetry gates.
-5. **Number / Determiner-Locked Nouns (`[singular]`, `[plural]`)**: Enforced by determiner frames + countability symmetry.
-6. **Semantic Prosody (`cause`/`commit` vs. `reap`/`boast`)**: Delegated to the LLM without brittle static word lists.
+**Slot Projection Decision Matrix**:
+
+| Target Category | Required Stem Frame Projection | Rationale |
+| :--- | :--- | :--- |
+| **Valency / Complement Verbs** (`manage`, `avoid`, `approve`) | `... ____ to [verb]`, `... ____ [doing sth]`, `... ____ of [someone] [doing sth]` | Locks exact grammatical valency while keeping situational action open to LLM. |
+| **Open Transitive Verbs (Tier 2a/2b)** (`pay`, `trap`, `reap`) | Self-contained 2-word `V + Obj` (`... ____ the bill`) or `... ____ [something]` | Non-possessive generic objects (`poss=False > poss=True`); avoids brittle long-clause slices. |
+| **NPI / Polarity-Bound Verbs** (`bear[0]`, `afford[1]`) | Abstract complement shell (`... ____ [doing sth]`, `... ____ to [verb]`) + `Direct` polarity note | Blocks Tier 2 bare-noun locking; preserves negative/modal colligation. |
+| **Nouns** | Determiner-aligned slot (`... a(n) ____`, `... packed her ____`, `... ____ towards`) | Enforces `[countable]`/`[uncountable]`/`[plural]` and post-head prepositions. |
+| **Adjectives** | Positional frame (`... the ____ size`, `... were ____`, `... ____ about`) | Enforces `[only before noun]` vs. `[not before noun]` and governed prepositions. |
+
+---
+
+### 5.2 Linguistic Foundations (Why Naive Slicing Breaks Special Contexts)
+
+Modern learner dictionaries (OALD 10, LDOCE 6) encode five well-established linguistic categories. Naive sentence slicing fails whenever it severs a word from its structural or pragmatic environment:
+
+1. **Polarity-Sensitive Items (NPI / PPI — Formal Semantics & Pragmatics; Ladusaw, Giannakidou)**:
+   - *Negative Polarity Items (NPIs)* such as `can't bear`, `can't afford`, `can't stand`, `budge`, `bother` require negative, interrogative, or modal licensing. Because dictionary `pattern` tags omit `not`, stripping `can't` leaves an unlicensed positive fragment (`*... bear thought`).
+2. **Extended Unit of Meaning & Colligation (Corpus Linguistics; Firth, Sinclair, Hoey *Lexical Priming*)**:
+   - Words co-occur across four nested layers: **Collocation** (`reap rewards`), **Colligation** (grammatical position/voice/polarity preference, e.g., `affiliated` $\rightarrow$ `be ~ with`, `bear[0]` $\rightarrow$ `can't + ~`), **Semantic Preference** (semantic domain of arguments), and **Semantic Prosody** (evaluative polarity: `cause`/`commit`/`prone to` negative vs. `reap`/`boast` positive).
+3. **Valency & Diathesis / Voice Constraints (Tesnière; Hunston & Francis *Pattern Grammar*)**:
+   - Lexemes govern complementation (`V + to do` vs. `V + doing` vs. `V + prep`) and voice restrictions (`[usually passive]` vs. `[no passive]`).
+4. **Lexical Aspect / Aktionsart (Vendler 1957)**:
+   - Stative verbs (`resemble`, `belong`, `consist`, `contain`, `own`) lack dynamic progression and bar progressive `-ing` frames (`*is resembling`).
+5. **Distributional & Number Constraints (Quirk et al. *CGEL*)**:
+   - Position-locked adjectives (attributive-only `sheer`/`utter` vs. predicative-only `asleep`/`alive`) and number-locked nouns (*singulare tantum* vs. *plurale tantum* `belongings`/`surroundings`).
+
+---
+
+### 5.3 Six Context-Restricted Categories & Zero-Hardcoding Production Handling
+
+| Category | Representative Lexemes | PedLex v3 Signal (`oaldpex.mdx`) | Production Handling (`0` Hardcoded Word Lists) |
+| :--- | :--- | :--- | :--- |
+| **1. NPI / Modal-Bound** | `can't bear`, `can't afford`, `can't stand` | `is_npi_polarity_sense()`: `"in negative sentences"` / `"can't "` in definition OR $\ge 75\%$ negative/question examples | Skips Tier 2 bare-noun locking (`_is_npi_sense`); emits `Direct` note: `Negative/modal polarity usage: usually used with 'can't / couldn't / don't' or in questions.` |
+| **2. Voice-Locked** | `be affiliated with`, `be scheduled for`; `resemble`, `lack` | Native `grammar` tags: `[usually/often passive]` (**446+** senses), `[no passive]` (**75+** senses) | Preserves passive skeleton for passive-locked items; blocks passive slots for `[no passive]` verbs. |
+| **3. Stative / Non-Progressive** | `resemble`, `belong to`, `consist of` | Dictionary usage tags / non-progressive inflection locking | Locks active non-progressive inflections (`to ____` / base/past); forbids `is/was ____ing`. |
+| **4. Position-Locked Adjectives** | `sheer`, `utter` (`[only before noun]`); `asleep`, `worth` (`[not before noun]`) | Native `grammar` tags: `[only before noun]` (**806** senses), `[not before noun]` (**228** senses) | Positional slot (`the ____ <noun>` vs. `were ____`) + `evaluate_syntactic_slot_clash` symmetry. |
+| **5. Number / Determiner-Locked Nouns** | `advance`, `lack` (`[singular]`); `belongings`, `surroundings` (`[plural]`) | Native `grammar` tags: `[singular]`/`[usually singular]` (**1,600+**), `[plural]`/`[usually plural]` (**714+**) | Determiner/plural slot alignment + `distractor_guards_countability` symmetry. |
+| **6. Semantic Prosody** | `cause`/`commit` (neg.) vs. `reap`/`boast` (pos.) | No static word list needed | Minimal grammatical shell (`... are ____ [something]`) lets the LLM supply natural prosody (`reaping the rewards`). |
+
+*Empirical Verification (`gemma4:31b-it-qat`, 8-item mixed benchmark across all 6 categories)*: **8 / 8** items achieved **0 L1 defects**, with natural NPI framing (`simply could not ____ losing`, `cannot ____ to lose`), voice/stative fidelity (`all ____ members`, `seem to ____ a church`), positional/plural fidelity (`overwhelmed by the ____ size`, `children were ____`, `packed her ____`), and prosody (`____ the rewards of their efforts`).
+
+---
+
+### 5.4 OALD 10 Dictionary Structural Edge Cases (`pedlex_core.py`)
+
+Auditing all **286,226** rows in production PedLex v3 (`pedlex.db`) surfaced two OALD 10 structural patterns handled deterministically at lookup time without mutating the database:
+
+1. **Three-Channel Multi-Word Storage (`senses` + `phrasal_verbs` + `idioms`)**: OALD 10 isolates idioms (`have to do with`, `in advance`, `at hand`) into `entry["idioms"][].senses` while leaving `entry["senses"] == []` — including **195** single/hyphenated "cranberry" entries (`accordance`, `amends`, `aback`, `door-to-door`). `_normalize_v3_entry_compat()` projects `idioms[].senses` onto `senses` for idiom-only entries, and `extraction_expressions_candidates.py` queries both multi-word `alias` redirects and `tier == "idiom"` records.
+2. **118 Hyphenated Phrasal-Verb vs. Solid Noun/Adjective Collisions**: OALD MDX keys phrasal verbs with hyphens (`stand-by`, `burn-out`, `break-down`), colliding with solid compound nouns/adjectives (`standby`, `burnout`, `breakdown`). `_resolve_ldoce_kind()` merges solid-headword `senses`/`idioms`/`pos_all` onto hyphenated PV-only lookups while keeping spaced queries (`stand by`) strictly as phrasal verbs.
