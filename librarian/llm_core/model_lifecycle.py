@@ -2,6 +2,7 @@
 """Model lifecycle, health check, and endpoint management mixin."""
 
 import logging
+import re
 import time
 from typing import Any, Dict, List, Optional
 import requests
@@ -14,6 +15,11 @@ logger = logging.getLogger("librarian.llm")
 
 class ModelLifecycleMixin:
     """Mixin managing LLM configuration, health checks, model listing, and memory unloading."""
+
+    @staticmethod
+    def _openai_base_url(api_url: str) -> str:
+        """Strip trailing `/` and `/v1` so both `:8080` and `:8080/v1` resolve uniformly."""
+        return re.sub(r"/v1/?$", "", (api_url or "").strip().rstrip("/"))
 
     def _refresh_config(self):
         """Refreshes configuration from the config object."""
@@ -59,12 +65,15 @@ class ModelLifecycleMixin:
                 self.last_models_error = str(e)
                 return []
         elif api_type == "openai":
-            url = f"{api_url}/v1/models"
+            base_url = self._openai_base_url(api_url)
+            url = f"{base_url}/v1/models"
             headers = {}
             if api_key and api_key != "ollama":
                 headers["Authorization"] = f"Bearer {api_key}"
             try:
                 response = requests.get(url, headers=headers, timeout=5)
+                if response.status_code == 404:
+                    response = requests.get(f"{base_url}/models", headers=headers, timeout=5)
                 response.raise_for_status()
                 data = response.json()
                 # Support OpenAI standard {"data": [{"id": "model_name"}]} and llama-server {"models": [...]}
@@ -81,7 +90,7 @@ class ModelLifecycleMixin:
         return []
 
     def unload_model(self, model_name: Optional[str] = None):
-        """Unloads a model from GPU memory on Ollama to prevent VRAM exhaustion."""
+        """Unloads a model from GPU memory on Ollama or llama-server Router Mode to prevent VRAM exhaustion."""
         target = model_name or self.model
         if not target:
             return
@@ -91,11 +100,23 @@ class ModelLifecycleMixin:
             try:
                 # keep_alive: 0 immediately evicts the model from VRAM
                 requests.post(url, json={"model": target, "keep_alive": 0}, timeout=5)
-                import logging
-                logging.getLogger("librarian.llm").info(f"Unloaded model '{target}' from Ollama memory (keep_alive: 0).")
+                logger.info(f"Unloaded model '{target}' from Ollama memory (keep_alive: 0).")
             except Exception as e:
-                import logging
-                logging.getLogger("librarian.llm").warning(f"Failed to unload model '{target}' from Ollama: {e}")
+                logger.warning(f"Failed to unload model '{target}' from Ollama: {e}")
+        elif self.api_type == "openai":
+            base_url = self._openai_base_url(self.api_url)
+            url = f"{base_url}/models/unload"
+            headers = {"Content-Type": "application/json"}
+            if self.api_key and self.api_key != "ollama":
+                headers["Authorization"] = f"Bearer {self.api_key}"
+            try:
+                resp = requests.post(url, json={"model": target}, headers=headers, timeout=5)
+                if resp.status_code in (404, 405):
+                    logger.debug(f"OpenAI endpoint {base_url} does not expose /models/unload (status {resp.status_code}).")
+                elif resp.ok:
+                    logger.info(f"Unloaded model '{target}' via llama-server Router Mode (/models/unload).")
+            except Exception as e:
+                logger.debug(f"Skipped /models/unload for '{target}' on {base_url}: {e}")
 
     @staticmethod
     def _normalize_model_id(name: str) -> str:

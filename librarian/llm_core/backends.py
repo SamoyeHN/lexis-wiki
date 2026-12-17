@@ -3,6 +3,7 @@
 
 import json
 import logging
+import re
 from typing import Any, Dict, List, Optional
 import requests
 
@@ -166,31 +167,48 @@ class LLMBackendsMixin:
 
 
     def _chat_openai(self, messages, stream, json_format, schema, **kwargs):
-        url = f"{self.api_url}/v1/chat/completions"
+        base_url = re.sub(r"/v1/?$", "", (self.api_url or "").strip().rstrip("/"))
+        url = f"{base_url}/v1/chat/completions"
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         profile = get_model_profile(self.model)
+
+        # Pop Ollama-only / internal flags so they never leak into llama-server / OpenAI JSON payloads
+        use_default_params = kwargs.pop("use_default_params", False)
+        explicit_temp = kwargs.pop("temperature", None)
+        think_setting = kwargs.pop("think", profile.get("think"))
+        kwargs.pop("keep_alive", None)
+        kwargs.pop("num_ctx", None)
+        explicit_num_predict = kwargs.pop("num_predict", None)
+        explicit_max_tokens = kwargs.pop("max_tokens", None)
 
         cfg_max_tokens = config.get("max_tokens", 8192)
         payload = {
             "model": self.model,
             "messages": messages,
             "stream": stream,
-            "max_tokens": cfg_max_tokens,
+            "max_tokens": explicit_max_tokens if explicit_max_tokens is not None else (
+                explicit_num_predict if explicit_num_predict is not None else cfg_max_tokens
+            ),
             **kwargs
         }
-        is_default_sampling = kwargs.pop("use_default_params", False) or (not schema and not json_format)
+        is_default_sampling = use_default_params or (not schema and not json_format)
         if not is_default_sampling:
-            payload["temperature"] = kwargs.pop("temperature", 0.2) # Deterministic temperature for schema extraction
-        elif "temperature" in kwargs:
-            payload["temperature"] = kwargs.pop("temperature")
+            payload["temperature"] = explicit_temp if explicit_temp is not None else 0.2 # Deterministic temperature for schema extraction
+        elif explicit_temp is not None:
+            payload["temperature"] = explicit_temp
 
         for opt_k in ("temperature", "max_tokens", "num_predict", "top_p", "seed"):
             if opt_k in profile:
                 target_k = "max_tokens" if opt_k == "num_predict" else opt_k
+                if opt_k == "max_tokens" and explicit_max_tokens is not None:
+                    continue
+                if opt_k == "num_predict" and (explicit_max_tokens is not None or explicit_num_predict is not None):
+                    continue
                 payload[target_k] = profile[opt_k]
-        if "num_predict" in payload and "max_tokens" not in payload:
-            payload["max_tokens"] = payload.pop("num_predict")
-        think_setting = kwargs.pop("think", profile.get("think"))
+        if "num_predict" in payload:
+            num_pred_val = payload.pop("num_predict")
+            if "max_tokens" not in payload:
+                payload["max_tokens"] = num_pred_val
         if think_setting is False or think_setting == "none":
             # Standard OpenAI / llama-server / vLLM parameters to suppress CoT thinking
             payload["reasoning_effort"] = "none"
