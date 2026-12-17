@@ -2193,9 +2193,6 @@ class QuizSkeletonFramesMixin:
                 stem_core += " (Base-form verb slot: use after a modal verb, infinitive 'to', or a plural/1st-person subject — never after singular 'he/she/it' or 'ended up')."
             elif non_base_verb_slot_hint:
                 stem_core += non_base_verb_slot_hint
-
-        if _is_npi_sense:
-            stem_core += " (Negative/modal polarity usage: usually used with 'can't / couldn't / don't' or in questions.)"
         else:
             stem_core = "Write a natural sentence containing '____' that matches the Definition above."
             if is_plural_noun:

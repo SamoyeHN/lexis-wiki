@@ -221,4 +221,4 @@ class TestPedlexV3Compat(unittest.TestCase):
         self.assertEqual(len(skels), 1)
         frame = str(skels[0].get("cloze_slot_frame") or "")
         self.assertNotIn("thought", frame.lower(), skels[0])
-        self.assertIn("Negative/modal polarity usage", str(skels[0].get("micro_task") or ""))
+        self.assertEqual(str(skels[0].get("micro_task") or "").count("Negative/modal polarity usage"), 1)
