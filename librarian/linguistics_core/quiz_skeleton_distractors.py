@@ -810,7 +810,8 @@ class QuizSkeletonDistractorsMixin:
             locked_sense,
             final_target,
             quote=it.get("quote") or it.get("raw_quote"),
-            preferred_anchor=anchor
+            preferred_anchor=anchor,
+            preferred_pattern=it.get("pattern"),
         )
         if atomic_bundle:
             v_anc = atomic_bundle.get("verb_anchor")

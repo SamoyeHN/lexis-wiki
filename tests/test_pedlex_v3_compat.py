@@ -154,3 +154,46 @@ class TestPedlexV3Compat(unittest.TestCase):
 
         again_ent = LinguisticEngine.get_ldoce_entry("again")
         self.assertFalse(bool((again_ent or {}).get("is_awl")))
+
+    def test_core_dictionary_and_syllabus_pattern_priority_for_pay(self) -> None:
+        pay_ent = LinguisticEngine.get_ldoce_entry("pay")
+        self.assertIsNotNone(pay_ent)
+        s0 = pay_ent["senses"][0]
+
+        b_no_pref = LinguisticEngine.pick_atomic_pattern_bundle(s0, "pay")
+        self.assertIsNotNone(b_no_pref)
+        self.assertEqual(b_no_pref["pattern"], "pay for something")
+
+        b_with_pref = LinguisticEngine.pick_atomic_pattern_bundle(
+            s0, "pay", preferred_pattern="pay for something"
+        )
+        self.assertIsNotNone(b_with_pref)
+        self.assertEqual(b_with_pref["pattern"], "pay for something")
+
+        for w, expected_sub in (("manage", "to do"), ("avoid", "doing")):
+            ent = LinguisticEngine.get_ldoce_entry(w)
+            v_sense = next(
+                s for s in ent["senses"]
+                if "verb" in str(s.get("pos", "")).lower()
+                and any(expected_sub in str(p).lower() for p in (s.get("patterns") or []))
+            )
+            b = LinguisticEngine.pick_atomic_pattern_bundle(v_sense, w)
+            self.assertIsNotNone(b)
+            self.assertIn(expected_sub, b["pattern"].lower(), b)
+
+        vocab_md = (
+            "## [[pay]] verb A1 `[intransitive, transitive]` /peɪ/\n"
+            "- **Definition**: to give somebody money for work, goods, services, etc.\n"
+            "- **Quoted Sentence**: **Punctuality Pays!\n"
+            "- **Example Usage**: I'll pay for the tickets.\n"
+            "- **Collocations**: ability to pay; pay for something\n"
+            "- **Pattern**: *pay for something*\n"
+        )
+        skels = LinguisticEngine.build_precomputed_target_skeletons(
+            vocab_md, target_count=1, multi_word_ratio=0.0, passage_level="A2"
+        )
+        self.assertEqual(len(skels), 1)
+        frame = str(skels[0].get("cloze_slot_frame") or "")
+        self.assertTrue(frame, skels[0])
+        self.assertNotIn("to sit", frame.lower(), skels[0])
+        self.assertNotIn("demand", [o.lower() for o in skels[0].get("prescribed_options", [])])

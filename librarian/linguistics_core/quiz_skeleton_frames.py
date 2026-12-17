@@ -1571,6 +1571,8 @@ class QuizSkeletonFramesMixin:
 
         if cloze_slot_frame and re.search(r"\bto\s+do\s+\[?sth\]?", cloze_slot_frame, re.I):
             cloze_slot_frame = re.sub(r"\bto\s+do\s+\[?sth\]?", "to [verb]", cloze_slot_frame, flags=re.I)
+        if canonical_pos == "verb" and cloze_slot_frame and re.search(r"_{2,}\s+\[someone\]\s+to\s+[a-z]+\s*$", cloze_slot_frame, re.I):
+            cloze_slot_frame = re.sub(r"(_{2,}\s+\[someone\]\s+to\s+)[a-z]+\s*$", r"\1[verb]", cloze_slot_frame, flags=re.I)
 
         # Tier 2 Open Transitive Verb 2a/2b Concrete Object Selection:
         # Upgrade bare `[something]`, `[percentage/amount]`, narrow `[someone's] <noun>`, or `None`

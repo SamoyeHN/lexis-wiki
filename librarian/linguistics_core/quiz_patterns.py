@@ -691,7 +691,8 @@ class QuizPatternsMixin:
         sense: Optional[Dict[str, Any]],
         target_word: str,
         quote: str = "",
-        preferred_anchor: Optional[str] = None
+        preferred_anchor: Optional[str] = None,
+        preferred_pattern: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         Selects the single best atomic (pattern, example, prep) bundle from a locked sense.
@@ -706,6 +707,7 @@ class QuizPatternsMixin:
 
         tw_l = target_word.lower()
         q_l = (quote or "").lower()
+        pref_pat_norm = re.sub(r"[\*\s]+", " ", str(preferred_pattern or "")).strip().lower()
         is_verb_sense = "verb" in str(sense.get("pos") or "").lower()
         is_adj_sense = "adj" in str(sense.get("pos") or "").lower()
         quote_has_dobj_v = False
@@ -904,9 +906,16 @@ class QuizPatternsMixin:
                     score += 5
                 if ex and re.search(rf"\b(?:a|an)\b[^.?!;]*\b{re.escape(tw_l)}\b", ex.lower()):
                     score += 10
+            # Curriculum Pattern alignment & canonical dictionary order priority
+            if pref_pat_norm and re.sub(r"[\*\s]+", " ", pat).strip().lower() == pref_pat_norm:
+                score += 25
+            if b_idx == 0:
+                score += 10
+            elif b_idx == 1:
+                score += 5
             # Syntactic valency frames (gerunds, infinitives, complement clauses)
             if any(v in pat.lower() for v in ("doing something", "to do something", "somebody when", "somebody that", "somebody how")):
-                score += 20
+                score += 20 if b_idx < 5 else 8
             # Clean length preference (compact, high-utility frames)
             p_len = len(re.sub(r"\[.*?\]|\(.*?\)", "", pat).strip())
             if 5 <= p_len <= 35:

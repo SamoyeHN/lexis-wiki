@@ -438,6 +438,7 @@ class QuizVocabClozeMixin:
                         pos_str = ht_clean
                 m_quote = re.search(r'-\s*\*\*Quoted Sentence\*\*:\s*([^\n]+)', b, re.IGNORECASE)
                 m_ex = re.search(r'-\s*\*\*Example\s+Usage\*\*:\s*([^\n]+)', b, re.IGNORECASE)
+                m_pat = re.search(r'-\s*\*\*Pattern\*\*:\s*([^\n]+)', b, re.IGNORECASE)
                 parsed_items.append({
                     "raw_word": raw_w,
                     "word": word,
@@ -445,6 +446,7 @@ class QuizVocabClozeMixin:
                     "definition": raw_defn_str,
                     "quote": m_quote.group(1).strip() if m_quote else "",
                     "example_usage": m_ex.group(1).strip() if m_ex else "",
+                    "pattern": m_pat.group(1).strip().strip("*") if m_pat else "",
                 })
         return parsed_items
 
