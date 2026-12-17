@@ -779,6 +779,29 @@ class PedlexCoreMixin:
         data.setdefault("payload_headword", data.get("word", ""))
         data.setdefault("collocations", {})
 
+        if (
+            not data.get("senses")
+            and not data.get("phrasal_verbs")
+            and isinstance(data.get("idioms"), list)
+            and data["idioms"]
+        ):
+            projected: List[Dict[str, Any]] = []
+            for idm in data["idioms"]:
+                if not isinstance(idm, dict):
+                    continue
+                idm_phrase = str(idm.get("phrase") or "").strip()
+                for s_idm in idm.get("senses") or []:
+                    if not isinstance(s_idm, dict):
+                        continue
+                    s_copy = dict(s_idm)
+                    pats = list(s_copy.get("patterns") or [])
+                    if idm_phrase and idm_phrase not in pats:
+                        pats.insert(0, idm_phrase)
+                    s_copy["patterns"] = pats
+                    projected.append(s_copy)
+            if projected:
+                data["senses"] = projected
+
         for s in data.get("senses") or []:
             if not isinstance(s, dict):
                 continue
@@ -877,6 +900,30 @@ class PedlexCoreMixin:
             merged["kind"] = "alias"
             merged["alias_of"] = base_word
             return merged
+
+        if (
+            depth == 0
+            and "-" in requested_word
+            and " " not in requested_word
+            and not data.get("senses")
+            and data.get("phrasal_verbs")
+        ):
+            solid_key = requested_word.replace("-", "")
+            solid_row = cls._ldoce_raw_row(solid_key)
+            if solid_row and solid_row[0].get("senses"):
+                solid_data = cls._resolve_ldoce_kind(solid_key, solid_key, *solid_row, depth + 1)
+                data["senses"] = list(solid_data.get("senses") or [])
+                if not data.get("idioms") and solid_data.get("idioms"):
+                    data["idioms"] = list(solid_data.get("idioms") or [])
+                solid_poses = solid_data.get("pos_all") or (
+                    [solid_data["pos"]] if solid_data.get("pos") else []
+                )
+                cur_poses = list(data.get("pos_all") or ([data["pos"]] if data.get("pos") else []))
+                for sp in solid_poses:
+                    if sp and sp not in cur_poses:
+                        cur_poses.append(sp)
+                if cur_poses:
+                    data["pos_all"] = cur_poses
 
         return data
 

@@ -250,3 +250,27 @@ class TestPedlexV3Compat(unittest.TestCase):
         gb_note = likely_enr.get("grammar_box_note", "")
         self.assertNotEqual(gb_note.strip(), "**Grammar Point likely**")
         self.assertNotIn("likelyIn", gb_note)
+
+    def test_hyphenated_pv_collision_and_cranberry_idiom_entries(self) -> None:
+        sb_ent = LinguisticEngine.get_ldoce_entry("stand-by")
+        self.assertIsNotNone(sb_ent)
+        self.assertTrue(sb_ent.get("senses"), "Expected merged noun/adj senses for 'stand-by'")
+        self.assertTrue(sb_ent.get("phrasal_verbs"), "Expected phrasal_verbs preserved for 'stand-by'")
+
+        bo_ent = LinguisticEngine.get_ldoce_entry("burn-out")
+        self.assertIsNotNone(bo_ent)
+        self.assertTrue(bo_ent.get("senses"), "Expected merged noun senses for 'burn-out'")
+
+        pv_cands = LinguisticEngine.build_top_k_expression_candidates(
+            "stand by", "I will always stand by you.", expr_type="phrasal verb"
+        )
+        self.assertTrue(pv_cands)
+        pv_defs = " ".join(str(c.get("definition") or "").lower() for c in pv_cands)
+        self.assertTrue("help somebody" in pv_defs or "ready for action" in pv_defs, pv_cands)
+
+        for w in ("accordance", "door-to-door"):
+            ent = LinguisticEngine.get_ldoce_entry(w)
+            self.assertIsNotNone(ent, w)
+            senses = ent.get("senses") or []
+            self.assertTrue(senses, f"Expected projected idiom senses for {w!r}")
+            self.assertTrue(any(str(s.get("definition") or "").strip() for s in senses), senses)
