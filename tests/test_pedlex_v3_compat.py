@@ -197,3 +197,28 @@ class TestPedlexV3Compat(unittest.TestCase):
         self.assertTrue(frame, skels[0])
         self.assertNotIn("to sit", frame.lower(), skels[0])
         self.assertNotIn("demand", [o.lower() for o in skels[0].get("prescribed_options", [])])
+
+    def test_npi_polarity_sense_detection_and_bear_frame_guard(self) -> None:
+        bear_ent = LinguisticEngine.get_ldoce_entry("bear")
+        afford_ent = LinguisticEngine.get_ldoce_entry("afford")
+        pay_ent = LinguisticEngine.get_ldoce_entry("pay")
+        admit_ent = LinguisticEngine.get_ldoce_entry("admit")
+        self.assertTrue(LinguisticEngine.is_npi_polarity_sense(bear_ent["senses"][0]))
+        self.assertFalse(LinguisticEngine.is_npi_polarity_sense(bear_ent["senses"][1]))
+        self.assertTrue(LinguisticEngine.is_npi_polarity_sense(afford_ent["senses"][1]))
+        self.assertFalse(LinguisticEngine.is_npi_polarity_sense(pay_ent["senses"][0]))
+        self.assertFalse(LinguisticEngine.is_npi_polarity_sense(admit_ent["senses"][0]))
+
+        bear_md = (
+            "## [[bear]] verb B1 `[transitive]`\n"
+            "- **Definition**: to be able to accept and deal with something unpleasant\n"
+            "- **Quoted Sentence**: I can't bear the thought of losing you.\n"
+            "- **Example Usage**: I can't bear having cats in the house.\n"
+        )
+        skels = LinguisticEngine.build_precomputed_target_skeletons(
+            bear_md, target_count=1, multi_word_ratio=0.0, passage_level="B1"
+        )
+        self.assertEqual(len(skels), 1)
+        frame = str(skels[0].get("cloze_slot_frame") or "")
+        self.assertNotIn("thought", frame.lower(), skels[0])
+        self.assertIn("Negative/modal polarity usage", str(skels[0].get("micro_task") or ""))

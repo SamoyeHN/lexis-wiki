@@ -42,6 +42,35 @@ _ADJ_FRAME_COMMON_INF_VERBS = frozenset({
 
 
 class QuizSkeletonFramesMixin:
+    _NPI_POLARITY_RE = re.compile(
+        r"\b(?:can't|can’t|cannot|couldn't|couldn’t|don't|don’t|doesn't|doesn’t|didn't|didn’t|won't|won’t|wouldn't|wouldn’t|never|hardly|not)\b|\?",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def is_npi_polarity_sense(cls, sense: Optional[Dict[str, Any]]) -> bool:
+        """Detect negative/modal-polarity-bound verb senses via definition cues or >=75% negative/question examples."""
+        if not isinstance(sense, dict):
+            return False
+        defn = str(sense.get("definition") or "").lower()
+        if any(cue in defn for cue in ("in negative sentences", "can't ", "can’t ", "cannot ")):
+            return True
+        examples: List[str] = []
+        seen: Set[str] = set()
+        for raw_ex in list(sense.get("examples") or []) + [
+            pb.get("example")
+            for pb in (sense.get("pattern_bundles") or [])
+            if isinstance(pb, dict) and pb.get("example")
+        ]:
+            ex_s = str(raw_ex or "").strip()
+            if ex_s and ex_s not in seen:
+                seen.add(ex_s)
+                examples.append(ex_s)
+        if len(examples) < 2:
+            return False
+        neg_count = sum(1 for ex in examples if cls._NPI_POLARITY_RE.search(ex))
+        return (neg_count / len(examples)) >= 0.75
+
     @classmethod
     def _reconcile_adj_anchor_with_frame(
         cls,
@@ -1574,6 +1603,8 @@ class QuizSkeletonFramesMixin:
         if canonical_pos == "verb" and cloze_slot_frame and re.search(r"_{2,}\s+\[someone\]\s+to\s+[a-z]+\s*$", cloze_slot_frame, re.I):
             cloze_slot_frame = re.sub(r"(_{2,}\s+\[someone\]\s+to\s+)[a-z]+\s*$", r"\1[verb]", cloze_slot_frame, flags=re.I)
 
+        _is_npi_sense = canonical_pos == "verb" and cls.is_npi_polarity_sense(locked_sense)
+
         # Tier 2 Open Transitive Verb 2a/2b Concrete Object Selection:
         # Upgrade bare `[something]`, `[percentage/amount]`, narrow `[someone's] <noun>`, or `None`
         # to a sense-locked concrete object (e.g. `... ____ energy`, `... ____ paper`, `... to ____ a game`)
@@ -1581,6 +1612,7 @@ class QuizSkeletonFramesMixin:
         if (
             canonical_pos == "verb"
             and not _is_cxn_family
+            and not _is_npi_sense
             and not half_slice_frame
             and not cxn_override_frame
             and isinstance(locked_sense, dict)
@@ -2161,6 +2193,9 @@ class QuizSkeletonFramesMixin:
                 stem_core += " (Base-form verb slot: use after a modal verb, infinitive 'to', or a plural/1st-person subject — never after singular 'he/she/it' or 'ended up')."
             elif non_base_verb_slot_hint:
                 stem_core += non_base_verb_slot_hint
+
+        if _is_npi_sense:
+            stem_core += " (Negative/modal polarity usage: usually used with 'can't / couldn't / don't' or in questions.)"
         else:
             stem_core = "Write a natural sentence containing '____' that matches the Definition above."
             if is_plural_noun:
@@ -2177,6 +2212,9 @@ class QuizSkeletonFramesMixin:
                 stem_core += " (Base-form verb slot: use after a modal verb, infinitive 'to', or a plural/1st-person subject — never after singular 'he/she/it' or 'ended up')."
             elif non_base_verb_slot_hint:
                 stem_core += non_base_verb_slot_hint
+
+        if _is_npi_sense:
+            stem_core += " (Negative/modal polarity usage: usually used with 'can't / couldn't / don't' or in questions.)"
 
         if "one's" in w_lower.split():
             m_poss_sync = re.search(r"\b(her|his|their|its)\b", final_target.lower())
