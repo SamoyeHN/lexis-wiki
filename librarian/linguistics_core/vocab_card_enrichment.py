@@ -799,13 +799,24 @@ class VocabCardEnrichmentMixin:
                     r_s = re.sub(r"\s*Grammar guide\s*[‒–—-]\s*[A-Z\s]+$", "", r_s).strip()
                     if r_s:
                         gb_rules.append(r_s)
-                gb_lines.extend(gb_rules[:3])
+                if gb_rules:
+                    gb_lines.extend(gb_rules[:3])
+                else:
+                    gb_body = str(gb_alert.get("body") or "").strip()
+                    if gb_body:
+                        gb_body = re.sub(rf"^{re.escape(w_clean)}(?=[A-Z])", "", gb_body).strip()
+                        if len(gb_body) > 420:
+                            cut = gb_body[:420]
+                            last_dot = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
+                            gb_body = cut[:last_dot + 1].strip() if last_dot > 180 else (cut.rsplit(" ", 1)[0].strip() + "...")
+                        if gb_body:
+                            gb_lines.append(gb_body)
                 joined_rules_low = " ".join(gb_rules).lower()
                 for b_ex in (gb_alert.get("bad_examples") or [])[:2]:
                     b_s = str(b_ex).strip()
                     if b_s and b_s.lower() not in joined_rules_low:
                         gb_lines.append(f"✗ Don't say: *{b_s}*")
-            if gb_lines:
+            if len(gb_lines) > 1 or (len(gb_lines) == 1 and not gb_title):
                 out["grammar_box_note"] = "\n    " + "\n    ".join(gb_lines)
         else:
             traps = cls.get_word_error_traps(w_clean, pos=p_code, sense_idx=t_s_idx)

@@ -194,3 +194,28 @@ def test_extract_syllabus_cloze_anchors_parses_markdown() -> None:
     assert "slump" in lemmas
     assert any("economic slump" in p for p in v_prompts)
     assert g_prompts == ["Negative Inversion"]
+
+
+def test_log_auditor_scores_cloze_slim_proposer_blanks() -> None:
+    from librarian.evaluator_core.log_auditor import LogEvaluator
+
+    res = LogEvaluator.evaluate_log({
+        "log_name": "20261217_122319_cloze_slim_proposer.log",
+        "task": "cloze_slim_proposer_JSON_MODE",
+        "model": "gemma4:31b-it-qat",
+        "status": "SUCCESS",
+        "parsed_json": {
+            "blanks": [
+                {"sentence_index": 2, "target_word": "on"},
+                {"sentence_index": 3, "target_word": "as"},
+                {"sentence_index": 5, "target_word": "into"},
+            ]
+        },
+        "user_prompt": "",
+        "raw_response": "",
+    })
+    assert res["status"] == "SUCCESS"
+    assert res["task_type"] == "cloze_slim_proposer"
+    assert res["n_items"] == 3
+    assert res["composite_score"] == 100.0
+    assert not any("No items to evaluate" in f for f in res["flags"])

@@ -379,6 +379,21 @@ class ExtractionExpressionsCandidatesMixin:
         for allow_pref in (False, True):
             if allow_pref and candidates:
                 break
+            for uk in unit_keys:
+                if " " in uk:
+                    direct_ent = cls.get_pedlex_entry(uk)
+                    if direct_ent:
+                        direct_senses = list(direct_ent.get("senses") or []) + [
+                            s_idm
+                            for idm in (direct_ent.get("idioms") or [])
+                            if isinstance(idm, dict)
+                            for s_idm in (idm.get("senses") or [])
+                        ]
+                        for s_obj in direct_senses:
+                            df_d = cls.format_ldoce_definition(s_obj)
+                            if df_d:
+                                exs_d = [str(e).strip() for e in (s_obj.get("examples") or []) if str(e).strip()]
+                                _add_cand(df_d, locked_expr_type, f"{direct_ent.get('word') or uk}:idiom", exs_d, s_obj, True)
             p_matched_senses = []
             for query_str in query_list:
                 phrase_cands = cls.lookup_ldoce_phrase_candidates(query_str)
@@ -411,6 +426,19 @@ class ExtractionExpressionsCandidatesMixin:
                         if tier == "phrasal_verb":
                             # Phrasal verb blocks are already resolved in Step 1 (`_unit_blocks`);
                             # indexing `h_entry.senses[s_idx]` here would mistakenly index main entry senses (e.g. noun sense 0 of 'factor').
+                            continue
+                        if tier == "idiom" and s_idx is None:
+                            idiom_senses = list(h_entry.get("senses") or []) + [
+                                s_idm
+                                for idm in (h_entry.get("idioms") or [])
+                                if isinstance(idm, dict)
+                                for s_idm in (idm.get("senses") or [])
+                            ]
+                            for s_i_obj in idiom_senses:
+                                df_i = cls.format_ldoce_definition(s_i_obj)
+                                if df_i:
+                                    exs_i = [str(e).strip() for e in (s_i_obj.get("examples") or []) if str(e).strip()]
+                                    _add_cand(df_i, locked_expr_type, f"{host}:idiom", exs_i, s_i_obj, True)
                             continue
                         senses = h_entry.get('senses', [])
                         if s_idx is not None and 0 <= s_idx < len(senses):

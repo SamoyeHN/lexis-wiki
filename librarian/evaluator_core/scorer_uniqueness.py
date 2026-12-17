@@ -27,6 +27,7 @@ def _score_uniqueness(
         "mindmap": ("branch_name",),
         "expert_audit": ("item_index",),
         "reading_anchor_preselect": ("sentence_id",),
+        "cloze_slim_proposer": ("target_word",),
     }
     keys = key_by_type.get(task_type, ("word", "quote", "question"))
     headwords = []

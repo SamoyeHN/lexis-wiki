@@ -222,3 +222,31 @@ class TestPedlexV3Compat(unittest.TestCase):
         frame = str(skels[0].get("cloze_slot_frame") or "")
         self.assertNotIn("thought", frame.lower(), skels[0])
         self.assertEqual(str(skels[0].get("micro_task") or "").count("Negative/modal polarity usage"), 1)
+
+    def test_oald_idiom_expression_candidates_and_grammar_box_body(self) -> None:
+        cands_htdw = LinguisticEngine.build_top_k_expression_candidates(
+            "have to do with", "One of the things has to do with punctuality.", expr_type="collocation"
+        )
+        self.assertTrue(cands_htdw, "Expected OALD idiom candidates for 'have to do with'")
+        defs_htdw = " ".join(str(c.get("definition") or "").lower() for c in cands_htdw)
+        self.assertTrue("connected" in defs_htdw or "about" in defs_htdw, cands_htdw)
+        self.assertNotIn("needing to do", defs_htdw, cands_htdw)
+
+        cands_adv = LinguisticEngine.build_top_k_expression_candidates(
+            "in advance", "Schedule meetings in advance.", expr_type="set phrase"
+        )
+        self.assertTrue(cands_adv, "Expected OALD idiom candidates for 'in advance'")
+
+        cands_hand = LinguisticEngine.build_top_k_expression_candidates(
+            "at hand", "Finish the business at hand.", expr_type="set phrase"
+        )
+        self.assertTrue(cands_hand, "Expected OALD idiom candidates for 'at hand'")
+
+        likely_enr = LinguisticEngine.get_vocab_card_enrichment(
+            "likely",
+            pos="adjective",
+            definition="having a good chance of happening or being something; probable or expected",
+        )
+        gb_note = likely_enr.get("grammar_box_note", "")
+        self.assertNotEqual(gb_note.strip(), "**Grammar Point likely**")
+        self.assertNotIn("likelyIn", gb_note)

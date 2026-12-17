@@ -330,6 +330,51 @@ class LogEvaluator:
                 "flags": u_flags,
             }
 
+        if "cloze_slim_proposer" in (task or "").lower():
+            blanks = parsed.get("blanks") if isinstance(parsed, dict) else None
+            if status == "FAILED" or not isinstance(blanks, list) or not blanks:
+                return {
+                    "log_name": log_name,
+                    "task": task,
+                    "task_type": "cloze_slim_proposer",
+                    "model": model,
+                    "status": "FAILED",
+                    "failure_category": failure_category or "CLOZE_PROPOSER_FAILED",
+                    "n_items": 0,
+                    "composite_score": 0.0,
+                    "pre_cure_score": pre_cure_score,
+                    "post_cure_score": post_cure_score,
+                    "scores": {
+                        "schema_adherence": 0.0,
+                        "verbatim_faithfulness": None,
+                        "pedagogical_quality": None,
+                        "uniqueness": 0.0,
+                    },
+                    "flags": ["❌ [CLOZE_SLIM_PROPOSER] Missing or invalid 'blanks' array"],
+                }
+            u_score, u_flags = _score_uniqueness(blanks, "cloze_slim_proposer")
+            total_w = W_SCHEMA + W_UNIQUENESS
+            composite = round(((W_SCHEMA + (u_score or 0.0)) / total_w) * 100.0, 1)
+            return {
+                "log_name": log_name,
+                "task": task,
+                "task_type": "cloze_slim_proposer",
+                "model": model,
+                "status": "SUCCESS",
+                "failure_category": None,
+                "n_items": len(blanks),
+                "composite_score": composite,
+                "pre_cure_score": pre_cure_score,
+                "post_cure_score": post_cure_score,
+                "scores": {
+                    "schema_adherence": W_SCHEMA,
+                    "verbatim_faithfulness": None,
+                    "pedagogical_quality": None,
+                    "uniqueness": u_score,
+                },
+                "flags": u_flags,
+            }
+
         if "listening_scenario_plan" in (task or "").lower():
             scenario_title = (
                 (parsed.get("title") or parsed.get("scenario_title"))
