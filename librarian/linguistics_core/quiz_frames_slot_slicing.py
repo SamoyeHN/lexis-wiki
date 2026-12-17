@@ -527,6 +527,12 @@ class QuizFramesSlotSlicingMixin:
                 reasons.append("participle auxiliary before base-form verb")
         if pos == "noun" and re.match(r"^(?:\.\.\.\s*)?to\s+_{2,}\b", f_low):
             reasons.append("noun target directly after bare 'to'")
+        if re.match(r"^(?:\.\.\.\s*)?of\s+_{2,}(?:\s*\.\.\.)?$", f_low):
+            reasons.append("bare 'of ____' frame (missing governing head)")
+        if pos == "adv" and re.match(r"^(?:\.\.\.\s*)?_{2,}\s+than(?:\s*\.\.\.)?$", f_low):
+            reasons.append("bare adverb '____ than' frame")
+        if pos == "noun" and re.match(r"^(?:\.\.\.\s*)?_{2,}\s+to\s+[a-z]+", f_low):
+            reasons.append("bare noun '____ to <verb>' frame (missing governing verb/determiner)")
         if pos == "noun" and " " not in tw and cls.is_morphological_plural_noun(tw):
             if re.search(r"\b(?:a|an|a\(n\)|each|every|another|one)\s+_{2,}\b", f_low):
                 reasons.append("singular determiner before plural noun")
@@ -789,7 +795,16 @@ class QuizFramesSlotSlicingMixin:
         if not nlp:
             return None
 
-        ex_clean = re.sub(r"\s*\(=[^)]*\)", "", str(example_text)).strip()
+        ex_clean = re.sub(r"\s*\(=[^)]*\)", "", str(example_text))
+        ex_clean = re.sub(
+            r"\((?:formal|informal|British English|North American English|figurative|literary|spoken|written|old-fashioned|humorous|especially[^)]*)\)",
+            "",
+            ex_clean,
+            flags=re.IGNORECASE,
+        )
+        # Unwrap short optional grammatical parentheses in OALD examples (e.g., `joining (up)` -> `joining up`)
+        ex_clean = re.sub(r"\(([a-zA-Z'-]+(?:\s+[a-zA-Z'-]+)?)\)", r"\1", ex_clean)
+        ex_clean = re.sub(r"\s{2,}", " ", ex_clean).strip()
         ft_low = final_target.strip().lower()
         bw_low = (base_word or ft_low).strip().lower()
         t_forms = {ft_low, bw_low} | set(cls.inflected_forms(bw_low)) | set(cls.inflected_forms(ft_low))
@@ -2410,7 +2425,9 @@ class QuizFramesSlotSlicingMixin:
                 _d_inf = ctx.normalize_det(det_tok.text, det_tok_obj=det_tok) if det_tok is not None else ""
                 return f"... {_p_inf} {_d_inf + ' ' if _d_inf else ''}____ {inf_tail}"
 
-            return f"... {d_shell + ' ' if d_shell else ''}____ {inf_tail}"
+            if d_shell:
+                return f"... {d_shell} ____ {inf_tail}"
+            return None
 
         # 4.0b Object-complement noun (`found [something] a(n) ____`, `consider [someone] a ____`)
         if ctx.t_tok.dep_ in ("oprd", "appos") and ctx.t_tok.head:
@@ -2803,6 +2820,21 @@ class QuizFramesSlotSlicingMixin:
                         )
                         if _span_4e_far:
                             return _span_4e_far
+            if p_left == "of":
+                if left_prep_tok.i > 0:
+                    _prev_n = ctx.doc[left_prep_tok.i - 1]
+                    if (
+                        _prev_n.is_alpha
+                        and _prev_n.pos_ in ("NOUN", "ADJ")
+                        and _prev_n.lemma_.lower() not in cls._ANCHOR_STOPWORDS
+                        and not ctx.is_forbidden(_prev_n.lemma_.lower())
+                    ):
+                        _span_of = ctx.render_contiguous_span(
+                            _prev_n.i, ctx.t_end_i, det_tok=det_tok
+                        )
+                        if _span_of:
+                            return _span_of
+                return None
             return f"... {p_left} {det_in_ex + ' ' if det_in_ex else ''}____"
 
         # 4f. Compound-modifier noun (`crowdfunding services` -> `... ____ services`)
@@ -2888,11 +2920,20 @@ class QuizFramesSlotSlicingMixin:
                 if _span_5b:
                     return _span_5b
         # 5b2. Focusing/stance adverb immediately before a subordinating clause marker ('precisely because ...', 'especially when ...')
+        _FOCUSING_SCONJ_ADVS = frozenset({
+            "precisely", "especially", "particularly", "mainly", "mostly", "chiefly",
+            "largely", "primarily", "simply", "merely", "solely", "strictly",
+            "partly", "partially", "purely", "just", "only", "even", "notably",
+            "specifically", "directly", "exactly", "shortly", "immediately",
+            "right", "soon", "long",
+        })
         if ctx.t_tok.i + 1 < len(ctx.doc):
             _nxt = ctx.doc[ctx.t_tok.i + 1]
             _nxt_low = _nxt.text.lower()
             if (
-                _nxt.is_alpha
+                _nxt_low != "than"
+                and (ctx.ft_low in _FOCUSING_SCONJ_ADVS or ctx.t_tok.head == _nxt)
+                and _nxt.is_alpha
                 and not _nxt.text[:1].isupper()
                 and not ctx.is_forbidden(_nxt.lemma_.lower())
                 and (

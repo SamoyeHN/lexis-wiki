@@ -253,6 +253,12 @@ class ExtractionVocabCandidatesMixin:
                     continue
                 surf_low = token.text.lower().strip()
                 lemma = token.lemma_.lower().strip()
+                # Skip quantifier `lot` inside `a lot (of)` / `lots of` (keep nominal `parking lot`, `his lot`, etc.)
+                if lemma == "lot" and (
+                    (token.i > 0 and doc[token.i - 1].text.lower() == "a")
+                    or (token.i + 1 < len(doc) and doc[token.i + 1].text.lower() == "of" and surf_low == "lots")
+                ):
+                    continue
                 if (
                     token.pos_ == "VERB"
                     and surf_low != lemma

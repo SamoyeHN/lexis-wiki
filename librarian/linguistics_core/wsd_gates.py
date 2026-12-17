@@ -219,7 +219,7 @@ class WsdGatesMixin:
             "",
             pat.lower()
         )
-        pat_clean = re.sub(r"\betc\.?\b", "", pat_clean).strip()
+        pat_clean = re.sub(r",?\s*\betc\.?…*", "", pat_clean).strip()
         if "/" not in pat_clean:
             return [pat_clean]
 

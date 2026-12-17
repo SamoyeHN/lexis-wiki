@@ -36,6 +36,16 @@ _DANGLING_FOCUS_RE = re.compile(
 )
 
 
+def _get_named_section_titles(graph: DiscourseGraph) -> Dict[int, str]:
+    """Return `{section_index: title}` for sections with explicit non-generic headings."""
+    named: Dict[int, str] = {}
+    for sec in getattr(graph, "sections", None) or []:
+        title = str(getattr(sec, "title", "") or "").strip()
+        if title and not title.lower().startswith("paragraph "):
+            named[int(sec.section_index)] = title
+    return named
+
+
 def validate_preselected_anchors(
     raw_items: Any,
     graph: DiscourseGraph,
@@ -64,6 +74,8 @@ def validate_preselected_anchors(
         allowed_skills.add("pragmatic_inference")
 
     max_per_para = max(2, math.ceil(target_count / num_paras)) if num_paras >= 3 else target_count
+    named_titles = _get_named_section_titles(graph)
+    strict_named_sections = len(named_titles) >= 2 and num_paras >= target_count
 
     accepted: Dict[str, Any] = {}
     extra_factual: List[Tuple[Tuple[int, str, str], str]] = []
@@ -94,7 +106,9 @@ def validate_preselected_anchors(
         if len(sent_text.split()) < 6 or "?" in sent_text:
             continue
 
-        # Paragraph spread invariant: prevent one paragraph from dominating items.
+        # Paragraph / named-section spread invariant: prevent one paragraph or titled section from clustering items.
+        if strict_named_sections and sec_idx in named_titles and para_counts[sec_idx] >= 1:
+            continue
         if num_paras >= 3 and para_counts[sec_idx] >= max_per_para:
             continue
 
@@ -119,14 +133,17 @@ def validate_preselected_anchors(
 
 
 def _format_numbered_passage(graph: DiscourseGraph) -> str:
-    """Render `graph.sentence_pool` grouped by paragraph using native sentence IDs."""
+    """Render `graph.sentence_pool` grouped by paragraph (with titled headings when present)."""
     by_para: Dict[int, List[Tuple[str, str]]] = defaultdict(list)
     for sec_idx, sid, sent_text in graph.sentence_pool:
         by_para[sec_idx].append((sid, sent_text))
 
+    named_titles = _get_named_section_titles(graph)
     blocks: List[str] = []
     for sec_idx in sorted(by_para.keys()):
-        lines = [f"Paragraph {sec_idx}:"]
+        title = named_titles.get(sec_idx, "")
+        header = f"Paragraph {sec_idx} [{title}]:" if title else f"Paragraph {sec_idx}:"
+        lines = [header]
         for sid, sent_text in by_para[sec_idx]:
             lines.append(f"[{sid}] {sent_text}")
         blocks.append("\n".join(lines))
@@ -165,9 +182,16 @@ def preselect_reading_anchors(
     target_skills = target_skills[: min(target_count, 6)]
 
     num_paras = len({s[0] for s in graph.sentence_pool})
+    named_titles = _get_named_section_titles(graph)
     max_per_para = max(2, math.ceil(target_count / num_paras)) if num_paras >= 3 else target_count
     spread_rule = ""
-    if num_paras >= 3:
+    if len(named_titles) >= 2 and num_paras >= target_count:
+        spread_rule = (
+            f"- Named-section spread: this passage has distinct titled sections; pick AT MOST 1 sentence "
+            f"from any single named section, and spread your {target_count} selections across "
+            f"{target_count} distinct paragraphs/sections.\n"
+        )
+    elif num_paras >= 3:
         min_distinct_paras = min(num_paras, max(3, min(target_count, 5) - 1))
         spread_rule = (
             f"- Paragraph spread: pick AT MOST {max_per_para} sentences from any single paragraph, "

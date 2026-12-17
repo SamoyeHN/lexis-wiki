@@ -947,8 +947,8 @@ def test_adj_position_inference_and_slot_sentence_alignment():
 
     def stub_llm(messages):
         user_msg = messages[-1]["content"]
-        items_line = [ln for ln in user_msg.splitlines() if ln.startswith("Items: ")][0]
-        captured_payloads.extend(json.loads(items_line[len("Items: "):]))
+        items_block = user_msg.split("Items: ", 1)[1].split("\n\nReturn", 1)[0].strip()
+        captured_payloads.extend(json.loads(items_block))
         return {
             "items": [
                 {
@@ -1059,3 +1059,82 @@ def test_adj_frame_reconciles_anchor_type_and_prevents_split():
     eligible_eco = proposer._collect_eligible([sk_eco], passage_level="B2")
     if eligible_eco:
         assert eligible_eco[0]["position"] == "predicative"
+
+
+def test_one_item_per_line_collective_countability_slot_frame_and_teens_plural():
+    """Verify one-item-per-line Items formatting, collective noun detection, slot_frame propagation, and plural teens alignment."""
+    captured_prompts = []
+
+    def stub_llm(messages):
+        captured_prompts.append(messages[1]["content"])
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "staff",
+                    "siblings": [
+                        {"word": "board", "distinction": "governing group vs employees"},
+                        {"word": "crew", "distinction": "operational team vs hospital staff"},
+                        {"word": "committee", "distinction": "advisory body vs staff"},
+                        {"word": "management", "distinction": "executives vs general staff"},
+                    ],
+                },
+                {
+                    "id": 2,
+                    "word": "teens",
+                    "siblings": [
+                        {"word": "adult", "distinction": "older age group vs teens"},
+                        {"word": "baby", "distinction": "infant vs teens"},
+                        {"word": "ancestor", "distinction": "forebear vs teens"},
+                        {"word": "child", "distinction": "younger child vs teens"},
+                    ],
+                },
+            ]
+        }
+
+    engine = _StubEngine()
+    for w in ("adult", "baby", "ancestor", "child", "board", "crew", "committee", "management"):
+        engine.ldoce_entries[w] = {"pos": "noun", "pos_all": "noun"}
+        engine.cefr_map[w] = "A2"
+    engine.lemma_of = lambda w: "teen" if w == "teens" else w
+    engine.is_morphological_plural_noun = lambda w: False  # Simulate teens returning False
+    engine.can_pluralize_noun_distractor = lambda w: True
+    engine.pluralize_noun = lambda w: {"adult": "adults", "baby": "babies", "ancestor": "ancestors", "child": "children"}.get(w, w + "s")
+
+    sk_staff = _make_skeleton(
+        "staff",
+        pos="noun",
+        frame="... been on the ____ of the hospital",
+        quote="The staff wore hats all week.",
+    )
+    sk_staff["authentic_example"] = "My sister has been on the staff of the hospital for five years."
+    sk_staff["definition"] = "[British English, especially British English] all the workers employed in an organization considered as a group"
+    sk_teens = _make_skeleton(
+        "teens",
+        pos="noun",
+        frame="... ____ to learn",
+        quote="The teens at our community help me cut them out.",
+    )
+    sk_teens["definition"] = "a person who is between 13 and 19 years old"
+    sk_teens["base_headword"] = "teen"
+
+    engine.cefr_map["staff"] = "C2"  # Verify passage_level="A2" caps allowed_distractor_cefr to A1-B1
+    proposer = LexicalDistractorProposer(engine, llm_client=stub_llm)
+    eligible = proposer._collect_eligible([sk_staff, sk_teens], passage_level="A2")
+    assert eligible[0]["countability"] == "collective"
+    assert eligible[0]["allowed_distractor_cefr"] == "A1-B1"
+    assert eligible[0]["sense_gloss"] == "all the workers employed in an organization considered as a group"
+    assert eligible[0]["slot_sentence"] == "My sister has been on the ____ of the hospital for five years."
+    assert eligible[1]["is_plural"] is True
+
+    proposer.propose_for_skeletons([sk_staff, sk_teens], passage_level="A2", enabled=True)
+    assert len(captured_prompts) == 1
+    prompt_txt = captured_prompts[0]
+    assert 'Items: [\n  {"id": 1,' in prompt_txt
+    assert ',\n  {"id": 2,' in prompt_txt
+    assert '"countability": "collective"' in prompt_txt
+    assert '"slot_frame"' not in prompt_txt
+
+    # teens pluralization applied to all singular sibling proposals
+    teen_distractors = [o for o in sk_teens["prescribed_options"] if o != "teens"]
+    assert set(teen_distractors) == {"adults", "babies", "ancestors"}

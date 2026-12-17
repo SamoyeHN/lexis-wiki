@@ -5,7 +5,7 @@ Level 1 deterministic code gate and psychometric evaluation for reading comprehe
 import logging
 import math
 import re
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .quiz_reading_models import (
     CEFRDifficultyTier,
@@ -21,6 +21,27 @@ class QuizReadingEvaluatorMixin:
     Mixin providing Level 1 deterministic code gate and lexical leakage evaluation.
     """
 
+    @staticmethod
+    def get_reading_leakage_threshold(
+        cefr_level: str = "",
+        tier: Optional[CEFRDifficultyTier] = None,
+    ) -> float:
+        """
+        Return the CEFR-tiered verbatim 3-gram overlap ceiling for Reading items.
+        A1/A2 short clauses have narrow paraphrase headroom, so their ceiling is
+        moderately relaxed compared to B1+ items.
+        """
+        c = (cefr_level or "").strip().upper()
+        if c == "A1":
+            return 0.60
+        if c in ("A2", "A2+"):
+            return 0.50
+        if c:
+            return 0.35
+        if tier == CEFRDifficultyTier.FOUNDATIONAL:
+            return 0.55
+        return 0.35
+
     @classmethod
     def evaluate_reading_item(
         cls,
@@ -31,7 +52,7 @@ class QuizReadingEvaluatorMixin:
         Level 1 Deterministic Code Gate for Reading Items:
         1. Cardinality: Exactly 4 options.
         2. No Empty Options or Duplicates.
-        3. Lexical Leakage Gate: Checks verbatim 3-gram overlap between correct option and anchor text (< 35%).
+        3. Lexical Leakage Gate: Checks verbatim 3-gram overlap between correct option and anchor text (< 60% A1, < 50% A2 / < 55% Foundational, < 35% B1+).
         4. Option Length Parity Gate: Relative Std Dev <= 25%.
         5. Lexical Ceiling Gate: In Foundational tier (A1/A2), options must not introduce out-of-passage B2+ words.
         """
@@ -68,9 +89,10 @@ class QuizReadingEvaluatorMixin:
                 shared = key_3grams.intersection(anchor_3grams)
                 leakage_ratio = len(shared) / len(key_3grams)
 
-            if leakage_ratio > 0.35:
+            leakage_threshold = cls.get_reading_leakage_threshold(tier=blueprint.tier)
+            if leakage_ratio > leakage_threshold:
                 flags.append(
-                    f"Lexical Leakage Gate Violation ({leakage_ratio:.1%} shared 3-grams > 35%): "
+                    f"Lexical Leakage Gate Violation ({leakage_ratio:.1%} shared 3-grams > {int(round(leakage_threshold * 100))}%): "
                     f"correct answer copied verbatim phrasing from anchor sentence [{blueprint.anchor_sentence_id}]."
                 )
                 score -= 25.0

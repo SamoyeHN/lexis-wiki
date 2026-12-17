@@ -36,13 +36,15 @@ US_TO_UK_EXACT: Dict[str, str] = {
 }
 
 ALLOWED_BAND_MAP: Dict[str, str] = {
-    "A1": "A1-B1 (core everyday words only; NO B2/C1/C2 words)",
-    "A2": "A1-B1 (everyday core words only; NO B2/C1/C2 words)",
-    "B1": "A1-B2 (standard A2-B2 exam words; NO C1/C2 rare words)",
-    "B2": "A2-C1 (B1-C1 exam words; NO A1 elementary giveaways, NO C2 rare jargon)",
-    "C1": "B1-C1 (B1-C1 formal/academic exam words; strictly NO A1/A2 basic words, NO obscure C2 jargon)",
-    "C2": "B2-C2 (B2-C1 solid exam words; NO A1/A2/B1 basic words)",
+    "A1": "A1-B1",
+    "A2": "A1-B1",
+    "B1": "A1-B2",
+    "B2": "A2-C1",
+    "C1": "B1-C1",
+    "C2": "B2-C2",
 }
+
+_CEFR_RANK: Dict[str, int] = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
 
 _HYBRID_ELIGIBLE_ANCHOR_TYPES = frozenset({"gerund", "to_inf"})
 
@@ -117,6 +119,13 @@ _SG_DETERMINER_RE = re.compile(
     re.IGNORECASE,
 )
 
+_COLLECTIVE_DEF_RE = re.compile(
+    r"\b(?:all the workers|all the people|all the members|all the employees|"
+    r"a group of people|a group of players|a group of workers|a group of officers|"
+    r"considered as a group|a body of people)\b",
+    re.IGNORECASE,
+)
+
 _SYSTEM_PROMPT = (
     "You are an expert ESL lexicographer and psychometrician designing high-discrimination, "
     "zero-double-key noun, adjective, adverb, and verb distractors calibrated strictly to CEFR bands, syntax, and sentence context."
@@ -128,7 +137,7 @@ Hard rules for EVERY distractor:
 1. Single-word English word matching `pos` in standard British/LDOCE spelling (STRICTLY ONE word only — NEVER 2-word phrases like "honest effort", phrasal verbs, or obscure jargon; avoid hyphens UNLESS `syntax_note` explicitly requests hyphenated compounds).
 2. CEFR CALIBRATION: Must stay strictly within `allowed_distractor_cefr`.
 3. POS-SPECIFIC GRAMMAR & COLLOCATION:
-   - If `pos` is `"noun"`: strictly match `countability` (`"uncountable"` vs `"countable"`) and fit the syntax around `____` naturally; never use generic out-of-domain fillers like "guidance" or "software".
+   - If `pos` is `"noun"`: strictly match `countability` (`"uncountable"` vs `"countable"` vs `"collective"`). For `"collective"`, propose ONLY same-domain group/organization/collective nouns (e.g. `board`, `committee`, `crew`, `audience`, `crowd`, `council`, `management`, `faculty`), NEVER individual persons like `enemy`/`stranger`/`client`. Fit the syntax around `____` naturally; never use generic out-of-domain fillers like "guidance" or "software".
    - If `pos` is `"adj"`: if `position` is `"attributive"`, every candidate MUST stand pre-nominally before a noun (never predicative-only words like afraid/asleep/alive) and collocate naturally with the following noun; if `"predicative"`, it must fit naturally in predicate position.
    - If `pos` is `"adv"`: match the exact adverbial class (manner vs degree vs frequency vs stance) and position of `____`; avoid repeating the exact same distractors across multiple degree-adverb items in the same quiz, and respect adjective gradability (never pair `very`/`extremely` with extreme adjectives like `impossible`).
    - If `pos` is `"verb"`: ALWAYS output the single-word BASE/INFINITIVE form (`VB`, NEVER `-ed`/`-ing`/`-s` inflections unless part of the base verb), strictly matching `transitivity` (`"transitive"` verbs must take a direct object / passive voice with that patient; `"intransitive"` verbs must work without an object), collocating naturally with the subject/object in `slot_sentence`.
@@ -167,7 +176,11 @@ class LexicalDistractorProposer:
         self.llm_client = llm_client
 
     def _infer_countability(self, base_w: str, is_plural: bool, frame: str, definition: str) -> str:
-        if is_plural or (frame and _SG_DETERMINER_RE.search(frame)):
+        if is_plural:
+            return "countable"
+        if definition and _COLLECTIVE_DEF_RE.search(definition):
+            return "collective"
+        if frame and _SG_DETERMINER_RE.search(frame):
             return "countable"
         if self.engine._is_primarily_uncountable_noun(base_w):
             return "uncountable"
@@ -196,11 +209,20 @@ class LexicalDistractorProposer:
         return "predicative"
 
     @staticmethod
-    def _build_slot_sentence(target_word: str, frame: str, quote: str) -> str:
-        if quote and target_word:
-            pat = re.compile(rf"\b{re.escape(target_word)}\b", re.IGNORECASE)
-            if pat.search(quote):
-                return pat.sub("____", quote, count=1)
+    def _build_slot_sentence(target_word: str, frame: str, quote: str, base_word: str = "") -> str:
+        if quote:
+            candidates = [w for w in (target_word, base_word) if w]
+            for cand in candidates:
+                pat = re.compile(rf"\b{re.escape(cand)}\b", re.IGNORECASE)
+                if pat.search(quote):
+                    return pat.sub("____", quote, count=1)
+            if base_word and " " not in base_word:
+                pat_inf = re.compile(
+                    rf"\b{re.escape(base_word)}(?:s|es|ed|d|ing)?\b",
+                    re.IGNORECASE,
+                )
+                if pat_inf.search(quote):
+                    return pat_inf.sub("____", quote, count=1)
         if frame and "____" in frame:
             return frame
         return "... ____ ..."
@@ -498,23 +520,37 @@ class LexicalDistractorProposer:
                 if base_w in neg_inv_advs and frame and _ADV_INVERSION_SLOT_RE.search(frame):
                     continue
 
-            is_plural = pos == "noun" and bool(self.engine.is_morphological_plural_noun(tw))
+            tw_low_s = tw.strip().lower()
+            is_plural = pos == "noun" and (
+                bool(self.engine.is_morphological_plural_noun(tw))
+                or (
+                    bool(base_w)
+                    and tw_low_s != base_w
+                    and tw_low_s.endswith("s")
+                    and not base_w.endswith("s")
+                )
+            )
             defn = str(sk.get("definition") or "").strip()
+            defn = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", defn).strip()
             quote = str(
-                sk.get("licensed_quote")
-                or sk.get("authentic_example")
+                sk.get("authentic_example")
+                or sk.get("licensed_quote")
                 or sk.get("candidate_quote")
                 or ""
             ).strip()
 
             t_lvl = self.engine._lexicon_profile(base_w)[2] or default_lvl
             t_lvl = str(t_lvl).strip().upper()
-            slot_sent = self._build_slot_sentence(tw, frame, quote)
+            eff_lvl = t_lvl
+            if passage_level and default_lvl in _CEFR_RANK and t_lvl in _CEFR_RANK:
+                if _CEFR_RANK[t_lvl] > _CEFR_RANK[default_lvl]:
+                    eff_lvl = default_lvl
+            slot_sent = self._build_slot_sentence(tw, frame, quote, base_word=base_w)
 
             allowed_cefr_str = (
-                "A2-C1 (single-word prepositions and subordinating conjunctions ONLY; NO conjunctive adverbs like 'consequently'/'furthermore'/'moreover'/'hence'/'thus')"
+                "A2-C1 (prepositions/conjunctions only; no conjunctive adverbs)"
                 if pos in ("prep", "conj")
-                else ALLOWED_BAND_MAP.get(t_lvl, ALLOWED_BAND_MAP["B2"])
+                else ALLOWED_BAND_MAP.get(eff_lvl, ALLOWED_BAND_MAP["B2"])
             )
             entry: Dict[str, Any] = {
                 "id": len(eligible) + 1,
@@ -595,9 +631,14 @@ class LexicalDistractorProposer:
                 )
             payload_items.append(item_d)
 
+        items_json = (
+            "[\n"
+            + ",\n".join("  " + json.dumps(it, ensure_ascii=False) for it in payload_items)
+            + "\n]"
+        )
         messages = [
             {"role": "system", "content": _SYSTEM_PROMPT},
-            {"role": "user", "content": _USER_PROMPT_TEMPLATE.format(items_json=json.dumps(payload_items))},
+            {"role": "user", "content": _USER_PROMPT_TEMPLATE.format(items_json=items_json)},
         ]
         if self.llm_client is not None:
             resp = self.llm_client(messages)

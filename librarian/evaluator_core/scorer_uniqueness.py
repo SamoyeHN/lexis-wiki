@@ -43,6 +43,14 @@ def _score_uniqueness(
             elif f_val:
                 headwords.append(f_val)
             continue
+        if task_type == "cloze_slim_proposer":
+            ep_val = str(item.get("exact_phrase") or "").strip().lower()
+            tw_val = str(item.get("target_word") or "").strip().lower()
+            if ep_val and tw_val:
+                headwords.append(f"{ep_val}||{tw_val}")
+            elif tw_val:
+                headwords.append(tw_val)
+            continue
         for key in keys:
             value = item.get(key)
             if value:

@@ -536,7 +536,6 @@ def run_expert_audit_and_cure(
 
         has_fatal_residual = (
             any(qa.get("single_fit_valid") is False for qa in audit_items if isinstance(qa, dict))
-            or (cure_stats["discard"] > 0)
             or (missing_audit_items > 0)
         )
 
@@ -586,11 +585,16 @@ def run_expert_audit_and_cure(
                 latest_log = matching_logs[0]
                 log_txt = latest_log.read_text(encoding="utf-8")
                 cured_tag = " (CURED)" if cured_count > 0 else ""
+                penalty_line = (
+                    f"=== L2_PENALTY: Capped from Base {final_avg}% due to fatal residual ===\n"
+                    if final_overall_score < final_avg
+                    else ""
+                )
                 score_block = (
-                    f"=== L2_QUALITY_SCORE: {final_overall_score}.0%{cured_tag} ===\n"
                     f"=== COMPOSITE_SCORE: {final_overall_score}.0%{cured_tag} ===\n"
                     f"=== PRE_CURE_SCORE: {raw_gen_score}.0% ===\n"
                     f"=== POST_CURE_SCORE: {final_overall_score}.0% ===\n"
+                    f"{penalty_line}"
                     f"=== SURGICAL_CURE: Repaired={cure_stats['repair']}, Rewritten={cure_stats['rewrite']}, Passed={cure_stats['pass']}, Flawed={cure_stats['discard']} ==="
                 )
                 if "=== COMPOSITE_SCORE:" in log_txt:

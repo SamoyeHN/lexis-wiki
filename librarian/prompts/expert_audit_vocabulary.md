@@ -13,6 +13,7 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
      * Do NOT penalize items or mark distractors as 'Flawed / Trivial Giveaway' simply because they do not use obscure C1/C2 vocabulary on foundational target words.
      * Distractors that are functionally distinct, grammatically parallel, and age/level-appropriate must be recognized as legitimate plausible traps.
      * Do NOT demand college-level or hyper-advanced distinctions (e.g., volunteer vs. intern vs. consultant) on foundational curriculum texts.
+     * **CEFR Vocabulary Ceiling for `cured_question`**: All stems, options, and any `cured_question` (whether `REPAIR` or `REWRITE`) MUST strictly respect the **CEFR {cefr_level}** vocabulary ceiling — never introduce advanced B2/C1 words when repairing A1/A2 items.
 
 0.1 **UNIT VOCABULARY LIST & TARGET UNIQUENESS MANDATE (ZERO-TOLERANCE GATES)**:
    - 📚 **UNIT VOCABULARY LIST (Target Word Pool)**:
@@ -34,10 +35,11 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
      * **Unlisted/Fabricated Target**: Target word is not in the Unit Vocabulary List. (MUST synthesize a replacement question in `cured_question` using an unassessed word from the list).
       * *Mandatory Diagnostic & Cure*: Explicitly describe the fatal flaw in `diagnostic_feedback`. Discard the broken item and write a completely pristine replacement item in `cured_question` using ONLY the exact keys: `target_word`, `question` [using '____', NEVER `revised_question`], `options` [array of 4 strings, NEVER `revised_options`], `correct_answer_index` [0-3], `definition`, `explanation`.
    - **TIER 2: LOCAL DISTRACTOR & CRAFT DEFECTS (Action: REPAIR, single_fit_valid = true, pedagogical_score 60-75)**:
+     * **Distractor Echo in Stem**: A distractor word appears verbatim in the stem outside the blank (even with a different POS, e.g., verb vs. noun). Keep `single_fit_valid = true` and normal blind-solve resolution; do NOT fabricate `blind_solved_index: -1` or `Invalid Double-Key`. Fix by replacing the echoed distractor or lightly rewording the echoed stem word within CEFR {cefr_level}.
      * **Recycled Distractors / In-List Bleed**: Distractors are repeatedly reused across the quiz (e.g. same word in 3+ items) or pulled from the Unit Vocabulary List.
      * **Duplicate Options Within Item**: Two options in the same question are identical.
      * **Misaligned Option Index**: Correct answer index does not match the intended key.
-     * *Mandatory Surgical Cure*: Explicitly describe the distractor flaw in `diagnostic_feedback`. **KEEP THE ORIGINAL STEM AND TARGET WORD COMPLETELY INTACT!** Do NOT rewrite the stem. Only replace the flawed distractors in `cured_question` with authentic academic words of the same part of speech using ONLY the exact keys: `target_word`, `question` (NOT `revised_question`), `options` (NOT `revised_options`), `correct_answer_index`, `definition`, `explanation`.
+     * *Mandatory Surgical Cure*: Explicitly describe the distractor flaw in `diagnostic_feedback`. **KEEP THE ORIGINAL STEM AND TARGET WORD COMPLETELY INTACT!** Do NOT rewrite the stem. Only replace the flawed distractors in `cured_question` with authentic CEFR {cefr_level}-appropriate words of the same part of speech using ONLY the exact keys: `target_word`, `question` (NOT `revised_question`), `options` (NOT `revised_options`), `correct_answer_index`, `definition`, `explanation`.
    - **TIER 3: HIGH-QUALITY VALID ITEMS (Action: PASS, single_fit_valid = true, pedagogical_score 80-100)**:
      * The item has an unambiguous, contextually grounded single key and authentic distractors. `diagnostic_feedback` should state why the item is well-formed. `cured_question` MUST be null.
 
@@ -84,8 +86,7 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
      - `Domain / Category Mismatch`: Shares the general academic register, but denotes an unrelated action/entity unsuited to this specific functional role.
      - `Plausible Real-World Distractor`: Semantically adjacent, but ruled out by precise contextual constraints.
      - `Flawed / Trivial Giveaway`: Grammatically wrong part-of-speech, absurd filler, or trivially eliminated without reading.
-   - Rate `plausibility_rating` (`High`, `Medium`, or `Low (Flawed)`). Only mark `Low (Flawed)` for genuine grammatical errors or nonsensical options.
-   - Provide a concise `elimination_rationale` explaining the objective linguistic reason why this option is rejected.
+   - Set `is_plausible` (boolean), `is_double_key` (boolean), and ground your reasoning in `diagnostic_feedback` explaining the objective linguistic constraint ruling out each distractor.
 
 4. **PROHIBITED ELIMINATION RATIONALES (MANDATORY GATE)**:
    - The following rationales are LOGICALLY INVALID:

@@ -274,3 +274,141 @@ class TestPedlexV3Compat(unittest.TestCase):
             senses = ent.get("senses") or []
             self.assertTrue(senses, f"Expected projected idiom senses for {w!r}")
             self.assertTrue(any(str(s.get("definition") or "").strip() for s in senses), senses)
+
+    def test_oald_pattern_normalization_and_example_paren_unwrapping(self) -> None:
+        # 1. User's join (A and B) (up) + Draw a line joining (up) all the crosses.
+        proj_join_up = LinguisticEngine._project_dictionary_pattern_to_frame(
+            "join (A and B) (up)", "join", "join", "verb"
+        )
+        self.assertEqual(proj_join_up, "... ____ [something] and [something] up")
+
+        sf_join_up = LinguisticEngine.derive_cloze_slot_frame_from_example(
+            "Draw a line joining (up) all the crosses.",
+            "join",
+            "join",
+            "verb",
+            best_pattern="join (A and B) (up)",
+        )
+        self.assertIsNotNone(sf_join_up)
+        self.assertNotIn("(up)", sf_join_up)
+
+        # 2. Representative OALD 10 notations across all 7 categories
+        cases = [
+            ("join", "verb", "join A to/onto B", "... ____ [something] to [something]"),
+            ("accompany", "verb", "accompany somebody/something + adv./prep.", "... ____ [something/someone]"),
+            ("allow", "verb", "allow somebody/something + adv.prep.", "... ____ [something/someone]"),
+            ("hold", "verb", "hold somebody/something + adv./prep./adj.", "... ____ [something/someone]"),
+            ("abbreviate", "verb", "(be) abbreviated (to something)", "... is ____ to [something]"),
+            ("accept", "verb", "accept that…", "... ____ that"),
+            ("acknowledge", "verb", "acknowledge something to be, have, etc. something", "... ____ [something] to [verb] [something]"),
+            ("amused", "adjective", "amused to see, find, learn, etc.", "... ____ to [verb]"),
+            ("account", "verb", "be accounted + noun", "... is ____ [noun]"),
+            ("accrue", "verb", "accrue (to somebody) (from something)", "... ____ to [someone]"),
+            ("absent", "adjective", "absent (from…)", "... ____ from [something]"),
+            ("accord", "verb", "accord somebody/something sth", "... ____ [something/someone] [something]"),
+            ("advise", "verb", "advise somebody what, which, whether, etc…", "... ____ [someone] [wh-clause]"),
+        ]
+        for w, pos, pat, expected in cases:
+            got = LinguisticEngine._project_dictionary_pattern_to_frame(pat, w, w, pos)
+            self.assertEqual(got, expected, f"Failed on {w} | {pat!r}")
+
+    def test_slot_slicing_rejects_degenerate_adv_than_of_and_bare_to_inf(self) -> None:
+        # 1. Adverb `online` before `than` must keep left verb `go` instead of `... ____ than`
+        sf_online = LinguisticEngine.derive_cloze_slot_frame_from_example(
+            "Many children would rather go online than watch television.",
+            "online",
+            "online",
+            "adv",
+        )
+        self.assertEqual(sf_online, "... go ____")
+
+        # 2. Temporal `then` before `because` must not slice as `... ____ because`
+        sf_then = LinguisticEngine.derive_cloze_slot_frame_from_example(
+            "Life was harder then because neither of us had a job.",
+            "then",
+            "then",
+            "adv",
+        )
+        self.assertNotEqual(sf_then, "... ____ because")
+
+        # 3. Genuine focusing adverb before `because` still keeps `... ____ because`
+        sf_precisely = LinguisticEngine.derive_cloze_slot_frame_from_example(
+            "She left precisely because she was tired.",
+            "precisely",
+            "precisely",
+            "adv",
+        )
+        self.assertEqual(sf_precisely, "... ____ because")
+
+        # 4. Noun `appetite` in `loss of appetite` keeps governing noun `loss`
+        sf_appetite = LinguisticEngine.derive_cloze_slot_frame_from_example(
+            "He suffered from headaches and loss of appetite.",
+            "appetite",
+            "appetite",
+            "noun",
+        )
+        self.assertEqual(sf_appetite, "... loss of ____")
+
+        # 5. Roundtrip gate blocks all three degenerate fragments
+        ok_of, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... of ____", "appetite", "noun")
+        ok_than, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... ____ than", "online", "adv")
+        ok_to, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... ____ to learn", "teens", "noun")
+        self.assertFalse(ok_of)
+        self.assertFalse(ok_than)
+        self.assertFalse(ok_to)
+
+    def test_verb_frame_first_reconciles_sb_to_do_and_blocks_warn_urge(self) -> None:
+        self.assertEqual(
+            LinguisticEngine._reconcile_verb_anchor_with_frame("... ____ [someone] to axe", "him", "object"),
+            ("to", "sb_to_do"),
+        )
+        self.assertEqual(
+            LinguisticEngine._reconcile_verb_anchor_with_frame("... ____ to learn", "learn", "object"),
+            ("to", "to_inf"),
+        )
+        self.assertEqual(
+            LinguisticEngine._reconcile_verb_anchor_with_frame("... ____ the door", "door", "object"),
+            ("door", "object"),
+        )
+
+        sk = LinguisticEngine.build_precomputed_target_skeletons(
+            [
+                {
+                    "word": "warned",
+                    "part_of_speech": "verb",
+                    "quote": 'Maybe you\'ll just warn him, "Hey, obey the traffic rules!"',
+                    "definition": "to strongly advise somebody to do or not to do something in order to avoid danger or punishment",
+                }
+            ],
+            target_count=1,
+        )[0]
+        opts_low = [o.lower() for o in (sk.get("prescribed_options") or [])]
+        self.assertNotIn("urged", opts_low)
+        self.assertNotIn("urge", opts_low)
+
+    def test_expression_allow_none_trigger_is_selective(self) -> None:
+        from librarian.linguistics_core.extraction_expressions_extractor import (
+            _should_use_none_arbitration,
+        )
+
+        # Lexicalized set phrases and non-spatial phrasal verbs must NOT get allow_none=True
+        self.assertFalse(_should_use_none_arbitration("set phrase", "as long as", [{"definition": "only if"}]))
+        self.assertFalse(_should_use_none_arbitration("set phrase", "on the basis of [sth]", [{"definition": "reason"}]))
+        self.assertFalse(_should_use_none_arbitration("set phrase", "at ease", [{"definition": "relaxed"}]))
+        self.assertFalse(_should_use_none_arbitration("phrasal verb", "get ahead", [{"definition": "make progress"}]))
+        self.assertFalse(_should_use_none_arbitration("phrasal verb", "call upon [sth/sb]", [{"definition": "ask"}]))
+
+        # Spatial PVs, passive set phrases, spatial PPs, and idioms keep allow_none=True
+        self.assertTrue(_should_use_none_arbitration("phrasal verb", "turn around", [{"definition": "change direction"}]))
+        self.assertTrue(_should_use_none_arbitration("set phrase", "be taken with [sth/sb]", [{"definition": "like"}]))
+        self.assertTrue(_should_use_none_arbitration("set phrase", "on the surface", [{"definition": "apparently"}]))
+        self.assertTrue(_should_use_none_arbitration("idiom", "break the ice", [{"definition": "start talking"}]))
+
+    def test_quantifier_lot_in_a_lot_of_skipped_from_vocab(self) -> None:
+        items = LinguisticEngine.extract_deterministic_vocabulary(
+            "And now the shared bikes provide a lot of convenience.",
+            target_count=5,
+            enable_llm_disambiguation=False,
+        )
+        words = {str(it.get("word") or "").lower() for it in items}
+        self.assertNotIn("lot", words)

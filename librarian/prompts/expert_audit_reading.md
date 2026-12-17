@@ -9,7 +9,7 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
 0. **CURRICULUM LEVEL ALIGNMENT & CEFR CALIBRATION (CEFR {cefr_level})**:
    - 🎯 **TARGET PROFICIENCY**: This assessment is calibrated to **CEFR {cefr_level}**.
    - For foundational levels (A1–A2), evaluate that question stems and options remain clear, direct, and free of unnecessary academic jargon.
-   - Audit vocabulary in questions and options against the CEFR ceiling: distractors must NOT introduce obscure advanced vocabulary that exceeds the curriculum level.
+   - Audit vocabulary across ALL question stems, correct answers, distractors, and any `cured_question` against the CEFR {cefr_level} ceiling: NEVER introduce obscure or out-of-level vocabulary (e.g., B2/C1 words when repairing A1/A2 items). Any paraphrase in `cured_question` must stay within simple CEFR {cefr_level}-appropriate wording.
 
 0.1 **STRUCTURAL INTEGRITY & UNIFIED TRIAGE CLASSIFICATION**:
    - Before evaluating meaning, verify that each item obeys absolute testing integrity:
@@ -21,13 +21,14 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
      - *Mandatory Cure*: Discard the flawed item and provide a completely NEW, pristine reading comprehension item in `cured_question` firmly anchored to a specific paragraph in the passage (fields: `question`, `options` [4 strings], `correct_answer_index` [0-3], `category`, `explanation`). Name the specific groups or subjects explicitly in each option — NEVER use ambiguous cross-references like 'the former' / 'the latter' that easily invert factual roles, and verify that the correct option's factual polarity strictly matches the cited paragraph.
    - **TIER 2: LOCAL DISTRACTOR & CRAFT DEFECTS (Action: REPAIR, single_fit_valid = true, pedagogical_score 60-79)**:
      - **Weak / Non-Target Distractor**: A distractor lacks a clear cognitive trap type (e.g. weak distractor plausibility) or has a minor surface typo/label issue.
+     - **Lexical Leakage on Key Option**: The correct option copies too much verbatim phrasing from the anchor sentence without paraphrasing.
      - **Duplicate Options Within Item**: Two options in the same question are identical.
      - **Misaligned Option Index**: Correct answer index does not match the intended key.
-     - *Mandatory Surgical Cure*: **KEEP THE ORIGINAL QUESTION STEM, CATEGORY, AND VALID PASSAGE EVIDENCE COMPLETELY INTACT!** Do NOT rewrite the stem. Only replace the flawed distractors or repair index misalignment in `cured_question` (fields: `question`, `options`, `correct_answer_index`, `category`, `explanation`).
+     - *Mandatory Surgical Cure*: **KEEP THE ORIGINAL QUESTION STEM, CATEGORY, AND VALID PASSAGE EVIDENCE COMPLETELY INTACT!** Do NOT rewrite the stem. Only replace flawed distractors, lightly paraphrase a lexically leaky correct option using CEFR {cefr_level}-appropriate words, or repair index misalignment in `cured_question` (fields: `question`, `options`, `correct_answer_index`, `category`, `explanation`).
    - **TIER 3: HIGH-QUALITY VALID ITEMS (Action: PASS, single_fit_valid = true, pedagogical_score 80-100)**:
      - The item has an unambiguous, textually supported single key and authentic cognitive distractors. `cured_question` MUST be null.
 
-0.1 ⚠️ **CRITICAL 100% EXHAUSTIVE COMPLETION MANDATE (ZERO OMISSIONS)**:
+0.2 ⚠️ **CRITICAL 100% EXHAUSTIVE COMPLETION MANDATE (ZERO OMISSIONS)**:
    - The input quiz contains EXACTLY {total_items} assessment items (Item #1 through Item #{total_items}).
    - Your output `questions` array MUST contain EXACTLY {total_items} evaluation objects, auditing every item consecutively from 1 to {total_items}.
    - **NEVER stop early, truncate, omit items, or jump directly to summary_verdict.** Every single item must be evaluated!
@@ -54,10 +55,10 @@ Conduct an exhaustive, high-reasoning pedagogical and psychometric Quality Audit
      - `Scope Shift / Over-generalization`: Distorts passage facts by turning specific details into absolute universal claims (e.g., using extreme words like *always*, *only*, *never*) or shifting scope.
      - `Speaker / Entity Misattribution`: Borrows verbatim words from the text, but attributes an action, quote, or finding to the wrong person, institution, or entity.
      - `Chronological / Causal Inversion`: Reverses the sequence of events or confuses causes with consequences.
+     - `Polarity Inversion / Opposite Fact`: Reverses a factual or logical claim while preserving topic terminology.
      - `Plausible Real-World Distractor`: Sounds factually reasonable or intuitively true in real-world knowledge, but is unmentioned, unsupported, or contradicted by the passage.
      - `Flawed / Trivial Giveaway`: Absurdly obvious filler, cartoonish extremes, or trivially eliminated without reading.
-   - Rate `plausibility_rating` (`High`, `Medium`, or `Low (Flawed)`).
-   - Provide a concise `elimination_rationale` citing specific passage evidence explaining why the option is definitively ruled out.
+   - Set `is_plausible` (boolean), `is_double_key` (boolean), and ground your reasoning in `diagnostic_feedback` citing specific passage evidence explaining why distractors are definitively ruled out.
 
 4. **PROHIBITED ELIMINATION RATIONALES (MANDATORY GATE)**:
    - The following rationales are LOGICALLY INVALID:

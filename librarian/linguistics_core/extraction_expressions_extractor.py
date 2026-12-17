@@ -8,6 +8,39 @@ from typing import Any, Dict, List, Optional, Set
 
 logger = logging.getLogger("librarian.linguistics")
 
+_SPATIAL_PV_PARTICLES = frozenset({
+    "up", "down", "out", "in", "back", "away", "off", "over",
+    "around", "round", "through", "along", "across", "forward", "forwards", "past", "by",
+})
+
+_SPATIAL_PREP_NP_RE = re.compile(
+    r"^(?:on|in|at|by|under|over|above|below|behind|beside|near|through|into|onto|out\s+of)\s+(?:the|a|an)\s+",
+    re.IGNORECASE,
+)
+
+
+def _should_use_none_arbitration(
+    expr_type: str,
+    formula: str,
+    pool: List[Dict[str, Any]],
+) -> bool:
+    """Enable NONE fallback only where literal compositional ambiguity is genuinely plausible."""
+    if any(c.get("pos") == "literal" for c in pool):
+        return False
+    if expr_type == "idiom":
+        return True
+    f_low = re.sub(r"\[[^\]]+\]", "", str(formula or "")).strip().lower()
+    if expr_type == "phrasal verb":
+        toks = f_low.split()
+        return any(t in _SPATIAL_PV_PARTICLES for t in toks[1:])
+    if expr_type == "set phrase":
+        if f_low.startswith("be "):
+            return True
+        if _SPATIAL_PREP_NP_RE.match(f_low) and " of " not in f_low and "[" not in str(formula or ""):
+            return True
+        return False
+    return False
+
 
 class ExtractionExpressionsExtractorMixin:
     @classmethod
@@ -194,8 +227,7 @@ class ExtractionExpressionsExtractorMixin:
                             }]
                         use_none_arbitration = bool(
                             enable_llm_disambiguation
-                            and expr_type in ("phrasal verb", "set phrase", "idiom")
-                            and not any(c.get("pos") == "literal" for c in pool)
+                            and _should_use_none_arbitration(expr_type, formula, pool)
                         )
                         chosen = None
                         if (len(pool) > 1 or use_none_arbitration) and enable_llm_disambiguation:

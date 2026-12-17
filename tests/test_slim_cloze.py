@@ -256,3 +256,59 @@ def test_reaudit_routes_open_cloze_to_l1_without_llm(monkeypatch) -> None:
     assert row["overall_quality_score"] == 100
     assert row["blind_solve_accuracy"] is None
     assert row["report"]["audit_stage"] == "L1_DETERMINISTIC_GATE"
+
+
+def test_collocation_aware_preposition_deduplication_vs_strict_that() -> None:
+    """Distinct-collocate prepositions (amount of vs instead of) are allowed up to 2; `that` is strictly 1."""
+    from librarian.evaluator_core.log_auditor import LogEvaluator
+
+    passage = (
+        "Lead in sentence keeps the opening unlocked. "
+        "We can reduce the amount of waste we put into rivers every single week. "
+        "People can ride together instead of driving alone in big cars to save fuel. "
+        "Experts are afraid that pollution will rise if nobody acts soon. "
+        "It is also likely that cities will adopt cleaner buses next year. "
+        "Closing sentence ends the passage."
+    )
+    raw_resp = {
+        "blanks": [
+            {"sentence_index": 2, "exact_phrase": "amount of waste we", "target_word": "of", "pillar": "Grammar & Usage", "accepted_answers": ["of"]},
+            {"sentence_index": 3, "exact_phrase": "instead of driving alone", "target_word": "of", "pillar": "Grammar & Usage", "accepted_answers": ["of"]},
+            {"sentence_index": 4, "exact_phrase": "afraid that pollution will", "target_word": "that", "pillar": "Grammar & Usage", "accepted_answers": ["that"]},
+            {"sentence_index": 5, "exact_phrase": "likely that cities will", "target_word": "that", "pillar": "Grammar & Usage", "accepted_answers": ["that"]},
+        ]
+    }
+    res = LinguisticEngine.build_discourse_cloze_assessment(
+        passage,
+        target_count=6,
+        cefr_level="B1",
+        enable_llm=True,
+        llm_caller=lambda _p: raw_resp,
+    )
+    targets = [b["target_word"].lower() for b in res["blanks"]]
+    assert targets.count("of") == 2
+    assert targets.count("that") == 1
+
+    # LogEvaluator uniqueness scorer allows distinct exact_phrase collocations, flags identical spans
+    res_ok = LogEvaluator.evaluate_log({
+        "log_name": "20261217_test_cloze_slim_proposer.log",
+        "task": "cloze_slim_proposer_JSON_MODE",
+        "model": "gemma4:31b-it-qat",
+        "status": "SUCCESS",
+        "parsed_json": {"blanks": raw_resp["blanks"]},
+        "user_prompt": "",
+        "raw_response": "",
+    })
+    assert res_ok["composite_score"] == 100.0
+    assert not any("duplicate" in f.lower() for f in res_ok["flags"])
+
+    res_dup = LogEvaluator.evaluate_log({
+        "log_name": "20261217_test_cloze_slim_proposer_dup.log",
+        "task": "cloze_slim_proposer_JSON_MODE",
+        "model": "gemma4:31b-it-qat",
+        "status": "SUCCESS",
+        "parsed_json": {"blanks": [raw_resp["blanks"][0], raw_resp["blanks"][0]]},
+        "user_prompt": "",
+        "raw_response": "",
+    })
+    assert any("duplicate" in f.lower() for f in res_dup["flags"])

@@ -121,13 +121,41 @@ class QuizSkeletonFramesMixin:
                         "grow", "grew", "very", "so", "quite", "rather", "too",
                         "more", "most", "extremely", "highly", "fairly", "as",
                     }
-                    if _prev_tok and _prev_tok not in _non_noun_prev:
+                    if (
+                        _prev_tok
+                        and _prev_tok not in _non_noun_prev
+                        and not (len(_before_toks) >= 2 and _before_toks[-2].lower() == "to")
+                    ):
                         return anchor, "modified_noun"
                 return anchor, "verb_copula"
             return anchor, anchor_type
 
         if anchor_type in ("prep", "verb_copula", "predicative", "to_inf"):
             return first_tok, "modified_noun"
+        return anchor, anchor_type
+
+    @classmethod
+    def _reconcile_verb_anchor_with_frame(
+        cls,
+        cloze_slot_frame: Optional[str],
+        anchor: Optional[str],
+        anchor_type: Optional[str],
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """Reconcile a verb item's `anchor`/`anchor_type` with its finalized `cloze_slot_frame` (`sb_to_do` / `to_inf`)."""
+        if not cloze_slot_frame or "____" not in cloze_slot_frame:
+            return anchor, anchor_type
+        if re.search(
+            r"_{2,}\s+(?:\[?(?:someone|sb|person/group|something/someone)\]?)\s+(?:not\s+)?to\s+(?:\[verb\]|[a-z]+)",
+            cloze_slot_frame,
+            flags=re.IGNORECASE,
+        ):
+            return "to", "sb_to_do"
+        if re.search(
+            r"_{2,}\s+(?:not\s+)?to\s+(?:\[verb\]|[a-z]+)",
+            cloze_slot_frame,
+            flags=re.IGNORECASE,
+        ):
+            return "to", "to_inf"
         return anchor, anchor_type
 
     @classmethod
@@ -327,26 +355,15 @@ class QuizSkeletonFramesMixin:
         return pools
 
     @classmethod
-    def _project_dictionary_pattern_to_frame(
+    def normalize_oald_pattern(
         cls,
         raw_pattern: str,
-        final_target: str,
-        base_word: str,
-        canonical_pos: str,
         *,
-        verb_form_tag: Optional[str] = None,
-        is_plural_noun: bool = False,
         is_cxn_family: bool = False,
-        resolved_obj_anim: str = "[something/someone]",
-        nlp: Any = None,
     ) -> Optional[str]:
-        """Project a native LDOCE pattern bundle into a normalized single-blank SlotFrame."""
+        """Normalize OALD 10 / LDOCE 6 pattern metasyntax into a clean intermediate frame."""
         pat = (raw_pattern or "").strip()
         if not pat:
-            return None
-        if not is_cxn_family and ("..." in pat or "…" in pat):
-            return None
-        if len(pat.split()) < 2:
             return None
         # Skip sentence-glued noise (e.g. "absurdly low/high Prices seem absurdly low to Western tourists.")
         if re.search(r"[.!?]\s+[A-Z]", pat) or re.search(
@@ -354,7 +371,7 @@ class QuizSkeletonFramesMixin:
         ):
             return None
 
-        # 1. Lossless normalization
+        # 1. Strip glosses and dialect/register labels
         p_clean = re.sub(r"\(\s*=[^)]*\)", "", pat)
         p_clean = re.sub(
             r"\b(?:American|British|Australian|North American)\s+English\b",
@@ -368,21 +385,104 @@ class QuizSkeletonFramesMixin:
             p_clean,
             flags=re.IGNORECASE,
         )
+
+        # 2. Ellipsis (`…` / `...`) normalization
+        # Trailing ellipsis after `etc` -> `etc.`
+        p_clean = re.sub(r"\betc\.?\s*(?:…|\.\.\.)+\.?", "etc.", p_clean, flags=re.IGNORECASE)
+        # Trailing ellipsis after prepositions (inside parens or at end) -> `prep [something]`
         p_clean = re.sub(
-            r"\((from|to|into|of|in|on|with|for|about|at|by|as)\)",
-            r"\1",
+            r"\b(from|to|into|of|in|on|with|for|about|at|by|as|against|over|under)\s*(?:…|\.\.\.)(?=\s|\)|$)",
+            r"\1 [something]",
             p_clean,
             flags=re.IGNORECASE,
         )
+        # Trailing ellipsis after clause introducers (`that…`, `whether…`, `if…`) -> strip ellipsis
+        p_clean = re.sub(r"\b(that|whether|if)\s*(?:…|\.\.\.)(?=\s|\)|$)", r"\1", p_clean, flags=re.IGNORECASE)
+        # Any remaining trailing ellipsis at end of pattern
+        p_clean = re.sub(r"(?:…|\.\.\.)\s*$", "", p_clean).strip()
+        # Reject mid-phrase gap ellipses (`a ... b`) for non-cxn patterns
+        if not is_cxn_family and ("..." in p_clean or "…" in p_clean):
+            return None
+
+        # 3. `+` grammar meta-suffixes (before optional paren unwrapping so empty `()` can be cleaned)
+        p_clean = re.sub(r"\+\s*noun\b\.?(?=\s|\)|$)", "[noun]", p_clean, flags=re.IGNORECASE)
+        p_clean = re.sub(r"\+\s*adj\.?(?=\s|\)|$)", "[adj]", p_clean, flags=re.IGNORECASE)
+        p_clean = re.sub(
+            r"\+\s*(?:adv|prep|adj|noun|speech)(?:\.?/?\s*(?:adv|prep|adj|noun|speech))*\.?(?=\s|\)|$)",
+            "",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(r"\(\s*\)", "", p_clean)
+
+        # 4. Optional parentheses `(...)` & leading `(be)`
+        p_clean = re.sub(r"^\(\s*be\s*\)\s+", "be ", p_clean, flags=re.IGNORECASE)
         p_clean = re.sub(
             r"\(\s*doing\s*\)\s+(?:something|\[sth\]|sth)\b",
             "[(doing) something]",
             p_clean,
             flags=re.IGNORECASE,
         )
-        p_clean = re.sub(r"\((?!should\)|doing\))[^)]*\)", "", p_clean)
-        p_clean = re.sub(r"\s+\betc\.?(?=\s|$)", "", p_clean, flags=re.IGNORECASE)
+        # Adjacent optional prepositional phrases: `(to somebody) (from something)` -> keep first, drop second PP
+        p_clean = re.sub(
+            r"\(([^()]+)\)\s*\((?:to|from|for|with|in|on|at|by|of|about|into|onto)\b[^()]*\)\s*$",
+            r"\1",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        # Unwrap remaining optional grammatical parens (`(A and B)`, `(up)`, `(to something)`, `(from [something])`)
+        p_clean = re.sub(
+            r"\((?!should\)|doing\))([^()]+)\)",
+            r"\1",
+            p_clean,
+        )
         p_clean = re.sub(r"\s{2,}", " ", p_clean).strip()
+
+        # 5. Comma / `etc.` enumerations
+        # 5a. Infinitive verb enumerations: `to be, have, etc.` / `to see, find, learn, etc.` / `to see, find, learn, discover`
+        p_clean = re.sub(
+            r"\bto\s+[a-z]+(?:\s*,\s*[a-z]+)+(?:\s*,\s*etc\.?)?",
+            "to [verb]",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        # 5b. wh-clause enumerations: `what, which, whether, etc.`
+        p_clean = re.sub(
+            r"\b(?:what|which|whether|how|where|when|why|who)(?:\s*,\s*(?:what|which|whether|how|where|when|why|who|that))+(?:\s*,\s*etc\.?)?",
+            "[wh-clause]",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        # 5c. Remaining `, etc.` / `etc.`
+        p_clean = re.sub(r",?\s*\betc\.?(?=\s|$)", "", p_clean, flags=re.IGNORECASE)
+        p_clean = re.sub(r"\[(verb|wh-clause|noun|adj)\]\.", r"[\1]", p_clean)
+        p_clean = re.sub(r"\s{2,}", " ", p_clean).strip()
+
+        # 6. Capital slot variables `A` / `B` (case-sensitive!)
+        p_clean = re.sub(r"\bA\s+and\s+B\b", "[something] and [something]", p_clean)
+        p_clean = re.sub(r"(?<=\s)A(?=\s+(?:to|onto|into|from|with|for|and|or|in|on|at)\b|\s*$)", "[something]", p_clean)
+        p_clean = re.sub(r"(?<=\s)B(?=\s|$)", "[something]", p_clean)
+
+        return p_clean
+
+    @classmethod
+    def _project_dictionary_pattern_to_frame(
+        cls,
+        raw_pattern: str,
+        final_target: str,
+        base_word: str,
+        canonical_pos: str,
+        *,
+        verb_form_tag: Optional[str] = None,
+        is_plural_noun: bool = False,
+        is_cxn_family: bool = False,
+        resolved_obj_anim: str = "[something/someone]",
+        nlp: Any = None,
+    ) -> Optional[str]:
+        """Project a native LDOCE / OALD pattern bundle into a normalized single-blank SlotFrame."""
+        p_clean = cls.normalize_oald_pattern(raw_pattern, is_cxn_family=is_cxn_family)
+        if not p_clean or len(p_clean.split()) < 2:
+            return None
         if "/" in p_clean:
             _slash_parts = [sp.strip() for sp in p_clean.split("/") if sp.strip()]
             bw_l = (base_word or final_target or "").strip().lower()
@@ -420,25 +520,25 @@ class QuizSkeletonFramesMixin:
         sb_repl = "[sb]" if is_cxn_family else "[someone]"
         sth_repl = "[sth]" if is_cxn_family else "[something]"
         p_clean = re.sub(
-            r"\[sb\]|(?<![\[/])\b(?:somebody|someone)\b(?![\]/'])",
+            r"\[sb\]|(?<![\[/])\b(?:somebody|someone|sb)\b(?![\]/'])",
             sb_repl,
             p_clean,
             flags=re.IGNORECASE,
         )
         p_clean = re.sub(
-            r"\[sth\]|(?<![\[/])\bsomething\b(?![\]/])",
+            r"\[sth\]|(?<![\[/])\b(?:something|sth)\b(?![\]/])",
             sth_repl,
             p_clean,
             flags=re.IGNORECASE,
         )
         p_clean = re.sub(
-            r"\bto\s+(?:do\s+(?:something|\[something\]|\[sth\])|\[verb\])",
+            r"\bto\s+do\s+(?:something|\[something\]|\[sth\])",
             "to do [sth]",
             p_clean,
             flags=re.IGNORECASE,
         )
         p_clean = re.sub(
-            r"\[(?!(?:sb|sth|someone|something|someone's|something/someone|\(doing\) something|doing sth|V-base|verb|noun|adj|close|great|special)\]).*?\]",
+            r"\[(?!(?:sb|sth|someone|something|someone's|something/someone|\(doing\) something|doing sth|V-base|verb|noun|adj|wh-clause|close|great|special)\]).*?\]",
             "",
             p_clean,
             flags=re.IGNORECASE,
@@ -2100,6 +2200,38 @@ class QuizSkeletonFramesMixin:
                 )
                 if anchor_type == "modified_noun":
                     is_copula_adj = False
+            elif canonical_pos == "verb" and cloze_slot_frame and not half_slice_target:
+                new_anchor, new_anchor_type = cls._reconcile_verb_anchor_with_frame(
+                    cloze_slot_frame, anchor, anchor_type
+                )
+                if (new_anchor, new_anchor_type) != (anchor, anchor_type):
+                    anchor, anchor_type = new_anchor, new_anchor_type
+                    bad_bases = {
+                        b for b, f in zip(_base_options, final_options)
+                        if f.lower() != final_target.lower()
+                        and cls.double_key_collision(
+                            final_target, f, anchor, anchor_type, pos="verb", quote=it.get("quote")
+                        )[0]
+                    }
+                    if bad_bases:
+                        filtered_base_dists = [d for d in distractors if d not in bad_bases]
+                        distractors, dist_meta = _clear_and_refill_distractors(
+                            filtered_base_dists, dist_meta, extra_exclude=bad_bases
+                        )
+                        distractors3 = distractors[:3]
+                        _base_options = distractors3[:slot] + [slot_target] + distractors3[slot:]
+                        inflection_desc, final_options, final_target, verb_form_tag = cls._reconcile_prescribed_inflection(
+                            base_options=_base_options,
+                            target_index=correct_answer_index,
+                            target_word=slot_target,
+                            canonical_pos=canonical_pos,
+                            inflection_desc=_orig_inflection_desc,
+                            authentic_example=ldoce_pattern_example,
+                            quote=it.get("quote") or it.get("raw_quote"),
+                        )
+                        _form_remap = {b: f for b, f in zip(_base_options, final_options)}
+                        dist_meta = {_form_remap.get(k, k): v for k, v in dist_meta.items()}
+                        dist_list = [opt for opt in final_options if opt.lower() != final_target.lower()]
 
             _NON_VERB_FRAME_HEADS = {
                 "in", "on", "at", "by", "with", "from", "to", "for", "of", "as",

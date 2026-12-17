@@ -532,11 +532,16 @@ class QuizIntegrityGatesMixin:
                     key_3g = get_3grams(key_opt)
                     anc_3g = get_3grams(anchor_text)
                     if key_3g and anc_3g:
+                        from librarian.linguistics_core.quiz_reading_evaluator import QuizReadingEvaluatorMixin
+
+                        leakage_threshold = QuizReadingEvaluatorMixin.get_reading_leakage_threshold(
+                            cefr_level=cefr_upper
+                        )
                         overlap = len(key_3g.intersection(anc_3g)) / len(key_3g)
-                        if overlap > 0.35:
+                        if overlap > leakage_threshold:
                             flagged_indices.add(idx)
                             defect_messages.append(
-                                f"Reading Item #{idx + 1}: Lexical leakage detected ({overlap:.1%} 3-gram overlap > 35% with anchor [{spec.get('anchor_id')}]): \"{key_opt[:50]}\""
+                                f"Reading Item #{idx + 1}: Lexical leakage detected ({overlap:.1%} 3-gram overlap > {leakage_threshold:.0%} with anchor [{spec.get('anchor_id')}]): \"{key_opt[:50]}\""
                             )
 
             # 1.9 Check Section Assignment Mismatch
@@ -561,24 +566,28 @@ class QuizIntegrityGatesMixin:
 
         # 1.10 Section Clustering Deduplication Gate
         if blueprint_specs:
+            unique_custom_titles: Dict[str, str] = {}
+            for spec in blueprint_specs:
+                spec_dict = spec if isinstance(spec, dict) else (dataclasses.asdict(spec) if dataclasses.is_dataclass(spec) else {})
+                s_title = str(spec_dict.get("section_title") or "").strip()
+                if s_title and not s_title.lower().startswith("paragraph "):
+                    unique_custom_titles.setdefault(s_title.lower(), s_title)
+
             seen_custom_titles: Dict[str, int] = {}
             for idx, q in enumerate(questions):
                 q_dict = q if isinstance(q, dict) else (dataclasses.asdict(q) if dataclasses.is_dataclass(q) else {})
                 stem_lower = str(q_dict.get("question", "")).strip().lower()
-                for spec in blueprint_specs:
-                    spec_dict = spec if isinstance(spec, dict) else (dataclasses.asdict(spec) if dataclasses.is_dataclass(spec) else {})
-                    s_title = spec_dict.get("section_title", "")
-                    if s_title and not s_title.lower().startswith("paragraph "):
-                        s_title_clean = s_title.strip().lower()
-                        if s_title_clean in stem_lower:
-                            if s_title_clean in seen_custom_titles:
-                                prior_idx = seen_custom_titles[s_title_clean]
+                for s_title_clean, s_title in unique_custom_titles.items():
+                    if s_title_clean in stem_lower:
+                        if s_title_clean in seen_custom_titles:
+                            prior_idx = seen_custom_titles[s_title_clean]
+                            if prior_idx != idx:
                                 flagged_indices.add(idx)
                                 defect_messages.append(
                                     f"Reading Item #{idx + 1}: Section clustering defect — Section '{s_title}' is tested multiple times (also in Item #{prior_idx + 1})."
                                 )
-                            else:
-                                seen_custom_titles[s_title_clean] = idx
+                        else:
+                            seen_custom_titles[s_title_clean] = idx
 
         # 2. Skill Diversity Gate
         if len(questions) >= 4 and len(categories_seen) < 2:

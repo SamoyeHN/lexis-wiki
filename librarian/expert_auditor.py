@@ -200,14 +200,34 @@ class ExpertAuditor:
             include_source=not has_separate_source_section
         )
         if l1_defects:
-            l1_lines = "\n".join(f"- {d}" for d in l1_defects if str(d).strip())
+            cleaned_defects = []
+            for d in l1_defects:
+                ds = str(d).strip()
+                if not ds:
+                    continue
+                if is_reading and "Lexical leakage detected" in ds:
+                    # Strip verbatim quoted key option so the blind test-solver is not spoiled
+                    ds = re.sub(r'\):\s*"[^"]*"$', ')', ds)
+                cleaned_defects.append(f"- {ds}")
+            l1_lines = "\n".join(cleaned_defects)
             if l1_lines:
+                if is_reading:
+                    cure_hint = (
+                        "Do NOT mark these items as PASS; triage each flagged item as REWRITE (or REPAIR) and provide a clean `cured_question` "
+                        "that resolves the exact defect below while preserving passage grounding and staying within the target CEFR vocabulary ceiling "
+                        "(e.g., for lexical leakage, lightly paraphrase using simple CEFR-appropriate words without introducing out-of-level vocabulary):"
+                    )
+                else:
+                    cure_hint = (
+                        "Do NOT mark these items as PASS; provide a clean `cured_question` that resolves the exact defect below while staying within the target CEFR vocabulary ceiling. "
+                        "Use `REPAIR` (`single_fit_valid = true`, preserving your true `blind_solved_index` — do NOT fabricate `-1` or `Invalid Double-Key`) for surface craft defects like echoed or recycled distractors; "
+                        "use `REWRITE` (`single_fit_valid = false`) only for fatal structural defects, target-word leakage, or unlisted/duplicate targets:"
+                    )
                 formatted_content = (
                     f"{formatted_content}\n\n"
                     "### PRE-AUDIT LEVEL-1 DETERMINISTIC DEFECTS (MUST CURE):\n"
                     "The following items ALREADY failed deterministic Level-1 structural/leakage gates. "
-                    "Do NOT mark these items as PASS; triage each flagged item as REWRITE (or REPAIR) and provide a clean `cured_question` "
-                    "that resolves the exact defect below (e.g., rewrite the stem to remove echoed distractors while keeping the target word and valid options intact):\n"
+                    f"{cure_hint}\n"
                     f"{l1_lines}"
                 )
 

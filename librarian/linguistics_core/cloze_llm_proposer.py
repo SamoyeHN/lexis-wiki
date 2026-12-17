@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import json
 import logging
 import os
@@ -282,7 +283,8 @@ class SlimClozeProposer:
 
         selected: List[Any] = []
         selected_token_indices: Set[int] = set()
-        seen_targets: Set[str] = set()
+        seen_target_counts: Counter = Counter()
+        seen_prep_collocs: Set[Tuple[str, str]] = set()
         unit_open_count = 0
 
         for item in raw_resp["blanks"]:
@@ -299,7 +301,7 @@ class SlimClozeProposer:
             if not re.fullmatch(r"[A-Za-z]{2,}", tw):
                 continue
             tw_low = tw.lower()
-            if tw_low in seen_targets or tw_low == "and":
+            if tw_low == "and" or seen_target_counts[tw_low] >= 2:
                 continue
 
             ep = str(item.get("exact_phrase") or "").strip()
@@ -314,8 +316,14 @@ class SlimClozeProposer:
 
             tok_low = tok.text.lower()
             lem_low = tok.lemma_.lower()
-            if tok_low in seen_targets or lem_low in seen_targets:
-                continue
+            prev_lem = tok.doc[tok.i - 1].lemma_.lower() if tok.i > 0 else ""
+            is_prep_or_part = tok.pos_ in ("ADP", "PART")
+            if is_prep_or_part:
+                if seen_target_counts[tok_low] >= 2 or (tok_low, prev_lem) in seen_prep_collocs:
+                    continue
+            else:
+                if seen_target_counts[tok_low] >= 1 or seen_target_counts[lem_low] >= 1:
+                    continue
 
             # Buffer invariant: >= 8 tokens between any two selected blanks
             if any(abs(tok.i - existing_idx) < 8 for existing_idx in selected_token_indices):
@@ -359,7 +367,11 @@ class SlimClozeProposer:
             )
             selected.append(cand)
             selected_token_indices.add(tok.i)
-            seen_targets.add(tok_low)
+            seen_target_counts[tok_low] += 1
+            if lem_low != tok_low:
+                seen_target_counts[lem_low] += 1
+            if is_prep_or_part:
+                seen_prep_collocs.add((tok_low, prev_lem))
             if len(selected) >= effective_target:
                 break
 
