@@ -54,23 +54,6 @@ class TestPedlexV3Compat(unittest.TestCase):
         self.assertEqual(v2_copy["senses"][0]["grammar"], "[countable, uncountable]")
         self.assertEqual(v2_copy["core_level"], 2)
 
-    def test_get_sense_snippet_collocations_guards_shared_dedicated_valency(self):
-        celebration_s2 = {
-            "patterns": ["celebration of something", "in celebration of something"],
-            "collocations": {"verb_obj": ["have", "hold", "join"]},
-            "is_shared_snippet": True,
-        }
-        self.assertEqual(LinguisticEngine.get_sense_snippet_collocations(celebration_s2), {})
-
-        accumulate_s0 = {
-            "patterns": [],
-            "collocations": {"phrases": ["accumulate over the years", "accumulate over time"]},
-            "is_shared_snippet": False,
-        }
-        self.assertEqual(
-            LinguisticEngine.get_sense_snippet_collocations(accumulate_s0),
-            {"phrases": ["accumulate over the years", "accumulate over time"]},
-        )
 
 
     def test_attributive_adjective_excludes_noun_sense_from_wsd_candidates(self):

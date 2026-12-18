@@ -1711,8 +1711,6 @@ class QuizSkeletonFramesMixin:
             and not re.search(r"\btransitive\b", _v_sense_gram)
         )
         if _is_strictly_intransitive_sense:
-            patient_ontology_info = None
-            patient_ontology_slot = None
             if anchor_type == "object":
                 _PREP_SET = {
                     "in", "on", "at", "to", "of", "for", "with", "from", "into",
@@ -1723,18 +1721,6 @@ class QuizSkeletonFramesMixin:
                     anchor_type = "prep"
                 else:
                     anchor, anchor_type = None, "collocation"
-        else:
-            patient_ontology_info = cls._extract_verb_patient_ontology(
-                word=w_lower,
-                canonical_pos=canonical_pos,
-                target_entry=target_entry,
-                locked_sense=locked_sense,
-                definition=str(it.get("definition") or ""),
-                authentic_example=ldoce_pattern_example or "",
-                quote=str(_frame_quote or ""),
-                forbidden_words=batch_target_words,
-            )
-            patient_ontology_slot = (patient_ontology_info or {}).get("slot_label")
         _is_cxn_family = bool(
             cxn_override_frame
             or causative_extraposition_pat
@@ -1742,7 +1728,6 @@ class QuizSkeletonFramesMixin:
             or anchor_type in _cxn_anchor_types
         )
         cloze_slot_frame = None
-        used_pattern_first = False
         if is_quantifier_frame and quant_head_noun:
             q_det = w_lower.split()[0] if w_lower.split() and w_lower.split()[0] in ("a", "an") else "a"
             cloze_slot_frame = f"... {q_det} ____ of"
@@ -1802,7 +1787,6 @@ class QuizSkeletonFramesMixin:
                 )
                 if _is_structural_pat or (not _vbn_has_copula_in_ex and not _vbg_has_governor_in_ex):
                     cloze_slot_frame = pattern_projected_frame
-                    used_pattern_first = True
             elif _is_cxn_family or ("..." not in best_pattern and "…" not in best_pattern):
                 # Fallback for prepositional patterns where target headword is omitted (e.g. 'on behalf of')
                 p_clean = re.sub(r"\([^)]*\)", "", best_pattern).strip()
@@ -1847,10 +1831,6 @@ class QuizSkeletonFramesMixin:
                 cloze_slot_frame.strip(),
                 re.IGNORECASE,
             )
-        )
-        _has_pedlex_source = bool(
-            opt_ex
-            or (ldoce_pattern_example and (not _raw_q or ldoce_pattern_example.strip().lower() != _raw_q.strip().lower()))
         )
         _tier1_valency_anchors = {
             "partitive", "discourse", "prep", "sb_to_do", "to_inf",

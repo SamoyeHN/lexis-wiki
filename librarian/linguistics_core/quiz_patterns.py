@@ -564,29 +564,6 @@ class QuizPatternsMixin:
         return bundles + verb_colloc_bundles
 
     @classmethod
-    def get_sense_snippet_collocations(
-        cls, sense: Optional[Dict[str, Any]]
-    ) -> Dict[str, List[str]]:
-        """Return OALD `unbox='snippet'` collocations for a sense, guarding shared boxes.
-
-        If `is_shared_snippet` is True and the sense carries dedicated `span.cf` valency
-        `patterns` (e.g. `celebration of something`), return `{}` so shared collocations
-        cannot override dedicated sense valency.
-        """
-        if not isinstance(sense, dict):
-            return {}
-        collocs = sense.get("collocations")
-        if not isinstance(collocs, dict) or not collocs:
-            return {}
-        if sense.get("is_shared_snippet") and (sense.get("patterns") or []):
-            return {}
-        return {
-            str(k): [str(v) for v in vals if str(v).strip()]
-            for k, vals in collocs.items()
-            if isinstance(vals, list) and vals
-        }
-
-    @classmethod
     def pick_atomic_pattern_bundle(
         cls,
         sense: Optional[Dict[str, Any]],
@@ -2018,42 +1995,3 @@ class QuizPatternsMixin:
 
     # Backward compatibility alias
     select_optimal_six_source_example = select_optimal_five_source_example
-
-
-    @classmethod
-    def select_best_single_pattern(cls, patterns: List[str], target_word: str, preferred_anchor: Optional[str] = None) -> Optional[str]:
-        """
-        Selects exactly ONE best, high-value syntactic pattern from PedLex.
-        Filters out noise like single verbs ('have') or repeated fragments.
-        If preferred_anchor is given, boosts patterns containing that anchor (e.g. 'serious about' when anchor='about').
-        """
-        if not patterns:
-            return None
-
-        scored_patterns = []
-        target_lower = target_word.lower()
-        for p in patterns:
-            p_clean = p.strip()
-            if not p_clean:
-                continue
-            if " " not in p_clean and "/" not in p_clean:
-                continue
-            score = 0
-            p_lower = p_clean.lower()
-            if target_lower in p_lower:
-                score += 10
-            if preferred_anchor and re.search(rf"\b{re.escape(preferred_anchor.lower())}\b", p_lower):
-                score += 15
-            if "/" in p_clean:
-                score += 5
-            if any(prep in p_lower for prep in ["of", "to", "over", "for", "in", "on", "with", "from", "that", "about"]):
-                score += 5
-            if 6 <= len(p_clean) <= 40:
-                score += 3
-            scored_patterns.append((score, p_clean))
-
-        if scored_patterns:
-            scored_patterns.sort(key=lambda x: (x[0], -len(x[1])), reverse=True)
-            return scored_patterns[0][1]
-
-        return patterns[0].strip() if patterns else None
