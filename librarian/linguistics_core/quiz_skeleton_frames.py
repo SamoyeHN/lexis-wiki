@@ -515,8 +515,14 @@ class QuizSkeletonFramesMixin:
             p_clean,
             flags=re.IGNORECASE,
         )
-        p_clean = re.sub(r"\bdoing\s+(?:something|\[sth\])\b", "[doing sth]", p_clean, flags=re.IGNORECASE)
-        p_clean = re.sub(r"\[doing\s+sth\]", "[doing sth]", p_clean, flags=re.IGNORECASE)
+        p_clean = re.sub(
+            r"\b(in|of|about|with|from|for|to|on|at|by)\s+(?:something|sth)(?:/|\s+)doing\s+(?:something|sth)\b",
+            r"\1 [something]",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(r"\bdoing\s+(?:something|\[sth\])\b", "[doing something]", p_clean, flags=re.IGNORECASE)
+        p_clean = re.sub(r"\[doing\s+sth\]", "[doing something]", p_clean, flags=re.IGNORECASE)
         sb_repl = "[sb]" if is_cxn_family else "[someone]"
         sth_repl = "[sth]" if is_cxn_family else "[something]"
         p_clean = re.sub(
@@ -538,7 +544,7 @@ class QuizSkeletonFramesMixin:
             flags=re.IGNORECASE,
         )
         p_clean = re.sub(
-            r"\[(?!(?:sb|sth|someone|something|someone's|something/someone|\(doing\) something|doing sth|V-base|verb|noun|adj|wh-clause|close|great|special)\]).*?\]",
+            r"\[(?!(?:sb|sth|someone|something|someone's|something/someone|\(doing\) something|doing something|doing sth|V-base|verb|noun|adj|wh-clause|close|great|special)\]).*?\]",
             "",
             p_clean,
             flags=re.IGNORECASE,
@@ -1102,13 +1108,18 @@ class QuizSkeletonFramesMixin:
             _reconcile_example = None
         inflection_desc, final_options, final_target, verb_form_tag = cls._reconcile_prescribed_inflection(
             base_options=_base_options,
-            target_index=correct_answer_index,
+            target_index=min(correct_answer_index, max(0, len(_base_options) - 1)),
             target_word=final_target,
             canonical_pos=canonical_pos,
             inflection_desc=_orig_inflection_desc,
             authentic_example=_reconcile_example,
             quote=it.get("quote") or it.get("raw_quote"),
         )
+        if final_options:
+            correct_answer_index = next(
+                (i for i, o in enumerate(final_options) if o.lower() == final_target.lower()),
+                min(correct_answer_index, len(final_options) - 1),
+            )
         eff_pos = "noun" if is_quantifier_frame else canonical_pos
         if ldoce_cloze_frame and anchor_type == "prep" and (
             not quote_shown_prep or canonical_pos == "adj"
@@ -1469,7 +1480,7 @@ class QuizSkeletonFramesMixin:
                     canonical_pos == "verb"
                     and (
                         re.search(
-                            r"\[(?:someone|something|someone's|something/someone|sb|sth|doing sth)\]|to do \[sth\]|\b(?:oneself|myself|yourself|himself|herself|itself|ourselves|themselves)\b",
+                            r"\[(?:someone|something|someone's|something/someone|sb|sth|doing something|doing sth)\]|to do \[sth\]|\b(?:oneself|myself|yourself|himself|herself|itself|ourselves|themselves)\b",
                             pattern_projected_frame,
                             re.I,
                         )
@@ -1615,7 +1626,7 @@ class QuizSkeletonFramesMixin:
                             canonical_pos == "verb"
                             and (
                                 re.search(
-                                    r"\[(?:someone|something|someone's|something/someone|sb|sth|doing sth)\]|to do \[sth\]",
+                                    r"\[(?:someone|something|someone's|something/someone|sb|sth|doing something|doing sth)\]|to do \[sth\]",
                                     cloze_slot_frame,
                                     re.I,
                                 )
@@ -2188,11 +2199,14 @@ class QuizSkeletonFramesMixin:
                 cloze_slot_frame = re.sub(r"\s+'ll\b", " will", cloze_slot_frame)
                 cloze_slot_frame = re.sub(r"\s+'ve\b", " have", cloze_slot_frame)
                 cloze_slot_frame = re.sub(r"\s+'re\b", " are", cloze_slot_frame)
-                # Resolve any remaining metasyntax brackets ('[sb]', '[sb/sth]', '[sth]', 'to do [sth]') to concrete single-choice cues
-                cloze_slot_frame = re.sub(r"\bto\s+do\s+\[sth\]", "to [verb]", cloze_slot_frame, flags=re.IGNORECASE)
-                cloze_slot_frame = re.sub(r"\[sb\]", "someone", cloze_slot_frame, flags=re.IGNORECASE)
-                cloze_slot_frame = re.sub(r"\[(?:sb/sth|sth/sb)\]", resolved_obj_anim, cloze_slot_frame, flags=re.IGNORECASE)
-                cloze_slot_frame = re.sub(r"\[sth\]", "something", cloze_slot_frame, flags=re.IGNORECASE)
+            # Resolve any remaining metasyntax brackets ('[sb]', '[sb/sth]', '[sth]', '[doing sth]', 'to do [sth]')
+            # and dangling trailing copula infinitive (`to be`) uniformly across all frames.
+            cloze_slot_frame = re.sub(r"\bto\s+do\s+\[sth\]", "to [verb]", cloze_slot_frame, flags=re.IGNORECASE)
+            cloze_slot_frame = re.sub(r"\bto\s+be\s*$", "to [verb]", cloze_slot_frame, flags=re.IGNORECASE)
+            cloze_slot_frame = re.sub(r"\[doing\s+sth\]", "[doing something]", cloze_slot_frame, flags=re.IGNORECASE)
+            cloze_slot_frame = re.sub(r"\[sb\]", "[someone]", cloze_slot_frame, flags=re.IGNORECASE)
+            cloze_slot_frame = re.sub(r"\[(?:sb/sth|sth/sb)\]", resolved_obj_anim, cloze_slot_frame, flags=re.IGNORECASE)
+            cloze_slot_frame = re.sub(r"\[sth\]", "[something]", cloze_slot_frame, flags=re.IGNORECASE)
 
             if canonical_pos == "adj" and cloze_slot_frame:
                 anchor, anchor_type = cls._reconcile_adj_anchor_with_frame(
@@ -2219,6 +2233,8 @@ class QuizSkeletonFramesMixin:
                             filtered_base_dists, dist_meta, extra_exclude=bad_bases
                         )
                         distractors3 = distractors[:3]
+                        slot = min(slot, len(distractors3))
+                        correct_answer_index = slot
                         _base_options = distractors3[:slot] + [slot_target] + distractors3[slot:]
                         inflection_desc, final_options, final_target, verb_form_tag = cls._reconcile_prescribed_inflection(
                             base_options=_base_options,
@@ -2229,6 +2245,11 @@ class QuizSkeletonFramesMixin:
                             authentic_example=ldoce_pattern_example,
                             quote=it.get("quote") or it.get("raw_quote"),
                         )
+                        if final_options:
+                            correct_answer_index = next(
+                                (i for i, o in enumerate(final_options) if o.lower() == final_target.lower()),
+                                min(correct_answer_index, len(final_options) - 1),
+                            )
                         _form_remap = {b: f for b, f in zip(_base_options, final_options)}
                         dist_meta = {_form_remap.get(k, k): v for k, v in dist_meta.items()}
                         dist_list = [opt for opt in final_options if opt.lower() != final_target.lower()]
@@ -2512,7 +2533,6 @@ class QuizSkeletonFramesMixin:
             and not half_slice_target
             and not is_quantifier_frame
             and not is_plural_noun
-            and not verb_form_tag
         ):
             ctx.anchor = anchor
             ctx.anchor_type = anchor_type
@@ -2544,45 +2564,79 @@ class QuizSkeletonFramesMixin:
                 and verb_form_tag == "VBN"
                 and bool(re.search(r"\b(?:is|are|was|were|be|been)\s+_{2,}(?:\s+by)?\b", (cloze_slot_frame or "").lower()))
             )
-            _colliding_dk = []
-            for d in dist_list:
-                if _is_passive_vbn_frame:
-                    _sc_pass, _ = cls.evaluate_syntactic_slot_clash(
-                        w_lower, d.lower(), pos=canonical_pos, quote=(cloze_slot_frame or "").replace("____", w_lower)
+            _dk_excluded: Set[str] = set()
+            for _dk_pass in range(2):
+                _colliding_dk = []
+                for d in dist_list:
+                    if _is_passive_vbn_frame:
+                        _sc_pass, _ = cls.evaluate_syntactic_slot_clash(
+                            w_lower, d.lower(), pos=canonical_pos, quote=(cloze_slot_frame or "").replace("____", w_lower)
+                        )
+                        if _sc_pass:
+                            _colliding_dk.append(d)
+                            continue
+                    if (dist_meta or {}).get(d) in ("antonym", "countability_contrast_uncountable"):
+                        continue
+                    _dk1, _dk1_kind = cls.double_key_collision(
+                        w_lower, d.lower(), anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
                     )
-                    if _sc_pass:
+                    _sc1, _sc1_r = cls.evaluate_syntactic_slot_clash(
+                        w_lower, d.lower(), anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
+                    )
+                    # Do not let unattested_prepositional_government_clash mask a direct double_key_prep collision
+                    if _dk1 and (not _sc1 or (_dk1_kind == "double_key_prep" and _sc1_r == "unattested_prepositional_government_clash")):
                         _colliding_dk.append(d)
                         continue
-                if (dist_meta or {}).get(d) in ("antonym", "countability_contrast_uncountable"):
-                    continue
-                _dk1, _dk1_kind = cls.double_key_collision(
-                    w_lower, d.lower(), anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
-                )
-                _sc1, _sc1_r = cls.evaluate_syntactic_slot_clash(
-                    w_lower, d.lower(), anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
-                )
-                # Do not let unattested_prepositional_government_clash mask a direct double_key_prep collision
-                if _dk1 and (not _sc1 or (_dk1_kind == "double_key_prep" and _sc1_r == "unattested_prepositional_government_clash")):
-                    _colliding_dk.append(d)
-                    continue
-                if _frame_gov_verb:
-                    _dk2, _ = cls.double_key_collision(
-                        w_lower, d.lower(), anchor=_frame_gov_verb, anchor_type="verb", pos="noun", quote=it.get("quote")
+                    if _frame_gov_verb:
+                        _dk2, _ = cls.double_key_collision(
+                            w_lower, d.lower(), anchor=_frame_gov_verb, anchor_type="verb", pos="noun", quote=it.get("quote")
+                        )
+                        _sc2, _ = cls.evaluate_syntactic_slot_clash(
+                            w_lower, d.lower(), anchor=_frame_gov_verb, anchor_type="verb", pos="noun", quote=it.get("quote")
+                        )
+                        if _dk2 and not _sc2:
+                            _colliding_dk.append(d)
+                if not _colliding_dk:
+                    break
+                for _cd in _colliding_dk:
+                    _cd_low = _cd.lower()
+                    _dk_excluded.add(_cd_low)
+                    _cd_lem = (cls.lemma_of(_cd_low) or "").strip().lower()
+                    if _cd_lem:
+                        _dk_excluded.add(_cd_lem)
+                if _dk_pass == 0:
+                    _kept_base = [
+                        d for d in distractors
+                        if d.lower() not in _dk_excluded
+                        and (cls.lemma_of(d.lower()) or "").strip().lower() not in _dk_excluded
+                    ]
+                    distractors, dist_meta = _clear_and_refill_distractors(
+                        _kept_base, dist_meta, extra_exclude=_dk_excluded
                     )
-                    _sc2, _ = cls.evaluate_syntactic_slot_clash(
-                        w_lower, d.lower(), anchor=_frame_gov_verb, anchor_type="verb", pos="noun", quote=it.get("quote")
+                    distractors3 = distractors[:3]
+                    slot = min(slot, len(distractors3))
+                    correct_answer_index = slot
+                    _base_options = distractors3[:slot] + [slot_target] + distractors3[slot:]
+                    inflection_desc, final_options, final_target, verb_form_tag = cls._reconcile_prescribed_inflection(
+                        base_options=_base_options,
+                        target_index=correct_answer_index,
+                        target_word=slot_target,
+                        canonical_pos=canonical_pos,
+                        inflection_desc=_orig_inflection_desc,
+                        authentic_example=ldoce_pattern_example,
+                        quote=it.get("quote") or it.get("raw_quote"),
                     )
-                    if _dk2 and not _sc2:
-                        _colliding_dk.append(d)
-            if _colliding_dk:
-                distractors, dist_meta = _clear_and_refill_distractors(
-                    distractors, dist_meta, extra_exclude={d.lower() for d in _colliding_dk}
-                )
-                distractors3 = distractors[:3]
-                slot = min(slot, len(distractors3))
-                correct_answer_index = slot
-                final_options = distractors3[:slot] + [final_target] + distractors3[slot:]
-                _base_options = list(final_options)
+                    _form_remap = {b: f for b, f in zip(_base_options, final_options)}
+                    dist_meta = {_form_remap.get(k, k): v for k, v in dist_meta.items()}
+                else:
+                    # Final pass: drop any remaining un-replaceable colliding distractors rather than shipping a double-key
+                    _drop_set = {d.lower() for d in _colliding_dk}
+                    final_options = [o for o in final_options if o.lower() not in _drop_set]
+                if final_options:
+                    correct_answer_index = next(
+                        (i for i, o in enumerate(final_options) if o.lower() == final_target.lower()),
+                        min(slot, len(final_options) - 1),
+                    )
                 dist_list = [opt for opt in final_options if opt.lower() != final_target.lower()]
                 dist_str = ", ".join(dist_list)
                 used_distractors.update(dist_list)
@@ -2691,6 +2745,16 @@ class QuizSkeletonFramesMixin:
                 if canonical_pos in ("noun", "verb", "adj", "adv")
                 else "set phrase"
             )
+
+        if final_options:
+            if not (
+                0 <= correct_answer_index < len(final_options)
+                and final_options[correct_answer_index].lower() == final_target.lower()
+            ):
+                correct_answer_index = next(
+                    (i for i, o in enumerate(final_options) if o.lower() == final_target.lower()),
+                    0,
+                )
 
         return {
             "target_word": final_target,

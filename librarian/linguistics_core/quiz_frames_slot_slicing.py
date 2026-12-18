@@ -2153,7 +2153,7 @@ class QuizFramesSlotSlicingMixin:
                         if _pron_val["takes_to_inf"]:
                             return f"... {subj_c.text.lower()} ____ to [verb]"
                         if _pron_val["takes_gerund"]:
-                            return f"... {subj_c.text.lower()} ____ [doing sth]"
+                            return f"... {subj_c.text.lower()} ____ [doing something]"
                     if _aux_exp.strip().lower() in ("will", "would", "can", "could", "may", "might", "must", "should"):
                         for _bp in _pron_val["bound_preps"]:
                             if not ctx.is_forbidden(_bp):
@@ -2173,7 +2173,7 @@ class QuizFramesSlotSlicingMixin:
             if v_val["takes_to_inf"] and prefix_aux.strip().lower() != "to":
                 return f"... {prefix_aux}____ to [verb]"
             if v_val["takes_gerund"]:
-                return f"... {prefix_aux}____ [doing sth]"
+                return f"... {prefix_aux}____ [doing something]"
             return None
 
         if left_aux:
