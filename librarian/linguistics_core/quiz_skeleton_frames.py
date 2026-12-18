@@ -594,6 +594,186 @@ class QuizSkeletonFramesMixin:
         return frame
 
     @classmethod
+    def _project_sense_minimal_slot(
+        cls,
+        locked_sense: Optional[Dict[str, Any]],
+        final_target: str,
+        base_word: str,
+        canonical_pos: str,
+        *,
+        distractors: Optional[List[str]] = None,
+        is_plural_noun: bool = False,
+        is_pure_uncountable: bool = False,
+        has_mixed_vc_initials: bool = False,
+        best_pattern: Optional[str] = None,
+    ) -> Optional[str]:
+        """Rescue missing/downgraded slot frames using OALD sense-locked minimal collocations.
+
+        Priority:
+          1. `locked_sense["example_fragments"]` (100% sense-locked, slash-expanded).
+          2. `locked_sense["collocations"]["phrases"]` (unshared directly; shared gated by 0-token sense cue).
+          3. `N to do something` left-boundary completion for nouns.
+        """
+        if not isinstance(locked_sense, dict) or not final_target or not base_word:
+            return None
+        ft_low = final_target.strip().lower()
+        bw_low = base_word.strip().lower()
+        dist_lows = {str(d or "").strip().lower() for d in (distractors or []) if str(d or "").strip()}
+        target_forms = [ft_low] if ft_low != bw_low else [bw_low]
+        t_pat = r"\b(?:" + "|".join(re.escape(f) for f in target_forms) + r")\b"
+        _stop = {
+            "the", "a", "an", "to", "in", "on", "at", "of", "for", "with",
+            "by", "from", "as", "is", "was", "are", "were", "be", "been",
+            "being", "no", "not", "your", "his", "her", "their", "its", "our",
+        }
+
+        def _expand_slash_variants(raw_phrase: str) -> List[str]:
+            s = re.sub(r"\s+", " ", str(raw_phrase or "")).strip()
+            if not s or "..." in s or "…" in s or re.search(r"\d", s):
+                return []
+            if re.search(r"\b(?:i|my|me|you|your)\b", s, re.IGNORECASE):
+                return []
+            m_sl = re.search(r"([a-zA-Z'-]+(?:/[a-zA-Z'-]+)+)", s)
+            if not m_sl:
+                return [s]
+            alts = [a.strip() for a in m_sl.group(1).split("/") if a.strip()]
+            out: List[str] = []
+            for alt in alts:
+                cand = s[: m_sl.start()] + alt + s[m_sl.end() :]
+                cand = re.sub(r"\b([a-zA-Z'-]+)(?:/[a-zA-Z'-]+)+", r"\1", cand)
+                out.append(cand)
+            return out
+
+        def _mask_and_validate(cand: str) -> Optional[Tuple[int, str]]:
+            words = cand.split()
+            if not (2 <= len(words) <= 6):
+                return None
+            matches = list(re.finditer(t_pat, cand, flags=re.IGNORECASE))
+            if len(matches) != 1:
+                return None
+            m = matches[0]
+            frame = (cand[: m.start()] + "____" + cand[m.end() :]).strip()
+            if canonical_pos == "verb" and ft_low != bw_low:
+                frame = re.sub(r"^to\s+", "", frame, flags=re.IGNORECASE).strip()
+            if is_plural_noun:
+                frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "____", frame, flags=re.IGNORECASE).strip()
+            elif has_mixed_vc_initials and canonical_pos in ("noun", "adj"):
+                frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "a(n) ____", frame, flags=re.IGNORECASE).strip()
+            if re.match(r"^(?:a|an|a\(n\)|the|to)?\s*_{2,}\s*$", frame, flags=re.IGNORECASE):
+                return None
+            if not frame.startswith("..."):
+                frame = f"... {frame}"
+            non_blank = re.sub(r"_{2,}", " ", frame).lower()
+            if any(re.search(rf"\b{re.escape(dl)}\b", non_blank) for dl in dist_lows):
+                return None
+            if not cls.validate_cloze_slot_frame_roundtrip(frame, final_target, canonical_pos)[0]:
+                return None
+            # Score double-key collisions against distractors using nearest content neighbor
+            content_toks = [t for t in re.findall(r"[a-z]{3,}", non_blank) if t not in _stop]
+            col_cnt = 0
+            if content_toks and dist_lows:
+                nb = content_toks[0]
+                atype = "verb" if canonical_pos == "noun" else "collocation"
+                for dl in dist_lows:
+                    has_sc, _ = cls.evaluate_syntactic_slot_clash(
+                        bw_low, dl, anchor=nb, anchor_type=atype, pos=canonical_pos
+                    )
+                    if not has_sc and cls.double_key_collision(
+                        bw_low, dl, anchor=nb, anchor_type=atype, pos=canonical_pos
+                    )[0]:
+                        col_cnt += 1
+            return (col_cnt, frame)
+
+        def _pick_best(raw_list: List[str]) -> Optional[str]:
+            scored: List[Tuple[int, int, str]] = []
+            idx = 0
+            for raw_item in raw_list:
+                for variant in _expand_slash_variants(raw_item):
+                    res = _mask_and_validate(variant)
+                    if res is not None:
+                        scored.append((res[0], idx, res[1]))
+                        idx += 1
+                        if res[0] == 0:
+                            return res[1]
+            if scored:
+                scored.sort(key=lambda x: (x[0], x[1]))
+                return scored[0][2]
+            return None
+
+        # Tier 1: OALD sense-locked example_fragments
+        frags = [str(f).strip() for f in (locked_sense.get("example_fragments") or []) if str(f).strip()]
+        if frags:
+            hit = _pick_best(frags)
+            if hit:
+                return hit
+
+        # Tier 2: OALD collocations.phrases (unshared directly; shared gated by 0-token sense verification)
+        col_dict = locked_sense.get("collocations")
+        phrases = (
+            [str(p).strip() for p in (col_dict.get("phrases") or []) if str(p).strip()]
+            if isinstance(col_dict, dict)
+            else []
+        )
+        if phrases:
+            is_shared = bool(locked_sense.get("is_shared_snippet"))
+            if is_shared:
+                sense_pat_ex = " ".join(
+                    [str(p) for p in (locked_sense.get("patterns") or [])]
+                    + [str(e) for e in (locked_sense.get("examples") or [])]
+                ).lower()
+                sense_def_ex = (
+                    str(locked_sense.get("definition") or "") + " " + sense_pat_ex
+                ).lower()
+                is_primary = str(locked_sense.get("sensenum") or "") == "1"
+                _prep_re = re.compile(
+                    r"\b(of|from|in|on|at|for|with|to|by|about|into|over|under|against)\b"
+                )
+                verified_phrases: List[str] = []
+                for ph in phrases:
+                    ph_no_lead_to = re.sub(r"^to\s+", "", ph.strip().lower())
+                    ph_preps = _prep_re.findall(ph_no_lead_to)
+                    if ph_preps:
+                        if any(re.search(rf"\b{re.escape(pp)}\b", sense_pat_ex) for pp in ph_preps):
+                            verified_phrases.append(ph)
+                    else:
+                        ph_content = [
+                            t for t in re.findall(r"[a-z]{4,}", ph_no_lead_to)
+                            if t not in _stop and t != bw_low and t != ft_low
+                        ]
+                        if is_primary or any(re.search(rf"\b{re.escape(ct)}\b", sense_def_ex) for ct in ph_content):
+                            verified_phrases.append(ph)
+                phrases = verified_phrases
+            if phrases:
+                hit = _pick_best(phrases)
+                if hit:
+                    return hit
+
+        # Tier 3B: `N to do something` left-boundary completion for nouns
+        if canonical_pos == "noun" and best_pattern and re.search(r"\bto\s+(?:do\s+something|\[verb\])", best_pattern, re.I):
+            cands: List[str] = []
+            prep_list = (
+                [str(p).strip().lower() for p in (col_dict.get("preposition") or [])]
+                if isinstance(col_dict, dict)
+                else []
+            )
+            for p_col in prep_list:
+                m_pc = re.match(rf"^([a-z]+)\s+{re.escape(bw_low)}$", p_col)
+                if m_pc:
+                    prep_w = m_pc.group(1)
+                    cands.append(f"... {prep_w} no ____ to [verb]")
+                    cands.append(f"... {prep_w} ____ to [verb]")
+            if is_pure_uncountable:
+                cands.append("... the ____ to [verb]")
+            elif not is_plural_noun:
+                cands.append("... a(n) ____ to [verb]" if has_mixed_vc_initials else "... a ____ to [verb]")
+                cands.append("... the ____ to [verb]")
+            for c_frame in cands:
+                if cls.validate_cloze_slot_frame_roundtrip(c_frame, final_target, canonical_pos)[0]:
+                    return c_frame
+
+        return None
+
+    @classmethod
     def _assemble_skeleton_micro_task(
         cls,
         ctx: SkeletonContext,
@@ -1115,6 +1295,35 @@ class QuizSkeletonFramesMixin:
             authentic_example=_reconcile_example,
             quote=it.get("quote") or it.get("raw_quote"),
         )
+        # Tier 3A: When locked sense's primary pattern is passive `be <VBN> ...` (e.g. `be saturated (with something)`),
+        # align target & options to past participle (`VBN`) so passive frames pass roundtrip cleanly.
+        if canonical_pos == "verb" and verb_form_tag in (None, "VB") and best_pattern and final_target.lower() == w_lower:
+            _vbn_form = (cls._inflect_verb(w_lower, "VBN") or "").lower()
+            if (
+                _vbn_form
+                and _vbn_form != w_lower
+                and re.match(rf"^be\s+{re.escape(_vbn_form)}\b", best_pattern.strip(), re.IGNORECASE)
+                and (
+                    re.search(rf"\b{re.escape(_vbn_form)}\b", str(it.get("quote") or ""), re.IGNORECASE)
+                    or re.search(rf"\b{re.escape(_vbn_form)}\b", str(ldoce_pattern_example or ""), re.IGNORECASE)
+                )
+            ):
+                _vbn_opts: List[str] = []
+                _vbn_ok = True
+                for _bo in _base_options:
+                    _bv = (cls._inflect_verb(_bo.strip().lower(), "VBN") or "").lower()
+                    if not _bv:
+                        _vbn_ok = False
+                        break
+                    _vbn_opts.append(_bv)
+                if _vbn_ok and len(_vbn_opts) == len(_base_options):
+                    final_options = _vbn_opts
+                    final_target = _vbn_form
+                    verb_form_tag = "VBN"
+                    inflection_desc = "past participle"
+                    _form_remap_vbn = {b: f for b, f in zip(_base_options, final_options)}
+                    dist_meta = {_form_remap_vbn.get(k, k): v for k, v in dist_meta.items()}
+                    dist_list = [opt for opt in final_options if opt.lower() != final_target.lower()]
         if final_options:
             correct_answer_index = next(
                 (i for i, o in enumerate(final_options) if o.lower() == final_target.lower()),
@@ -2184,6 +2393,27 @@ class QuizSkeletonFramesMixin:
                     cloze_slot_frame = "____, ..."
                 else:
                     anchor_downgrade = "sense_recognition"
+
+        if (
+            (anchor_downgrade == "sense_recognition" or not cloze_slot_frame)
+            and canonical_pos in ("noun", "verb", "adj", "adv")
+            and not half_slice_target
+            and not is_quantifier_frame
+        ):
+            _rescued_min = cls._project_sense_minimal_slot(
+                locked_sense=locked_sense,
+                final_target=final_target,
+                base_word=w_lower,
+                canonical_pos=canonical_pos,
+                distractors=dist_list,
+                is_plural_noun=is_plural_noun,
+                is_pure_uncountable=is_pure_uncountable_target,
+                has_mixed_vc_initials=has_mixed_vc_initials,
+                best_pattern=best_pattern,
+            )
+            if _rescued_min:
+                cloze_slot_frame = _rescued_min
+                anchor_downgrade = None
 
         if anchor_downgrade == "sense_recognition":
             cloze_slot_frame = None
