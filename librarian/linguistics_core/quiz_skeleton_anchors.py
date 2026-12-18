@@ -196,7 +196,8 @@ class QuizSkeletonAnchorsMixin:
                             else:
                                 for child in dobj_children:
                                     if (
-                                        child.pos_ in ("NOUN", "PROPN")
+                                        child.pos_ == "NOUN"
+                                        and child.ent_type_ not in ("PERSON", "ORG", "GPE", "LOC", "FAC", "PRODUCT", "WORK_OF_ART", "EVENT", "NORP", "LAW", "LANGUAGE")
                                         and child.lemma_.lower() not in cls._ANCHOR_STOPWORDS
                                         and not cls._in_forbidden_word_set(child.lemma_.lower(), batch_target_words)
                                     ):
@@ -352,8 +353,8 @@ class QuizSkeletonAnchorsMixin:
                                             # so the underlying Patient ('受动者') is extracted as a direct object candidate.
                                             if (
                                                 (ch_sex.dep_ in ("dobj", "obj") or (is_sex_passive and ch_sex.dep_ == "nsubjpass"))
-                                                and ch_sex.pos_ in ("NOUN", "PROPN")
-                                                and ch_sex.ent_type_ != "PERSON"
+                                                and ch_sex.pos_ == "NOUN"
+                                                and ch_sex.ent_type_ not in ("PERSON", "ORG", "GPE", "LOC", "FAC", "PRODUCT", "WORK_OF_ART", "EVENT", "NORP", "LAW", "LANGUAGE")
                                                 and ch_sex.lemma_.lower() not in cls._ANCHOR_STOPWORDS
                                                 and not cls._in_forbidden_word_set(ch_sex.lemma_.lower(), batch_target_words)
                                             ):

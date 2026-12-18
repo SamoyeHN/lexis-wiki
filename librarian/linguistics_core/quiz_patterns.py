@@ -613,6 +613,12 @@ class QuizPatternsMixin:
         forms = {bw} | {f.lower() for f in (cls.inflected_forms(bw) or ())}
         partitive_nouns = {"%", "percent", "percentage", "lot", "lots", "amount", "number", "plenty", "half", "most"}
         skip_objs = {"it", "them", "this", "that", "these", "those", "something", "somebody", "someone", "everything", "anything", "nothing"}
+        _proper_entity_types = frozenset({
+            "PERSON", "ORG", "GPE", "LOC", "FAC", "PRODUCT", "WORK_OF_ART", "EVENT", "NORP", "LAW", "LANGUAGE"
+        })
+
+        def _is_proper_noun(tok_obj) -> bool:
+            return tok_obj.pos_ == "PROPN" or tok_obj.ent_type_ in _proper_entity_types
 
         # 2b tokens from OALD snippet collocations
         toks_2b: Set[str] = set()
@@ -647,13 +653,24 @@ class QuizPatternsMixin:
                         for sub in ch.children:
                             if sub.dep_ == "prep" and sub.text.lower() == "of":
                                 for pobj in sub.children:
-                                    if pobj.dep_ == "pobj" and pobj.pos_ in ("NOUN", "PROPN") and pobj.text.lower() not in skip_objs:
-                                        mods = [m.text.lower() for m in pobj.lefts if m.dep_ in ("compound", "amod")]
+                                    if (
+                                        pobj.dep_ == "pobj"
+                                        and pobj.pos_ == "NOUN"
+                                        and not _is_proper_noun(pobj)
+                                        and pobj.text.lower() not in skip_objs
+                                    ):
+                                        mod_toks = [m for m in pobj.lefts if m.dep_ in ("compound", "amod")]
+                                        if any(_is_proper_noun(m) for m in mod_toks):
+                                            continue
+                                        mods = [m.text.lower() for m in mod_toks]
                                         obj_phrase = " ".join(mods[-1:] + [pobj.text.lower()])
                                         is_poss = is_poss or any(m.dep_ == "poss" for m in pobj.lefts)
                                         break
-                    elif ch.pos_ in ("NOUN", "PROPN") and ch.text.lower() not in skip_objs:
-                        mods = [m.text.lower() for m in ch.lefts if m.dep_ in ("compound", "amod")]
+                    elif ch.pos_ == "NOUN" and not _is_proper_noun(ch) and ch.text.lower() not in skip_objs:
+                        mod_toks = [m for m in ch.lefts if m.dep_ in ("compound", "amod")]
+                        if any(_is_proper_noun(m) for m in mod_toks):
+                            continue
+                        mods = [m.text.lower() for m in mod_toks]
                         dets = [m.text.lower() for m in ch.lefts if m.dep_ == "det" and m.text.lower() in ("a", "an")]
                         head_phrase = " ".join(mods[-1:] + [ch.text.lower()])
                         obj_phrase = f"{dets[0]} {head_phrase}" if (dets and not mods and not is_poss) else head_phrase

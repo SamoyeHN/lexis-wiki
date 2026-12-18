@@ -1008,8 +1008,8 @@ class QuizSkeletonFramesMixin:
                         (
                             c for c in _head_v_tok.children
                             if (c.dep_ in ("dobj", "obj") or (_is_v_pass and c.dep_ == "nsubjpass"))
-                            and c.pos_ in ("NOUN", "PROPN")
-                            and c.ent_type_ != "PERSON"
+                            and c.pos_ == "NOUN"
+                            and c.ent_type_ not in ("PERSON", "ORG", "GPE", "LOC", "FAC", "PRODUCT", "WORK_OF_ART", "EVENT", "NORP", "LAW", "LANGUAGE")
                             and c.lemma_.lower() not in cls._ANCHOR_STOPWORDS
                             and not cls._in_forbidden_word_set(c.lemma_.lower(), batch_target_words)
                         ),

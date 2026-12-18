@@ -757,7 +757,14 @@ class ZeroCollisionAnchorsMixin:
                             for tok in doc_ex:
                                 if tok.lemma_.lower() == tw_clean and tok.pos_ in ("VERB", "AUX"):
                                     for child in tok.children:
-                                        if child.dep_ in ("dobj", "obj") and child.is_alpha and len(child.lemma_) >= 3 and child.lemma_.lower() not in cls._ANCHOR_STOPWORDS and child.pos_ in ("NOUN", "PROPN"):
+                                        if (
+                                            child.dep_ in ("dobj", "obj")
+                                            and child.is_alpha
+                                            and len(child.lemma_) >= 3
+                                            and child.lemma_.lower() not in cls._ANCHOR_STOPWORDS
+                                            and child.pos_ == "NOUN"
+                                            and child.ent_type_ not in ("PERSON", "ORG", "GPE", "LOC", "FAC", "PRODUCT", "WORK_OF_ART", "EVENT", "NORP", "LAW", "LANGUAGE")
+                                        ):
                                             cand_obj = child.lemma_.lower()
                                             if not any(cls.double_key_collision(tw_clean, d, anchor=cand_obj, anchor_type="object", pos="verb")[0] for d in dists):
                                                 anchor = cand_obj
