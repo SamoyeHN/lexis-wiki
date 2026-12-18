@@ -605,7 +605,9 @@ class QuizSkeletonFramesMixin:
         is_plural_noun: bool = False,
         is_pure_uncountable: bool = False,
         has_mixed_vc_initials: bool = False,
+        is_attributive_only_adj: bool = False,
         best_pattern: Optional[str] = None,
+        only_example_fragments: bool = False,
     ) -> Optional[str]:
         """Rescue missing/downgraded slot frames using OALD sense-locked minimal collocations.
 
@@ -648,6 +650,11 @@ class QuizSkeletonFramesMixin:
             words = cand.split()
             if not (2 <= len(words) <= 6):
                 return None
+            # Proper-noun guard: reject capitalized words (except sentence-initial function words)
+            _init_func = {"A", "An", "The", "To", "In", "On", "At"}
+            for w_idx, w_tok in enumerate(words):
+                if w_tok[:1].isupper() and not (w_idx == 0 and w_tok in _init_func):
+                    return None
             matches = list(re.finditer(t_pat, cand, flags=re.IGNORECASE))
             if len(matches) != 1:
                 return None
@@ -659,6 +666,27 @@ class QuizSkeletonFramesMixin:
                 frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "____", frame, flags=re.IGNORECASE).strip()
             elif has_mixed_vc_initials and canonical_pos in ("noun", "adj"):
                 frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "a(n) ____", frame, flags=re.IGNORECASE).strip()
+            if canonical_pos == "noun" and is_pure_uncountable:
+                if re.search(r"\b(?:a|an|a\(n\))\s+_{2,}\b", frame, flags=re.IGNORECASE):
+                    return None
+            if canonical_pos == "adj":
+                after_blank = frame.split("____", 1)[1] if "____" in frame else ""
+                after_words = re.findall(r"[a-z]+", after_blank.lower())
+                if is_attributive_only_adj and not after_words:
+                    return None
+                if not after_words:
+                    before_blank = frame.split("____", 1)[0].lower()
+                    before_content = [t for t in re.findall(r"[a-z]+", before_blank) if t not in _stop]
+                    _deg_advs = {
+                        "very", "quite", "really", "rather", "fairly", "pretty",
+                        "little", "bit", "slightly", "extremely", "highly", "so", "too",
+                    }
+                    _link_verbs = {
+                        "remain", "stay", "keep", "become", "seem", "feel",
+                        "look", "sound", "grow", "turn",
+                    }
+                    if before_content and all(t in _deg_advs for t in before_content) and not any(t in _link_verbs for t in before_content):
+                        return None
             if re.match(r"^(?:a|an|a\(n\)|the|to)?\s*_{2,}\s*$", frame, flags=re.IGNORECASE):
                 return None
             if not frame.startswith("..."):
@@ -706,6 +734,8 @@ class QuizSkeletonFramesMixin:
             hit = _pick_best(frags)
             if hit:
                 return hit
+        if only_example_fragments:
+            return None
 
         # Tier 2: OALD collocations.phrases (unshared directly; shared gated by 0-token sense verification)
         col_dict = locked_sense.get("collocations")
@@ -1755,9 +1785,51 @@ class QuizSkeletonFramesMixin:
             opt_ex
             or (ldoce_pattern_example and (not _raw_q or ldoce_pattern_example.strip().lower() != _raw_q.strip().lower()))
         )
+        _tier1_valency_anchors = {
+            "partitive", "discourse", "prep", "sb_to_do", "to_inf",
+            "gerund", "that_clause", "it_extrapos", "verb_subject",
+        }
+        _cur_frame_str = (cloze_slot_frame or "").strip()
+        _is_open_verb_placeholder = bool(
+            canonical_pos == "verb"
+            and re.match(
+                r"^\.\.\.\s*(?:to\s+)?_{2,}\s+\[(?:something|sb/sth|something/someone)\]\s*$",
+                _cur_frame_str,
+                re.IGNORECASE,
+            )
+        )
+        _eligible_for_tier2_frag = (
+            not _is_cxn_family
+            and not is_quantifier_frame
+            and not half_slice_frame
+            and not cxn_override_frame
+            and not has_uncountable_contrast_foil
+            and canonical_pos in ("adj", "noun", "verb", "adv")
+            and anchor_type not in _tier1_valency_anchors
+            and (not _cur_frame_str or _is_bare_det_frame or _is_open_verb_placeholder)
+            and not (canonical_pos == "verb" and cls.is_npi_polarity_sense(locked_sense))
+        )
+        _tier2_frag_frame = None
+        if _eligible_for_tier2_frag:
+            _tier2_frag_frame = cls._project_sense_minimal_slot(
+                locked_sense=locked_sense,
+                final_target=final_target,
+                base_word=w_lower,
+                canonical_pos=canonical_pos,
+                distractors=dist_list,
+                is_plural_noun=is_plural_noun,
+                is_pure_uncountable=is_pure_uncountable_target,
+                has_mixed_vc_initials=has_mixed_vc_initials,
+                is_attributive_only_adj=is_attributive_only_adj,
+                only_example_fragments=True,
+            )
+            if _tier2_frag_frame:
+                cloze_slot_frame = _tier2_frag_frame
+
         sliced_frame = None
         if (
-            not _is_cxn_family
+            not _tier2_frag_frame
+            and not _is_cxn_family
             and not is_quantifier_frame
             and not half_slice_frame
             and canonical_pos != "function_word"

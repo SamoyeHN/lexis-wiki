@@ -101,3 +101,90 @@ def test_tier3b_noun_to_inf_left_boundary_completion():
         best_pattern="compulsion (to do something)",
     )
     assert frame == "... under no ____ to [verb]"
+
+
+def test_adj_tier2_blocks_degree_adverb_and_attributive_guards():
+    # Pure degree-adverb fragment ("to be a little/a bit/quite surprised") must be rejected
+    surprised_sense = {
+        "pos": "adjective",
+        "example_fragments": ["to be a little/a bit/quite surprised"],
+        "collocations": {},
+    }
+    assert (
+        LE._project_sense_minimal_slot(
+            surprised_sense, "surprised", "surprised", "adj", only_example_fragments=True
+        )
+        is None
+    )
+
+    # Attributive-only adj must reject predicative "to remain ____" and pick "____ <noun>"
+    attr_sense = {
+        "pos": "adjective",
+        "example_fragments": ["to remain/stay academic", "academic qualifications/subjects"],
+        "collocations": {},
+    }
+    assert (
+        LE._project_sense_minimal_slot(
+            attr_sense,
+            "academic",
+            "academic",
+            "adj",
+            is_attributive_only_adj=True,
+            only_example_fragments=True,
+        )
+        == "... ____ qualifications"
+    )
+
+
+def test_noun_uncountable_guard_and_proper_noun_guard():
+    uncountable_sense = {
+        "pos": "noun",
+        "example_fragments": ["a Dada movement", "the abolition of apartheid"],
+        "collocations": {},
+    }
+    assert (
+        LE._project_sense_minimal_slot(
+            uncountable_sense,
+            "abolition",
+            "abolition",
+            "noun",
+            is_pure_uncountable=True,
+            only_example_fragments=True,
+        )
+        == "... the ____ of apartheid"
+    )
+
+    # Proper-noun fragment ("Monty Python") must be rejected
+    proper_sense = {
+        "pos": "noun",
+        "example_fragments": ["the humour of Monty Python"],
+        "collocations": {},
+    }
+    assert (
+        LE._project_sense_minimal_slot(
+            proper_sense, "humour", "humour", "noun", only_example_fragments=True
+        )
+        is None
+    )
+
+
+def test_adj_firm_uses_tier2_example_fragments_over_hard_slicing(monkeypatch):
+    _disable_llm(monkeypatch)
+    skels = LE.build_precomputed_target_skeletons(
+        [
+            {
+                "word": "firm",
+                "pos": "adjective",
+                "cefr": "B2",
+                "definition": "not likely to change; strong and definite",
+                "quote": "He was a firm believer in traditional values.",
+                "example": "He was a firm believer in socialism.",
+            }
+        ],
+        target_count=1,
+    )
+    assert len(skels) == 1
+    frame = (skels[0].get("cloze_slot_frame") or "").lower()
+    assert "socialism" not in frame
+    assert "____" in frame
+
