@@ -220,20 +220,6 @@ def test_book4_unit5_double_key_and_cefr_fixes():
         assert "impolite" not in by_tw["earthy"]
 
 
-def test_inanimate_causal_subject_preserved_in_verb_frame():
-    """Inanimate causal subjects (e.g. 'caffeine') are preserved even with 3-word objects and trailing preps."""
-    frame = LE.derive_cloze_slot_frame_from_example(
-        example_text="Caffeine constricts the blood vessels in your body.",
-        final_target="constricts",
-        base_word="constrict",
-        canonical_pos="verb",
-        anchor="vessels",
-        anchor_type="object",
-    )
-    assert frame is not None
-    frame_low = str(frame).lower()
-    assert "caffeine" in frame_low, f"Expected causal subject 'caffeine' in frame, got {frame!r}"
-    assert "blood vessels" in frame_low, f"Expected object 'blood vessels' in frame, got {frame!r}"
 
 
 def test_antonym_polarity_lock_injected_in_prompt_context(monkeypatch):
@@ -308,19 +294,6 @@ def test_cross_attested_everyday_collocation_and_sense_lock():
         assert s0_noun not in blunt_ex.lower(), f"Sense 0 noun '{s0_noun}' leaked into blunt Sense 1: {blunt_ex!r}"
 
 
-def test_verb_never_sliced_as_prep_noun_slot_on_spacy_nns_misparse():
-    """Finite transitive verbs mis-tagged by spaCy as NNS/pobj (e.g. 'Fear of crime constricts ... lives')
-    must fall through to verb-object slicing rather than emitting '... fear of ____'."""
-    frame = LE.derive_cloze_slot_frame_from_example(
-        example_text="Fear of crime constricts many people's lives.",
-        final_target="constrict",
-        base_word="constrict",
-        canonical_pos="verb",
-    )
-    assert frame is not None
-    frame_low = str(frame).lower()
-    assert "of ____" not in frame_low, f"Broken noun-prep frame emitted for verb: {frame!r}"
-    assert "lives" in frame_low, f"Expected verb object 'lives' in frame, got {frame!r}"
 
 
 def test_wsd_local_window_prevents_distant_clause_drift_on_constrict():

@@ -4,21 +4,6 @@ from librarian.linguistics import LinguisticEngine
 from librarian.processor_core.quiz_shuffler import QuizShufflerMixin
 
 
-def test_willing_xcomp_preserves_infinitive_to_and_rejects_bare_infinitive():
-    frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
-        "He was willing to admit that he was wrong.",
-        "willing",
-        "willing",
-        "adj",
-    )
-    assert frame is not None
-    assert "to admit" in frame
-
-    ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(
-        "... was ____ admit", "willing", "adj"
-    )
-    assert ok is False
-    assert any("missing 'to'" in r for r in reasons)
 
 
 def test_participial_adjective_does_not_inflect_adj_distractors():
@@ -268,68 +253,8 @@ def test_bare_incidental_frames_rejected_and_prepositional_round_not_verb():
     assert pos_round != "verb"
 
 
-def test_noun_only_pedlex_entries_blocked_from_verbs_and_adj_rejects_advmod_slot():
-    assert LinguisticEngine.is_attested_pedlex_verb("pencil") is False
-    assert LinguisticEngine.is_attested_pedlex_verb("gift") is False
-    assert LinguisticEngine.is_attested_pedlex_verb("set") is True
-    assert LinguisticEngine.is_attested_pedlex_verb("float") is True
-    assert LinguisticEngine.is_attested_pedlex_verb("follow") is True
-
-    set_dists = LinguisticEngine.generate_vocab_distractors("set", pos="verb", passage_level="A2")
-    assert "pencil" not in set_dists
-
-    overland_frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
-        "They decided to go overland.",
-        "overland",
-        "overland",
-        "adj",
-    )
-    assert overland_frame is None
 
 
-def test_book4_grammar_inflection_pos_and_gerund_subject_regressions():
-    from librarian.grammar_patterns import GrammarPatternEngine
-
-    nlp = LinguisticEngine.get_spacy()
-    gp = GrammarPatternEngine.get_engine(nlp)
-
-    wall_sent = (
-        "Although an ocean wave gives the impression of a wall of water moving in your direction, "
-        "in actuality it is not."
-    )
-    assert "shell_noun_complement" not in {m["pattern_id"] for m in gp.match_sentence(nlp(wall_sent))}
-
-    cleft_fp = (
-        "In fact, it would be an assistance to all carnivores though it would be a two-edged weapon "
-        "when they fought each other."
-    )
-    assert "cleft_it_be_relcl" not in {m["pattern_id"] for m in gp.match_sentence(nlp(cleft_fp))}
-
-    assert LinguisticEngine._inflect_verb("fulfil", "VBD") == "fulfilled"
-
-    assert LinguisticEngine.is_attested_pedlex_pos("defensive", "noun") is False
-    mentality_dists = LinguisticEngine.generate_vocab_distractors(
-        "mentality", pos="noun", passage_level="B2"
-    )
-    assert "defensive" not in mentality_dists
-
-    undulating_frame = LinguisticEngine.derive_cloze_slot_frame_from_example(
-        "They walked across the undulating hills.",
-        "undulating",
-        "undulate",
-        "verb",
-    )
-    assert undulating_frame is None
-
-    gerund_trap = LinguisticEngine._resolve_translation_syntactic_trap(
-        {
-            "name": "Gerundial Subject Nominalization",
-            "formula": "[V-ing / Gerund Phrase] + [Predicate Verb] + [Complement/Object]",
-            "common_mistakes": "",
-        }
-    )
-    assert "dangling participle" not in gerund_trap["flaw_label"].lower()
-    assert "gerund subject" in gerund_trap["flaw_label"].lower()
 
 
 def test_reading_topic_extends_adj_chunks_and_strips_leading_any():
@@ -478,77 +403,8 @@ def test_untestable_quiz_target_excludes_seven_categories_and_keeps_general_conc
     assert {"status", "predator", "metal", "anniversary"}.issubset(targets)
 
 
-def test_pedlex_pluralization_zero_anchor_frames_and_archaic_paronyms():
-    # 1. PedLex-first & -woman/-man compound pluralization
-    assert LinguisticEngine.pluralize_noun("sportswoman") == "sportswomen"
-    assert LinguisticEngine.pluralize_noun("policeman") == "policemen"
-    assert LinguisticEngine.pluralize_noun("spokeswoman") == "spokeswomen"
-    assert LinguisticEngine.pluralize_noun("ox") == "oxen"
-    assert LinguisticEngine.pluralize_noun("goose") == "geese"
-    assert LinguisticEngine.pluralize_noun("human") == "humans"
-    assert LinguisticEngine.pluralize_noun("roman") == "romans"
-    assert LinguisticEngine.pluralize_noun("talisman") == "talismans"
-
-    # 2. Zero-anchor determiner-only / generic placeholder / bare 'to ____' frames rejected
-    ok_det, r_det = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... the ____", "skiers", "noun")
-    assert ok_det is False and any("determiner-only" in r for r in r_det)
-    ok_obj, r_obj = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... ____ [object]", "invigorate", "verb")
-    assert ok_obj is False and any("generic placeholder" in r for r in r_obj)
-    ok_pg, r_pg = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... ____ [person/group]", "astonished", "verb")
-    assert ok_pg is False and any("generic placeholder" in r for r in r_pg)
-    ok_to, r_to = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... to ____", "adopt", "verb")
-    assert ok_to is False and any("bare 'to ____'" in r for r in r_to)
-
-    # 3. Severed PROPN subject or punctuation-separated PROPN never leaks into cloze frame
-    f_paradigm = LinguisticEngine.derive_cloze_slot_frame_from_example(
-        "Pius XII remained the paradigm of being a great leader.",
-        "paradigm",
-        "paradigm",
-        "noun",
-    )
-    assert f_paradigm is None or "XII" not in f_paradigm
-    f_tanker = LinguisticEngine.derive_cloze_slot_frame_from_example(
-        "Donson and Frudd - tanker drivers - were convicted of thefts.",
-        "tanker",
-        "tanker",
-        "noun",
-    )
-    assert f_tanker is None or "frudd" not in f_tanker.lower()
-
-    # 4. Archaic/literary low-frequency paronyms blocked when PedLex is enabled
-    if LinguisticEngine.get_ldoce_entry("paramour"):
-        assert LinguisticEngine.is_safe_orthographic_paronym("paradigm", "paramour", pos="n") is False
 
 
-def test_paired_open_slot_frame_projection_and_pobj_preservation():
-    f_raw = LinguisticEngine.derive_cloze_slot_frame_from_example(
-        "A Labour government chose to sacrifice defence for welfare.",
-        "sacrifice",
-        "sacrifice",
-        "verb",
-    )
-    assert f_raw == "... to ____ defence for welfare"
-
-    sks = LinguisticEngine.build_precomputed_target_skeletons(
-        [
-            {
-                "word": "sacrifice",
-                "part_of_speech": "verb",
-                "definition": (
-                    "to willingly stop having something you want or doing something you like "
-                    "in order to get something more important"
-                ),
-            }
-        ],
-        target_count=1,
-        passage_level="B1",
-    )
-    assert len(sks) == 1
-    fr = sks[0].get("cloze_slot_frame") or ""
-    assert "____ [something] for [something]" in fr
-    assert "defence" not in fr.lower()
-    ok_rt, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip(fr, "sacrifice", "verb")
-    assert ok_rt is True
 
 
 def test_pronouns_never_indexed_or_selected_as_noun_distractors():

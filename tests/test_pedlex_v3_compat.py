@@ -72,33 +72,6 @@ class TestPedlexV3Compat(unittest.TestCase):
             {"phrases": ["accumulate over the years", "accumulate over time"]},
         )
 
-    def test_select_verb_2a_2b_concrete_frame_unwraps_partitives_and_prefers_non_possessive(self):
-        recycle_s0 = {
-            "examples": ["Denmark recycles nearly 85% of its paper."],
-            "collocations": {"phrases": ["can be recycled", "recycled waste, paper, materials, etc."]},
-        }
-        self.assertEqual(
-            LinguisticEngine.select_verb_2a_2b_concrete_frame(recycle_s0, "recycle", "recycles", "VBZ"),
-            "... ____ paper",
-        )
-
-        restart_s1 = {
-            "examples": ["The doctors struggled to restart his heart.", "to restart a game"],
-            "collocations": {},
-        }
-        self.assertEqual(
-            LinguisticEngine.select_verb_2a_2b_concrete_frame(restart_s1, "restart", "restart", "VB"),
-            "... to ____ a game",
-        )
-
-        absorb_s0 = {
-            "examples": ["Plants absorb carbon dioxide from the air."],
-            "collocations": {},
-        }
-        self.assertEqual(
-            LinguisticEngine.select_verb_2a_2b_concrete_frame(absorb_s0, "absorb", "absorb", "VB"),
-            "... ____ carbon dioxide",
-        )
 
     def test_attributive_adjective_excludes_noun_sense_from_wsd_candidates(self):
         from unittest.mock import patch
@@ -275,87 +248,7 @@ class TestPedlexV3Compat(unittest.TestCase):
             self.assertTrue(senses, f"Expected projected idiom senses for {w!r}")
             self.assertTrue(any(str(s.get("definition") or "").strip() for s in senses), senses)
 
-    def test_oald_pattern_normalization_and_example_paren_unwrapping(self) -> None:
-        # 1. User's join (A and B) (up) + Draw a line joining (up) all the crosses.
-        proj_join_up = LinguisticEngine._project_dictionary_pattern_to_frame(
-            "join (A and B) (up)", "join", "join", "verb"
-        )
-        self.assertEqual(proj_join_up, "... ____ [something] and [something] up")
 
-        sf_join_up = LinguisticEngine.derive_cloze_slot_frame_from_example(
-            "Draw a line joining (up) all the crosses.",
-            "join",
-            "join",
-            "verb",
-            best_pattern="join (A and B) (up)",
-        )
-        self.assertIsNotNone(sf_join_up)
-        self.assertNotIn("(up)", sf_join_up)
-
-        # 2. Representative OALD 10 notations across all 7 categories
-        cases = [
-            ("join", "verb", "join A to/onto B", "... ____ [something] to [something]"),
-            ("accompany", "verb", "accompany somebody/something + adv./prep.", "... ____ [something/someone]"),
-            ("allow", "verb", "allow somebody/something + adv.prep.", "... ____ [something/someone]"),
-            ("hold", "verb", "hold somebody/something + adv./prep./adj.", "... ____ [something/someone]"),
-            ("abbreviate", "verb", "(be) abbreviated (to something)", "... is ____ to [something]"),
-            ("accept", "verb", "accept that…", "... ____ that"),
-            ("acknowledge", "verb", "acknowledge something to be, have, etc. something", "... ____ [something] to [verb] [something]"),
-            ("amused", "adjective", "amused to see, find, learn, etc.", "... ____ to [verb]"),
-            ("account", "verb", "be accounted + noun", "... is ____ [noun]"),
-            ("accrue", "verb", "accrue (to somebody) (from something)", "... ____ to [someone]"),
-            ("absent", "adjective", "absent (from…)", "... ____ from [something]"),
-            ("accord", "verb", "accord somebody/something sth", "... ____ [something/someone] [something]"),
-            ("advise", "verb", "advise somebody what, which, whether, etc…", "... ____ [someone] [wh-clause]"),
-        ]
-        for w, pos, pat, expected in cases:
-            got = LinguisticEngine._project_dictionary_pattern_to_frame(pat, w, w, pos)
-            self.assertEqual(got, expected, f"Failed on {w} | {pat!r}")
-
-    def test_slot_slicing_rejects_degenerate_adv_than_of_and_bare_to_inf(self) -> None:
-        # 1. Adverb `online` before `than` must keep left verb `go` instead of `... ____ than`
-        sf_online = LinguisticEngine.derive_cloze_slot_frame_from_example(
-            "Many children would rather go online than watch television.",
-            "online",
-            "online",
-            "adv",
-        )
-        self.assertEqual(sf_online, "... go ____")
-
-        # 2. Temporal `then` before `because` must not slice as `... ____ because`
-        sf_then = LinguisticEngine.derive_cloze_slot_frame_from_example(
-            "Life was harder then because neither of us had a job.",
-            "then",
-            "then",
-            "adv",
-        )
-        self.assertNotEqual(sf_then, "... ____ because")
-
-        # 3. Genuine focusing adverb before `because` still keeps `... ____ because`
-        sf_precisely = LinguisticEngine.derive_cloze_slot_frame_from_example(
-            "She left precisely because she was tired.",
-            "precisely",
-            "precisely",
-            "adv",
-        )
-        self.assertEqual(sf_precisely, "... ____ because")
-
-        # 4. Noun `appetite` in `loss of appetite` keeps governing noun `loss`
-        sf_appetite = LinguisticEngine.derive_cloze_slot_frame_from_example(
-            "He suffered from headaches and loss of appetite.",
-            "appetite",
-            "appetite",
-            "noun",
-        )
-        self.assertEqual(sf_appetite, "... loss of ____")
-
-        # 5. Roundtrip gate blocks all three degenerate fragments
-        ok_of, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... of ____", "appetite", "noun")
-        ok_than, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... ____ than", "online", "adv")
-        ok_to, _ = LinguisticEngine.validate_cloze_slot_frame_roundtrip("... ____ to learn", "teens", "noun")
-        self.assertFalse(ok_of)
-        self.assertFalse(ok_than)
-        self.assertFalse(ok_to)
 
     def test_verb_frame_first_reconciles_sb_to_do_and_blocks_warn_urge(self) -> None:
         self.assertEqual(

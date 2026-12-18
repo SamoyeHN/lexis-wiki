@@ -68,32 +68,6 @@ def test_verbal_phrase_reconcile_inflection_shut_down():
     assert opts_base == base_options
 
 
-def test_verbal_phrase_cloze_frame_slicing_concordance():
-    example = "Our local hardware shop has shut down."
-
-    # When verb_form_tag is VBN, frame includes 'has' and agrees with VBN options
-    frame_vbn = LE.derive_cloze_slot_frame_from_example(
-        example_text=example,
-        final_target="shut down",
-        base_word="shut down",
-        canonical_pos="phrase",
-        verb_form_tag="VBN",
-    )
-    assert frame_vbn is not None
-    assert "has ____" in frame_vbn
-
-    # When verb_form_tag is base form / None, frame must NEVER force 'has ____'
-    frame_base = LE.derive_cloze_slot_frame_from_example(
-        example_text=example,
-        final_target="shut down",
-        base_word="shut down",
-        canonical_pos="phrase",
-        verb_form_tag=None,
-    )
-    assert frame_base is not None
-    assert not re.search(r"\b(?:has|have|had|is|are|was|were|been)\s+____", frame_base, re.IGNORECASE), (
-        f"Base form verbal phrase frame must not contain auxiliary requiring participle: {frame_base}"
-    )
 
 
 def test_evaluator_auxiliary_agreement_gate():

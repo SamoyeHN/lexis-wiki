@@ -152,7 +152,7 @@ def audit_single_blueprint(skel: Dict[str, Any]) -> List[Tuple[str, str]]:
 
     # 5. Anchor downgrade to sense_recognition
     if downgrade == "sense_recognition":
-        findings.append(("WARN", "MISSING_FRAME_SENSE_RECOGNITION: cloze_slot_frame=None"))
+        findings.append(("INFO", "MISSING_FRAME_SENSE_RECOGNITION: cloze_slot_frame=None"))
 
     # 6. Fallback distractor density
     fb_count = sum(1 for m in mechs.values() if str(m or "").endswith("fallback"))

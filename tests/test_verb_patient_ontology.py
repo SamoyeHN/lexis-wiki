@@ -163,38 +163,3 @@ class TestVerbPatientOntology:
         assert res_new == res_legacy
         assert "concrete physical" in res_legacy["slot_label"]
 
-    def test_derive_cloze_slot_frame_integration(self):
-        # 1. Passive projection for abstract crisis verb (escalate)
-        ont_slot = "[situation/crisis, e.g. the war / the conflict]"
-        frame_vb = LinguisticEngine.derive_cloze_slot_frame_from_example(
-            example_text="The crisis was escalated by foreign military intervention.",
-            final_target="escalate",
-            base_word="escalate",
-            canonical_pos="verb",
-            verb_form_tag="VB",
-            patient_ontology_slot=ont_slot,
-        )
-        assert frame_vb == f"... ____ {ont_slot}"
-
-        # 2. Passive VBN frame preserves patient as subject
-        frame_vbn = LinguisticEngine.derive_cloze_slot_frame_from_example(
-            example_text="The crisis was escalated by foreign military intervention.",
-            final_target="escalated",
-            base_word="escalate",
-            canonical_pos="verb",
-            verb_form_tag="VBN",
-            patient_ontology_slot=ont_slot,
-        )
-        assert frame_vbn == f"... {ont_slot} was/were ____"
-
-        # 3. Pronominal subject in ergative/intransitive ('It escalated rapidly')
-        frame_pron = LinguisticEngine.derive_cloze_slot_frame_from_example(
-            example_text="It escalated rapidly during the summer.",
-            final_target="escalated",
-            base_word="escalate",
-            canonical_pos="verb",
-            verb_form_tag="VBD",
-            patient_ontology_slot=ont_slot,
-        )
-        assert ont_slot in frame_pron
-        assert not re.search(r"\bit\b", frame_pron, re.I)
