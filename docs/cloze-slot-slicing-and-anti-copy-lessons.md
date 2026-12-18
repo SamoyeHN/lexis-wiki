@@ -253,3 +253,50 @@ Auditing all **286,226** rows in production PedLex v3 (`pedlex.db`) surfaced two
 
 1. **Three-Channel Multi-Word Storage (`senses` + `phrasal_verbs` + `idioms`)**: OALD 10 isolates idioms (`have to do with`, `in advance`, `at hand`) into `entry["idioms"][].senses` while leaving `entry["senses"] == []` — including **195** single/hyphenated "cranberry" entries (`accordance`, `amends`, `aback`, `door-to-door`). `_normalize_v3_entry_compat()` projects `idioms[].senses` onto `senses` for idiom-only entries, and `extraction_expressions_candidates.py` queries both multi-word `alias` redirects and `tier == "idiom"` records.
 2. **118 Hyphenated Phrasal-Verb vs. Solid Noun/Adjective Collisions**: OALD MDX keys phrasal verbs with hyphens (`stand-by`, `burn-out`, `break-down`), colliding with solid compound nouns/adjectives (`standby`, `burnout`, `breakdown`). `_resolve_ldoce_kind()` merges solid-headword `senses`/`idioms`/`pos_all` onto hyphenated PV-only lookups while keeping spaced queries (`stand by`) strictly as phrasal verbs.
+
+
+---
+
+## 6. Retirement of Heuristic Slicing & Pure OALD 4-Tier Minimal Pair Architecture (2026-12-18, `b62e73f`)
+
+### 6.1 Why Heuristic Long-Sentence Slicing Was Permanently Retired
+
+Production corpus audits across `Book 1–4` and `NCE 3–4` demonstrated that slicing minimal pairs from full dictionary sentences via `spaCy` dependency trees (`derive_cloze_slot_frame_from_example` / `select_verb_2a_2b_concrete_frame`) is inherently brittle and accumulates endless edge-case patches:
+- **Proper-noun leakage**: `He rode a Harley Davidson.` $\rightarrow$ `... ____ harley davidson`; `members of the Tembu tribe` $\rightarrow$ `... members of the Tembu ____`.
+- **Hyphenated fraction truncation**: `a two-thirds majority` $\rightarrow$ `... ____ thirds majority`.
+- **Malformed clause compression**: `her version of what had happened` $\rightarrow$ `... gave her ____ of happening`.
+- **Narrow/sensitive topic lock-in & dangling modals**: `a firm believer in socialism` (`firm`), `could keep ____` (`silent`), `... make a(n) ____ to be` (`effort`).
+
+Controlled A/B experiments on `Gemma-4-31B-qat` (`print` S5 and Tier 1/2/3 adjectives) confirmed that over-constraining with heuristic slices degrades naturalness (forcing the LLM to pad artificial exclusivity clauses), whereas **OALD-native minimal pairs + Free LLM (`Sense Guard`)** for concrete/unindexed words produce cleaner, more idiomatic stems.
+
+In commit `b62e73f` (**-5,451 lines net**), `derive_cloze_slot_frame_from_example`, `_SlotSlicingContext`, `select_verb_2a_2b_concrete_frame`, and legacy synthetic POS fallbacks were physically removed. `quiz_frames_slot_slicing.py` was slimmed to `229` lines retaining only `validate_cloze_slot_frame_roundtrip` as the 0-token safety gate.
+
+---
+
+### 6.2 Pure OALD 4-Tier Minimal Pair / Slot Hierarchy
+
+Single-word slots (`noun`, `verb`, `adj`, `adv`) are projected strictly from OALD 10's native lexicalized structures in `QuizSkeletonFramesMixin._project_sense_minimal_slot`:
+
+| Tier | Source (`pedlex.db` / OALD 10) | Scope & Selection Rule | Representative Output |
+| :--- | :--- | :--- | :--- |
+| **Tier 1** | **Explicit Syntactic Valency (`patterns`)** | `normalize_oald_pattern` + `_project_dictionary_pattern_to_frame` (`prep`, `to [verb]`, `[someone] to [verb]`, `[doing something]`, `It is ____ that ...`, passive `be <VBN> <prep>` VBN alignment, `discourse`, `partitive`, `countability_contrast`). Never overwritten by Tier 2. | `... ____ [someone] to [verb]` (`warn`), `... is ____ with [something]` (`saturated`), `It is ____ that ...` (`likely`) |
+| **Tier 2A** | **Sense-Locked `example_fragments`** | **7,492** fragments across **5,915** senses (`3,193` noun, `1,923` adj, `588` verb, `174` adv). 100% sense-isolated paradigmatic `/` collocations expanded and ranked by zero double-key collision against distractors. | `... to fulfil a ____` (`promise`), `... a(n) ____ agreement` (`firm`), `... to remain ____` (`silent`) |
+| **Tier 2B** | **OALD `collocations.phrases`** | **5,378** senses (**2,423** unshared + **2,955** shared). `is_shared_snippet == False` accepted directly (`somebody’s` $\rightarrow$ `[someone's]`); `is_shared_snippet == True` gated by 0-token sense verification (preposition attestation in `locked_sense.patterns/examples` or content-word overlap). Includes `N to do something` left-boundary completion. | `... a member of a(n) ____` (`tribe`), `... [someone's] ____ of events` (`version`), `... ____ of [something]` (`freedom`), `... under no ____ to [verb]` (`compulsion`) |
+| **Tier 2C** | **Informative `collocations` Synthesis** | Unshared senses only, CEFR $\le$ B2: bound `preposition`, noun `verb_obj` (excluding generic light verbs `be`/`have`/`get`/`do`/`make`/`take`/`give`), and noun `adjective` (countability-aligned). Explicitly bars trivial adjective frames (`very ____`, `be ____`). | `... belong to a(n) ____`, `... an ancient ____` (`myth`), `... is ____ to [something]` (`unique`) |
+| **Tier 3** | **Free LLM + `Sense Guard` (`None`)** | Concrete or self-contained words with no explicit OALD minimal pair (`cloze_slot_frame = None`, `anchor_downgrade = "sense_recognition"`). | `selfie`, `scooter`, `potluck`, `print`, `tedious`, `exceed` |
+
+---
+
+### 6.3 POS-Specific Quality Gates (`_project_sense_minimal_slot`)
+
+1. **Proper-Noun Guard**: Rejects any candidate containing capitalized words (except sentence-initial function words `A`/`An`/`The`/`To`/`In`/`On`/`At`), blocking `Monty Python`, `Dada`, and `Aadhaar`.
+2. **Adjective Guards**: Rejects pure degree-adverb fragments (`to be a little/a bit/quite surprised`) while preserving linking verbs (`remain`/`stay`/`keep silent`); `[only before noun]` adjectives require an alphabetic head noun after `____`.
+3. **Noun Countability Guard**: Pure uncountable nouns reject `a/an ____`; countability-contrast items skip Tier 2 to preserve plural/uncountable foil disambiguation.
+4. **Placeholder Normalization**: Uniformly normalizes `[sb]` $\rightarrow$ `[someone]`, `[sth]` $\rightarrow$ `[something]`, `[doing sth]` $\rightarrow$ `[doing something]`, `to do [sth]` / trailing `to be` $\rightarrow$ `to [verb]`.
+
+---
+
+### 6.4 Empirical Coverage & Verification
+
+- **12-Unit Coverage Audit (`Book 1–3`, `239` single-word items)**: **79.5%** OALD-grounded (`38.5%` T1, `18.0%` T2A, `5.4%` T2B, `17.6%` T2C) + **20.5%** Free LLM + `Sense Guard`.
+- **Live 10-Item Benchmark (`Book_2_Unit_1_Section_A`, `Gemma-4-31B-qat` + `Qwen4-35B-A3B`)**: Total **`3m22s`**, L1 **`97.5%`**, L2 **`91.0%`** (`Passed=9, Repaired=1, Rewritten=0, Flawed=0`).
