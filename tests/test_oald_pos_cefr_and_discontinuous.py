@@ -65,3 +65,54 @@ def test_trivial_words_exempt_advanced_oald_pos_senses():
     )
     basic_words = {x["word"] for x in sk_basic}
     assert "house" not in basic_words and "air" not in basic_words, sk_basic
+
+
+def test_oald_reverse_cefr_guard_and_book1_u3_a2():
+    """OALD A1/A2/B1 lemmas must not be falsely inflated to B2 by cefrpy or homograph -s nouns."""
+    analyzer = LinguisticEngine.get_cefr_analyzer()
+    _, energy_sc = LinguisticEngine._fast_cefr_lemma_and_score("energy", analyzer)
+    _, means_sc = LinguisticEngine._fast_cefr_lemma_and_score("means", analyzer)
+    assert energy_sc is not None and energy_sc <= 2.0
+    assert means_sc is not None and means_sc <= 2.5
+
+    passage = (
+        "In the past, flying carpets and wind-fire wheels only appeared in myths or people's dreams. "
+        "Nowadays, many travel tools better than them have become reality. Large passenger planes fly over our heads. "
+        "Within one day, they can carry people to nearly any corner of the earth. So, if you send your selfies "
+        "in five different countries in three days, don't expect anyone to feel surprised.\n\n"
+        "Similarly, if a friend sends you a photo of himself riding on a single wheel self-balance car, "
+        "you won't find it too cool. Maybe you'll just warn him, \"Hey, obey the traffic rules!\" "
+        "That's why nowadays \"being on wheels\" no longer just means \"riding a car.\" "
+        "In cities all over the world, new transportation tools give a unique view: for example, "
+        "the shared bicycles, both convenient and energy-saving. Of course, you may say, "
+        "\"Is that new? Shared electric scooters are common now!\" Yes, even skateboards that only appeared "
+        "in playgrounds seem to have become a travel tool for some college students. Sometimes they turn around "
+        "like a lone ranger in crowds. And often, they may have a big fall when they are most proud of their skills.\n\n"
+        "Yes, these new generation tools have pros and cons. But they are the results of human efforts to realize "
+        "their dreams. As long as good rules could regulate the production and use of them, we can enjoy more "
+        "interesting ways of transportation. So, why not?\n\n"
+        "## Syllabus Vocabulary\ncarpet\nwheel\nappear\n"
+    )
+    assert LinguisticEngine.calculate_text_cefr(passage) == "A2"
+
+
+def test_calculate_text_cefr_uses_pos_specific_oald_cefr():
+    """Same words in C1/C2/B2 POS senses must rate higher than A1/A2 POS senses."""
+    order = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+    easy_passage = (
+        "In spring, the boy sits at a clean table in the quiet corner of the room. "
+        "He drinks fresh water and eats a warm meal after school. "
+        "His mother calls him from the kitchen and asks what the new words mean. "
+        "They talk about spring flowers, a wooden table, and a sunny corner near the door. "
+        "Every child understands what simple stories mean and enjoys reading them each day."
+    )
+    hard_passage = (
+        "The board decided to table the controversial bill while rivals tried to corner the market. "
+        "Several sudden disputes continued to spring from a mean spirit inside the old group. "
+        "Later, critics chose to table another plan and corner the firm with harsh claims. "
+        "Such mean tactics often spring from fear and rarely help leaders solve real problems. "
+        "Observers warned that leaders must not table urgent talks or corner weak partners."
+    )
+    easy_lvl = LinguisticEngine.calculate_text_cefr(easy_passage)
+    hard_lvl = LinguisticEngine.calculate_text_cefr(hard_passage)
+    assert order[hard_lvl] > order[easy_lvl], (easy_lvl, hard_lvl)

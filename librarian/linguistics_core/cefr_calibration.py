@@ -672,15 +672,33 @@ class CefrCalibrationMixin:
         ):
             p_orig = cls.get_word_cefr(orig_w)
             p_lem = cls.get_word_cefr(w) if w != orig_w else None
+            ent_lem_c = (
+                str((cls.get_ldoce_entry(w) or {}).get("cefr") or "").strip().upper()
+                if (w != orig_w and orig_w.endswith("s"))
+                else ""
+            )
+            skip_homograph_s_upgrade = ent_lem_c in ("A1", "A2")
             if p_orig in ("C1", "C2"):
                 w = orig_w
                 w_lvl = 5.6 if p_orig == "C2" else 5.0
             elif p_lem in ("C1", "C2"):
                 w_lvl = 5.6 if p_lem == "C2" else 5.0
-            elif (p_orig == "B2" or p_lem == "B2") and (w_lvl is None or w_lvl <= 2.5):
-                if p_orig == "B2" and w != orig_w and p_lem in ("A1", "A2", None):
+            elif (
+                (p_orig == "B2" and not skip_homograph_s_upgrade)
+                or p_lem == "B2"
+            ) and (w_lvl is None or w_lvl <= 2.5):
+                if p_orig == "B2" and not skip_homograph_s_upgrade and w != orig_w and p_lem in ("A1", "A2", None):
                     w = orig_w
                 w_lvl = 4.0
+
+        # Reverse OALD 10 core-CEFR calibration guard: prevent cefrpy false-B2/C1
+        # ratings on everyday Oxford A1-B1 lemmas (e.g. `energy` A2, `mean` A1, `save` A2).
+        if w_lvl is not None and w_lvl >= 3.5 and not cls._is_ldoce_disabled():
+            ent_w = cls.get_ldoce_entry(w)
+            oald_c = str((ent_w or {}).get("cefr") or "").strip().upper()
+            _oald_cap = {"A1": 1.3, "A2": 2.0, "B1": 3.0}.get(oald_c)
+            if _oald_cap is not None:
+                w_lvl = min(w_lvl, _oald_cap)
 
         return w, w_lvl
 
@@ -770,33 +788,117 @@ class CefrCalibrationMixin:
         type_scores: Dict[str, List[float]] = {}
         fallback_scores: List[float] = []
         syn_bonus = 0.0
+        used_spacy_pos = False
 
         if isinstance(text_or_words, str):
             text_or_words = re.sub(r"^---\s*\n.*?\n---\s*\n", "", text_or_words, count=1, flags=re.DOTALL)
+            text_or_words = re.split(
+                r"\n#+\s*(?:Syllabus\s*Vocabulary|Word\s*List|Vocabulary|New\s*Words)",
+                text_or_words,
+                flags=re.I,
+            )[0]
+            text_or_words = re.sub(r"(?m)^#+\s+.*$", "", text_or_words)
             syn_bonus = cls._compute_syntactic_complexity_bonus(text_or_words)
-            for m in re.finditer(r"[A-Za-z]+(?:['\u2019][A-Za-z]+)*", text_or_words):
-                raw_tok = m.group(0)
-                start = m.start()
-                if raw_tok.lower().endswith(("'s", "\u2019s")):
-                    raw_tok = raw_tok[:-2]
-                if not raw_tok or "'" in raw_tok or "\u2019" in raw_tok:
-                    continue
-                w = raw_tok.lower()
-                lvl = analyzer.get_average_word_level_float(w)
-                if lvl is not None:
-                    fallback_scores.append(lvl)
-                if len(w) <= 2 or w in cls._CEFR_FUNCTION_WORDS or w in cls._CEFR_NOISE_ABBREVS:
-                    continue
+            _oald_pos_cefr_float = {
+                "A1": 1.0,
+                "A2": 2.0,
+                "B1": 3.0,
+                "B2": 4.0,
+                "C1": 5.0,
+                "C2": 5.6,
+            }
+            _spacy_content_pos = {
+                "NOUN": "noun",
+                "VERB": "verb",
+                "ADJ": "adjective",
+                "ADV": "adverb",
+            }
+            if (
+                not cls._is_ldoce_disabled()
+                and hasattr(cls, "get_spacy")
+                and hasattr(cls, "get_oald_pos_cefr_info")
+                and len(re.findall(r"[A-Za-z]+", text_or_words)) >= 30
+            ):
+                try:
+                    doc = cls.get_spacy()(text_or_words)
+                    for i, tok in enumerate(doc):
+                        if not tok.is_alpha or len(tok.text) <= 2:
+                            continue
+                        if (
+                            tok.text.lower() in ("self", "non", "pre", "sub", "anti", "semi", "multi", "mid")
+                            and i + 1 < len(doc)
+                            and doc[i + 1].text == "-"
+                        ):
+                            continue
+                        w = tok.text.lower()
+                        lvl = analyzer.get_average_word_level_float(w)
+                        if lvl is not None:
+                            fallback_scores.append(lvl)
+                        oald_pos = _spacy_content_pos.get(tok.pos_)
+                        if not oald_pos:
+                            continue
+                        lem = tok.lemma_.lower() if tok.lemma_.isalpha() else w
+                        if (
+                            w in cls._CEFR_FUNCTION_WORDS
+                            or lem in cls._CEFR_FUNCTION_WORDS
+                            or w in cls._CEFR_NOISE_ABBREVS
+                        ):
+                            continue
+                        hit_surf = False
+                        min_cefr = None
+                        if (oald_pos == "adjective" and w.endswith(("ed", "ing"))) or (
+                            oald_pos == "noun" and w != lem
+                        ):
+                            s_info = cls.get_oald_pos_cefr_info(w, oald_pos)
+                            if s_info and s_info[0] in _oald_pos_cefr_float:
+                                min_cefr = s_info[0]
+                                hit_surf = True
+                        if min_cefr is None:
+                            l_info = cls.get_oald_pos_cefr_info(lem, oald_pos)
+                            if l_info and l_info[0] in _oald_pos_cefr_float:
+                                min_cefr = l_info[0]
+                        if min_cefr is not None:
+                            key = f"{w if hit_surf else lem}:{oald_pos}"
+                            type_scores.setdefault(key, []).append(_oald_pos_cefr_float[min_cefr])
+                        else:
+                            lem_fb, score = cls._fast_cefr_lemma_and_score(w, analyzer)
+                            if (
+                                lem_fb in cls._CEFR_FUNCTION_WORDS
+                                or lem_fb in cls._CEFR_NOISE_ABBREVS
+                                or score is None
+                            ):
+                                continue
+                            type_scores.setdefault(f"{lem_fb}:{oald_pos}", []).append(score)
+                    used_spacy_pos = True
+                except Exception:
+                    type_scores.clear()
+                    fallback_scores.clear()
+                    used_spacy_pos = False
 
-                prefix = text_or_words[max(0, start - 4):start]
-                is_sent_start = (start == 0) or bool(re.search(r"[.!?:\n\r\"'\u201c\u2018(\[]\s*$", prefix))
-                if not is_sent_start and raw_tok[0].isupper():
-                    continue
+            if not used_spacy_pos:
+                for m in re.finditer(r"[A-Za-z]+(?:['\u2019][A-Za-z]+)*", text_or_words):
+                    raw_tok = m.group(0)
+                    start = m.start()
+                    if raw_tok.lower().endswith(("'s", "\u2019s")):
+                        raw_tok = raw_tok[:-2]
+                    if not raw_tok or "'" in raw_tok or "\u2019" in raw_tok:
+                        continue
+                    w = raw_tok.lower()
+                    lvl = analyzer.get_average_word_level_float(w)
+                    if lvl is not None:
+                        fallback_scores.append(lvl)
+                    if len(w) <= 2 or w in cls._CEFR_FUNCTION_WORDS or w in cls._CEFR_NOISE_ABBREVS:
+                        continue
 
-                lem, score = cls._fast_cefr_lemma_and_score(w, analyzer)
-                if lem in cls._CEFR_FUNCTION_WORDS or lem in cls._CEFR_NOISE_ABBREVS or score is None:
-                    continue
-                type_scores.setdefault(lem, []).append(score)
+                    prefix = text_or_words[max(0, start - 4):start]
+                    is_sent_start = (start == 0) or bool(re.search(r"[.!?:\n\r\"'\u201c\u2018(\[]\s*$", prefix))
+                    if not is_sent_start and raw_tok[0].isupper():
+                        continue
+
+                    lem, score = cls._fast_cefr_lemma_and_score(w, analyzer)
+                    if lem in cls._CEFR_FUNCTION_WORDS or lem in cls._CEFR_NOISE_ABBREVS or score is None:
+                        continue
+                    type_scores.setdefault(lem, []).append(score)
         else:
             for item in text_or_words:
                 if not item:
@@ -865,18 +967,32 @@ class CefrCalibrationMixin:
         )
 
         # Content-Word Type + Sentence Complexity Calibration across CEFR A1..C2:
-        if typ_avg <= 1.82 and p80 <= 2.5 and b2_typ < 0.05:
-            return "A1"
-        elif typ_avg <= 2.14 and p80 <= 3.0 and p90 <= 3.6 and b2_typ < 0.13 and c1_typ < 0.04:
-            return "A2"
-        elif (typ_avg <= 2.47 and eff_avg <= 2.58) and p80 <= 3.5 and p90 <= 4.1 and c1_typ < 0.082:
-            return "B1"
-        elif not c1_syntactic_bridge and (typ_avg < 2.55 or p90 < 4.35 or c1_typ < 0.095):
-            return "B2"
-        elif eff_avg <= 3.40 and c1_typ < 0.25:
-            return "C1"
+        if used_spacy_pos:
+            if eff_avg <= 1.68 and b2_typ < 0.10:
+                return "A1"
+            elif eff_avg <= 1.98 and b2_typ <= 0.135 and c1_typ <= 0.052:
+                return "A2"
+            elif eff_avg <= 2.48 and c1_typ <= 0.145:
+                return "B1"
+            elif not c1_syntactic_bridge and (eff_avg <= 2.85 or c1_typ < 0.12):
+                return "B2"
+            elif eff_avg <= 3.45 and c1_typ < 0.28:
+                return "C1"
+            else:
+                return "C2"
         else:
-            return "C2"
+            if typ_avg <= 1.82 and p80 <= 2.5 and b2_typ < 0.05:
+                return "A1"
+            elif typ_avg <= 2.14 and p80 <= 3.0 and p90 <= 3.6 and b2_typ < 0.13 and c1_typ < 0.04:
+                return "A2"
+            elif (typ_avg <= 2.47 and eff_avg <= 2.58) and p80 <= 3.5 and p90 <= 4.1 and c1_typ < 0.082:
+                return "B1"
+            elif not c1_syntactic_bridge and (typ_avg < 2.55 or p90 < 4.35 or c1_typ < 0.095):
+                return "B2"
+            elif eff_avg <= 3.40 and c1_typ < 0.25:
+                return "C1"
+            else:
+                return "C2"
 
     @classmethod
     def is_pedagogical_target(cls, word: str, ent_type: Optional[str] = None) -> bool:

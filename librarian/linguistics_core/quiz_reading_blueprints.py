@@ -96,6 +96,16 @@ class QuizReadingBlueprintsMixin:
             if not focus_prop:
                 return para_target
             cleaned = focus_prop.rstrip(". ")
+            fp_toks = re.findall(r"[a-z]+", cleaned.lower())
+            if len(fp_toks) >= 3:
+                m_q = re.search(r"'([^']{12,})'", para_target)
+                ref_text = m_q.group(1) if m_q else para_target
+                ref_toks = re.findall(r"[a-z]+", ref_text.lower())
+                if len(ref_toks) >= 3:
+                    fp_3 = {tuple(fp_toks[i : i + 3]) for i in range(len(fp_toks) - 2)}
+                    ref_3 = {tuple(ref_toks[i : i + 3]) for i in range(len(ref_toks) - 2)}
+                    if fp_3 and (len(fp_3 & ref_3) / len(fp_3)) > 0.30:
+                        return para_target
             base = para_target.rstrip()
             sep = " " if base.endswith((".", "!", "?")) else ". "
             return f"{base}{sep}Focus proposition: {cleaned}."
@@ -734,7 +744,17 @@ class QuizReadingBlueprintsMixin:
             unused_examples_2 = []
         elif neuro_causal:
             causal_anchor, causal_focus = neuro_causal
-            has_causal = True
+            _causal_marker_re = re.compile(
+                r"\b(?:because|since|so|therefore|thus|hence|consequently|due to|owing to|"
+                r"as a result|result(?:s|ed|ing)? in|lead(?:s|ing)? to|led to|cause(?:s|d|ing)?|"
+                r"that(?:'s| is) why|reason|effect|impact|factor|enable|allow|force|prevent)\b",
+                re.IGNORECASE,
+            )
+            _ca_txt = causal_anchor[2]
+            if re.search(r"\bwhen\b", _ca_txt, re.IGNORECASE) and not _causal_marker_re.search(_ca_txt):
+                has_causal = False
+            else:
+                has_causal = True
             unused_examples_2 = []
         elif downgraded_2:
             causal_anchor, causal_focus = downgraded_2

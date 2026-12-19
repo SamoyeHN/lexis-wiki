@@ -201,18 +201,31 @@ def preselect_reading_anchors(
 
     numbered_passage = _format_numbered_passage(graph)
     cefr_tag = (cefr_level or "B2").strip().upper()
-    skills_str = ", ".join(target_skills)
-    extra_slots_note = (
-        f" (plus {target_count - len(target_skills)} additional `factual_mechanism` anchors from other paragraphs)"
-        if target_count > len(target_skills)
-        else ""
-    )
+    is_foundational_or_short = cefr_tag in ("A1", "A2") or (cefr_tag == "B1" and num_paras <= 4)
+    if is_foundational_or_short:
+        selection_directive = (
+            f"Select up to {target_count} DISTINCT anchor sentences: pick 1 `macro_gist` "
+            f"and {max(0, target_count - 1)} additional anchors defaulting to `factual_mechanism` "
+            "(multiple `factual_mechanism` anchors are expected and encouraged).\n"
+            "ONLY tag a sentence as `causal_chain`, `rhetorical_contrast`, `modality_hedging`, "
+            "or `rhetorical_function` when that rhetorical relation is explicitly signaled in the "
+            "text (e.g., explicit `because`/`so`/`therefore`, `but`/`however`/`although`, hedging "
+            "modals/conditions). NEVER force a checklist of rhetorical skills on a short foundational passage.\n\n"
+        )
+    else:
+        opt_prag = ", `pragmatic_inference`" if target_count >= 6 else ""
+        selection_directive = (
+            f"Select up to {target_count} DISTINCT anchor sentences: pick 1 `macro_gist` "
+            f"and {max(0, target_count - 1)} additional anchors drawn from `factual_mechanism` "
+            f"and whichever rhetorical skills (`causal_chain`, `rhetorical_contrast`, "
+            f"`modality_hedging`, `rhetorical_function`{opt_prag}) are genuinely present in the text. "
+            "Multiple `factual_mechanism` anchors are allowed when a rhetorical relation is absent.\n\n"
+        )
 
     sys_prompt = (
         "You are an expert reading-assessment architect analyzing a CEFR "
         f"{cefr_tag} passage whose sentences are labeled with exact IDs like [S-1].\n"
-        f"Select up to {target_count} DISTINCT anchor sentences covering target skills: "
-        f"{skills_str}{extra_slots_note}.\n\n"
+        f"{selection_directive}"
         "Skill definitions:\n"
         "- macro_gist: central thesis/controlling idea framing the whole passage.\n"
         "- causal_chain: explicit or strongly implied cause-effect mechanism.\n"
@@ -232,7 +245,8 @@ def preselect_reading_anchors(
         "- Copy `sentence_id` verbatim from the brackets (e.g. \"S-3\"), with ZERO duplicate IDs.\n"
         f"{spread_rule}"
         "- For each anchor, provide `focus_proposition`: a concise, self-contained summary "
-        "(8-16 words, NO dangling pronouns like starting with 'This/These/That/Those/It is').\n\n"
+        "(8-16 words, paraphrased in fresh words — NEVER copy 3+ consecutive words verbatim from "
+        "the anchor sentence; NO dangling pronouns like starting with 'This/These/That/Those/It is').\n\n"
         'Return ONLY valid JSON: {"anchors": [{"skill": "...", "sentence_id": "S-...", '
         '"focus_proposition": "..."}]}'
     )

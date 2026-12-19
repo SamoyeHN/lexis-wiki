@@ -475,5 +475,35 @@ def test_log_auditor_evaluates_lexical_distractor_propose():
     assert res["flags"] == []
 
 
+def test_causal_when_downgrade_and_focus_proposition_overlap_guard(monkeypatch):
+    from librarian.linguistics import LinguisticEngine as LE
+    from librarian.linguistics_core import quiz_reading_blueprints as qrb
+
+    passage = (
+        "In the past, flying carpets only appeared in myths and dreams. "
+        "Nowadays, large passenger planes carry people across the world in a single day.\n\n"
+        "In cities everywhere, shared bicycles and electric scooters are common travel tools. "
+        "And often, they may have a big fall when they are most proud of their skills.\n\n"
+        "Good rules can regulate these new tools so people enjoy safer travel."
+    )
+    leaky_focus = "Skateboarders often suffer falls when they are most proud of their riding skills."
+    clean_focus = "New transit options give urban residents convenient ways to commute daily."
+    fake_preselect = {
+        "macro_gist": ((1, "S-2", "Nowadays, large passenger planes carry people across the world in a single day."), clean_focus),
+        "causal_chain": ((2, "S-4", "And often, they may have a big fall when they are most proud of their skills."), leaky_focus),
+    }
+    monkeypatch.setattr(qrb, "preselect_reading_anchors", lambda *a, **kw: dict(fake_preselect))
+
+    bps = LE.build_discourse_blueprints(passage, count=3, cefr_level="A2")
+    s4_bp = next((bp for bp in bps if getattr(bp, "anchor_sentence_id", "") == "S-4"), None)
+    assert s4_bp is not None, bps
+    # Pure temporal `when` clause must downgrade to factual_mechanism
+    skill_val = getattr(s4_bp.skill_type, "value", str(s4_bp.skill_type))
+    assert skill_val == "factual_mechanism", skill_val
+    # High 3-gram overlap focus_proposition must NOT be appended
+    assert "Focus proposition:" not in (s4_bp.paraphrase_target_instruction or "")
+    assert leaky_focus.lower() not in (s4_bp.paraphrase_target_instruction or "").lower()
+
+
 
 
