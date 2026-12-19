@@ -300,3 +300,7 @@ Single-word slots (`noun`, `verb`, `adj`, `adv`) are projected strictly from OAL
 
 - **12-Unit Coverage Audit (`Book 1–3`, `239` single-word items)**: **79.5%** OALD-grounded (`38.5%` T1, `18.0%` T2A, `5.4%` T2B, `17.6%` T2C) + **20.5%** Free LLM + `Sense Guard`.
 - **Live 10-Item Benchmark (`Book_2_Unit_1_Section_A`, `Gemma-4-31B-qat` + `Qwen4-35B-A3B`)**: Total **`3m22s`**, L1 **`97.5%`**, L2 **`91.0%`** (`Passed=9, Repaired=1, Rewritten=0, Flawed=0`).
+- **2026-12-19 Slot & Proposer Refinements (`b1c97c3`, `6efcdc1`, `727008b`)**:
+  - Preserved native dictionary `[someone/something]` and `to [verb]` placeholders (removed legacy animacy guessing and infinitive verb scraping from examples); fixed double-bracket `[[action in -ing form]]` and `[[someone/something]]` regex bugs.
+  - Aligned `LexicalDistractorProposer._build_slot_sentence` to prefer non-bare `Required Stem Frame` verbatim (single truth between distractor nomination and quiz generation), boosting `Book_1_Unit_1_Passage_A` to **`90.0%` (`10/10 PASS`)** in `2m52s`.
+  - Added 22-word multi-POS 0-token golden regression gate (`tests/test_oald_frame_slot_golden.py`).

@@ -18,17 +18,17 @@ def test_is_cxn_subcat_allowed_for_sense():
     assert LE.is_cxn_subcat_allowed_for_sense("suggest", "V_GERUND_ONLY", 0) is True
     assert LE.is_cxn_subcat_allowed_for_sense("suggest", "V_GERUND_ONLY", 1) is False
 
-    # insist: Sense 0 is factual assertion, Sense 1 is demand
-    assert LE.is_cxn_subcat_allowed_for_sense("insist", "V_MANDATIVE_SUBJ", 0) is False
-    assert LE.is_cxn_subcat_allowed_for_sense("insist", "V_MANDATIVE_SUBJ", 1) is True
+    # insist: Sense 0 is demand (OALD), Sense 1 is factual assertion
+    assert LE.is_cxn_subcat_allowed_for_sense("insist", "V_MANDATIVE_SUBJ", 0) is True
+    assert LE.is_cxn_subcat_allowed_for_sense("insist", "V_MANDATIVE_SUBJ", 1) is False
 
-    # resist: Sense 0 is temptation/urge (can't resist doing), Sense 2 is physical/force (resist arrest)
+    # resist: Sense 0 is oppose/stop (resist doing), Sense 1 is fight back with force (resist arrest)
     assert LE.is_cxn_subcat_allowed_for_sense("resist", "V_GERUND_ONLY", 0) is True
-    assert LE.is_cxn_subcat_allowed_for_sense("resist", "V_GERUND_ONLY", 2) is False
+    assert LE.is_cxn_subcat_allowed_for_sense("resist", "V_GERUND_ONLY", 1) is False
 
-    # hard: Sense 0 is physical firmness, Sense 1 is difficulty (tough-movement)
-    assert LE.is_cxn_subcat_allowed_for_sense("hard", "ADJ_TOUGH_BOTH", 0) is False
-    assert LE.is_cxn_subcat_allowed_for_sense("hard", "ADJ_TOUGH_BOTH", 1) is True
+    # hard: Sense 0 is difficult (tough-movement), Sense 5 is physical firmness
+    assert LE.is_cxn_subcat_allowed_for_sense("hard", "ADJ_TOUGH_BOTH", 0) is True
+    assert LE.is_cxn_subcat_allowed_for_sense("hard", "ADJ_TOUGH_BOTH", 5) is False
 
 
 def test_get_word_cxn_specs_with_sense_idx():
@@ -73,8 +73,8 @@ def test_whitelist_entries_valid_against_pedlex():
 
     assert "demand" in wl
     assert "N_SHELL_TO_DO" not in wl["demand"]
-    assert wl["demand"].get("V_INF_ONLY") == [5]
-    assert wl["agree"].get("V_INF_ONLY") == [1, 2]
+    assert wl["demand"].get("V_INF_ONLY") == [3]
+    assert wl["agree"].get("V_INF_ONLY") == [2, 3]
     assert wl["admit"].get("V_OBJ_PREP_TO") == [2, 3]
     assert wl["admit"].get("V_OBJ_PREP_INTO") == [2, 3]
 
@@ -125,19 +125,19 @@ def test_sense_evidence_gate_blocks_broadcast_pollution():
     if not LE._ensure_ldoce_conn():
         pytest.skip("pedlex.db disabled or missing")
 
-    # Unwhitelisted broadcast-polluted rows must be blocked
-    assert LE.is_cxn_subcat_allowed_for_sense("afford", "V_INF_ONLY", 3) is False
-    assert LE.is_cxn_subcat_allowed_for_sense("ability", "N_SHELL_TO_DO", 2) is False
+    # Unwhitelisted broadcast-polluted rows must be blocked (aligned to OALD indices)
+    assert LE.is_cxn_subcat_allowed_for_sense("afford", "V_INF_ONLY", 2) is False
+    assert LE.is_cxn_subcat_allowed_for_sense("ability", "N_SHELL_TO_DO", 1) is False
     assert LE.is_cxn_subcat_allowed_for_sense("assumption", "N_SHELL_THAT_ONLY", 1) is False
-    assert LE.is_cxn_subcat_allowed_for_sense("appreciate", "V_GERUND_ONLY", 1) is False
-    assert LE.get_word_cxn_specs("afford", pos="verb", sense_idx=3) == []
-    assert LE.get_word_cxn_specs("ability", pos="noun", sense_idx=2) == []
+    assert LE.is_cxn_subcat_allowed_for_sense("appreciate", "V_GERUND_ONLY", 0) is False
+    assert LE.get_word_cxn_specs("afford", pos="verb", sense_idx=2) == []
+    assert LE.get_word_cxn_specs("ability", pos="noun", sense_idx=1) == []
 
-    # device: concrete machine sense 0 blocked, scheming sense 2 allowed
+    # device: concrete machine sense 0 blocked, scheming/plan sense 4 allowed (OALD)
     assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 0) is False
-    assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 2) is True
+    assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 4) is True
     assert LE.get_word_cxn_specs("device", pos="noun", sense_idx=0) == []
-    assert {sp["subcat_group"] for sp in LE.get_word_cxn_specs("device", pos="noun", sense_idx=2)} == {"N_SHELL_TO_DO"}
+    assert {sp["subcat_group"] for sp in LE.get_word_cxn_specs("device", pos="noun", sense_idx=4)} == {"N_SHELL_TO_DO"}
 
 
 def test_v_inf_only_requires_quote_evidence():

@@ -759,7 +759,7 @@ PedLex v3 (`schema_version=3`, `224.9 MB`, promoted to production `librarian/dat
    - Existing `lexis golden-set` regression suite: **5 / 5 units passed**, **25 handouts audited (0 defects)**, **0 extraction defects**.
 
 3. **Known Legacy Test-Suite Stratification & Recalibration Debt**:
-   - Full `pytest` baseline against PedLex v3 records `1075 passed, 276 failed` (across 49 files), primarily due to legacy LDOCE6-specific hardcoded sense indices (`sense_idx == 0`), LDOCE6-only definition strings/examples, and `librarian/data/pedlex_cxn_sense_whitelist.json` indices (e.g. `mind.V_GERUND_ONLY` index `49` vs. OALD `len=15`). Dedicated v3 compatibility and E2E suites (`tests/test_pedlex_v3_compat.py`, `tests/test_golden_set_e2e.py`) remain the active PedLex v3 regression gate until legacy v2 fixtures are stratified into `@pytest.mark.live_pedlex` or recalibrated.
+   - Full `pytest` baseline against PedLex v3 records `1075 passed, 276 failed` (across 49 files), primarily due to legacy LDOCE6-specific hardcoded sense indices (`sense_idx == 0`) and LDOCE6-only definition strings/examples. As of `2026-12-19`, all **42 words** in `librarian/data/pedlex_cxn_sense_whitelist.json` have been recalibrated to OALD v3 sense indices (e.g. `mind.V_GERUND_ONLY: [5, 6]`, `device.N_SHELL_TO_DO: [4]`), though legacy rows in the offline `pedlex_cxn_index` SQLite table (e.g. `device`) still await table rebuild. Dedicated v3 compatibility and golden suites (`tests/test_pedlex_v3_compat.py`, `tests/test_golden_set_e2e.py`, `tests/test_oald_frame_slot_golden.py`) serve as the active PedLex v3 regression gate.
 
 
 

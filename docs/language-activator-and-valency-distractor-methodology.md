@@ -171,13 +171,15 @@ flowchart TD
 1. **题干鉴别锚点门禁**：题干必须保留至少 1 个仅与目标词高度绑定、而排斥其他同位词的语义或搭配线索（例如测 `bake` 须带 `oven / cake`；测 `hospital` 须带 `emergency surgery / ambulance / overnight ward`）；
 2. **后置全量防碰撞**：所有同位词干扰项仍须通过 `double_key_collision` 复核，未通过者退回极性反义词或跨子场主题词。
 
-### 6.3 单一真理源（SSOT）三支柱收敛架构（淘汰多词典运行时维护）
+### 6.3 单一真理源（SSOT）三支柱收敛架构（PedLex v3: OALD 10 主库 + LDOCE 6 补充层）
+
+> **当前生产口径（PedLex v3, `schema_version=3`）**：主词典骨架已切换为 **OALD 10（`oaldpex.mdx`）**（物理表名沿用 `ldoce` 以兼容旧代码），LDOCE 6 仅保留轻量的补充层（`freq_tags`、`S1–S3`/`W1–W3`、`grammar_boxes`、`language_activator`、`is_awl`）。同时，开放词类槽位的语义互斥干扰项已委托给无状态 `LexicalDistractorProposer`，并统一使用非裸 `Required Stem Frame` 作为 `slot_sentence`（与出题 100% 同源）。
 
 为彻底避免在运行时同时维护 4–5 本词典带来的“多源同步地狱”，全系统放弃运行时接入 LLOCE、CALD 4 SMART 与 Merriam-Webster 2026，将全部语料资产**离线提纯收敛为 `pedlex.db` 内的三支柱单一真理源**：
 
 | 保留支柱 | `pedlex.db` 存储形态 | 唯一正交职责 | 淘汰/退场资源 |
 | :--- | :--- | :--- | :--- |
-| **1. LDOCE 6（核心主库）** | `ldoce` 表（`senses`, `collocations`, `language_activator`, `thesaurus`） | 核心释义、例句、搭配（就地回写 `sense_idx`）、`Language Activator`、**以及离线一次性注入的 LLOCE `syntax_codes`** | **淘汰 MW 2026**（偏母语 GRE，无 CEFR）；**不保留 LLOCE 运行时** |
+| **1. OALD 10（PedLex v3 核心主库）+ LDOCE 6 补充层** | `ldoce` 表（物理表名沿用：`senses`, `patterns`, `example_fragments`, `collocations`, `synonym_groups`, `OPAL` + LDOCE `freq_tags`/`grammar_boxes`/`language_activator`/`is_awl`） | OALD 10 提供核心义项、显性 `patterns`、`example_fragments`、`collocations` 与 `synonym_groups`；LDOCE 6 仅补充 `S1–S3`/`W1–W3` 词频标签、`grammar_boxes`、`Language Activator` 与 `is_awl` | **淘汰 MW 2026**（偏母语 GRE，无 CEFR）；**不保留 LLOCE 运行时** |
 | **2. Oxford Thesaurus** | `oxford_thesaurus` 表（已有 31,599 条） | 1. 防双解黑名单（`core_synonyms`）<br>2. 极性反义词第一真理源（`antonyms`）<br>3. B2–C2 75% 长尾近义补缺与 MWU 替换池 | — |
 | **3. OALD 10 Oxford Topics** | 离线注入 `ldoce.senses[i]["topics"]` 或轻量映射索引 | **A1–B1 现代场景同位词主力池**：覆盖 2026 现代词汇（`internet`, `app`, `recycle`），**原生按义项绑定 + 原生 CEFR 标签（`a1`–`c1`）**，运行时按同 POS + CEFR 过滤 | **淘汰 CALD 4 SMART**（避免维护两套重叠 Topic 体系） |
 
@@ -186,22 +188,22 @@ flowchart TD
 1. **为什么 LLOCE 不能作为 A1–B1 主力词表或运行时库？**
    - **时代断层严重**：《朗文多功能分类词典》（LLOCE）是 Tom McArthur 于 **1981 年**编纂的唯一一版（距今 45 年），实测 12 个现代 A1–B1 基础词中 `internet`, `email`, `website`, `laptop`, `smartphone`, `download`, `app`, `recycle`, `stressful`, `online` **10 个完全缺失**，且同一集合混有 C2 冷僻词（如 `E100` 含 `braise`, `baste`）及 MDX 解析串行脏词（如 `E100` 烹饪动词首条误混入名词 `opiate`）。
    - **无 CEFR 标签**：CEFR 于 2001 年发布，LLOCE 无任何 CEFR 分级。
-   - **语法编码并非 LDOCE 6 同源**：LLOCE 沿用 **1978 年 LDOCE 第 1 版**的字母数字代码（`[T1]`, `[F5]`, `[V3]`, `[Wa5]`）；而朗文自 1995 年第 3 版及现用的 **LDOCE 6（2014）已彻底废弃该体系**，实测 `pedlex.db` 中 `senses[].grammar` 为自然语言标签（`[transitive]`, `[only before noun]`），`syntax_codes` 当前均为 `[]`。
+   - **语法编码并非 PedLex v3（OALD 10）/ LDOCE 6 同源**：LLOCE 沿用 **1978 年 LDOCE 第 1 版**的字母数字代码（`[T1]`, `[F5]`, `[V3]`, `[Wa5]`）；而现代学习词典（LDOCE 6 / OALD 10）已彻底废弃该体系，实测 `pedlex.db` 中 `senses[].grammar` 为自然语言标签（`[transitive]`, `[only before noun]`），`syntax_codes` 当前均为 `[]`。
 2. **唯一高价值用途：离线一次性注入 `ldoce.senses[i]["syntax_codes"]` 后即弃**：
-   - 将 LLOCE 1981 的原子语法代码离线提纯、义项对齐后注入 `pedlex.db` 现成预留的 `ldoce.senses[i]["syntax_codes"]`，**精准补齐现有 LDOCE 6 语料库的 4 处结构化盲区**：
+   - 将 LLOCE 1981 的原子语法代码离线提纯、义项对齐后注入 `pedlex.db` 现成预留的 `ldoce.senses[i]["syntax_codes"]`，**精准补齐现有 OALD 10 / LDOCE 6 补充层的 4 处结构化盲区**：
      1. **`[Wa5]`**：1,000+ 条不可比形容词（强化 `get_gradability_rules`）；
      2. **`[F prep]` / `[F3]` / `[F4]` / `[F5]` / `[F6]`**：形容词表语介词及从句/非谓语补足语；
      3. **`[V3]` / `[T2]` / `[T4]` / `[T5]` / `[D1 for/to]` / `[L7]` / `[X7]`**：动词补足语型式矩阵；
      4. **`[GC]` / `[GU]`**：82+ 条集合名词主谓单复数规则（扩充 `get_collective_noun_ontology`）。
    - **注入必须遵守两条安全护栏**：
-     - **LDOCE 6 绝对优先（只补盲、不覆盖）**：一旦 LDOCE 6 已明确记录现代句法用法，绝不用 1981 年 LLOCE 限制覆盖 LDOCE 6；
+     - **OALD 10 主库绝对优先（只补盲、不覆盖）**：一旦 OALD 10 主库（及 LDOCE 6 补充层）已明确记录现代句法用法，绝不用 1981 年 LLOCE 限制覆盖；
      - **非对称聚合（防多义词误杀）**：正向句法能力（`V3`, `F5`, `D1_for`）可安全并入 `allowed_frames`；负向限制（`[A]`, `[F]`, `[Wa5]`, `[I∅]`）必须沿用 `get_word_gram_profile()` 的**全义项一致原则**——仅当该词性下所有义项均带该限制时才升格为词级禁令。
 
 ---
 
 ## 7. 双构念配价门禁与 LLOCE 离线代码映射参考（附录）
 
-> **说明**：Section 7.1–7.4 为 **LLOCE（1981）离线解析映射参考表**，仅用于离线脚本将 1978 年代旧编码规范化写入 `pedlex.db` 的 `ldoce.senses[i]["syntax_codes"]`，供 [`distractor_guards_countability.py`](file:///home/byteuser/projects/lexis-wiki/librarian/linguistics_core/distractor_guards_countability.py) 中的 `get_word_gram_profile()` 读取。**LDOCE 6 原生数据并不直接使用这些符号**。
+> **说明**：Section 7.1–7.4 为 **LLOCE（1981）离线解析映射参考表**，仅用于离线脚本将 1978 年代旧编码规范化写入 `pedlex.db` 的 `ldoce.senses[i]["syntax_codes"]`，供 [`distractor_guards_countability.py`](file:///home/byteuser/projects/lexis-wiki/librarian/linguistics_core/distractor_guards_countability.py) 中的 `get_word_gram_profile()` 读取。**OALD 10 / LDOCE 6 原生数据并不直接使用这些符号**。
 
 ### 7.1 形容词句法位置与管辖代码（LLOCE 离线映射参考）
 
@@ -249,7 +251,7 @@ def evaluate_distractor_by_construct(
     construct_mode: str = "semantic_meaning",  # "semantic_meaning" | "valency_collocation"
 ) -> tuple[bool, str]:
     """
-    双构念门禁：基于 LDOCE 6 + 离线注入的 LLOCE syntax_codes，
+    双构念门禁：基于 OALD 10 (PedLex v3) + LDOCE 6 补充层 + 离线注入的 LLOCE syntax_codes，
     在现有 evaluate_syntactic_slot_clash() 之上按构念执行精确准入判定。
     """
     has_clash, clash_reason = LinguisticEngine.evaluate_syntactic_slot_clash(

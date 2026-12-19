@@ -180,6 +180,7 @@ lexis rename Book_4_Unit_1 Book_4_Unit_A
 
 # 5. View / Update Runtime Configuration
 lexis config --show
+lexis config --set-type llama_cpp   # Modes: ollama | llama_cpp (local/reverse-proxied) | openai (cloud API)
 
 # 6. Export Portable Quiz Bundle (HTML + companion media ZIP)
 lexis export-bundle wiki/Unit_Video_1/handouts/Unit_Video_1_video_quiz.html

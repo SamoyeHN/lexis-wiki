@@ -142,20 +142,20 @@ Unless the passage contains verified domain anchor tokens (e.g., *doctor, patien
 
 ---
 
-## 4. Five-Source Optimal Example Pre-Selection Architecture
+## 4. Pure OALD 4-Tier Minimal Pair & Example Selection Architecture (PedLex v3)
 
-### 4.1 "Select Optimal Example First, Then Slice the Frame"
-To eliminate bare frames (`... ____ ...`) and pattern–example desynchronization, the engine pre-selects the **single best pedagogical example** across five clean LDOCE compartments before slicing the slot frame:
+### 4.1 Current Architecture (OALD 10 Primary + Retired Heuristic Slicing)
+> **Updated (PedLex v3 / `b62e73f`)**: Heuristic dependency-tree slicing of long dictionary sentences was permanently retired. Single-word slots now project directly from **OALD 10** (`oaldpex.mdx`, physical table name `ldoce` in `pedlex.db`), with **LDOCE 6** retained only as a supplemental layer (`freq_tags`/`S1–S3`/`W1–W3`, `grammar_boxes`, `language_activator`, `is_awl`).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│              Five-Source Pure LDOCE Pool (Strict Sense Isolation)       │
+│          Pure OALD 4-Tier Minimal Pair Pipeline (PedLex v3)             │
 ├─────────────────────────────────────────────────────────────────────────┤
-│ Tier 1: grammar_boxes         (High-discrimination pedagogical traps)   │
-│ Tier 2: Sense.pattern_bundles (gramexa core subcategorization & ex)     │
-│ Tier 3: LDOCE Thesaurus       (Concept-aligned full clauses + <gram>)   │
-│ Tier 4: Language Activator    (Concept-indexed functional frames)       │
-│ Tier 5: Curated Collocations  (Sense-verified collocations; no corpus)  │
+│ Tier 1: OALD `patterns`            (Explicit syntactic valency frames)  │
+│ Tier 2A: OALD `example_fragments`  (Sense-locked minimal collocations)  │
+│ Tier 2B: OALD `collocations.phrases` (Unshared / 0-token cue-verified)  │
+│ Tier 2C: Informative `collocations`  (preposition, verb_obj, adjective) │
+│ Tier 3: Free LLM + `Sense Guard`   (No minimal pair -> slot_frame=None) │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 *(Oxford Thesaurus and unedited BNC corpus dumps are permanently excluded for hygiene).*
@@ -245,7 +245,7 @@ Every cloze question derives its discriminative power from an immutable **Contex
 | **Function Word** | Clausal vs. Prepositional NP | Discourse polarity | Structural complement contrast |
 
 ### 6.3 Proper Noun Casing & Multi-Word Entity Preservation Invariant
-In symbolic frame slicing (`derive_cloze_slot_frame_from_example`), authentic examples frequently contain institutional names, cultural events, geographic titles, and multi-word named entities (e.g., `the British Film Institute`, `Thanksgiving Day`, `Oxford University`).
+Authentic dictionary examples and collocation anchors frequently contain institutional names, cultural events, geographic titles, and multi-word named entities (e.g., `the British Film Institute`, `Thanksgiving Day`, `Oxford University`). Note that heuristic long-sentence slicing has been permanently retired in favor of Pure OALD 4-Tier minimal pairs gated by `validate_cloze_slot_frame_roundtrip` and proper-noun guards.
 
 1. **PROPN Surface Fidelity Gate (`_tok_surface`)**:
    - Nominal tokens with `t.pos_ == "PROPN"` or title casing (`t.i > 0 and t.text[0].isupper()`) retain their verbatim orthographic casing. Common tokens are lowercased.
@@ -358,8 +358,8 @@ To prevent **Cross-Sense Construction Hijacking** (where polysemous words indisc
    - `resist`: Sense 0 ("withstand urge/temptation") triggers `cannot resist doing sth`, Sense 1 ("oppose change") triggers `resist changing`, whereas Sense 2 ("use force against", e.g. *resist arrest*) forbids gerund complementation.
    - `hard`: Sense 0 ("solid/firm", e.g. *hard floor*) is an attributive physical property, whereas Sense 1 ("difficult") triggers tough-movement (`it is hard to do`).
    - `device`: Sense 0 ("machine or tool") is a concrete noun modified by purpose infinitives (*device to measure pressure*), whereas only Sense 2 ("plan or trick") licenses shell-noun `N_SHELL_TO_DO` (`a device to confuse...`).
-2. **Declarative External Whitelist (`librarian/data/pedlex_cxn_sense_whitelist.json`)**:
-   - Externalizes exact allowed sense indices (`sense_idx`) for **42 core polysemous headwords** where identical `patterns` span distinct syntactic regimes (e.g., `suggest`/`insist`/`advise` mandative vs. epistemic `that`) or specific index calibrations (`device` `N_SHELL_TO_DO: [2]`, `demand` `V_INF_ONLY: [5]`, `agree` `V_INF_ONLY: [1, 2]`, `admit` `V_OBJ_PREP_TO`/`INTO: [2, 3]`).
+2. **Declarative External Whitelist (`librarian/data/pedlex_cxn_sense_whitelist.json`, aligned to OALD v3)**:
+   - Externalizes exact allowed sense indices (`sense_idx`) for **42 core polysemous headwords** where identical `patterns` span distinct syntactic regimes (e.g., `suggest`/`insist`/`advise` mandative vs. epistemic `that`) or specific OALD v3 index calibrations (`device` `N_SHELL_TO_DO: [4]`, `demand` `V_INF_ONLY: [3]`, `agree` `V_INF_ONLY: [2, 3]`, `admit` `V_OBJ_PREP_TO`/`INTO: [2, 3]`, `mind` `V_GERUND_ONLY: [5, 6]`).
    - Guarded by automated CI verification (`test_whitelist_entries_valid_against_pedlex`) ensuring every `(word, subcat, sense_idx)` stays in range and matches the `subcat` POS prefix (`V_` $\rightarrow$ `verb`, `N_` $\rightarrow$ `noun`, `ADJ_` $\rightarrow$ `adj`).
 3. **Two-Layer Runtime Gate (`Sense-Evidence` + `Quote-Evidence`)**:
    - **Layer 1 — Sense-Evidence Gate (`check_sense_subcat_evidence` & `is_cxn_subcat_allowed_for_sense` in `pedlex_cxn_traps.py`)**: Unwhitelisted words no longer blindly fall through to `return True`. When `get_word_cxn_specs()` or `is_cxn_subcat_allowed_for_sense()` inspects a `sense_idx >= 0` row, it auto-resolves `locked_sense` and requires: (a) strict POS prefix consistency, and (b) explicit `patterns`/`grammar`/`definition` evidence for the construction (rejecting loose `examples` regex matches and excluding `something`/`anything` from `-ing` checks).
@@ -367,12 +367,15 @@ To prevent **Cross-Sense Construction Hijacking** (where polysemous words indisc
 4. **Frame-to-Anchor Reconciliation Invariant (`_reconcile_adj_anchor_with_frame` in `quiz_skeleton_frames.py`)**:
    - Before skeleton finalization, any regular adjective item reconciles its `anchor_type` and `context_anchor` directly against the finalized `cloze_slot_frame` (`... ____ to [verb]` $\rightarrow$ `to_inf`, `... ____ <prep>` $\rightarrow$ `prep`, post-blank clause/end-of-frame $\rightarrow$ `verb_copula`, post-blank content noun $\rightarrow$ `modified_noun`), preventing cross-phase `modified_noun` vs. predicative drift.
 
-### 8.2 Dynamic `SlotFrame` Complement Slicing & SLA Invariant
+### 8.2 Native `SlotFrame` Placeholders & SLA Invariant
 
-Static placeholder replacements (e.g. replacing `doing sth` with a hardcoded string `"working"` or `[sth]` with `"the project"`) create ungrammatical colligations and disjoint semantic frames (such as *decided to ____ working*, which expert judges reject).
+Arbitrary example-scraping replacements (e.g., pulling `to make`/`to work` out of examples or guessing animacy from a single sentence) introduce unnecessary drift. Current `SlotFrame.to_llm_surface()` preserves clean lexicographic placeholders natively:
+- `to do [sth]` / `to [verb]` $\rightarrow$ `to [verb]`;
+- `somebody/something` / `sb/sth` $\rightarrow$ `[someone/something]`;
+- `[doing sth]` / `[doing something]` $\rightarrow$ concrete example gerund or `[action in -ing form]`.
 
-1. **Corpus-Driven Token Extraction**:
-   - `SlotFrame.to_llm_surface()` dynamically extracts real complement tokens from the winning authentic example or contextual quote (e.g. preserving `adding` from *resist adding*, or `innocence` from *insist on her innocence*).
+1. **Single-Truth Proposer Alignment**:
+   - `LexicalDistractorProposer._build_slot_sentence` passes the resolved non-bare `Required Stem Frame` verbatim to distractor nomination, falling back to masked `quote` only for empty/bare Free-LLM slots.
 2. **Pedagogical Fallback Safety**:
    - When no authentic token is available, the engine uses strictly SLA-compliant structural anchors (`"that the committee review"`, `"to"`, `"that"`) matching standard lexicographic canonical citations.
 3. **Pipeline Invariant Preservation**:
