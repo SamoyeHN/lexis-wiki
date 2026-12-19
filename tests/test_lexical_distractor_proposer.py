@@ -922,9 +922,9 @@ def test_hybrid_prep_gerund_to_inf_referee_blending():
     assert sk_aware["prescribed_options"] == ["aware", "ignorant", "blind", "deaf"]
     assert sk_refuse["prescribed_options"] == ["refuse", "agree", "avoid", "finish"]
 
-    # Device whitelist check: sense 0 (machine/tool) NOT allowed for N_SHELL_TO_DO; sense 2 (trick) IS allowed.
+    # Device whitelist check: sense 0 (machine/tool) NOT allowed for N_SHELL_TO_DO; sense 4 (plan/trick) IS allowed (OALD 10).
     assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 0) is False
-    assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 2) is True
+    assert LE.is_cxn_subcat_allowed_for_sense("device", "N_SHELL_TO_DO", 4) is True
 
 
 def test_adj_position_inference_and_slot_sentence_alignment():
@@ -1038,23 +1038,23 @@ def test_adj_frame_reconciles_anchor_type_and_prevents_split():
         "part_of_speech": "adj",
         "quote": "Apart from any moral considerations this is a stupid method of training, for it produces a resentful animal who at a later stage may well turn man-killer.",
     }], target_count=1)[0]
-    assert sk_res.get("cloze_slot_frame") == "... felt ____ at promoting"
+    assert sk_res.get("cloze_slot_frame") == "... ____ of"
     assert sk_res.get("anchor_type") == "prep"
-    assert sk_res.get("context_anchor") == "at"
+    assert sk_res.get("context_anchor") == "of"
 
     eligible_res = proposer._collect_eligible([sk_res], passage_level="B2")
     if eligible_res:
         assert eligible_res[0]["position"] == "predicative"
-        assert eligible_res[0]["slot_sentence"] == "... felt ____ at promoting"
+        assert eligible_res[0]["slot_sentence"] == "... ____ of"
 
     sk_eco = LE.build_precomputed_target_skeletons([{
         "word": "economical",
         "part_of_speech": "adj",
         "quote": "The most economical age to capture an elephant for training is between fifteen and twenty years, for it is then almost ready to undertake heavy work and can begin to earn its keep straight away.",
     }], target_count=1)[0]
-    assert sk_eco.get("cloze_slot_frame") == "... a car is ____ to run"
-    assert sk_eco.get("anchor_type") == "to_inf"
-    assert sk_eco.get("context_anchor") == "to"
+    assert sk_eco.get("cloze_slot_frame") == "... is ____ in [something]"
+    assert sk_eco.get("anchor_type") == "prep"
+    assert sk_eco.get("context_anchor") == "in"
 
     eligible_eco = proposer._collect_eligible([sk_eco], passage_level="B2")
     if eligible_eco:

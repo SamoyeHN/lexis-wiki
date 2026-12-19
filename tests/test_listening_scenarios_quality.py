@@ -416,10 +416,9 @@ class TestListeningScenariosQuality(unittest.TestCase):
             self.assertNotIn("extreme rule", low, f"Extreme operator leaked: {op}")
 
         prompt_text = LISTENING_PROMPT_PATH.read_text(encoding="utf-8")
-        self.assertIn("Grammatical Parallelism", prompt_text)
-        self.assertIn("Zero Extreme-Absolute Giveaways", prompt_text)
-        self.assertIn("extreme absolutes", prompt_text)
-        self.assertIn("cartoonishly false", prompt_text)
+        self.assertIn("grammatically parallel", prompt_text)
+        self.assertIn("extreme-absolute giveaways", prompt_text)
+        self.assertIn("cartoonish", prompt_text)
 
     def test_09_abstract_listening_prompt_and_turn4_detail_typing(self) -> None:
         """Verify listening prompt stays abstract, grounded in script facts, and Turn 4 comparison is Detail."""
@@ -427,7 +426,7 @@ class TestListeningScenariosQuality(unittest.TestCase):
         self.assertNotIn("remote work pilot", prompt_text)
         self.assertNotIn("completely impossible", prompt_text)
         self.assertNotIn("be quite light", prompt_text)
-        self.assertIn("explicitly supported by what is stated in the generated dialogue", prompt_text)
+        self.assertIn("what actually happens in your generated dialogue", prompt_text)
 
         bp = LinguisticEngine.build_listening_micro_task_blueprints(
             vocab_content=[],
