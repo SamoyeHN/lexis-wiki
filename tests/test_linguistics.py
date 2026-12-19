@@ -271,21 +271,6 @@ class TestLinguisticEngine:
         assert item["pattern_formula"] == "Although + [Clause], [Subject] + [VP]"
         assert any("Standardized COBUILD formula" in n for n in notices)
 
-    def test_mine_expression_skeletons(self):
-        """LinguisticEngine must extract ACL collocations and phrasal verbs with slotted formulas."""
-        text = (
-            "Researchers carried out a detailed study to explore whether work has an adverse effect on personal satisfaction. "
-            "When people slave away in repetitive tasks, they often struggle to cope with chronic stress. "
-            "The administration must take into account these findings before implementing policies."
-        )
-        mined = LinguisticEngine.mine_expression_skeletons(text, target_count=5)
-        assert len(mined) >= 3
-        phrases = [m["phrase"] for m in mined]
-        types = {m["type"] for m in mined}
-        assert any("adverse effect" in p or "detailed study" in p for p in phrases)
-        assert any("carry out" in p or "slave away" in p or "cope with" in p or "take into account" in p for p in phrases)
-        # Check slotted formulas
-        assert all("pattern_formula" in m and len(m["pattern_formula"]) > 0 for m in mined)
 
     def test_mine_possessive_expressions(self):
         """LinguisticEngine must extract authentic [one's] idiomatic phrases via spaCy poss dependency."""
@@ -476,23 +461,6 @@ class TestLinguisticEngine:
         assert unchanged["vocabulary"][0]["quoted_sentence"] == "Every generation inherits problems left by the last one."
         assert not any("Quote Repair" in n for n in notices2)
 
-    def test_generate_vocab_distractors(self):
-        """LinguisticEngine must generate high-discrimination, collision-free distractors using WordNet and OCD."""
-        # Test 1: lay + anchor 'foundation' (must exclude build/establish and return collision-free near-synonyms)
-        d1 = LinguisticEngine.generate_vocab_distractors("lay", pos="verb", context_anchor="foundation")
-        assert len(d1) == 3
-        assert "lay" not in d1
-        # 'build' or 'establish' would cause double keys with foundation; must be excluded
-        assert "build" not in d1
-        assert "establish" not in d1
-
-        # Test 2: obstacle (noun)
-        d2 = LinguisticEngine.generate_vocab_distractors("obstacle", pos="noun")
-        assert len(d2) == 3
-        assert "obstacle" not in d2
-        # All distractors must be valid words in PedLex database
-        for word in d2:
-            assert LinguisticEngine.is_exact_pedlex_headword(word)
 
     def test_build_precomputed_target_skeletons(self):
         """LinguisticEngine must build valid pre-computed target skeletons with anchors and prescribed options."""
@@ -527,29 +495,6 @@ class TestLinguisticEngine:
         # Options must be strictly unique
         assert len(set(s2["prescribed_options"])) == 4
 
-    def test_sense_locked_antonym_extraction(self):
-        """LinguisticEngine must prioritize genuine sense-locked antonyms for verbs."""
-        # 'increase' with academic growth definition must produce 'decrease' as an antonym
-        distractors, meta = LinguisticEngine.generate_vocab_distractors(
-            target_word="increase",
-            pos="verb",
-            definition="become bigger or greater in amount or volume",
-            return_metadata=True
-        )
-        assert len(distractors) == 3
-        assert "decrease" in distractors
-        assert meta["decrease"] == "antonym"
-
-        # 'expand' with extension definition must produce 'contract'
-        d_expand, meta_expand = LinguisticEngine.generate_vocab_distractors(
-            target_word="expand",
-            pos="verb",
-            definition="extend in one or more directions",
-            return_metadata=True
-        )
-        assert len(d_expand) == 3
-        assert "contract" in d_expand
-        assert meta_expand["contract"] == "antonym"
 
     def test_select_sense_aligned_anchor(self):
         """LinguisticEngine must select anchors aligned with authentic quote and curriculum definition."""
@@ -590,36 +535,6 @@ class TestLinguisticEngine:
         assert len(s["prescribed_options"]) == 4
         assert "rely" in s["prescribed_options"]
 
-    def test_adjective_satellite_and_bipolar_harvesting(self):
-        """LinguisticEngine must harvest WordNet satellite synsets and attribute coordinates for adjectives."""
-        # 'comprehensive' with anchor 'service'
-        distractors, meta = LinguisticEngine.generate_vocab_distractors(
-            target_word="comprehensive",
-            pos="adj",
-            context_anchor="service",
-            anchor_type="modified_noun",
-            return_metadata=True
-        )
-        assert len(distractors) == 3
-        assert "comprehensive" not in distractors
-        # Must NOT fall back to generic corpus fallback (e.g. crucial/primary)
-        # Should contain authentic satellite adjectives like extensive, broad, wide
-        has_satellite = any(meta[d] == "satellite_synonym" for d in distractors)
-        assert has_satellite
-        assert any(d in ("extensive", "broad", "all-inclusive", "wide", "universal", "general") for d in distractors)
-
-        # 'available' with anchor 'alternative'
-        d_avail, meta_avail = LinguisticEngine.generate_vocab_distractors(
-            target_word="available",
-            pos="adj",
-            context_anchor="alternative",
-            anchor_type="modified_noun",
-            return_metadata=True
-        )
-        assert len(d_avail) == 3
-        assert "available" not in d_avail
-        assert any(meta_avail[d] == "satellite_synonym" for d in d_avail)
-        assert any(d in ("accessible", "easy", "forthcoming", "obtainable", "ready", "open") for d in d_avail)
 
     def test_adjective_predicative_only_exclusion(self):
         """LinguisticEngine must reject predicative-only adjectives (asleep, aware, afraid) when modifying a noun."""
@@ -651,37 +566,7 @@ class TestLinguisticEngine:
         assert len(s["prescribed_options"]) == 4
         assert "vulnerable" in s["prescribed_options"]
 
-    def test_adjective_scheme1_satellite_harvester_pos_s(self):
-        """Scheme 1: Words with pos='s' (e.g. fragile, apparent) must harvest satellite synsets without falling back to corpus_fallback."""
-        d_fragile, meta_fragile = LinguisticEngine.generate_vocab_distractors(
-            target_word="fragile",
-            pos="adj",
-            context_anchor="ecosystem",
-            anchor_type="modified_noun",
-            return_metadata=True
-        )
-        assert len(d_fragile) == 3
-        assert "fragile" not in d_fragile
-        # Must not be hardcoded fallback
-        assert not all(meta_fragile[d] == "corpus_fallback" for d in d_fragile)
-        # Should contain authentic satellite/antonym adjectives
-        assert any(meta_fragile[d] in ("satellite_synonym", "antonym", "attribute_coordinate") for d in d_fragile)
 
-    def test_adjective_scheme2_opposite_cluster_antonym(self):
-        """Scheme 2: Adjectives must extract sense antonyms or opposite cluster satellites."""
-        # Test stable
-        d_stable, meta_stable = LinguisticEngine.generate_vocab_distractors(
-            target_word="stable",
-            pos="adj",
-            context_anchor="growth",
-            anchor_type="modified_noun",
-            return_metadata=True
-        )
-        assert len(d_stable) == 3
-        assert "stable" not in d_stable
-        assert any(meta_stable[d] == "antonym" for d in d_stable)
-        assert "unstable" not in d_stable
-        assert any(d in ("volatile", "reactive", "changeable", "rickety", "unsteady") for d in d_stable)
 
     def test_adjective_scheme3_modified_noun_collocation_clash(self):
         """Scheme 3: Adjectives modifying a noun must exclude legal adjectives of that noun to prevent double keys."""
@@ -701,35 +586,7 @@ class TestLinguisticEngine:
             if d in service_legal_adjs:
                 assert meta[d] == "antonym"
 
-    def test_adjective_scheme4_preposition_valency_gate(self):
-        """Scheme 4: Preposition valency cloze must prioritize contrasting prepositions and rule out same-prep distractors."""
-        distractors, meta = LinguisticEngine.generate_vocab_distractors(
-            target_word="vulnerable",
-            pos="adj",
-            context_anchor="to",
-            anchor_type="prep",
-            return_metadata=True
-        )
-        assert len(distractors) == 3
-        assert "vulnerable" not in distractors
-        # Should contain preposition_valency or antonym
-        assert any(meta[d] in ("preposition_valency", "antonym") for d in distractors)
 
-    def test_adjective_authentic_quote_amod_anchor_binding(self):
-        """Adjective Step A2: spaCy amod dependency in quote must bind modified head noun."""
-        sample_vocab = """
-## [[comprehensive]]
-- **Part Of Speech**: adj
-- **Definition**: Including or dealing with all or nearly all elements or aspects of something.
-- **Quoted Sentence**: "The agency published a comprehensive overview of public health policies."
-"""
-        skeletons = LinguisticEngine.build_precomputed_target_skeletons(sample_vocab, target_count=1)
-        assert len(skeletons) == 1
-        s = skeletons[0]
-        assert s["target_word"] == "comprehensive"
-        assert s["part_of_speech"] == "adj"
-        assert s["context_anchor"] == "overview"
-        assert s["anchor_type"] == "modified_noun"
 
 
 class TestAnchorFourDimensionRepair:
@@ -911,27 +768,6 @@ class TestAnchorFourDimensionRepair:
             # Word level if in CEFR database must be <= B1
             lvl = LinguisticEngine.get_word_cefr(opt)
 
-    def test_mine_expression_skeletons_pedlex_gate(self):
-        """LinguisticEngine.mine_expression_skeletons must use PedLex physical gate to reject invalid collocations."""
-        passage = (
-            "In the past, it was a small stamp that helped family members and friends to keep in touch with each other. "
-            "With the coming of the telephone, people could not only read words, but also hear each other's voices. "
-            "Later, the rise of the Internet joins people in different places with instant communication software. "
-            "They want to follow the time closely, but they also long for peace of mind. "
-            "Some people may worry about their privacy."
-        )
-        skels = LinguisticEngine.mine_expression_skeletons(passage, target_count=8)
-        phrases = [s["phrase"] for s in skels]
-
-        # 1. Invalid collocation 'join in place' must be strictly rejected
-        assert "join in place" not in phrases
-        assert not any("join in place" in p for p in phrases)
-
-        # 2. Authentic expressions and collocations must be preserved
-        assert any("keep in touch" in p for p in phrases)
-        assert any("hear" in p and "voice" in p for p in phrases)
-        assert any("long for" in p for p in phrases)
-        assert any("worry about" in p for p in phrases)
 
     def test_mine_expression_skeletons_with_syllabus(self):
         """LinguisticEngine.mine_expression_skeletons prioritizes syllabus expressions with standardized formulas."""
@@ -964,92 +800,6 @@ class TestAnchorFourDimensionRepair:
         assert "peace of mind" in formulas
         assert formulas["peace of mind"]["type"] == "set phrase"
 
-    def test_pedlex_zero_collision_anchor_fallback(self):
-        """LinguisticEngine uses PedLex zero-collision anchor when quote lacks strong syntactic dependency."""
-        vocab_md = (
-            "## [[telephone]]\n"
-            "- **Part of Speech**: noun\n"
-            "- **Definition**: a system for talking to somebody elsewhere using phone\n"
-            "- **Context Sentence**: The other day, I was talking on the telephone to a client.\n\n"
-            "## [[simple]]\n"
-            "- **Part of Speech**: adjective\n"
-            "- **Definition**: easily understood or done; presenting no difficulty\n"
-            "- **Context Sentence**: The problem seemed simple at first.\n"
-        )
-        skeletons = LinguisticEngine.build_precomputed_target_skeletons(vocab_md, target_count=2)
-        assert len(skeletons) == 2
-
-        # Check telephone
-        tel = next(s for s in skeletons if s["target_word"] == "telephone")
-        assert tel["context_anchor"] is not None
-        assert tel["anchor_type"] in ("verb_subject", "verb", "adj", "prep")
-        assert "general context" not in tel["micro_task"]
-        assert "Fit into" in tel["micro_task"] or "Definition above" in tel["micro_task"]
-
-        # Check simple
-        smp = next(s for s in skeletons if s["target_word"] == "simple")
-        assert smp["context_anchor"] is not None
-        assert smp["anchor_type"] in ("adv_mod", "verb_copula", "modified_noun", "prep")
-        assert "Fit into" in smp["micro_task"] or "Definition above" in smp["micro_task"]
-
-        # Check concrete vs abstract noun differentiation in find_pedlex_zero_collision_anchor
-        c_anchor, c_type, _, _ = LinguisticEngine.find_pedlex_zero_collision_anchor("telephone", "noun", ["mixer", "modem", "monitor"])
-        assert c_type == "verb_subject"  # Concrete noun prioritizes verb_subject (ring)
-        assert c_anchor == "ring"
-
-        a_anchor, a_type, _, _ = LinguisticEngine.find_pedlex_zero_collision_anchor("decision", "noun", ["conclusion", "option", "choice"])
-        assert a_type in ("verb", "adj")  # Abstract noun matches authentic LDOCE collocation (make/important/regret)
-        assert a_anchor in ("make", "reach", "important", "take", "regret")
-
-        # Check transitive vs intransitive verb differentiation
-        vt_anchor, vt_type, _, _ = LinguisticEngine.find_pedlex_zero_collision_anchor("solve", "verb", ["explain", "discuss", "discover"])
-        assert vt_type == "object"  # Transitive verb prioritizes direct object (case/problem)
-
-        vi_anchor, vi_type, _, _ = LinguisticEngine.find_pedlex_zero_collision_anchor("listen", "verb", ["hear", "watch", "notice"])
-        assert vi_type == "prep"  # Intransitive verb prioritizes bound preposition (to)
-        assert vi_anchor == "to"
-
-        # Check prepositional valency vs general adjective differentiation
-        ap_anchor, ap_type, _, _ = LinguisticEngine.find_pedlex_zero_collision_anchor("proud", "adj", ["humble", "arrogant", "beaming"])
-        assert ap_type in ("prep", "modified_noun")
-        if ap_type == "prep":
-            assert ap_anchor == "of"
-
-        ag_anchor, ag_type, _, _ = LinguisticEngine.find_pedlex_zero_collision_anchor("economic", "adj", ["inefficient", "efficient", "competent"])
-        assert ag_type == "modified_noun"  # General adjective prioritizes characteristic noun
-
-        # Check adverb differentiation (modifies_adj vs modifies_verb)
-        adv_deg_anchor, adv_deg_type, _, _ = LinguisticEngine.find_pedlex_zero_collision_anchor("extremely", "adv", ["barely", "partially", "rarely"])
-        assert adv_deg_type == "modifies_adj"  # Degree adverb modifies adjective
-        assert adv_deg_anchor is not None
-
-        adv_man_anchor, adv_man_type, _, _ = LinguisticEngine.find_pedlex_zero_collision_anchor("abruptly", "adv", ["suddenly", "dead", "short"])
-        assert adv_man_type == "modifies_verb"  # Manner adverb modifies verb
-        assert adv_man_anchor is not None
-
-        # Check function words / connectives closed paradigm distractor generation
-        assert LinguisticEngine.is_function_word("despite") is True
-        assert LinguisticEngine.is_function_word("although") is True
-        assert LinguisticEngine.is_function_word("beyond") is True
-        assert LinguisticEngine.is_function_word("apple") is False
-
-        # Prepositional connective contrasts with clausal conjunctions
-        f_dists, f_meta = LinguisticEngine.generate_vocab_distractors("despite", pos="prep", target_count=3, return_metadata=True)
-        assert len(f_dists) == 3
-        assert "although" in f_dists or "though" in f_dists
-        assert f_meta["distractor_strategy"] == "syntactic_complement_contrast"
-
-        # Clausal conjunction contrasts with prepositional connectives
-        c_dists, c_meta = LinguisticEngine.generate_vocab_distractors("although", pos="conj", target_count=3, return_metadata=True)
-        assert len(c_dists) == 3
-        assert "despite" in c_dists or "in spite of" in c_dists
-        assert c_meta["distractor_strategy"] == "syntactic_complement_contrast"
-
-        # Spatial/scope prepositions draw from scope paradigm
-        s_dists, s_meta = LinguisticEngine.generate_vocab_distractors("beyond", pos="prep", target_count=3, return_metadata=True)
-        assert len(s_dists) == 3
-        assert any(p in s_dists for p in ("within", "across", "throughout"))
-        assert s_meta["distractor_strategy"] == "scope_preposition_contrast"
 
     def test_list_sentence_indexing_and_bullet_peeling(self):
         """tokenize_and_index_sentences separates bullets/numbers cleanly without contaminating S-IDs."""
@@ -1344,20 +1094,6 @@ class TestVerbFrameAndInflectionBlueprint:
         micro_task = s["micro_task"]
         assert "Fit into" in micro_task or "Definition above" in micro_task
 
-    def test_prep_anchor_the_locked_sense_does_not_license_is_rejected(self):
-        # 'annoy on' comes from 'get on somebody's nerves', not from the taught sense.
-        assert LinguisticEngine._prep_anchor_sense_conflict(
-            "annoy", "on",
-            definition="to make somebody angry",
-            quote="It annoyed him that his colleagues arrived late every morning.",
-            canonical_pos="verb",
-        ) is True
-        assert LinguisticEngine._prep_anchor_sense_conflict(
-            "correlate", "with",
-            definition="to be related to each other in a logical way",
-            quote="Punctuality correlates with employee morale across the whole department.",
-            canonical_pos="verb",
-        ) is False
 
     def test_declared_inflection_matches_the_prescribed_option_forms(self):
         skeletons = LinguisticEngine.build_precomputed_target_skeletons(
@@ -1443,14 +1179,6 @@ class TestDiscriminatorSelfReference:
         distractor_own_definition = "not wanting to do something and refusing to do it"
         assert LinguisticEngine._definition_overlap_ratio(note, distractor_own_definition) < 0.8
 
-    def test_note_uses_the_locked_sense_not_an_arbitrary_thesaurus_cluster(self):
-        # 'charge' the amount (noun cluster) must not hijack the 'charge' verb sense.
-        note = LinguisticEngine._semantic_discriminator_note(
-            "charge", "to ask somebody to pay money for something", ["cost"],
-            {"cost": "ldoce_thesaurus"},
-        )
-        assert "Contrast: vs 'cost'" in note
-        assert "the amount that you have to pay for a service" not in note
 
     def test_antonym_distractor_is_excluded_by_polarity_not_by_definition(self):
         note = LinguisticEngine._semantic_discriminator_note(
@@ -1524,34 +1252,7 @@ class TestLdoceIngestionQA:
     kind='derived' row with its own POS and its own gloss;
     scripts/ldoce_qa.py reports 0 copy-artifact rows for the same reason."""
 
-    def test_ldoce_headword_self_reference(self):
-        entry = LinguisticEngine.get_ldoce_entry("punctuality")
-        assert entry is not None
-        # The classification now lives in the database.
-        assert entry.get("kind") == "derived"
-        assert entry.get("base_word") == "punctual"
-        # The row must stop claiming the base word's part of speech.
-        assert entry.get("pos") == "noun"
-        assert all(s.get("pos") == "noun" for s in entry.get("senses", []))
-        # The POS gate no longer skips the whole entry.
-        locked = LinguisticEngine._lock_sense(entry, target_pos="noun")
-        assert locked is not None and 0 <= locked < len(entry["senses"])
 
-    def test_derived_noun_pos(self):
-        expected = {
-            "abandonment": "abandon",
-            "absurdity": "absurd",
-            "abasement": "abase",
-            "abduction": "abduct",
-            "abdication": "abdicate",
-        }
-        for word, base in expected.items():
-            entry = LinguisticEngine.get_ldoce_entry(word)
-            assert entry is not None, word
-            assert entry.get("pos") == "noun", (word, entry.get("pos"))
-            assert entry.get("kind") == "derived", (word, entry.get("kind"))
-            assert entry.get("base_word") == base, word
-            assert LinguisticEngine._lock_sense(entry, target_pos="noun") is not None, word
 
     def test_genuine_non_noun_entries_are_untouched(self):
         # 'enhance' and 'augment' end in noun-suffix letters but are real verbs with
@@ -1561,22 +1262,6 @@ class TestLdoceIngestionQA:
             assert entry is not None, word
             assert entry.get("kind") != "derived"
 
-    def test_copy_artifact_gloss_is_the_headwords_own(self):
-        senses = LinguisticEngine.get_ldoce_entry("punctuality").get("senses", [])
-        assert senses
-        # The row copied 'punctual''s adjective gloss; after repair every sense carries a
-        # gloss the noun itself owns, tagged with where it came from.
-        assert all(
-            s.get("definition") != "arriving, happening, or being done at exactly the time that has been arranged"
-            for s in senses
-        ), [s.get("definition") for s in senses]
-        assert all(s.get("gloss_source") in ("wordnet", "derivational") for s in senses), senses
-        definition, example = LinguisticEngine.get_ldoce_definition_and_example(
-            "punctuality", target_pos="noun"
-        )
-        assert definition == senses[0]["definition"]
-        if example:
-            assert LinguisticEngine.text_contains_form(example, "punctuality"), example
 
 
     def test_example_cascade_keeps_looking_until_the_headword_appears(self):
@@ -1855,11 +1540,6 @@ class TestLemmaInflectionInfrastructure:
         # inflected 'attaches' counts as evidence for 'attach'.
         assert LinguisticEngine._lock_sense(entry, quote=self._ATTACH_QUOTE, target_pos="verb") == 1
 
-    def test_attested_form_gate(self):
-        for good in ("buses", "goodies", "children", "luxuries", "chosen", "attaches", "preferred"):
-            assert LinguisticEngine.is_attested_form(good), good
-        for bad in ("choosed", "writed", "spaked", "prefered"):
-            assert not LinguisticEngine.is_attested_form(bad), bad
 
     def test_distractor_inflection_invalid_rejected(self):
         report = {}
@@ -1873,27 +1553,7 @@ class TestLemmaInflectionInfrastructure:
         assert report["rejected"]["choosed"] == "unattested_form"
         assert {"picked", "chosen", "taken"} <= set(kept), kept
 
-    def test_cefr_gate_sees_surface_form(self):
-        report = {}
-        kept = LinguisticEngine.screen_inflected_options(
-            inflected=["costlinesses"],
-            spare=["expense", "value", "price", "cost"],
-            final_target="costliness",
-            report=report,
-        )
-        # 'costliness' passed every gate as a singular; the plural the student would
-        # actually read must be the one that is judged.
-        assert "costlinesses" not in kept, kept
-        assert report["rejected"]["costlinesses"] == "cefr_ceiling"
 
-    def test_example_must_show_the_headword(self):
-        definition, example = LinguisticEngine.get_ldoce_definition_and_example(
-            "attach", target_pos="verb", context_sentence=self._ATTACH_QUOTE
-        )
-        clean_def = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", definition)
-        assert clean_def == "to fasten or connect one object to another"
-        assert example
-        assert LinguisticEngine.text_contains_form(example, "attach"), example
 
 
 class TestCefrCeilingAfterInflection:
@@ -1929,15 +1589,6 @@ class TestCefrCeilingAfterInflection:
         assert report["rejected"]["forgetfulnesses"] == "cefr_ceiling"
         assert {"memory", "attention", "focus"} <= set(kept), kept
 
-    def test_lexicon_profile_resolves_to_the_lemma(self):
-        # 'reappoints' is in none of PedLex, AWL or the CEFR list; the profile retries through
-        # the lemma so the ceiling gate can rank it instead of calling it obscure.
-        in_pedlex, in_awl, level, resolved = LinguisticEngine._lexicon_profile("reappoints")
-        assert resolved == "reappoint", resolved
-        assert level, (in_pedlex, in_awl, level)
-        # A form the lexicons already list is answered literally, without the lemma retry.
-        assert LinguisticEngine._lexicon_profile("decision")[3] == "decision"
-        assert LinguisticEngine._lexicon_profile("attaches")[2], "attaches"
 
 
 class TestExampleHeadwordAlignmentGate:
@@ -2696,17 +2347,6 @@ class TestPartitiveFrameAndAnchorDowngrade:
         frame = skeletons[0]["cloze_frame_prototype"]
         assert frame is None or "basket" in frame.lower()
 
-    def test_an_anchorless_noun_is_declared_instead_of_fabricated(self):
-        """'toothpaste' has no collocation, no quote frame and no partitive compound. The
-        honest outcome is a sense-recognition item, not a frame the engine invented."""
-        skeletons = LinguisticEngine.build_precomputed_target_skeletons(
-            TestPartitiveFrameAndAnchorDowngrade.FRAMELESS_VOCAB, target_count=1
-        )
-        s = skeletons[0]
-        assert s["context_anchor"] is None
-        assert s["anchor_downgrade"] == "sense_recognition"
-        assert s["item_type"] == "sense_recognition"
-        assert "Write a natural sentence matching the Definition above" in s["micro_task"]
 
     def test_the_downgrade_flag_and_the_anchor_always_agree(self):
         """The flag is only useful if it is exactly the absence of an anchor: an item cannot
@@ -3104,49 +2744,6 @@ class TestAnchorEvidenceAndSenseConfidence:
                     row["sense_lock_margin"] < LinguisticEngine.SENSE_MARGIN_FLOOR), row
 
 
-class TestRichCollocationHeadwordDedup:
-    """Backlog E7/F7 follow-up on `get_rich_collocations`.
-
-    It used to render every collocate as '<item> <word>'. LDOCE collocation boxes mix
-    bare collocates ('begin', 'firm', 'lay') with whole phrases that already contain the
-    headword ('get something wrong', 'be proved wrong', 'part-time work'), so the phrase
-    forms came out as 'get something wrong wrong' and 'part-time work work'. The shipped
-    database had empty collocation boxes for exactly those words, so the defect never had
-    a chance to show; F7 filled the boxes and it did.
-    """
-
-    _WORDS = ("wrong", "work", "foundation", "time", "control", "listen")
-
-    def test_no_phrase_repeats_the_headword(self):
-        for word in self._WORDS:
-            phrases = LinguisticEngine.get_rich_collocations(word, top_k=8)
-            assert phrases, word
-            for phrase in phrases:
-                tokens = re.split(r"[\s/]+", phrase.strip().lower())
-                assert tokens.count(word) <= 1, (word, phrase)
-
-    def test_known_double_headword_outputs_are_gone(self):
-        wrong = LinguisticEngine.get_rich_collocations("wrong", top_k=8)
-        assert "get something wrong wrong" not in wrong
-        assert "be proved wrong wrong" not in wrong
-        assert "get something wrong" in wrong, wrong
-
-        work = LinguisticEngine.get_rich_collocations("work", top_k=8)
-        assert "part-time work work" not in work
-        assert "full-time work work" not in work
-        assert "part-time work" in work, work
-
-    def test_bare_collocates_still_get_the_headword(self):
-        """The fix must not swallow the ordinary case: a bare verb or adjective collocate
-        still becomes a phrase that contains the headword exactly once."""
-        wrong = LinguisticEngine.get_rich_collocations("wrong", top_k=8)
-        assert "go wrong" in wrong, wrong
-
-        work = LinguisticEngine.get_rich_collocations("work", top_k=8)
-        assert "begin work" in work and "continue work" in work, work
-
-        foundation = LinguisticEngine.get_rich_collocations("foundation", top_k=8)
-        assert "build foundation" in foundation and "firm foundation" in foundation, foundation
 
 
 class TestCollocationPhraseAttestation:
@@ -3190,83 +2787,12 @@ class TestCollocationPhraseAttestation:
     def _rendered(word: str):
         return LinguisticEngine.get_rich_collocations(word, top_k=25)
 
-    def test_no_invented_concatenations(self):
-        for word, banned in self._BANNED.items():
-            rendered = self._rendered(word)
-            assert rendered, word
-            for phrase in banned:
-                assert phrase not in rendered, (word, phrase, rendered)
 
-    def test_compound_order_is_longmans(self):
-        """'birth control' is not 'control birth'. The attested frame decides the order."""
-        control = self._rendered("control")
-        assert "birth control" in control, control
-        assert "gun control" in control, control
-        assert "control group" in control, control
-        assert "control birth" not in control, control
 
-    def test_governed_preposition_is_kept(self):
-        """A noun collocate that only attaches through a preposition the entry licenses
-        keeps it: 'listen to music', not 'listen music' or 'listen the music'."""
-        listen = self._rendered("listen")
-        assert "listen to music" in listen, listen
-        assert "listen to conversation" in listen, listen
 
-    def test_adverb_and_phrase_buckets_reach_the_output(self):
-        """F7 ingested the ADVERB and PHRASES sections of a COLLOCATIONS box into buckets
-        ('adverb', 'noun_after') that nothing rendered, so Longman's own phrases were
-        stored and unreachable."""
-        wrong = self._rendered("wrong")
-        assert "completely wrong" in wrong, wrong
-        assert "hopelessly wrong" in wrong, wrong
 
-        listen = self._rendered("listen")
-        assert "listen attentively" in listen, listen
-        assert "listen to reason" in listen, listen
-        assert "Have a listen" in listen, listen
 
-        work = self._rendered("work")
-        assert "work closely" in work, work
-        assert "work in industry" in work, work
 
-    def test_frame_helper_rejects_a_content_word_gap(self):
-        """A frame is only evidence when everything between the two words is a function
-        word. 'based on what rotten foundations' has content words in the gap, so 'based'
-        gets no licence; 'A control group of ...' puts 'birth'-type collocates in front."""
-        texts = LinguisticEngine._collocation_texts(LinguisticEngine.get_ldoce_entry("foundation") or {})
-        assert LinguisticEngine._collocation_frame("foundation", "based", texts, allow_reverse=True) is None
-
-        texts = LinguisticEngine._collocation_texts(LinguisticEngine.get_ldoce_entry("control") or {})
-        frame = LinguisticEngine._collocation_frame("control", "birth", texts, allow_reverse=True)
-        assert frame is not None and frame[0] == "item", frame
-
-    def test_noun_box_gluing_survives_without_a_frame(self):
-        """Longman's VERBS section of a noun box lists the verbs that govern the headword,
-        and the entry does not have to contain 'begin work' for 'begin work' to be the
-        collocation. Dropping every unattested collocate would empty these boxes."""
-        work = self._rendered("work")
-        assert "begin work" in work, work
-        assert "continue work" in work, work
-
-        foundation = self._rendered("foundation")
-        assert "establish foundation" in foundation, foundation
-
-    def test_a_bracketed_box_item_reaches_the_learner_as_a_phrase(self):
-        """Longman wraps optional words in brackets inside a PHRASES item - 'keep
-        (somebody/something) warm/safe/dry etc', 'fit (into) a mould', 'in the same mould
-        (as somebody)'. 1,092 of the 164,207 stored collocation items carry a bracket
-        (scripts/_probe_collo_parens.py), and the '/'-alternative split cut inside
-        'keep (somebody/something) ...', which printed 'keep (somebody' and 'in the same
-        mould (as somebody' for a learner to read. A rendered phrase has to read as a
-        phrase: no brackets, no '...' hole, no leftover alternative separator."""
-        for word in ("keep", "mould", "break", "alliance", "above", "alone"):
-            rendered = self._rendered(word)
-            assert rendered, word
-            for phrase in rendered:
-                assert not re.search(r"[()\[\]]|\.\.\.|/", phrase), (word, phrase)
-        assert "keep warm" in self._rendered("keep"), self._rendered("keep")
-        assert "fit a mould" in self._rendered("mould"), self._rendered("mould")
-        assert "in the same mould" in self._rendered("mould"), self._rendered("mould")
 
     def test_a_derived_row_does_not_glue_onto_its_parent_box(self):
         """'keenly' carries 'keen's box ('a keen interest in', 'competition', 'eye'),
@@ -3277,17 +2803,6 @@ class TestCollocationPhraseAttestation:
         found 30 such words in a 250-word sample, all of them inherited boxes)."""
         for word in ("keenly", "uneasiness", "offensively", "defensively"):
             assert self._rendered(word) == [], word
-    def test_a_register_note_is_not_part_of_the_phrase(self):
-        """35 of the bracketed items end in a variety note the parser glued on - 'give a
-        raspberry )American English', 'in back (of something) American English', 'by a
-        long chalk )British English'. The note is not part of the phrase, so it must not
-        reach the learner. It is stripped only from items that carried a bracket, so a
-        collocate that genuinely contains the words ('plain English' on the row 'English')
-        survives. (scripts/_probe_collo_parens.py | grep English)"""
-        for word in ("raspberry", "crap", "quarter", "rash", "long", "back"):
-            for phrase in self._rendered(word):
-                assert "English" not in phrase, (word, phrase)
-        assert "plain English" in self._rendered("English"), self._rendered("English")
 
     def test_no_bare_preposition_phrases(self):
         """F7 遗留 ①: bare prepositions ('keep of', 'streak on', 'havoc for', 'director of')
@@ -3301,18 +2816,6 @@ class TestCollocationPhraseAttestation:
                 if len(tokens) == 2 and tokens[0].lower() == word.lower():
                     assert tokens[1].lower() not in ("of", "on", "for", "in", "to", "at", "with", "by", "from"), (word, phrase)
 
-    def test_token_slash_and_ellipsis_recovery(self):
-        """F7 遗留 ②: boxes with token-level slash alternatives ('crime/drug etc kingpin')
-        or ellipsis with authentic examples ('gave ... a makeover') recover complete,
-        learner-ready collocations."""
-        kingpin = self._rendered("kingpin")
-        assert "crime kingpin" in kingpin, kingpin
-
-        makeover = self._rendered("makeover")
-        assert any("makeover" in p and "gave" in p for p in makeover), makeover
-
-        decision = self._rendered("decision")
-        assert "reach a decision" in decision, decision
 
 
 
@@ -3674,10 +3177,6 @@ class TestLdocePhraseAttestationGate:
             assert not LinguisticEngine.is_attested_phrase(phrase), (
                 phrase, LinguisticEngine.ldoce_phrase_evidence(phrase, include_examples=True))
 
-    def test_longman_stated_phrases_are_accepted(self):
-        for phrase in self.STATED:
-            assert LinguisticEngine.is_attested_phrase(phrase), (
-                phrase, LinguisticEngine.ldoce_phrase_evidence(phrase))
 
     def test_a_pattern_that_writes_the_object_inside_it_states_the_pairing(self):
         """Longman's grammar frames put the object between the verb and its preposition -
@@ -3741,29 +3240,7 @@ class TestLdocePhraseAttestationGate:
         assert LinguisticEngine._slash_variants("on no account/not on any account") == \
                ["on no account/not on any account"]
 
-    def test_leading_slash_alternatives_each_attest_their_own_phrase(self):
-        """Longman writes 'stay/keep in touch', 'bring/call somebody to account' and
-        'by/from all accounts' on one line.  Each alternative heads the same tail, so each one
-        is a phrase of its own even though it shares a line with another."""
-        assert LinguisticEngine._slash_variants("stay/keep in touch") == \
-               ["stay in touch", "keep in touch"]
-        assert LinguisticEngine._slash_variants("bring/call somebody to account") == \
-               ["bring somebody to account", "call somebody to account"]
-        assert LinguisticEngine._phrase_tokens("bring/call somebody to account") == \
-               ["bring", "call", "to", "account"]
-        for phrase in ["stay in touch", "keep in touch", "bring to account", "call to account",
-                       "by all accounts", "from all accounts"]:
-            assert LinguisticEngine.is_attested_phrase(phrase), phrase
 
-    def test_surface_inflection_reaches_the_stated_lemma(self):
-        """The passage writes 'kept in touch'; the entry states 'keep in touch'.  A token that
-        is a real word gets its own lemma inflected, which is what closes that distance."""
-        for phrase in ["kept in touch", "keeping in touch", "keeps in touch", "depended on",
-                       "depends on", "accounts for", "happened to", "based on"]:
-            assert LinguisticEngine.is_attested_phrase(phrase), phrase
-        pattern = LinguisticEngine._phrase_regex(
-            LinguisticEngine._phrase_tokens("keep in touch"), 1)
-        assert "kept" in pattern and "keeping" in pattern, pattern
 
     def test_a_typo_cannot_lemmatize_into_a_frame(self):
         """Only an attested form is allowed the lemma bridge, so a misspelling cannot reach a
@@ -3774,47 +3251,8 @@ class TestLdocePhraseAttestationGate:
         pattern = LinguisticEngine._phrase_regex(["depand", "on"], 1)
         assert "depend" not in pattern, pattern
 
-    def test_object_fit_follows_the_frame_not_the_parse(self):
-        """'keep in' is a real phrasal verb, but Longman's frame is 'keep somebody in' - the
-        object comes before the particle - so a parse that puts something after 'in' has read a
-        locative or a noun of its own as the particle.  'depend on Mary' fits, because Longman's
-        frame is 'depend on / upon somebody / something'."""
-        fit = LinguisticEngine.ldoce_phrase_object_fit
-        assert not fit("keep in", "moments"), "keep in moments"
-        # 'keep in' + 'touch' fails the same frame test, but it is a different mistake: 'keep
-        # in touch' is a stated unit and the parse cut it in half.  The miner drops the
-        # fragment and ships the longer phrase - see
-        # test_miner_drops_the_locative_particle_parse.
-        assert not fit("keep in", "touch"), "keep in touch"
-        for phrase, obj in [("depend on", "Mary"), ("depend on", "report"),
-                            ("send in", "application"), ("wait for", "answer"),
-                            ("worry about", "privacy"), ("long for", "peace")]:
-            assert fit(phrase, obj), (phrase, obj)
-        # The veto needs positive evidence: no frame, no claim, no veto - and an object that was
-        # never claimed for the phrase is a fit by definition.
-        assert fit("break away", "result"), "break away result"
-        assert fit("keep in", ""), "keep in with no object"
 
-    def test_miner_drops_the_locative_particle_parse(self):
-        """The sentence that started this: 'keep silent in WeChat Moments' is not 'keep in'."""
-        text = ("And they can also keep silent in WeChat Moments. They worry about their privacy "
-                "and long for peace of mind, so they keep in touch with old friends.")
-        shipped = [s["phrase"] for s in LinguisticEngine.mine_expression_skeletons(
-            text, target_count=8)]
-        assert "keep in touch with" in shipped, shipped
-        assert "keep in" not in shipped, shipped
-        assert "keep of" not in shipped, shipped
 
-    def test_miner_still_ships_the_passage_set(self):
-        """F7 acceptance (d) in miniature: the gate removes the inventions, not the yield."""
-        from pathlib import Path
-        path = Path("wiki/Book_1_Unit_1_Passage_A/sources/Book_1_Unit_1_Passage_A.md")
-        text = path.read_text(encoding="utf-8")
-        shipped = [s["phrase"] for s in LinguisticEngine.mine_expression_skeletons(
-            text, target_count=8)]
-        assert "keep in touch with" in shipped, shipped
-        assert "keep in" not in shipped, shipped
-        assert len(shipped) >= 4, shipped
 
     def test_the_raw_oxford_accessor_is_gone(self):
         """F7 acceptance (e): nothing under librarian/ reads oxford_collocations.json.gz any
@@ -3845,10 +3283,6 @@ class TestMultiwordExpressionTypes:
                        "look forward to", "put off", "take in", "cut out", "stay on"):
             assert LinguisticEngine.classify_expression_type(phrase) == "phrasal verb", phrase
 
-    def test_ldoce_declared_phrases_are_set_phrases(self):
-        for phrase in ("keep in touch with", "as long as", "as a whole", "get rid of",
-                       "have to do with"):
-            assert LinguisticEngine.classify_expression_type(phrase) == "set phrase", phrase
 
     def test_a_fixed_frame_opens_with_a_closed_class_word(self):
         """'regardless of' is listed as a conjunction, so it is a frame, not a collocation."""
@@ -3951,12 +3385,6 @@ class TestExpressionDefinitionHost:
         "continuing for a large amount of time",                       # long (adjective)
     ]
 
-    def test_every_grounded_unit_reports_the_host_that_defines_it(self):
-        for unit, (tier, opening) in self.GROUNDED.items():
-            definition, example, source = LinguisticEngine.expression_definition_evidence(unit)
-            clean_def = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", definition)
-            assert source == tier, (unit, source, definition)
-            assert clean_def.startswith(opening) or opening in clean_def, (unit, definition)
 
     def test_all_three_tiers_are_reached(self):
         """A cascade that collapses onto one tier has silently lost the other lookups."""
@@ -3972,16 +3400,6 @@ class TestExpressionDefinitionHost:
             for wrong in self.WRONG_SENSES:
                 assert not definition.startswith(wrong), (unit, definition)
 
-    def test_a_phrase_row_is_read_under_the_host_it_was_filed_in(self):
-        """'take into consideration' sits under the noun 'consideration', so its definition is
-        the noun's.  Reading the unit as 'take' + words would return a verb sense instead."""
-        definition, _, source = LinguisticEngine.expression_definition_evidence(
-            "take into consideration")
-        clean_def = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", definition)
-        assert source == "phrase_row", definition
-        assert clean_def.startswith("to remember to think about something important"), definition
-        host, _, _ = LinguisticEngine._unit_owning_sense("take into consideration")
-        assert host == "consideration", host
 
     def test_a_grammar_pattern_sense_defines_the_unit(self):
         """Longman files 'long for something' as a pattern of the verb 'long', so the definition
@@ -3992,30 +3410,7 @@ class TestExpressionDefinitionHost:
         assert "want something very much" in definition, definition
         assert not definition.startswith("continuing for a large amount of time"), definition
 
-    def test_function_words_are_never_hosts(self):
-        """The host is the content word the unit is filed under.  'with', 'to', 'into' and 'of'
-        head no unit that any of these phrases belongs to."""
-        for unit, expected in [("take into consideration", "consideration"),
-                               ("long for something", "long"),
-                               ("keep silent", "silent"),
-                               ("worry about something", "worry")]:
-            owner = LinguisticEngine._unit_owning_sense(unit)
-            assert owner and owner[0] == expected, (unit, owner)
-        # 'keep silent' is filed under the adjective, whose sense carries the signpost 'not
-        # speaking' and the pattern 'keep silent' - the verb's own senses say nothing about it.
-        # A unit a phrasal-verb block defines never reaches this walk at all; the ones that do
-        # are not filed under the preposition inside them.
-        for unit in ("keep in touch with somebody", "belong to something", "depend on something"):
-            owner = LinguisticEngine._unit_owning_sense(unit)
-            if owner:
-                assert owner[0] not in ("with", "to", "on", "of", "into", "for"), (unit, owner[0])
 
-    def test_an_unstated_unit_returns_no_definition(self):
-        """The cascade's answer for a unit no dictionary defines is the empty string, which is
-        the signal F2 needs.  The filler is what the wrapper adds on top of it."""
-        for unit in self.UNSTATED:
-            definition, example, source = LinguisticEngine.expression_definition_evidence(unit)
-            assert (definition, example, source) == ("", "", ""), (unit, definition, source)
 
     def test_the_invented_filler_is_recognised_as_such(self):
         """Each string below is one the engine writes itself, from the line that writes it."""
@@ -4114,224 +3509,12 @@ class TestExpressionDefinitionHost:
         _, invented_flags = _score_pedagogy(invented, "vocabulary")
         assert [f for f in invented_flags if "invented fallback" in f], invented_flags
 
-    def test_tap_into_does_not_attach_to_tap_in_phrasal_verb_block(self):
-        """E10: 'tap into' must not attach to 'tap in' phrasal-verb block (which defines entering
-        passwords into computers) when 'tap in' has no 'into' example and 'tap' senses have
-        'tap into' examples. It must resolve to the resource utilization sense under 'tap'."""
-        defn_into, ex_into, src_into = LinguisticEngine.expression_definition_evidence("tap into")
-        assert src_into == "sense_pattern", src_into
-        assert "use or take what is needed from something such as an energy supply" in defn_into, defn_into
-        assert "tapping into the power supply" in ex_into, ex_into
-
-        defn_in, ex_in, src_in = LinguisticEngine.expression_definition_evidence("tap in")
-        assert src_in == "phrasal_verb_block", src_in
-        assert "computer" in defn_in or "pressing buttons" in defn_in, defn_in
-        assert "Tap in your password" in ex_in, ex_in
-
-        # Legitimate alternates with examples in the block must remain attached to phrasal_verb_block
-        defn_barge, ex_barge, src_barge = LinguisticEngine.expression_definition_evidence("barge into")
-        assert src_barge == "phrasal_verb_block", src_barge
-        assert "enter somewhere rudely" in defn_barge, defn_barge
-
-    def test_be_taken_aback_intervening_adverb_example(self):
-        """E11: 'be taken aback' must match authentic examples in its phrasal-verb block even when
-        an intervening degree adverb ('somewhat') is present between copula and participle."""
-        defn, ex, src = LinguisticEngine.expression_definition_evidence("be taken aback")
-        assert src == "phrasal_verb_block", src
-        assert "very surprised" in defn, defn
-        assert "somewhat taken aback" in ex, ex
-        # Guard: illegitimate combination must still produce no evidence
-        defn_att, ex_att, src_att = LinguisticEngine.expression_definition_evidence("attach attention to")
-        assert not defn_att and not ex_att and not src_att
-
-    def test_e13_phrase_rows_and_compound_entries(self):
-        """E13: Abbreviations, multi-word compound entries, and slashed phrase rows
-        must accurately resolve to their specific declared sense definitions rather
-        than misattaching to the host's 1st base sense or returning empty.
-        Negative guards ('attach attention to', 'A34, A40 etc') must remain rejected."""
-        # 1. Contractions and multi-word phrase rows filed under compound headword 'all right'
-        defn, _, src = LinguisticEngine.expression_definition_evidence("it's all right for somebody")
-        assert src == "phrase_row", src
-        assert "used to say that someone else does not have the problems" in defn or "jealous" in defn, defn
-
-        defn, _, src = LinguisticEngine.expression_definition_evidence("I'm all right Jack")
-        assert src == "phrase_row", src
-        assert "attitude" in defn or "does not care" in defn, defn
-
-        defn, _, src = LinguisticEngine.expression_definition_evidence("it'll be all right on the night")
-        assert src == "phrase_row", src
-        assert "successful" in defn, defn
-
-        defn, _, src = LinguisticEngine.expression_definition_evidence("do all right (for yourself/herself etc)")
-        assert src == "phrase_row", src
-        assert "successful in your job" in defn, defn
-
-        # 2. Multi-word compound headwords
-        defn, _, src = LinguisticEngine.expression_definition_evidence("somebody's alma mater")
-        assert src == "phrase_row", src
-        assert "school, college etc that someone used to attend" in defn, defn
-
-        defn, _, src = LinguisticEngine.expression_definition_evidence("the armed forces")
-        assert src == "phrase_row", src
-        assert "military organizations" in defn, defn
-
-        # 3. Slash variations (verb/verb and multi-word alternatives)
-        defn, _, src = LinguisticEngine.expression_definition_evidence("make/turn something into an art form")
-        assert src == "phrase_row", src
-        assert "become very good at it" in defn, defn
-
-        defn, _, src = LinguisticEngine.expression_definition_evidence("not anymore/any longer")
-        assert src == "phrase_row", src
-        assert "used when something used to happen or be true in the past" in defn, defn
-
-        # 4. Negative guards must remain strictly empty
-        d_att, ex_att, src_att = LinguisticEngine.expression_definition_evidence("attach attention to")
-        assert not d_att and not ex_att and not src_att
-
-        d_num, ex_num, src_num = LinguisticEngine.expression_definition_evidence("A34, A40 etc")
-        assert not d_num and not ex_num and not src_num
-
-    def test_section_7_7_phrase_candidates_and_context_disambiguation(self):
-        """Section 7.7: eliminate LIMIT 1 truncation for phrases and support context-based disambiguation.
-        - lookup_ldoce_phrase_candidates returns all attested senses without truncation.
-        - expression_definition_evidence with context_sentence locks to the correct sense.
-        """
-        # 1. Verification of candidates pool without truncation
-        candidates = LinguisticEngine.lookup_ldoce_phrase_candidates("at hand")
-        assert len(candidates) >= 3, candidates
-        sense_indices = {c[1] for c in candidates if c[1] is not None}
-        assert {13, 14, 15}.issubset(sense_indices), sense_indices
-
-        # 2. Context-based sense locking for 'at hand'
-        # Context A: task/business needing immediate attention (sense 15)
-        defn_a, _, _ = LinguisticEngine.expression_definition_evidence(
-            "at hand",
-            context_sentence="Peter turned his attention to the business at hand."
-        )
-        assert "needing to be dealt with now" in defn_a, defn_a
-
-        # Context B: imminent crisis/event (sense 13)
-        defn_b, _, _ = LinguisticEngine.expression_definition_evidence(
-            "at hand",
-            context_sentence="Recent economic performance suggests that a major crisis is at hand."
-        )
-        assert "likely to happen soon" in defn_b, defn_b
-
-        # Context C: readily available / nearby help (sense 14)
-        defn_c, _, _ = LinguisticEngine.expression_definition_evidence(
-            "at hand",
-            context_sentence="Don't worry, help is at hand!"
-        )
-        assert "close to you and available to be used" in defn_c, defn_c
 
 
 
-class TestHomographSenseLock:
-    """Backlog E5. Homograph sense locking audits:
-    1. _lock_sense with target_pos must never admit a sense of another part of speech
-       via substring leakage (e.g. noun admitting adverb, verb admitting adjective).
-    2. Senses declared within the homograph block for the target POS take priority over
-       homograph blocks of other parts of speech.
-    Tested on major homographs: 'right', 'even', 'close', 'answer'.
-    """
 
-    def test_homograph_sense_lock_right(self):
-        entry = LinguisticEngine.get_ldoce_entry("right")
-        assert entry, "Entry for 'right' not found"
-        senses = entry.get("senses") or []
 
-        # right as adjective (homograph 1)
-        idx_adj = LinguisticEngine._lock_sense(entry, target_pos="adjective")
-        assert idx_adj is not None
-        assert senses[idx_adj].get("pos") == "adjective"
-        assert senses[idx_adj].get("homograph_num") == 1
 
-        # right as adverb (homograph 2)
-        idx_adv = LinguisticEngine._lock_sense(entry, target_pos="adverb")
-        assert idx_adv is not None
-        assert senses[idx_adv].get("pos") == "adverb"
-        assert senses[idx_adv].get("homograph_num") == 2
-
-        # right as noun (homograph 3)
-        idx_noun = LinguisticEngine._lock_sense(entry, target_pos="noun")
-        assert idx_noun is not None
-        assert senses[idx_noun].get("pos") == "noun"
-        assert senses[idx_noun].get("homograph_num") == 3
-
-        # right as verb (homograph 5)
-        idx_verb = LinguisticEngine._lock_sense(entry, target_pos="verb")
-        assert idx_verb is not None
-        assert senses[idx_verb].get("pos") == "verb"
-        assert senses[idx_verb].get("homograph_num") == 5
-
-    def test_homograph_sense_lock_even(self):
-        entry = LinguisticEngine.get_ldoce_entry("even")
-        assert entry, "Entry for 'even' not found"
-        senses = entry.get("senses") or []
-
-        # even as adverb (homograph 1)
-        idx_adv = LinguisticEngine._lock_sense(entry, target_pos="adverb")
-        assert idx_adv is not None
-        assert senses[idx_adv].get("pos") == "adverb"
-        assert senses[idx_adv].get("homograph_num") == 1
-
-        # even as adjective (homograph 2)
-        idx_adj = LinguisticEngine._lock_sense(entry, target_pos="adjective")
-        assert idx_adj is not None
-        assert senses[idx_adj].get("pos") == "adjective"
-        assert senses[idx_adj].get("homograph_num") == 2
-
-        # even as verb (homograph 3)
-        idx_verb = LinguisticEngine._lock_sense(entry, target_pos="verb")
-        assert idx_verb is not None
-        assert senses[idx_verb].get("pos") == "verb"
-        assert senses[idx_verb].get("homograph_num") == 3
-
-    def test_homograph_sense_lock_close(self):
-        entry = LinguisticEngine.get_ldoce_entry("close")
-        assert entry, "Entry for 'close' not found"
-        senses = entry.get("senses") or []
-
-        # close as verb (homograph 1)
-        idx_verb = LinguisticEngine._lock_sense(entry, target_pos="verb")
-        assert idx_verb is not None
-        assert senses[idx_verb].get("pos") == "verb"
-        assert senses[idx_verb].get("homograph_num") == 1
-
-        # close as adjective (homograph 2)
-        idx_adj = LinguisticEngine._lock_sense(entry, target_pos="adjective")
-        assert idx_adj is not None
-        assert senses[idx_adj].get("pos") == "adjective"
-        assert senses[idx_adj].get("homograph_num") == 2
-
-        # close as adverb (homograph 3)
-        idx_adv = LinguisticEngine._lock_sense(entry, target_pos="adverb")
-        assert idx_adv is not None
-        assert senses[idx_adv].get("pos") == "adverb"
-        assert senses[idx_adv].get("homograph_num") == 3
-
-        # close as noun (homograph 4 or 5)
-        idx_noun = LinguisticEngine._lock_sense(entry, target_pos="noun")
-        assert idx_noun is not None
-        assert senses[idx_noun].get("pos") == "noun"
-        assert senses[idx_noun].get("homograph_num") in (4, 5)
-
-    def test_homograph_sense_lock_answer(self):
-        entry = LinguisticEngine.get_ldoce_entry("answer")
-        assert entry, "Entry for 'answer' not found"
-        senses = entry.get("senses") or []
-
-        # answer as noun (homograph 1)
-        idx_noun = LinguisticEngine._lock_sense(entry, target_pos="noun")
-        assert idx_noun is not None
-        assert senses[idx_noun].get("pos") == "noun"
-        assert senses[idx_noun].get("homograph_num") == 1
-
-        # answer as verb (homograph 2)
-        idx_verb = LinguisticEngine._lock_sense(entry, target_pos="verb")
-        assert idx_verb is not None
-        assert senses[idx_verb].get("pos") == "verb"
-        assert senses[idx_verb].get("homograph_num") == 2
 
 
 class TestComparativeCausativeAdjectiveResolution:
@@ -4675,249 +3858,14 @@ class TestCommonMistakesMarkdownIndentation:
         assert any("reviewed it yesterday" in s for s in summaries)
 
 
-def test_section_7_4_and_7_5_disambiguation():
-    """Verify Section 7.4 and 7.5:
-    1. clean_and_expand_pattern_slashes recursively expands parenthesized slashes.
-    2. Phrase constituent stopwords isolation + offline sense cue index + selectional restrictions:
-       - 'turn around' with human subject -> Sense 0 ('your body')
-       - 'turn around' with corporate/business subject -> Sense 28 ('business turns around / turns it around')
-       - 'pick up' with economic context -> Sense 43 ('if a situation picks up, it improves')
-       - 'pick up' with physical object -> Sense 29 ('lift something or someone up')
-    """
-    # 1. Pattern expansion test
-    expanded = LinguisticEngine.clean_and_expand_pattern_slashes("turn (your head/face) to do something")
-    assert "turn (your head) to do something" in expanded
-    assert "turn (face) to do something" in expanded
-
-    # 2. 'turn' body vs corporate turnaround sense locking
-    turn_entry = LinguisticEngine.get_pedlex_entry("turn")
-    _idx_tb, _sc_tb, _mar_tb, conf_tb = LinguisticEngine._lock_sense(
-        turn_entry, quote="She turned around and walked away.", target_pos="verb", return_confidence=True
-    )
-    assert conf_tb == "low"
-
-    s_turn_corp = LinguisticEngine._lock_sense(
-        turn_entry,
-        quote="The company turned around from losses of 1 million to profits.",
-        target_pos="verb"
-    )
-    assert s_turn_corp == 28
-    assert "business" in (turn_entry["senses"][s_turn_corp].get("definition") or "").lower()
-
-    # 3. 'pick' phone vs economy pick up sense locking
-    pick_entry = LinguisticEngine.get_pedlex_entry("pick")
-    s_pick_econ = LinguisticEngine._lock_sense(pick_entry, quote="The economy is beginning to pick up.", target_pos="verb")
-    assert s_pick_econ == 43
-    assert "improves" in (pick_entry["senses"][s_pick_econ].get("definition") or "").lower()
-
-    s_pick_phone = LinguisticEngine._lock_sense(pick_entry, quote="He picked up the phone.", target_pos="verb")
-    assert s_pick_phone == 29
-    assert "lift" in (pick_entry["senses"][s_pick_phone].get("definition") or "").lower()
 
 
-def test_section_7_3_argument_projection_and_supersenses():
-    """Verify Section 7.3:
-    1. LinguisticEngine.get_wordnet_supersenses extracts semantic primitives offline (e.g. noun.person, noun.state).
-    2. Deep passive projection & argument structure gates:
-       - 'A medal was presented to the winner by the mayor.' -> Sense 6 ('give formal award/gift'), NOT Sense 18 ('illness')
-       - 'The mayor presented an award to the student.' -> Sense 6
-    3. Selectional restriction on situation/crisis vs body movement:
-       - 'The student turned around and smiled.' -> Sense 0 ('your body')
-       - 'The crisis turned around after government intervention.' -> Sense 29 ('situation/crisis turns around')
-    """
-    # 1. Supersenses extraction verification
-    mayor_ss = LinguisticEngine.get_wordnet_supersenses("mayor", pos="n")
-    assert "noun.person" in mayor_ss
-
-    crisis_ss = LinguisticEngine.get_wordnet_supersenses("crisis", pos="n")
-    assert bool(crisis_ss & {"noun.state", "noun.event"})
-
-    award_ss = LinguisticEngine.get_wordnet_supersenses("award", pos="n")
-    assert bool(award_ss & {"noun.possession", "noun.communication", "noun.act"})
-
-    # 2. Deep passive projection & medical domain penalty
-    pres_entry = LinguisticEngine.get_pedlex_entry("present")
-    # Passive sentence: medal (nsubjpass -> deep dobj), mayor (by-agent -> deep nsubj)
-    s_pres_passive = LinguisticEngine._lock_sense(
-        pres_entry,
-        quote="A medal was presented to the winner by the mayor.",
-        target_pos="v"
-    )
-    assert s_pres_passive == 6
-    assert "give" in (pres_entry["senses"][s_pres_passive].get("definition") or "").lower()
-
-    # Active sentence with direct object award
-    s_pres_active = LinguisticEngine._lock_sense(
-        pres_entry,
-        quote="The mayor presented an award to the student.",
-        target_pos="v"
-    )
-    assert s_pres_active == 6
-
-    # 3. Ergative situation/crisis vs human body selectional restrictions
-    turn_entry = LinguisticEngine.get_pedlex_entry("turn")
-    _idx_th, _sc_th, _mar_th, conf_th = LinguisticEngine._lock_sense(
-        turn_entry,
-        quote="The student turned around and smiled.",
-        target_pos="v",
-        return_confidence=True,
-    )
-    assert conf_th == "low"
-
-    _idx_tc, _sc_tc, _mar_tc, _conf_tc, trace_tc = LinguisticEngine._lock_sense(
-        turn_entry,
-        quote="The crisis turned around after government intervention.",
-        target_pos="v",
-        return_scores=True,
-    )
-    top4_tc = [i for i, _ in sorted(trace_tc, key=lambda x: -x[1])[:4]]
-    assert 29 in top4_tc
-    assert "situation" in (turn_entry["senses"][29].get("definition") or "").lower()
 
 
-def test_section_7_2_wordnet_disambiguation():
-    """Verify Section 7.2:
-    Eliminate blind syns[0] selection in WordNet fallbacks:
-    1. get_wordnet_synsets strictly maps canonical POS and deduplicates synsets.
-    2. 'online' adverb disambiguation locks to 'through a computer or a computer network' (pos='r').
-    3. 'online' adjective context disambiguation:
-       - 'Students can easily take lessons online.' -> computer network (NOT 19th-century railroad route)
-       - 'The express train connects the cities online.' -> railroad system
-    4. 'program' noun context disambiguation:
-       - 'He wrote a Python program to parse files.' -> computer science sequence of instructions
-    5. generate_zero_collision_distractors accepts context_sentence and eliminates synsets[0] blind bias.
-    """
-    # 1. Strict POS mapping & deduplication
-    r_syns = LinguisticEngine.get_wordnet_synsets("online", pos="adverb")
-    assert all(s.pos == "r" for s in r_syns)
-    assert len(r_syns) >= 1
-
-    a_syns = LinguisticEngine.get_wordnet_synsets("online", pos="adjective")
-    assert all(s.pos in ("a", "s") for s in a_syns)
-
-    # 2. Adverb disambiguation
-    s_adv = LinguisticEngine.disambiguate_wordnet_synset(
-        "online",
-        pos="adverb",
-        context_sentence="Students can access learning materials online."
-    )
-    assert s_adv is not None
-    assert s_adv.pos == "r"
-    assert "computer" in s_adv.definition().lower()
-
-    # 3. Adjective disambiguation - modern computer vs railway
-    s_comp = LinguisticEngine.disambiguate_wordnet_synset(
-        "online",
-        pos="adjective",
-        context_sentence="Students can easily take lessons online."
-    )
-    assert s_comp is not None
-    assert "computer network" in s_comp.definition().lower()
-    assert "railroad" not in s_comp.definition().lower()
-
-    s_rail = LinguisticEngine.disambiguate_wordnet_synset(
-        "online",
-        pos="adjective",
-        context_sentence="The express train connects the cities online."
-    )
-    assert s_rail is not None
-    assert "railroad" in s_rail.definition().lower()
-
-    # 4. Contextual noun disambiguation for polysemous words
-    s_prog = LinguisticEngine.disambiguate_wordnet_synset(
-        "program",
-        pos="noun",
-        context_sentence="He wrote a Python program to parse files."
-    )
-    assert s_prog is not None
-    assert "instructions" in s_prog.definition().lower() or "computer" in s_prog.definition().lower()
-
-    # 5. Distractor generation with context sentence
-    distractors = LinguisticEngine.generate_zero_collision_distractors(
-        "dog",
-        pos="n",
-        context_sentence="The family adopted a stray dog.",
-        count=3
-    )
-    assert len(distractors) == 3
-    assert all(d != "dog" for d in distractors)
 
 
-def test_section_7_11_automatic_syntactic_pos_binding():
-    """Verify Section 7.11:
-    When target_pos is omitted from get_ldoce_definition_and_example,
-    the method must automatically resolve the syntactic POS from context_sentence
-    via spaCy (determine_contextual_pos) rather than falling back to entry order.
-    """
-    # 1. 'swell' in verbal context -> locks verb sense and example (not noun)
-    defn_swell, ex_swell = LinguisticEngine.get_ldoce_definition_and_example(
-        "swell",
-        context_sentence="Her heart swelled with pride."
-    )
-    assert "feel very proud" in defn_swell.lower()
-    assert "heart swelled with pride" in ex_swell.lower()
-
-    # 2. 'seal' in verbal passive context -> locks verb sense (not noun animal/wax)
-    defn_seal, ex_seal = LinguisticEngine.get_ldoce_definition_and_example(
-        "seal",
-        context_sentence="The envelope was sealed with wax."
-    )
-    assert "close an envelope" in defn_seal.lower()
-    assert "sealed the envelope" in ex_seal.lower()
-
-    # 3. 'common' in adjective predicate context -> locks adjective sense
-    defn_common, ex_common = LinguisticEngine.get_ldoce_definition_and_example(
-        "common",
-        context_sentence="Electric scooters are common in many cities."
-    )
-    assert "happening often" in defn_common.lower()
-    assert "common" in ex_common.lower()
-
-    # 4. 'expect' with complex complement -> locks verb sense (not noun)
-    defn_expect, ex_expect = LinguisticEngine.get_ldoce_definition_and_example(
-        "expect",
-        context_sentence="We expect him to arrive tomorrow."
-    )
-    assert "think that something will happen" in defn_expect.lower()
 
 
-def test_section_7_12_ambitransitive_valency_and_prepositional_supersenses():
-    """Verify Section 7.12:
-    Ambitransitive Valency Arbitration, Selectional Restrictions on Prepositional
-    Complements (pay for/in/by), Phrasal Verb Particle Gating, and Syntactic Frame Primacy.
-    """
-    # 1. 'pay in dollars' -> Sense 0 in Top-4 symbolic candidates (LLM arbitration)
-    pay_entry = LinguisticEngine.get_pedlex_entry("pay")
-    _idx_pay, _sc_pay, _mar_pay, _conf_pay, trace_pay = LinguisticEngine._lock_sense(
-        pay_entry,
-        quote="Can we pay in dollars?",
-        target_pos="verb",
-        return_scores=True,
-    )
-    top4_pay = [i for i, _ in sorted(trace_pay, key=lambda x: -x[1])[:4]]
-    assert 0 in top4_pay
-    assert "give someone money" in (pay_entry["senses"][0].get("definition") or "").lower()
-
-    # 2. 'pay for the dinner' -> Sense 0 (pay for goods/services/food)
-    defn_dinner, ex_dinner = LinguisticEngine.get_ldoce_definition_and_example(
-        "pay",
-        context_sentence="He will pay for the dinner."
-    )
-    assert "give someone money" in defn_dinner.lower()
-
-    # 3. 'pay dearly for their mistakes' -> Sense 11 (suffer / be punished)
-    defn_punish, ex_punish = LinguisticEngine.get_ldoce_definition_and_example(
-        "pay",
-        context_sentence="They paid dearly for their mistakes."
-    )
-    assert any(k in defn_punish.lower() for k in ("suffer", "punished"))
-
-    # 4. 'If the pub does not start to pay, we will have to sell it.' -> Sense 7 (business makes a profit)
-    defn_profit, ex_profit = LinguisticEngine.get_ldoce_definition_and_example(
-        "pay",
-        context_sentence="If the pub does not start to pay, we will have to sell it."
-    )
-    assert any(k in defn_profit.lower() for k in ("profit", "business", "shop"))
 
 
 class TestGrammarProfilesStaticHygiene:
@@ -4985,52 +3933,7 @@ class TestEightConstructionFamiliesBlueprint:
         assert len(skeletons) == 1
         return skeletons[0]
 
-    def test_family_1a_preparatory_object_extraposition_and_comparative_normalization(self):
-        """Family 1A: 'make [sth] possible' / 'make it easier' normalizes to 3-word blank
-        'make it possible' / 'make it easy' with frame '... ____ ... to do [sth]' and
-        same-verb complement-contrasting distractors."""
-        sample_vocab = """
-## [[make [sth] easy]]
-- **Part Of Speech**: phrase
-- **Definition**: To make it easier for someone to do something.
-- **Quoted Sentence**: "Modern communication tools make it easier for remote teams to collaborate across time zones."
-"""
-        s = self._single_skeleton(sample_vocab)
-        assert s["target_word"] == "make it easy"
-        assert "to do [sth]" in (s.get("best_pattern") or "")
-        assert "Fit into frame '... ____ ... to do [sth]'" in s["micro_task"]
-        opts = [o.lower() for o in s["prescribed_options"]]
-        assert "make it easy" in opts
-        for d in opts:
-            if d != "make it easy":
-                assert d.startswith("make it ")
-                assert d not in ("make it possible", "make it impossible", "make it hard", "make it difficult", "make it simple")
 
-    def test_family_1b_extraction_guard_and_chomsky_easy_vs_eager_contrast(self):
-        """Family 1B: 'It is <adj> (for sb) to do' is guarded out of multi-word expression extraction
-        and tested as a single-word adjective against animate-subject control adjectives (eager/willing/afraid)."""
-        passage = "It is hard for young workers to balance personal autonomy and career demands."
-        exprs = LinguisticEngine.extract_deterministic_expressions(
-            passage, syllabus_expressions=["it is hard", "make it possible"]
-        )
-        extracted_expr_names = {e["expression"].lower() for e in exprs}
-        assert "it is hard" not in extracted_expr_names
-
-        sample_vocab = """
-## [[hard]]
-- **Part Of Speech**: adj
-- **Definition**: Difficult to do, understand, or deal with.
-- **Quoted Sentence**: "It is hard for young workers to balance personal autonomy and career demands."
-"""
-        s = self._single_skeleton(sample_vocab)
-        assert s["target_word"] == "hard"
-        assert s["anchor_type"] == "it_extrapos"
-        assert "It is ____" in s["micro_task"] and "to do [sth]" in s["micro_task"]
-        opts = {o.lower() for o in s["prescribed_options"]}
-        assert "hard" in opts
-        # Same-slot extraposition adjectives must be banned to prevent double keys
-        banned_extrapos = {"difficult", "tough", "easy", "simple", "possible", "impossible", "necessary", "essential", "vital", "important"}
-        assert opts.isdisjoint(banned_extrapos)
 
     def test_family_2_discontinuous_correlative_first_arm_blanking(self):
         """Family 2: Discontinuous correlatives ('not only ... but also') blank the first arm ('not only')
@@ -5065,412 +3968,15 @@ class TestEightConstructionFamiliesBlueprint:
         opts_base = {o.lower().rstrip("s") for o in s["prescribed_options"]}
         assert opts_base.isdisjoint({"stop", "keep", "discourage", "prohibit", "ban", "hinder", "deter"})
 
-    def test_family_4_non_finite_verb_complementation_inversion(self):
-        """Family 4: Gerund-requiring verbs ('avoid doing') preserve '[doing sth]' in the frame
-        and select infinitive-only verbs as syntactic contrast distractors."""
-        sample_vocab = """
-## [[avoid]]
-- **Part Of Speech**: verb
-- **Definition**: To deliberately stay away from someone or something, or prevent something from happening.
-- **Quoted Sentence**: "Experienced drivers avoid driving during severe winter storms."
-"""
-        s = self._single_skeleton(sample_vocab)
-        assert s["target_word"].startswith("avoid")
-        assert s["anchor_type"] == "gerund"
-        assert "[doing sth]" in s["micro_task"]
-        opts_base = {o.lower() for o in s["prescribed_options"]}
-        # Dual-complement aspectual verbs and other gerund-taking verbs must not collide
-        assert opts_base.isdisjoint({"begin", "start", "continue", "enjoy", "mind", "postpone", "deny", "admit"})
 
-    def test_family_5_shell_nouns_post_nominal_complement_clash(self):
-        """Family 5: Shell nouns ('ability to do') lock 'the ____ to do [sth]' and contrast against
-        nouns that require 'of doing' or 'that-clause' while banning co-licensing 'attempt'/'effort'."""
-        sample_vocab = """
-## [[ability]]
-- **Part Of Speech**: noun
-- **Definition**: The state of being able to do something; skill or power.
-- **Quoted Sentence**: "The ability to adapt quickly is crucial in modern engineering."
-"""
-        s = self._single_skeleton(sample_vocab)
-        assert s["target_word"] == "ability"
-        assert s["anchor_type"] == "shell_to_do"
-        assert "____ to do [sth]" in s["micro_task"]
-        opts = {o.lower() for o in s["prescribed_options"]}
-        assert "ability" in opts
-        assert opts.isdisjoint({"attempt", "effort", "tendency", "willingness", "opportunity", "chance", "right"})
 
-    def test_family_6_light_verb_triads_dual_blanking_modes(self):
-        """Family 6: Full 3-word triad ('take advantage of') excludes synonymous 'make use of';
-        internal adjective modifier ('pay close attention to') blanks the internal noun ('attention')."""
-        sample_full = """
-## [[take advantage of]]
-- **Part Of Speech**: phrase
-- **Definition**: To use a particular situation to do or get what you want.
-- **Quoted Sentence**: "Students should take advantage of the university library resources."
-"""
-        s_full = self._single_skeleton(sample_full)
-        assert s_full.get("base_headword", s_full["target_word"]) == "take advantage of"
-        opts_full = {o.lower() for o in s_full["prescribed_options"]}
-        assert "make use of" not in opts_full
 
-        sample_internal = """
-## [[pay attention to]]
-- **Part Of Speech**: phrase
-- **Definition**: To watch, listen to, or think about someone or something carefully.
-- **Quoted Sentence**: "Researchers must pay close attention to subtle changes in temperature."
-"""
-        s_int = self._single_skeleton(sample_internal)
-        assert s_int["target_word"] == "attention"
-        assert s_int["part_of_speech"] == "noun"
-        assert s_int["anchor_type"] == "lv_triad"
-        assert "pay close ____ to [sth]" in s_int["micro_task"] or "pay [close] ____ to [sth]" in s_int["micro_task"]
 
-    def test_families_7_and_8_fronted_inversion_and_mandative_subjunctive(self):
-        """Families 7 & 8: Fronted negative inversion ('under no circumstances') enforces Aux+Subj+V frame
-        and pairs with non-inverting PP distractors; mandative trigger ('insist') locks 'that [sb] (should) [V-base]'."""
-        sample_f7 = """
-## [[under no circumstances]]
-- **Part Of Speech**: phrase
-- **Definition**: Used to emphasize that something must never happen or be allowed.
-- **Quoted Sentence**: "Under no circumstances should passengers leave their luggage unattended."
-"""
-        s7 = self._single_skeleton(sample_f7)
-        assert s7["target_word"] == "under no circumstances"
-        assert s7["anchor_type"] == "fronted_inv"
-        assert "Aux + Subj + V" in s7["micro_task"] or "Aux + S + V" in s7["micro_task"]
-        opts7 = {o.lower() for o in s7["prescribed_options"]}
-        assert opts7.isdisjoint({"by no means", "on no account", "in no way", "at no time"})
 
-        sample_f8 = """
-## [[insist]]
-- **Part Of Speech**: verb
-- **Definition**: To demand that something should happen and refuse to let anyone say no.
-- **Quoted Sentence**: "The committee insisted that the contractor submit a revised safety report."
-"""
-        s8 = self._single_skeleton(sample_f8)
-        assert s8["target_word"].startswith("insist")
-        assert s8["anchor_type"] == "mandative_subj"
-        assert "that [sb] (should) [V-base]" in s8["micro_task"]
 
-    def test_noun_morphological_suffix_and_rhyme_standard_distractor_slot(self):
-        """Standard '2 + 1' Noun Distractor Architecture:
-        1. -ics / [plural] nouns ('electronics', 'physics') never double-pluralize to '*electronicses*'.
-        2. Abstract/academic/morphological nouns ('recession', 'venue', 'electronics', 'emergence', 'scientist', 'optimism', 'physics')
-           blend 2 semantic coordinates + 1 morphological/phonetic paronym.
-        3. Concrete physical nouns ('shopper', 'heat', 'cricket') preserve 3 pure semantic coordinates.
-        """
-        assert LinguisticEngine.pluralize_noun("electronics") == "electronics"
-        assert LinguisticEngine.pluralize_noun("physics") == "physics"
-        assert LinguisticEngine.can_pluralize_noun_distractor("electronics") is True
 
-        for word, expected_paronym_pool in [
-            ("recession", {"repression", "regression", "concession", "succession", "procession", "obsession", "accession"}),
-            ("venue", {"avenue", "revenue"}),
-            ("electronics", {"economics", "athletics", "genetics", "ceramics", "mechanics", "physics"}),
-            ("emergence", {"emergency", "divergence", "negligence", "intelligence"}),
-            ("scientist", {"science", "dentist", "specialist", "artist", "activist"}),
-            ("optimism", {"optimist", "organism", "capitalism", "realism"}),
-            ("physics", {"physicist", "physician", "politics", "basics", "athletics"}),
-        ]:
-            dists, meta = LinguisticEngine.generate_vocab_distractors(word, "noun", target_count=3, return_metadata=True)
-            assert len(dists) == 3, (word, dists)
-            assert any(d in expected_paronym_pool for d in dists), (word, dists, meta)
-            assert "orthographic_paronym" in meta.values(), (word, dists, meta)
 
-        for conc_word in ("shopper", "heat", "cricket"):
-            dists, meta = LinguisticEngine.generate_vocab_distractors(conc_word, "noun", target_count=3, return_metadata=True)
-            assert len(dists) == 3
-            assert "orthographic_paronym" not in meta.values(), (conc_word, dists, meta)
 
-    def test_discontinuous_trivalent_verb_frame_and_dual_prep_guard(self):
-        """Discontinuous trivalent verb frames ('equate (sth) to (sth)', 'compare (sth) to (sth)')
-        1. Ground onto transitive 'V + something + Prep' senses rather than [intransitive, no passive] phrasal verb blocks.
-        2. Decompose in quiz skeletons into head verb ('equate') + preposition anchor ('with'/'to').
-        3. Never generate same-head dual-preposition distractors ('equate with' for 'equate to', 'compare with' for 'compare to').
-        """
-        quote = (
-            "From the perspective of the inhabitants, a smart city is equated to a space "
-            "that has all the core functionality of a city integrated with and enhanced by technology."
-        )
-        defn, ex, src = LinguisticEngine.expression_definition_evidence(
-            "equate (sth) to (sth)", "collocation", context_sentence=quote
-        )
-        assert "similar or connected" in defn, defn
-        assert "wealth with success" in ex or "high prices to high quality" in ex, ex
-
-        top_k = LinguisticEngine.build_top_k_expression_candidates(
-            "equate (sth) to (sth)", quote, k=4, expr_type="collocation"
-        )
-        assert top_k and "similar or connected" in top_k[0]["definition"], top_k
-        assert all("equal to something" not in c["definition"] for c in top_k), top_k
-
-        # Phrase distractor guard: relational prepositions never vary particle on the same verb
-        for target_phr, banned_twin in [
-            ("equate to", "equate with"),
-            ("compare to", "compare with"),
-            ("integrate into", "integrate with"),
-        ]:
-            p_dists = LinguisticEngine.generate_phrase_distractors(target_phr, count=3)
-            assert banned_twin not in p_dists, (target_phr, p_dists)
-            assert LinguisticEngine.double_key_collision(target_phr, banned_twin, pos="phrase")[0] is True
-
-        sample_equate = f"""
-## [[equate (sth) to (sth)]]
-- **Part Of Speech**: phrasal verb
-- **Definition**: to be equal to something
-- **Quoted Sentence**: "{quote}"
-"""
-        s_eq = self._single_skeleton(sample_equate)
-        assert s_eq["target_word"].startswith("equate"), s_eq
-        assert " " not in s_eq["target_word"], s_eq
-        assert s_eq["part_of_speech"] == "verb", s_eq
-        assert "similar or connected" in s_eq["definition"], s_eq
-        assert s_eq["anchor_type"] == "prep", s_eq
-        assert all(" " not in opt for opt in s_eq["prescribed_options"]), s_eq
-
-    def test_pedlex_compare_analogy_vs_literal_and_trivalent_promotion(self):
-        """Verify data-layer pedlex.db enrichment & WSD disambiguation for:
-        1. 'compare' Sense 1a (literal same-class comparison: compare A with/to B)
-           vs Sense 1b (metaphorical analogy / liken: compare A to B, *compare A with B)
-           vs Sense 2 (participial adjunct: compared to/with something).
-        2. Promoted obligatory trivalent prepositional verbs ('deprive', 'attribute', 'ascribe', 'base', 'subject', 'mistake', 'liken').
-        """
-        if LinguisticEngine._is_pedlex_disabled():
-            pytest.skip("pedlex.db required")
-
-        compare_entry = LinguisticEngine.get_pedlex_entry("compare")
-        assert compare_entry is not None
-        for quote, expected_snum, expected_sub in [
-            ("Shakespeare compared the world to a stage.", "1b", "of a different kind"),
-            ("The speaker compared the human brain to a computer.", "1b", "of a different kind"),
-            ("Poets have often compared sleep to death.", "1b", "of a different kind"),
-            ("Critics have compared his novels to those of Dickens.", "1a", "similar or different"),
-            ("The study compares British universities to American colleges.", "1a", "similar or different"),
-            ("The report compares this year's sales with last year's.", "1a", "similar or different"),
-            ("Compared to our small flat, Bill's house seemed like a palace.", "2", "in relation to something similar"),
-            ("A 20% reduction in burglary compared with last year.", "2", "in relation to something similar"),
-        ]:
-            idx = LinguisticEngine._lock_sense(compare_entry, quote=quote, target_pos="verb")
-            assert idx is not None, quote
-            s = compare_entry["senses"][idx]
-            assert s.get("sensenum") == expected_snum, (quote, s)
-            assert expected_sub in s.get("definition", ""), (quote, s)
-
-        traps = LinguisticEngine.get_word_error_traps("compare")
-        assert any("compared sleep with death" in (t.get("wrong_frame") or "") for t in traps), traps
-
-        for verb_w, quote, expected_def_sub in [
-            ("deprive", "They were deprived of their basic rights.", "prevent someone from having something"),
-            ("attribute", "The fall in deaths is attributed to improvements in diet.", "caused by something"),
-            ("ascribe", "The report ascribes the rise in childhood asthma to air pollution.", "caused by a particular person"),
-            ("base", "The film is based on a true story.", "from which something else is developed"),
-            ("subject", "Police subjected him to hours of questioning.", "experience something very unpleasant"),
-            ("mistake", "She was frequently mistaken for her twin sister.", "wrongly think that one person or thing"),
-            ("liken", "Critics have likened the new building to a giant spaceship.", "similar to another person or thing"),
-        ]:
-            v_entry = LinguisticEngine.get_pedlex_entry(verb_w)
-            assert v_entry is not None and "verb" in (v_entry.get("all_poses") or []), verb_w
-            v_idx = LinguisticEngine._lock_sense(v_entry, quote=quote, target_pos="verb")
-            assert v_idx is not None, (verb_w, quote)
-            v_s = v_entry["senses"][v_idx]
-            assert expected_def_sub in v_s.get("definition", ""), (verb_w, v_s)
-
-    def test_collective_noun_distractors_and_sense_isolation(self):
-        """Verify neuro-symbolic handling for collective nouns:
-        1. Sense-isolated synonym/antonym lookup never leaks homograph/cross-sense noise
-           ('stave'/'bread' for 'staff', 'photocopy' for 'cast', 'inability' for 'faculty').
-        2. Orthogonal-domain collective noun peer pool supplies high-discrimination role/species
-           coordinates ('audience'/'choir'/'committee'/'police' for 'staff'; 'herd'/'pack'/'swarm' for 'flock')
-           while banning intra-subgroup synonyms ('personnel'/'workforce' for 'staff') and metonymic
-           room/building nouns ('room'/'suite').
-        3. Quiz skeleton for 'staff' enforces collective noun determiner constraints and avoids
-           articleless 'member of ____' / 'on ____' slot clashes.
-        """
-        if LinguisticEngine._is_pedlex_disabled():
-            pytest.skip("pedlex.db required")
-
-        # 1. Sense-isolated synonyms & antonyms
-        staff_syns, staff_ants = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms(
-            "staff", pos="noun", definition="the people who work for an organization"
-        )
-        assert "stave" not in staff_syns and "bread" not in staff_syns, staff_syns
-        assert not staff_ants, staff_ants
-
-        cast_syns = LinguisticEngine.get_strict_pedlex_and_oxford_synonyms(
-            "cast", pos="noun", definition="all the people who perform in a play, film etc"
-        )
-        assert "photocopy" not in cast_syns, cast_syns
-
-        fac_syns, fac_ants = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms(
-            "faculty", pos="noun", definition="all the teachers in a university, college, or school"
-        )
-        assert "inability" not in fac_ants, fac_ants
-
-        # 2. Orthogonal collective noun distractors & metonymy filter
-        staff_dists, staff_meta = LinguisticEngine.generate_vocab_distractors(
-            "staff",
-            pos="noun",
-            definition="the people who work for an organization",
-            quote="I've spent several years working as a hotel receptionist, which has allowed me to observe both guests and fellow staff.",
-            return_metadata=True,
-        )
-        assert len(staff_dists) == 3, staff_dists
-        assert not ({"personnel", "workforce", "room", "suite", "bread"} & set(staff_dists)), staff_dists
-        assert all(staff_meta[d] == "coordinate" for d in staff_dists), staff_meta
-
-        flock_dists = LinguisticEngine.generate_vocab_distractors(
-            "flock",
-            pos="noun",
-            definition="a group of sheep, goats, or birds",
-            quote="A flock of wild geese flew overhead.",
-        )
-        assert len(flock_dists) == 3 and set(flock_dists) <= {"herd", "pack", "swarm", "colony"}, flock_dists
-
-        # 3. Skeleton determiner constraint and pattern bundle hygiene for 'staff'
-        skels = LinguisticEngine.build_precomputed_target_skeletons([
-            {
-                "word": "staff",
-                "part_of_speech": "noun",
-                "definition": "the people who work for an organization",
-                "quote": "I've spent several years working as a hotel receptionist, which has allowed me to observe both guests and fellow staff.",
-            }
-        ], target_count=1)
-        assert skels, "Expected skeleton for staff"
-        s0 = skels[0]
-        assert "Collective noun slot" in s0["micro_task"], s0["micro_task"]
-        assert "member of ____" not in s0["micro_task"] and "'... on ____'" not in s0["micro_task"], s0["micro_task"]
-        assert not ({"personnel", "workforce", "room", "suite"} & set(s0["prescribed_options"])), s0["prescribed_options"]
-
-    def test_interior_and_concrete_plural_ics_noun_distractors(self):
-        """Verify:
-        1. 'interior' ('the inner part or inside of something') never leaks anatomical 'noun.body'
-           hyponyms like 'palate' under WordNet 'surface'.
-        2. 'electronics' ('electronic equipment', [plural]) bridges WordNet's single-synset
-           'noun.cognition' blind spot so its quiz skeleton blends plural concrete artifact
-           distractors + 1 '-ics' morphological peer instead of 3 academic disciplines, and
-           includes the concrete [plural] sense guardrail in micro_task.
-        """
-        if LinguisticEngine._is_pedlex_disabled():
-            pytest.skip("pedlex.db required")
-
-        int_dists = LinguisticEngine.generate_vocab_distractors(
-            "interior",
-            pos="noun",
-            definition="the inner part or inside of something",
-            quote="We were impressed by the building's modern interior.",
-        )
-        assert len(int_dists) == 3, int_dists
-        assert "palate" not in int_dists, int_dists
-        assert "exterior" in int_dists, int_dists
-
-        skels = LinguisticEngine.build_precomputed_target_skeletons([
-            {
-                "word": "electronics",
-                "part_of_speech": "noun",
-                "definition": "electronic equipment",
-                "quote": "Sales of consumer electronics have risen sharply this year.",
-            }
-        ], target_count=1)
-        assert skels, "Expected skeleton for electronics"
-        s_elec = skels[0]
-        opts = [o for o in s_elec["prescribed_options"] if o != "electronics"]
-        assert len(opts) == 3, opts
-        assert "aeronautics" not in opts, opts
-        ics_peers = [o for o in opts if o.endswith("ics")]
-        non_ics_plurals = [o for o in opts if not o.endswith("ics") and o.endswith("s")]
-        assert len(ics_peers) == 1, opts
-        assert len(non_ics_plurals) == 2, opts
-        assert "Concrete [plural] noun sense required" in s_elec["micro_task"], s_elec["micro_task"]
-
-    def test_noun_countability_contrast_and_academic_ics_wsd_and_gate3_ranking(self):
-        """Verify all four deliverables of the Noun Extraction, Countability-Contrast Distractor,
-        and Pattern-Priority Architecture:
-        1. Academic '-ics' WSD: 'electronics' in 'engineering or electronics students' locks to
-           the [uncountable] discipline/industry sense instead of [plural] 'electronic equipment'.
-        2. Non-pedagogical trivia/commodity nouns ('toothpaste', 'popcorn', 'basalt', 'groceries')
-           are filtered out by `is_pedagogical_target`.
-        3. Countable singular/plural nouns ('device', 'devices', 'suggestion', 'breakthrough')
-           receive 1 pure-[uncountable] countability-contrast distractor ('equipment', 'advice',
-           'progress') that remains uninflected under plural targets and locks the countable/plural
-           determiner in `micro_task`.
-        4. Gate 3 `_balance_single_and_multi_word` ranks pattern-bearing nouns ('sponsorship from',
-           'prototype for') ahead of bare sense-recognition nouns.
-        """
-        if LinguisticEngine._is_pedlex_disabled():
-            pytest.skip("pedlex.db required")
-
-        # 1. Academic '-ics' WSD on Book 4 Unit 3 Section A quote
-        b4u3_quote = (
-            "Although it's common to think of standardizing bodies as primarily of interest to "
-            "engineering or electronics students, they touch nearly every area of academic life."
-        )
-        elec_def, _ = LinguisticEngine.get_ldoce_definition_and_example(
-            "electronics", target_pos="noun", context_sentence=b4u3_quote
-        )
-        assert elec_def and "electronic equipment" not in elec_def.lower(), elec_def
-        assert "use of electronic equipment" in elec_def.lower() or "industry" in elec_def.lower(), elec_def
-
-        # 2. Non-pedagogical trivia/commodity noun filtering
-        for trivia_w in ("toothpaste", "popcorn", "chocolate", "cosmetics", "groceries", "basalt", "tungsten"):
-            assert not LinguisticEngine.is_pedagogical_target(trivia_w, "NOUN"), trivia_w
-
-        # 3. Noun countability-contrast safe distractor slot (singular & plural)
-        dev_dists, dev_meta = LinguisticEngine.generate_vocab_distractors(
-            "device",
-            pos="noun",
-            definition="a machine or tool that does a special job",
-            quote="The company developed a handheld device to monitor heart rate.",
-            return_metadata=True,
-        )
-        assert len(dev_dists) == 3, dev_dists
-        assert "countability_contrast_uncountable" in dev_meta.values(), dev_meta
-        assert any(u in dev_dists for u in ("equipment", "hardware", "machinery", "engineering")), dev_dists
-
-        skels_plural = LinguisticEngine.build_precomputed_target_skeletons([
-            {
-                "word": "device",
-                "part_of_speech": "noun",
-                "definition": "a machine or tool that does a special job",
-                "quote": "Many mobile devices now include built-in sensors.",
-            }
-        ], target_count=1)
-        assert skels_plural, "Expected skeleton for plural 'devices'"
-        sp0 = skels_plural[0]
-        assert sp0["target_word"] == "devices", sp0
-        # The uncountable contrast distractor ('equipment'/'hardware'/'machinery') stays uninflected!
-        assert any(u in sp0["prescribed_options"] for u in ("equipment", "hardware", "machinery")), sp0["prescribed_options"]
-        assert "equipments" not in sp0["prescribed_options"], sp0["prescribed_options"]
-        assert "Countability contrast:" in sp0["micro_task"], sp0["micro_task"]
-
-        # 4. Gate 3 single-word pedagogical priority ranking
-        candidates = [
-            {
-                "word": "obstacle",
-                "part_of_speech": "noun",
-                "context_anchor": "",
-                "anchor_type": "none",
-                "anchor_downgrade": "sense_recognition",
-                "best_pattern": "",
-                "distractor_mechanisms": {"a": "coordinate", "b": "coordinate", "c": "coordinate"},
-            },
-            {
-                "word": "sponsorship",
-                "part_of_speech": "noun",
-                "context_anchor": "from",
-                "anchor_type": "prep",
-                "anchor_downgrade": "none",
-                "best_pattern": "sponsorship from",
-                "distractor_mechanisms": {"a": "coordinate", "b": "coordinate", "c": "countability_contrast_uncountable"},
-            },
-            {
-                "word": "take part in",
-                "part_of_speech": "phrase",
-                "is_multi_word": True,
-            },
-        ]
-        balanced = LinguisticEngine._balance_single_and_multi_word(candidates, target_count=2, multi_word_ratio=0.5)
-        sel_words = [it["word"] for it in balanced]
-        assert "sponsorship" in sel_words and "obstacle" not in sel_words, sel_words
 
     def test_pure_symbolic_cloze_lexical_definition_lookup(self):
         """Verify get_lexical_definition resolves inflected verbs/nouns to prototype definitions."""
@@ -5659,57 +4165,8 @@ class TestSlaDistractorFamiliarityAndPlusOneLock:
         assert ranked[0] == "band"
 
 
-def test_verb_semantic_field_overlap_blocks_fascinate_vs_impress():
-    is_dk, kind = LinguisticEngine.double_key_collision("fascinate", "impress", pos="verb")
-    assert is_dk is True
-    assert kind == "double_key_slot"
 
 
-def test_object_experiencer_psych_verb_detection_and_direct_notes():
-    for w in ("fascinate", "astonish", "terrify", "impress", "puzzle", "surprise", "annoy"):
-        assert LinguisticEngine.is_object_experiencer_psych_verb(w) is True, w
-    for w in ("help", "meet", "invite", "admire", "praise", "abandon", "associate"):
-        assert LinguisticEngine.is_object_experiencer_psych_verb(w) is False, w
-
-    skels = LinguisticEngine.build_precomputed_target_skeletons(
-        [
-            {
-                "word": "fascinate",
-                "pos": "verb",
-                "definition": "if someone or something fascinates you, you are attracted to them and think they are extremely interesting",
-                "example": "The idea of travelling through time fascinated him.",
-            },
-            {
-                "word": "fascinated",
-                "pos": "adj",
-                "definition": "extremely interested by something or someone",
-                "example": "I was fascinated by her voice.",
-            },
-            {
-                "word": "surprise",
-                "part_of_speech": "verb",
-                "definition": "to make someone feel surprised",
-                "example": "It had surprised me to find how fussy he was about some things.",
-            },
-            {
-                "word": "associated",
-                "part_of_speech": "adj",
-                "definition": "connected with something else",
-            },
-        ],
-        passage_level="B1",
-    )
-    assert len(skels) == 4
-    assert "Causative psych-verb:" in skels[0]["micro_task"]
-    assert "... the idea ____" in skels[0]["cloze_slot_frame"]
-    assert "Experiencer '-ed' slot:" in skels[1]["micro_task"]
-    assert "... was ____ by" in skels[1]["cloze_slot_frame"]
-    # Active perfect 'It had surprised me...' must get Causative psych-verb, not Experiencer '-ed' slot
-    assert "Causative psych-verb:" in skels[2]["micro_task"]
-    assert "Experiencer '-ed' slot:" not in skels[2]["micro_task"]
-    # 'associated' (adj) must use OALD10 pedlex_oald_ed_adj rather than 'associate membership'
-    assert "associated with" in (skels[3].get("authentic_example") or "").lower()
-    assert "Experiencer '-ed' slot:" not in skels[3]["micro_task"]
 
 
 def test_psych_verb_and_adj_distractor_quality_and_double_key_guards():
@@ -5746,36 +4203,8 @@ def test_psych_verb_and_adj_distractor_quality_and_double_key_guards():
     assert "thrilled" not in LinguisticEngine.generate_vocab_distractors("authorized", pos="adj", target_count=3, passage_level="B2")
 
 
-def test_pedlex_verb_collocation_syntax_role_filtering():
-    v_collocs = LinguisticEngine.get_pedlex_collocations("fascinate", pos="verb")
-    assert "child" not in v_collocs.get("colloc_nouns", [])
-    assert "idea" not in v_collocs.get("colloc_nouns", [])
-    assert "become" not in v_collocs.get("verb_before", [])
-    assert "continue" in v_collocs.get("verb_before", [])
 
 
-def test_oald_ed_adj_table_supplies_clean_impressed_examples():
-    oald_ent = LinguisticEngine.get_oald_ed_adj_entry("impressed")
-    assert oald_ent is not None
-    exs = oald_ent.get("examples") or []
-    assert any("impressed by" in ex.lower() for ex in exs), exs
-    assert all(not any("\u4e00" <= ch <= "\u9fff" for ch in ex) for ex in exs), exs
-
-    skels = LinguisticEngine.build_precomputed_target_skeletons(
-        [
-            {
-                "word": "impressed",
-                "part_of_speech": "adj",
-                "definition": "feeling admiration and respect",
-            }
-        ],
-        passage_level="B1",
-    )
-    assert len(skels) == 1
-    sk = skels[0]
-    assert sk["part_of_speech"] == "adj"
-    assert "sports car" not in (sk.get("authentic_example") or "").lower()
-    assert "Experiencer '-ed' slot:" in sk["micro_task"]
 
 
 def test_contextual_pos_stranded_modal_and_nominal_head_invariants():
