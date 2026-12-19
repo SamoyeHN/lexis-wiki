@@ -210,6 +210,11 @@ class LexicalDistractorProposer:
 
     @staticmethod
     def _build_slot_sentence(target_word: str, frame: str, quote: str, base_word: str = "") -> str:
+        # Prefer the resolved non-bare Required Stem Frame so distractor nomination and quiz generation
+        # share one single source of truth; fall back to masking `quote` only for empty/bare Free-LLM slots.
+        f_clean = (frame or "").strip()
+        if f_clean and "____" in f_clean and re.sub(r"[.\s_]+", "", f_clean):
+            return f_clean
         if quote:
             candidates = [w for w in (target_word, base_word) if w]
             for cand in candidates:
@@ -223,8 +228,8 @@ class LexicalDistractorProposer:
                 )
                 if pat_inf.search(quote):
                     return pat_inf.sub("____", quote, count=1)
-        if frame and "____" in frame:
-            return frame
+        if f_clean and "____" in f_clean:
+            return f_clean
         return "... ____ ..."
 
     @staticmethod

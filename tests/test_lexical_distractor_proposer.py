@@ -1124,7 +1124,7 @@ def test_one_item_per_line_collective_countability_slot_frame_and_teens_plural()
     assert eligible[0]["countability"] == "collective"
     assert eligible[0]["allowed_distractor_cefr"] == "A1-B1"
     assert eligible[0]["sense_gloss"] == "all the workers employed in an organization considered as a group"
-    assert eligible[0]["slot_sentence"] == "My sister has been on the ____ of the hospital for five years."
+    assert eligible[0]["slot_sentence"] == "... been on the ____ of the hospital"
     assert eligible[1]["is_plural"] is True
 
     proposer.propose_for_skeletons([sk_staff, sk_teens], passage_level="A2", enabled=True)
@@ -1138,3 +1138,29 @@ def test_one_item_per_line_collective_countability_slot_frame_and_teens_plural()
     # teens pluralization applied to all singular sibling proposals
     teen_distractors = [o for o in sk_teens["prescribed_options"] if o != "teens"]
     assert set(teen_distractors) == {"adults", "babies", "ancestors"}
+
+
+def test_build_slot_sentence_prefers_non_bare_frame_over_quote():
+    build = LexicalDistractorProposer._build_slot_sentence
+    # Non-bare Required Stem Frame wins over a mismatched dictionary example
+    assert (
+        build("join", "... ____ [something] and [something]", "Join one section of pipe to the next.", "join")
+        == "... ____ [something] and [something]"
+    )
+    assert (
+        build("freedom", "... ____ to [verb]", "I was enjoying the freedom of not having to go to work.", "freedom")
+        == "... ____ to [verb]"
+    )
+    assert (
+        build("voices", "... a babble of ____", "The patient said that he heard voices in his head.", "voice")
+        == "... a babble of ____"
+    )
+    # Bare / empty Free-LLM slot falls back to masked quote
+    assert (
+        build("stranger", "... ____ ...", "He was tired of being accosted by strangers in the street.", "stranger")
+        == "He was tired of being accosted by ____ in the street."
+    )
+    assert (
+        build("stranger", "", "He was tired of being accosted by stranger in the street.", "stranger")
+        == "He was tired of being accosted by ____ in the street."
+    )
