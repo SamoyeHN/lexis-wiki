@@ -140,7 +140,7 @@ class QuizFramesSlotSlicingMixin:
             plugged = re.sub(r"\[someone's\]", "their", plugged, flags=re.IGNORECASE)
             plugged = re.sub(r"\[(?:someone|sb)\]", "the team", plugged, flags=re.IGNORECASE)
             plugged = re.sub(r"\[(?:something|sth)\]", "the issue", plugged, flags=re.IGNORECASE)
-            plugged = re.sub(r"\[(?:something/someone|sb/sth)\]", "the project", plugged, flags=re.IGNORECASE)
+            plugged = re.sub(r"\[(?:something/someone|someone/something|sb/sth)\]", "the project", plugged, flags=re.IGNORECASE)
             plugged = re.sub(r"\[clause\]", "the plan succeeds", plugged, flags=re.IGNORECASE)
             plugged = re.sub(r"\[doing\s+sth\]", "working", plugged, flags=re.IGNORECASE)
             plugged = re.sub(r"\bto\s+do\s+\[sth\]", "to act", plugged, flags=re.IGNORECASE)

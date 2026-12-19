@@ -623,6 +623,10 @@ class QuizPatternsMixin:
             except Exception:
                 pass
 
+        has_explicit_gramexa_prep = any(
+            str(bx.get("source") or "") == "gramexa" and bool(bx.get("prep") or bx.get("preps"))
+            for bx in bundles
+        )
         scored: List[Tuple[int, int, Dict[str, Any]]] = []
         for b_idx, b in enumerate(bundles):
             pat = b["pattern"]
@@ -774,15 +778,21 @@ class QuizPatternsMixin:
             # General prepositional valency bonus
             if prep:
                 score += 10
-            # Sense-verified `Verb + a/an + <noun>` collocation bonus (beats bare `noun + of` frames like `loan of`)
+            # Optional trailing particle in parentheses (e.g. `join (A and B) (up)`):
+            # prefer canonical unconditional patterns (`join A to/onto B`, `join A and B together`).
+            if re.search(r"\((?:up|down|out|in|on|off|away|back)\)", pat, re.IGNORECASE):
+                score -= 35
+            # Sense-verified `Verb + a/an + <noun>` collocation bonus (beats bare `noun + of` frames like `loan of`),
+            # EXCEPT when the dictionary already provides an explicit `gramexa` prepositional pattern (e.g. `stranger to somebody`)
+            # so example-derived left-verb frames (`remain a stranger`) do not drop the core preposition.
             if b.get("verb_anchor"):
                 if b.get("from_quote_verb") or (preferred_anchor and b["verb_anchor"].lower() == preferred_anchor.lower()):
-                    score += 55
+                    score += 55 if not has_explicit_gramexa_prep else 10
                 elif b.get("from_sense_example"):
-                    score += 40
+                    score += 40 if not has_explicit_gramexa_prep else -15
                 else:
                     score += 5
-                if ex and re.search(rf"\b(?:a|an)\b[^.?!;]*\b{re.escape(tw_l)}\b", ex.lower()):
+                if ex and not has_explicit_gramexa_prep and re.search(rf"\b(?:a|an)\b[^.?!;]*\b{re.escape(tw_l)}\b", ex.lower()):
                     score += 10
             # Curriculum Pattern alignment & canonical dictionary order priority
             if pref_pat_norm and re.sub(r"[\*\s]+", " ", pat).strip().lower() == pref_pat_norm:

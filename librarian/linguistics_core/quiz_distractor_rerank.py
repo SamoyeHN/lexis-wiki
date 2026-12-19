@@ -127,7 +127,7 @@ class QuizDistractorRerankMixin:
                 pos == "verb"
                 and frame
                 and re.search(
-                    r"_{2,}\s+(?:(?:a|an|the|this|that|these|those|my|your|his|her|its|our|their|some|any|no|several|many|more|most|each|every)\s+[a-z]|\[(?:something|someone|someone's|something/someone|sb|sth|sb/sth)\])",
+                    r"_{2,}\s+(?:(?:a|an|the|this|that|these|those|my|your|his|her|its|our|their|some|any|no|several|many|more|most|each|every)\s+[a-z]|\[(?:something|someone|someone's|something/someone|someone/something|sb|sth|sb/sth)\])",
                     frame,
                     re.IGNORECASE,
                 )

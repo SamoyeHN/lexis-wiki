@@ -103,38 +103,15 @@ class SlotFrame:
             flags=re.IGNORECASE,
         )
 
-        # 2. Replace `to do [sth]` / `to do something` / `to [verb]` with a concrete infinitive or rule
+        # 2. Normalize `to do [sth]` / `to do something` / `to [verb]` directly to `to [verb]`
+        # (never scrape arbitrary infinitive verbs like `to make`/`to work` out of an example sentence).
         if re.search(r"\bto\s+(?:do\s+(?:\[sth\]|something)|\[verb\])", surface, flags=re.IGNORECASE):
-            inf_v = ""
-            corpus_sources = []
-            if example_txt:
-                corpus_sources.append(example_txt.lower())
-            tw_low = str((skeleton or {}).get("target_word") or "").strip().lower()
-            bw_low = str((skeleton or {}).get("base_headword") or tw_low).strip().lower()
-            prescribed = {str(opt).strip().lower() for opt in (skeleton or {}).get("prescribed_options") or []}
-            disallowed = {tw_low, bw_low, "do", "be", "the", "a"} | prescribed
-            for c_src in corpus_sources:
-                for m_match in re.finditer(r"\bto\s+([a-z]{3,})(?:\s+([a-z]{3,}))?\b", c_src):
-                    cand = m_match.group(1)
-                    cand_obj = m_match.group(2)
-                    if (
-                        cand not in disallowed
-                        and not (bw_low and cand.startswith(bw_low))
-                        and cand not in prescribed
-                    ):
-                        if cand in ("have", "get") and cand_obj and cand_obj not in ("a", "the", "to", "in", "on", "at"):
-                            inf_v = f"{cand} {cand_obj}"
-                        elif cand not in ("have", "get"):
-                            inf_v = cand
-                        if inf_v:
-                            break
-                if inf_v:
-                    break
-            if inf_v:
-                surface = re.sub(r"\bto\s+(?:do\s+(?:\[sth\]|something)|\[verb\])", f"to {inf_v}", surface, flags=re.IGNORECASE)
-            else:
-                surface = re.sub(r"\bto\s+(?:do\s+(?:\[sth\]|something)|\[verb\])", "to", surface, flags=re.IGNORECASE)
-                notes.append("Follow 'to' with a specific action verb (never write the literal phrase 'to do something').")
+            surface = re.sub(
+                r"\bto\s+(?:do\s+(?:\[sth\]|something)|\[verb\])",
+                "to [verb]",
+                surface,
+                flags=re.IGNORECASE,
+            )
 
         # 2b. Replace `[doing sth]` / `doing something` with an authentic gerund or rule
         if re.search(r"\[doing\s+sth\]|\bdoing\s+something\b", surface, flags=re.IGNORECASE):
@@ -204,8 +181,14 @@ class SlotFrame:
                 flags=re.IGNORECASE,
             )
         surface = re.sub(
-            r"\[(?:sb/sth|sth/sb|something/someone|someone/something|somebody/something|something/somebody)\]"
-            r"|\b(?:somebody/something|something/somebody|someone/something|something/someone|sb/sth|sth/sb)\b",
+            r"\[someone/something\]|\b(?:someone/something|somebody/something)\b",
+            "[someone/something]",
+            surface,
+            flags=re.IGNORECASE,
+        )
+        surface = re.sub(
+            r"\[(?:sb/sth|sth/sb|something/someone|something/somebody)\]"
+            r"|\b(?:something/somebody|something/someone|sb/sth|sth/sb)\b",
             "[something/someone]",
             surface,
             flags=re.IGNORECASE,
@@ -228,7 +211,6 @@ class SlotFrame:
             flags=re.IGNORECASE,
         )
         surface = re.sub(r"\[V-base\]", "take action", surface, flags=re.IGNORECASE)
-        surface = re.sub(r"\[verb\]", "take action", surface, flags=re.IGNORECASE)
         surface = re.sub(r"\[noun\]", "system", surface, flags=re.IGNORECASE)
         surface = re.sub(
             r"\b([a-zA-Z]+)\s+is/are\b",
@@ -257,7 +239,7 @@ class SlotFrame:
             ):
                 _has_direct_obj_after_blank = bool(
                     re.search(
-                        r"_{2,}\s+\[(?:something|someone|something/someone|someone's)\]",
+                        r"_{2,}\s+\[(?:something|someone|something/someone|someone/something|someone's)\]",
                         surface,
                         flags=re.IGNORECASE,
                     )

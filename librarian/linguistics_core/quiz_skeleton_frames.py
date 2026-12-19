@@ -145,7 +145,7 @@ class QuizSkeletonFramesMixin:
         if not cloze_slot_frame or "____" not in cloze_slot_frame:
             return anchor, anchor_type
         if re.search(
-            r"_{2,}\s+(?:\[?(?:someone|sb|person/group|something/someone)\]?)\s+(?:not\s+)?to\s+(?:\[verb\]|[a-z]+)",
+            r"_{2,}\s+(?:\[?(?:someone|sb|person/group|something/someone|someone/something)\]?)\s+(?:not\s+)?to\s+(?:\[verb\]|[a-z]+)",
             cloze_slot_frame,
             flags=re.IGNORECASE,
         ):
@@ -430,7 +430,15 @@ class QuizSkeletonFramesMixin:
             p_clean,
             flags=re.IGNORECASE,
         )
-        # Unwrap remaining optional grammatical parens (`(A and B)`, `(up)`, `(to something)`, `(from [something])`)
+        # Strip trailing optional single-word particles in parentheses (e.g. `join (A and B) (up)` -> `join (A and B)`)
+        # so optional dictionary particles are never forced as mandatory syntax.
+        p_clean = re.sub(
+            r"\s*\((?:up|down|out|in|on|off|away|back)\)\s*$",
+            "",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        # Unwrap remaining optional grammatical parens (`(A and B)`, `(to something)`, `(from [something])`)
         p_clean = re.sub(
             r"\((?!should\)|doing\))([^()]+)\)",
             r"\1",
@@ -476,7 +484,7 @@ class QuizSkeletonFramesMixin:
         verb_form_tag: Optional[str] = None,
         is_plural_noun: bool = False,
         is_cxn_family: bool = False,
-        resolved_obj_anim: str = "[something/someone]",
+        resolved_obj_anim: str = "[someone/something]",
         nlp: Any = None,
     ) -> Optional[str]:
         """Project a native LDOCE / OALD pattern bundle into a normalized single-blank SlotFrame."""
@@ -505,8 +513,8 @@ class QuizSkeletonFramesMixin:
         )
         slash_obj_repl = (
             resolved_obj_anim
-            if resolved_obj_anim in ("[someone]", "[something]")
-            else "[something/someone]"
+            if resolved_obj_anim in ("[someone]", "[something]", "[someone/something]", "[something/someone]")
+            else "[someone/something]"
         )
         p_clean = re.sub(
             r"\[(?:sb/sth|sth/sb|somebody/something|something/somebody|someone/something|something/someone)\]"
@@ -544,7 +552,7 @@ class QuizSkeletonFramesMixin:
             flags=re.IGNORECASE,
         )
         p_clean = re.sub(
-            r"\[(?!(?:sb|sth|someone|something|someone's|something/someone|\(doing\) something|doing something|doing sth|V-base|verb|noun|adj|wh-clause|close|great|special)\]).*?\]",
+            r"\[(?!(?:sb|sth|someone|something|someone's|something/someone|someone/something|\(doing\) something|doing something|doing sth|V-base|verb|noun|adj|wh-clause|close|great|special)\]).*?\]",
             "",
             p_clean,
             flags=re.IGNORECASE,
@@ -1572,12 +1580,9 @@ class QuizSkeletonFramesMixin:
         # (e.g. 'regulatory body/authority/agency' -> 'regulatory authority', 'wind up in/at/with etc' -> 'wind up in',
         # 'catch up with [sb/sth]' -> 'catch up with someone' or 'catch up with something' matching the example)
         # so Pattern and Fit into frame are 100% single-form and never expose raw slashes.
-        resolved_obj_anim = cls._resolve_object_animacy_from_example(
-            ldoce_pattern_example,
-            final_target,
-            quote=_frame_quote,
-            default_tag="[sb/sth]",
-        )
+        # Preserve dictionary slash placeholder `[someone/something]` natively instead of guessing animacy
+        # from a single example sentence (e.g. `communicate with somebody/something` -> `... ____ with [someone/something]`).
+        resolved_obj_anim = "[someone/something]"
         _entry_base_word = (
             str(ctx.entry_base.get("word") or "").strip().lower()
             if isinstance(ctx.entry_base, dict)
@@ -1627,7 +1632,7 @@ class QuizSkeletonFramesMixin:
                 best_pattern = re.sub(r"\b([a-z]+(?:/[a-z]+)*)/out\s+of\b", _pick_multiword_prep_slash, best_pattern, flags=re.IGNORECASE)
                 def _pick_slash_alt(m: re.Match) -> str:
                     alts = [a for a in m.group(0).split("/") if a]
-                    if set(a.lower() for a in alts) <= {"sb", "sth", "somebody", "something"}:
+                    if set(a.lower() for a in alts) <= {"sb", "sth", "somebody", "something", "someone"}:
                         return resolved_obj_anim
                     safe_alts = [
                         a for a in alts
@@ -1641,7 +1646,11 @@ class QuizSkeletonFramesMixin:
                         if ex_low_for_slash and re.search(rf"\b{re.escape(a.lower())}\w*\b", ex_low_for_slash):
                             return a
                     return pool[0]
-                best_pattern = re.sub(r"\b[a-zA-Z]+(?:/[a-zA-Z]+)+\b", _pick_slash_alt, best_pattern).strip()
+                best_pattern = re.sub(
+                    r"(?<!\[)\b[a-zA-Z]+(?:/[a-zA-Z]+)+\b(?!\])",
+                    _pick_slash_alt,
+                    best_pattern,
+                ).strip()
             if "one's" in w_lower.split():
                 best_pattern = re.sub(
                     r"\b(?:somebody's|someone's|sb's|your)\b",
@@ -1774,7 +1783,7 @@ class QuizSkeletonFramesMixin:
                     canonical_pos == "verb"
                     and (
                         re.search(
-                            r"\[(?:someone|something|someone's|something/someone|sb|sth|doing something|doing sth)\]|to do \[sth\]|\b(?:oneself|myself|yourself|himself|herself|itself|ourselves|themselves)\b",
+                            r"\[(?:someone|something|someone's|something/someone|someone/something|sb|sth|doing something|doing sth)\]|to do \[sth\]|\b(?:oneself|myself|yourself|himself|herself|itself|ourselves|themselves)\b",
                             pattern_projected_frame,
                             re.I,
                         )
@@ -1840,7 +1849,7 @@ class QuizSkeletonFramesMixin:
         _is_open_verb_placeholder = bool(
             canonical_pos == "verb"
             and re.match(
-                r"^\.\.\.\s*(?:to\s+)?_{2,}\s+\[(?:something|sb/sth|something/someone)\]\s*$",
+                r"^\.\.\.\s*(?:to\s+)?_{2,}\s+\[(?:something|sb/sth|something/someone|someone/something)\]\s*$",
                 _cur_frame_str,
                 re.IGNORECASE,
             )
@@ -1850,9 +1859,11 @@ class QuizSkeletonFramesMixin:
             and not is_quantifier_frame
             and not half_slice_frame
             and not cxn_override_frame
-            and not has_uncountable_contrast_foil
             and canonical_pos in ("adj", "noun", "verb", "adv")
-            and anchor_type not in _tier1_valency_anchors
+            and (
+                anchor_type not in _tier1_valency_anchors
+                or (not _cur_frame_str and not best_pattern and anchor_type not in ("partitive", "discourse"))
+            )
             and (not _cur_frame_str or _is_bare_det_frame or _is_open_verb_placeholder)
             and not (canonical_pos == "verb" and cls.is_npi_polarity_sense(locked_sense))
         )
@@ -1871,7 +1882,10 @@ class QuizSkeletonFramesMixin:
                 best_pattern=best_pattern,
                 only_example_fragments=False,
             )
-            if _tier2_frag_frame:
+            if _tier2_frag_frame and (
+                not has_uncountable_contrast_foil
+                or re.search(r"\b(?:a\(n\)|a|an)\s+_{2,}", _tier2_frag_frame, re.IGNORECASE)
+            ):
                 cloze_slot_frame = _tier2_frag_frame
 
         if cloze_slot_frame and re.search(r"\bto\s+do\s+\[?sth\]?", cloze_slot_frame, re.I):
@@ -2018,11 +2032,27 @@ class QuizSkeletonFramesMixin:
                     cloze_slot_frame = f"... ____ {anchor}"
             elif canonical_pos == "noun":
                 if anchor and anchor_type == "prep":
-                    if cls.is_attested_phrase_slot(f"{anchor} ____", w_lower):
-                        cloze_slot_frame = f"... {anchor} ____"
+                    anc_low = str(anchor).strip().lower()
+                    if cls.is_attested_phrase_slot(f"{anc_low} ____", w_lower):
+                        cloze_slot_frame = f"... {anc_low} ____"
                     else:
-                        det_fb = "" if is_pure_uncountable_target else "the "
-                        cloze_slot_frame = f"... {det_fb}____ {anchor}"
+                        # Only synthesize `... the ____ <prep>` when the preposition is explicitly attested
+                        # as a bound noun pattern/collocation in the locked sense (never from incidental locatives like `voices in the next room`).
+                        _sense_pats = [str(p or "").lower() for p in ((locked_sense or {}).get("patterns") or [])]
+                        _sense_prep_cols = [
+                            str(p or "").lower()
+                            for p in (((locked_sense or {}).get("collocations") or {}).get("preposition") or [])
+                        ] if isinstance((locked_sense or {}).get("collocations"), dict) else []
+                        _bound_noun_prep = any(
+                            re.search(
+                                rf"\b(?:{re.escape(w_lower)}|{re.escape(final_target.lower())})\b[^.;?!]*\b{re.escape(anc_low)}\b",
+                                s_item,
+                            )
+                            for s_item in (_sense_pats + _sense_prep_cols)
+                        )
+                        if _bound_noun_prep:
+                            det_fb = "" if is_pure_uncountable_target else "the "
+                            cloze_slot_frame = f"... {det_fb}____ {anc_low}"
                 elif anchor and anchor_type == "partitive":
                     cloze_slot_frame = f"... {anchor} ____"
                 elif has_uncountable_contrast_foil and not is_plural_noun:

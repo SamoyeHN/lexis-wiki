@@ -72,16 +72,16 @@ def test_slot_frame_to_llm_surface_ontology():
 
 def test_slot_frame_to_llm_surface_infinitive():
     frame = SlotFrame.from_symbolic_str("... ____ to do [sth]")
-    # With example sentence containing an infinitive
+    # Always preserve clean `to [verb]` without scraping arbitrary verbs from example_txt
     surface, notes = frame.to_llm_surface(example_txt="She wanted to explore new opportunities.")
-    assert "to explore" in surface
+    assert surface == "... ____ to [verb]"
+    assert "explore" not in surface
 
     # Without example sentence
     surface2, notes2 = frame.to_llm_surface(example_txt="")
-    assert "to" in surface2
-    assert any("Follow 'to' with a specific action verb" in n for n in notes2)
+    assert surface2 == "... ____ to [verb]"
 
-    # When example sentence's infinitive verb IS the target word itself, it must NOT leak into the frame
+    # Never leak target word `offer` from example_txt
     skel_offer = {
         "target_word": "offer",
         "base_headword": "offer",
@@ -91,9 +91,8 @@ def test_slot_frame_to_llm_surface_infinitive():
         example_txt="I don't need any help, but it was nice of you to offer.",
         skeleton=skel_offer,
     )
-    assert surface3 == "... ____ to"
+    assert surface3 == "... ____ to [verb]"
     assert "offer" not in surface3
-    assert any("Follow 'to' with a specific action verb" in n for n in notes3)
 
 
 def test_slot_frame_to_llm_surface_mandative_subjunctive():
@@ -170,7 +169,7 @@ def test_slot_frame_to_llm_surface_open_person_object():
     # 5. Dictionary somebody/something & sth/sb normalize cleanly; concrete nouns stay intact
     f5 = SlotFrame.from_symbolic_str("... ____ somebody/something with something")
     surf5, _ = f5.to_llm_surface()
-    assert surf5 == "... ____ [something/someone] with [something]"
+    assert surf5 == "... ____ [someone/something] with [something]"
 
     f6 = SlotFrame.from_symbolic_str("... to ____ curiosity")
     surf6, _ = f6.to_llm_surface(example_txt="A Labour government chose to sacrifice defence.")
@@ -313,7 +312,7 @@ def test_post_wsd_isolation_wall_ignores_quote_in_slot_frame():
         example_txt="",
         skeleton={"quote": "They decided to demolish the old barn."},
     )
-    assert surf_inf == "... ____ to"
+    assert surf_inf == "... ____ to [verb]"
     assert "demolish" not in surf_inf
 
     f_ger = SlotFrame.from_symbolic_str("... ____ [doing sth]")

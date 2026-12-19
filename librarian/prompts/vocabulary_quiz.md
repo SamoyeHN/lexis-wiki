@@ -25,7 +25,7 @@ Create a high-quality multiple-choice vocabulary assessment from the supplied ta
      * When `Required Stem Frame` contains any bracketed placeholder, replace EVERY placeholder with a natural, concrete expression matching its category (never leave square brackets or literal `something` / `someone` / `somebody` / `someone's` in the stem):
        - `[someone's]`: a possessive determiner or named-person possessive agreeing in person and number with the sentence's subject or discourse referent.
        - `[someone]` / `[person/group]`: a specific person, role, or human group noun/pronoun.
-       - `[something]` / `[something/someone]`: a concrete object, event, situation, or entity appropriate to the verb/preposition.
+       - `[something]` / `[someone/something]` / `[something/someone]`: a concrete person, object, event, situation, or entity appropriate to the verb/preposition.
        - `[(doing) something]` / `[doing sth]`: a gerund (`V-ing`) phrase or concrete noun phrase.
        - `[verb]` / `[noun]` / `[concrete ...]`: a concrete word or phrase matching the specified grammatical/semantic category.
        - **Subject–Verb & Pronoun Agreement**: Choose the matching singular or plural auxiliary (`was` vs. `were`, `is` vs. `are`, `has` vs. `have`) to agree with your chosen subject, and ensure full person and number agreement between the subject and any possessive or reflexive pronoun in `Required Stem Frame`.
@@ -34,7 +34,7 @@ Create a high-quality multiple-choice vocabulary assessment from the supplied ta
    - 🚫 **NO STEM TARGET OR DISTRACTOR LEAKAGE**: Neither the target word (or its root cognates) NOR any of the 3 distractors in `prescribed_options` (or their inflections) may appear anywhere in the stem outside the blank `____`.
    - 🚫 **NO COPYING INPUT EXAMPLES**: Every stem must be original. NEVER copy any sentence, clause, or run of 4 or more consecutive words from any `Contextual Definition` or `🎯 Slot / Grammar Note` line.
    - 🚫 **NO DEFINITION PARAPHRASING IN STEMS**: Write a situational context sentence rather than copying the `Contextual Definition` wording verbatim into the stem. You ARE encouraged to preserve the exact collocations, auxiliaries, and physical noun exemplars specified in `Required Stem Frame` and `🎯 Slot / Grammar Note`.
-   - 🚫 **NO SCAFFOLDING OR RAW BRACKET LEAKAGE**: NEVER output meta-instructions (`"Fit into frame..."`, `"Plural noun slot required..."`) or raw brackets (`[something]`, `[someone]`, `[someone's]`, `[something/someone]`, `[(doing) something]`, `[concrete physical object...]`, `[sb]`, `[sth]`, `[verb]`) into the question stem.
+   - 🚫 **NO SCAFFOLDING OR RAW BRACKET LEAKAGE**: NEVER output meta-instructions (`"Fit into frame..."`, `"Plural noun slot required..."`) or raw brackets (`[something]`, `[someone]`, `[someone's]`, `[someone/something]`, `[something/someone]`, `[(doing) something]`, `[concrete physical object...]`, `[sb]`, `[sth]`, `[verb]`) into the question stem.
    - 🎯 **Declared Inflection Is Binding**: For verb targets, the prescribed options are already cast in a specific inflectional form (e.g. past tense, `-s` form, past participle, or base form), and the stem syntax must grammatically require that exact form.
 
 4. **Pedagogical Explanations**:
