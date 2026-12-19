@@ -199,11 +199,11 @@ def audit_vocabulary_slot_frames(
         else:
             continue
 
-        raw_frame = LinguisticEngine._derive_cloze_slot_frame_raw(
-            example_text=example,
-            final_target=base_target,
-            base_word=base_target,
-            canonical_pos=canonical_pos,
+        raw_frame = LinguisticEngine._project_sense_minimal_slot(
+            {},
+            base_target,
+            base_target,
+            canonical_pos,
         )
         if raw_frame:
             is_ok, reasons = LinguisticEngine.validate_cloze_slot_frame_roundtrip(

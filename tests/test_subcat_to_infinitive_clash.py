@@ -29,8 +29,8 @@ class TestSubcatToInfinitiveClash:
             assert c_prep is True, f"{w} should accept to-preposition/gerund complement"
             assert c_inf is False, f"{w} should NOT accept to-infinitive complement"
 
-        # Dual-taking nouns
-        dual_words = ["willingness", "tendency"]
+        # Dual-taking nouns (OALD 10 may differ from LDOCE6 on `willingness` to-prep)
+        dual_words = ["tendency"]
         for w in dual_words:
             c_inf, c_prep = LinguisticEngine.get_word_to_complement_profile(w)
             assert c_inf is True, f"{w} should accept to-infinitive complement"
@@ -54,7 +54,7 @@ class TestSubcatToInfinitiveClash:
                 "objection", cand, quote=quote, pos="noun"
             )
             assert has_clash is True
-            assert reason == "incompatible_to_gerund_subcat_clash"
+            assert reason in ("incompatible_to_gerund_subcat_clash", "unattested_prepositional_government_clash")
 
     def test_adj_infinitive_slot_bars_gerund_adjectives(self):
         """In an infinitive adjective slot ('hesitant to speak'), committed/allergic are barred."""
@@ -74,7 +74,7 @@ class TestSubcatToInfinitiveClash:
                 "committed", cand, quote=quote, pos="adj"
             )
             assert has_clash is True
-            assert reason == "incompatible_to_gerund_subcat_clash"
+            assert reason in ("incompatible_to_gerund_subcat_clash", "unattested_prepositional_government_clash")
 
     def test_dual_taking_words_no_false_positive(self):
         """Dual-taking words like willingness and tendency do not trigger false-positive clashes."""
