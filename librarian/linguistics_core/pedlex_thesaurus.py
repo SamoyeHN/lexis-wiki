@@ -332,21 +332,39 @@ class PedlexThesaurusMixin:
         return best_box
 
     @classmethod
-    def get_ldoce_thesaurus(cls, word: str) -> List[Dict[str, Any]]:
+    def get_ldoce_thesaurus(
+        cls,
+        word: str,
+        sense_idx: Optional[int] = None,
+        pos: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
 
         """
-        Retrieves near-synonym clusters with exact distinctions from PedLex Thesaurus.
+        Retrieves near-synonym clusters with exact distinctions from PedLex v3.
 
-        The PedLex Language Activator boxes are thesaurus boxes too - PedLex's own
-        synonym dictionary - but the builder stores them once under 'language_activator'
-        rather than copying every exponent into 'thesaurus' as well ('get': 932 Activator
-        exponents against 8 real THESAURUS ones). They are re-joined here, Activator
-        records last, so a lookup still sees the whole synonym set and the small
-        THESAURUS / WORD SETS boxes stay at the front of the list.
+        Combines:
+        1. Legacy entry-level `thesaurus` / `language_activator` (kept for compatibility with mocks / v2 entries).
+        2. OALD 10 sense-level `senses[i]["synonym_groups"]` (10,664 senses / 30,615 Oxford synonym records),
+           optionally filtered by `sense_idx` and `pos` for strict sense/POS isolation.
         """
         entry = cls.get_ldoce_entry(word)
         if not entry:
             return []
+
+        def _norm_pos(p_val: Any) -> str:
+            pv = str(p_val or "").strip().lower()
+            if pv.startswith("v"):
+                return "verb"
+            if pv.startswith("n"):
+                return "noun"
+            if pv.startswith("adj"):
+                return "adj"
+            if pv.startswith("adv"):
+                return "adv"
+            return pv
+
+        target_low = str(word or "").strip().lower()
+        target_pos_norm = _norm_pos(pos) if pos else ""
 
         out = list(entry.get("thesaurus") or [])
         seen = {(str(t.get("word", "")).strip().lower(),
@@ -371,6 +389,46 @@ class PedlexThesaurusMixin:
                     "register": act.get("register", ""),
                     "concept": concept_name,
                 })
+
+        for i, s in enumerate(entry.get("senses") or []):
+            if not isinstance(s, dict):
+                continue
+            if sense_idx is not None and i != sense_idx:
+                continue
+            s_pos_raw = str(s.get("pos") or "").strip().lower()
+            s_pos_norm = _norm_pos(s_pos_raw)
+            if target_pos_norm and s_pos_norm and s_pos_norm != target_pos_norm:
+                continue
+            for sg in s.get("synonym_groups") or []:
+                if not isinstance(sg, dict):
+                    continue
+                group_hw = str(sg.get("group_headword") or "").strip()
+                group_def = str(sg.get("group_def") or "").strip()
+                group_reg = str(sg.get("register") or "").strip()
+                candidates = list(sg.get("siblings") or [])
+                if group_hw and group_hw.lower() not in {str(c).strip().lower() for c in candidates}:
+                    candidates.append(group_hw)
+                for raw_w in candidates:
+                    w_txt = str(raw_w or "").strip()
+                    w_low = w_txt.lower()
+                    if not w_txt or w_low == target_low:
+                        continue
+                    marker = (w_low, group_def.lower())
+                    if marker in seen:
+                        continue
+                    seen.add(marker)
+                    out.append({
+                        "word": w_txt,
+                        "form": "phrase" if " " in w_txt else "word",
+                        "distinction": group_def,
+                        "example": "",
+                        "grammar": "",
+                        "register": group_reg,
+                        "concept": group_hw,
+                        "sense_idx": i,
+                        "pos": s_pos_raw,
+                        "source": "oald_synonym_group",
+                    })
         return out
 
     @classmethod

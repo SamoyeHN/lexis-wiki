@@ -165,7 +165,7 @@ class DistractorVocabHarvestMixin:
                     _, _b_ants = cls.get_pedlex_and_oxford_synonyms_antonyms(_base_adj, pos="adj")
                     _adj_pool.extend(list(_b_ants)[:8])
                     if hasattr(cls, "get_ldoce_thesaurus"):
-                        for _th in cls.get_ldoce_thesaurus(_base_adj):
+                        for _th in cls.get_ldoce_thesaurus(_base_adj, pos="adj"):
                             _tw = (_th.get("word") or "").strip().lower()
                             if _tw:
                                 _adj_pool.append(_tw)
@@ -202,7 +202,7 @@ class DistractorVocabHarvestMixin:
                             seen.add(_adv_cand)
                             tier0_adv_derived_peers.append(_adv_cand)
 
-        thes_items = list(cls.get_ldoce_thesaurus(clean_target))
+        thes_items = list(cls.get_ldoce_thesaurus(clean_target, pos=pos))
         t_gram_prof = cls.get_word_gram_profile(clean_target, pos=pos)
         for peer_w in t_gram_prof.get("comparison_peers", set()):
             thes_items.append({
