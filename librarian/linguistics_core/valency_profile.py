@@ -220,6 +220,22 @@ class ValencyResolver:
             rf"({prep_alt_pat})\b"
         )
 
+        # OALD 10 (PedLex v3) stores bound prepositions at sense-level `collocations["preposition"]` / `phrases`
+        for s in senses:
+            if not isinstance(s, dict):
+                continue
+            s_pos = normalize_valency_pos(s.get("pos") or entry.get("pos"))
+            if norm_pos and s_pos and s_pos != norm_pos:
+                continue
+            s_col = s.get("collocations")
+            if not isinstance(s_col, dict):
+                continue
+            for p_col in (s_col.get("preposition") or []) + (s_col.get("phrases") or []):
+                p_text = p_col.get("collocation", "") if isinstance(p_col, dict) else str(p_col)
+                p_clean = strip_infinitive_to(p_text)
+                for m in head_prep_re.finditer(p_clean):
+                    preps.add(m.group(1))
+
         collocs = entry.get("collocations") or {}
         if not (norm_pos and is_multi_pos_entry):
             for ph in collocs.get("phrases", []) or []:
