@@ -3267,6 +3267,10 @@
                 if (!curVal || curVal === 'http://localhost:1234' || curVal === 'http://127.0.0.1:1234' || curVal.includes('api.openai.com')) {
                     urlInput.value = savedVal || 'http://localhost:11434';
                 }
+            } else if (val === 'llama_cpp') {
+                if (!curVal || curVal === 'http://localhost:11434' || curVal === 'http://127.0.0.1:11434' || curVal.includes('api.openai.com')) {
+                    urlInput.value = 'http://localhost:8080';
+                }
             } else if (val === 'openai') {
                 if (!curVal || curVal === 'http://localhost:11434' || curVal === 'http://127.0.0.1:11434') {
                     urlInput.value = 'http://localhost:1234';

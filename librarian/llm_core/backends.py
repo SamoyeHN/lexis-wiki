@@ -4,6 +4,7 @@
 import json
 import logging
 import re
+import time
 from typing import Any, Dict, List, Optional
 import requests
 
@@ -167,15 +168,17 @@ class LLMBackendsMixin:
 
 
     def _chat_openai(self, messages, stream, json_format, schema, **kwargs):
-        base_url = re.sub(r"/v1/?$", "", (self.api_url or "").strip().rstrip("/"))
-        url = f"{base_url}/v1/chat/completions"
+        api_root = self._openai_api_root(self.api_url)
+        url = f"{api_root}/chat/completions"
+        is_llama_cpp = (self.api_type == "llama_cpp")
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         profile = get_model_profile(self.model)
 
         # Pop Ollama-only / internal flags so they never leak into llama-server / OpenAI JSON payloads
         use_default_params = kwargs.pop("use_default_params", False)
         explicit_temp = kwargs.pop("temperature", None)
-        think_setting = kwargs.pop("think", profile.get("think"))
+        explicit_think = kwargs.pop("think", None)
+        think_setting = explicit_think if explicit_think is not None else profile.get("think")
         kwargs.pop("keep_alive", None)
         kwargs.pop("num_ctx", None)
         explicit_num_predict = kwargs.pop("num_predict", None)
@@ -209,17 +212,21 @@ class LLMBackendsMixin:
             num_pred_val = payload.pop("num_predict")
             if "max_tokens" not in payload:
                 payload["max_tokens"] = num_pred_val
-        if think_setting is False or think_setting == "none":
-            # Standard OpenAI / llama-server / vLLM parameters to suppress CoT thinking
-            payload["reasoning_effort"] = "none"
-            payload["chat_template_kwargs"] = {"thinking": False}
-        elif think_setting is True:
-            # Enable CoT thinking for models that require reasoning traces (e.g. muse-glimmer)
-            payload["reasoning_effort"] = "high"
-            payload["chat_template_kwargs"] = {"thinking": True}
-        elif isinstance(think_setting, str) and think_setting.lower() in ("low", "medium", "high", "max"):
-            payload["reasoning_effort"] = think_setting.lower()
-            payload["chat_template_kwargs"] = {"thinking": True}
+        if is_llama_cpp:
+            if think_setting is False or think_setting == "none":
+                # Local llama-server / vLLM parameters to suppress CoT thinking
+                payload["reasoning_effort"] = "none"
+                payload["chat_template_kwargs"] = {"thinking": False, "enable_thinking": False}
+            elif think_setting is True:
+                payload["reasoning_effort"] = "high"
+                payload["chat_template_kwargs"] = {"thinking": True, "enable_thinking": True}
+            elif isinstance(think_setting, str) and think_setting.lower() in ("low", "medium", "high", "max"):
+                payload["reasoning_effort"] = think_setting.lower()
+                payload["chat_template_kwargs"] = {"thinking": True, "enable_thinking": True}
+        else:
+            # Cloud OpenAI-compatible APIs: never inject chat_template_kwargs or default reasoning_effort="none".
+            if isinstance(explicit_think, str) and explicit_think.lower() in ("low", "medium", "high"):
+                payload["reasoning_effort"] = explicit_think.lower()
 
         use_gbnf = profile.get("enforce_gbnf", False)
         if schema and use_gbnf:
@@ -232,8 +239,31 @@ class LLMBackendsMixin:
             payload["response_format"] = {"type": "json_object"}
         try:
             timeout_val = (15, self.timeout) if not stream else (15, None)
-            response = requests.post(url, json=payload, headers=headers, timeout=timeout_val, stream=stream)
-            
+
+            def _post_with_429_retry():
+                resp = None
+                for attempt in range(3):
+                    resp = requests.post(url, json=payload, headers=headers, timeout=timeout_val, stream=stream)
+                    if resp.status_code != 429 or attempt == 2:
+                        return resp
+                    retry_after_raw = (getattr(resp, "headers", None) or {}).get("Retry-After")
+                    try:
+                        sleep_s = float(retry_after_raw) if retry_after_raw is not None else 1.5 * (attempt + 1)
+                    except (TypeError, ValueError):
+                        sleep_s = 1.5 * (attempt + 1)
+                    time.sleep(min(max(sleep_s, 0.0), 10.0))
+                return resp
+
+            response = _post_with_429_retry()
+
+            # Self-healing for strict OpenAI-compatible endpoints rejecting llama.cpp / reasoning extensions
+            if response.status_code == 400 and ("chat_template_kwargs" in payload or "reasoning_effort" in payload):
+                err_text = response.text.lower()
+                if "chat_template_kwargs" in err_text or "reasoning_effort" in err_text:
+                    payload.pop("chat_template_kwargs", None)
+                    payload.pop("reasoning_effort", None)
+                    response = _post_with_429_retry()
+
             # Robust self-healing for LM Studio / local servers that do not accept {"type": "json_object"}
             # e.g., LM Studio errors with: "'response_format.type' must be 'json_schema' or 'text'"
             if response.status_code == 400 and payload.get("response_format", {}).get("type") == "json_object":
@@ -249,7 +279,7 @@ class LLMBackendsMixin:
                     else:
                         # Server only accepts 'text' or doesn't support json_object
                         payload.pop("response_format", None)
-                    response = requests.post(url, json=payload, headers=headers, timeout=timeout_val, stream=stream)
+                    response = _post_with_429_retry()
 
             response.raise_for_status()
             if stream: return self._iterate_openai(response)

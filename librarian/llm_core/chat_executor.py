@@ -148,7 +148,7 @@ class ChatExecutorMixin:
         # 5. Call API
         start_time = datetime.datetime.now()
         try:
-            if self.api_type == "openai":
+            if self.api_type in ("openai", "llama_cpp"):
                 content = self._chat_openai(messages, stream, force_json_mode, schema_for_api, **kwargs)
             else:
                 content = self._chat_ollama(messages, stream, force_json_mode, schema_for_api, **kwargs)

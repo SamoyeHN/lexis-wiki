@@ -5,6 +5,7 @@ import logging
 import re
 import time
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit, urlunsplit
 import requests
 
 from librarian.config import config
@@ -18,16 +19,34 @@ class ModelLifecycleMixin:
 
     @staticmethod
     def _openai_base_url(api_url: str) -> str:
-        """Strip trailing `/` and `/v1` so both `:8080` and `:8080/v1` resolve uniformly."""
+        """Strip trailing `/` and `/v1` so both `:8080` and `:8080/v1` resolve uniformly for root endpoints."""
         return re.sub(r"/v1/?$", "", (api_url or "").strip().rstrip("/"))
+
+    @staticmethod
+    def _openai_api_root(api_url: str) -> str:
+        """Normalize an OpenAI-compatible API root while preserving custom versioned paths.
+
+        - Strips trailing `/` and accidental `/chat/completions` or `/models` suffixes.
+        - If the URL path is empty (e.g. `http://192.168.1.20:8080` or `https://api.openai.com`),
+          appends `/v1`.
+        - If the URL path is non-empty (e.g. `/v1`, `/compatible-mode/v1`, `/api/paas/v4`,
+          `/api/v3`, `/v1beta/openai`), preserves it verbatim.
+        """
+        cleaned = (api_url or "").strip().rstrip("/")
+        cleaned = re.sub(r"/(?:chat/completions|models)/?$", "", cleaned)
+        parsed = urlsplit(cleaned)
+        path = (parsed.path or "").rstrip("/")
+        if not path:
+            path = "/v1"
+        return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
     def _refresh_config(self):
         """Refreshes configuration from the config object."""
         raw_type = config.get("api_type") or "ollama"
         self.api_url = (config.get("api_url") or config.get("ollama_url") or "http://localhost:11434").strip().rstrip('/')
-        # Auto-heal: If configured endpoint is on Ollama's standard port (11434) and api_type was set to 'openai',
+        # Auto-heal: If configured endpoint is on Ollama's standard port (11434) and api_type was set to 'openai'/'llama_cpp',
         # auto-switch to native 'ollama' to guarantee correct options (think: false, format: json) are dispatched.
-        if raw_type == "openai" and ":11434" in self.api_url:
+        if raw_type in ("openai", "llama_cpp") and ":11434" in self.api_url:
             self.api_type = "ollama"
         else:
             self.api_type = raw_type
@@ -64,15 +83,16 @@ class ModelLifecycleMixin:
             except Exception as e:
                 self.last_models_error = str(e)
                 return []
-        elif api_type == "openai":
+        elif api_type in ("openai", "llama_cpp"):
+            api_root = self._openai_api_root(api_url)
             base_url = self._openai_base_url(api_url)
-            url = f"{base_url}/v1/models"
+            url = f"{api_root}/models"
             headers = {}
             if api_key and api_key != "ollama":
                 headers["Authorization"] = f"Bearer {api_key}"
             try:
                 response = requests.get(url, headers=headers, timeout=5)
-                if response.status_code == 404:
+                if response.status_code == 404 and f"{base_url}/models" != url:
                     response = requests.get(f"{base_url}/models", headers=headers, timeout=5)
                 response.raise_for_status()
                 data = response.json()
@@ -103,7 +123,7 @@ class ModelLifecycleMixin:
                 logger.info(f"Unloaded model '{target}' from Ollama memory (keep_alive: 0).")
             except Exception as e:
                 logger.warning(f"Failed to unload model '{target}' from Ollama: {e}")
-        elif self.api_type == "openai":
+        elif self.api_type == "llama_cpp":
             base_url = self._openai_base_url(self.api_url)
             url = f"{base_url}/models/unload"
             headers = {"Content-Type": "application/json"}

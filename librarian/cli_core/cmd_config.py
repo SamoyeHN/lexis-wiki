@@ -14,7 +14,7 @@ def register_subparser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--show", action="store_true", help="Show current configuration")
     parser.add_argument("--list-models", action="store_true", help="List available Ollama models")
     parser.add_argument("--set-model", type=str, metavar="MODEL_NAME", help="Set the model to use")
-    parser.add_argument("--set-type", choices=["ollama", "openai"], help="Set the API type")
+    parser.add_argument("--set-type", choices=["ollama", "llama_cpp", "openai"], help="Set the API type")
     parser.add_argument("--set-url", type=str, help="Set the API base URL")
     parser.add_argument("--set-key", type=str, help="Set the API key (for OpenAI)")
     parser.add_argument(

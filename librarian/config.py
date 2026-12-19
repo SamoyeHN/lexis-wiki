@@ -7,7 +7,7 @@ from typing import Any
 MAX_READING_QUESTIONS = 10
 
 DEFAULT_CONFIG = {
-    "api_type": "ollama", # "ollama" or "openai"
+    "api_type": "ollama", # "ollama", "llama_cpp", or "openai"
     "api_url": "http://localhost:11434",
     "api_key": "ollama", # Required for OpenAI
     "model": "gemma4:e4b",
