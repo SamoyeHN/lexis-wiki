@@ -43,7 +43,7 @@
 
 - **Two-Level QA Audit**: Level 1 deterministic code gate (<5ms) + optional Level 2 LLM-as-a-Judge (`expert_auditor.py`, `enable_expert_audit` in `wiki_config.json`) with 3-tier triage: `PASS` (80–100), `REPAIR` (60–79), `REWRITE` (20–59). Delivery frontmatter: `qa_status: "passed" | "review_needed" | "failed"`.
 - **Self-Contained Unit Layout**: `wiki/<UnitName>/{sources,extractions,handouts}/` where `<UnitName>` (`normalize_name()`) is the immutable physical key and display titles live in YAML frontmatter.
-- **Runtime & Git Hygiene**: `config.py` hot-reloads `wiki_config.json` via `st_mtime`. VRAM concurrency: `<=12GB` uses `max_parallel: 1`; `>=24GB` uses `2`. When `pedlex.db` is absent or `DISABLE_PEDLEX=1`, `LinguisticEngine` falls back to `spaCy` + `cefrpy` + WordNet. Never commit `wiki/`, `logs/`, `scratch/`, `scripts/`, or `librarian/data/pedlex.db`.
+- **Runtime & Git Hygiene**: `config.py` hot-reloads `wiki_config.json` via `st_mtime`. VRAM concurrency: `<=12GB` uses `max_parallel: 1`; `>=24GB` uses `2`. When `pedlex.db` is absent or `DISABLE_PEDLEX=1`, `LinguisticEngine` falls back to `spaCy` + `cefrpy` + WordNet. Never commit `wiki/`, `logs/`, `scratch/`, unwhitelisted `scripts/` artifacts, or `librarian/data/pedlex.db`.
 
 ---
 

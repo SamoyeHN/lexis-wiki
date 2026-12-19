@@ -1,0 +1,560 @@
+"""OALD 10 (oaldpex.mdx) parser for PedLex v3."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+
+from bs4 import BeautifulSoup, Tag
+from mdict_utils.reader import MDX
+
+OALD_MDX_PATH = Path(
+    "/mnt/d/English/Dictionary/mdx/Oxford/牛津高阶英汉双解词典第10版/oaldpex.mdx"
+)
+
+POS_NORM: Dict[str, str] = {
+    "noun": "noun",
+    "n": "noun",
+    "verb": "verb",
+    "v": "verb",
+    "adjective": "adjective",
+    "adj": "adjective",
+    "adverb": "adverb",
+    "adv": "adverb",
+    "preposition": "preposition",
+    "prep": "preposition",
+    "conjunction": "conjunction",
+    "conj": "conjunction",
+    "pronoun": "pronoun",
+    "pron": "pronoun",
+    "determiner": "determiner",
+    "det": "determiner",
+    "exclamation": "interjection",
+    "interjection": "interjection",
+    "modal verb": "verb",
+    "auxiliary verb": "verb",
+    "phrasal verb": "phrase",
+}
+
+OALD_GRAMMAR_MAP: Dict[str, Tuple[str, ...]] = {
+    "countable": ("C",),
+    "uncountable": ("U",),
+    "countable, uncountable": ("C", "U"),
+    "uncountable, countable": ("U", "C"),
+    "singular": ("S",),
+    "usually singular": ("usually singular",),
+    "countable, usually singular": ("C", "usually singular"),
+    "plural": ("P",),
+    "usually plural": ("usually plural",),
+    "countable, usually plural": ("C", "usually plural"),
+    "transitive": ("T",),
+    "intransitive": ("I",),
+    "intransitive, transitive": ("I", "T"),
+    "transitive, intransitive": ("T", "I"),
+    "usually passive": ("usually passive",),
+    "often passive": ("often passive",),
+    "only before noun": ("only before noun",),
+    "usually before noun": ("only before noun",),
+    "not before noun": ("not before noun",),
+    "not usually before noun": ("not before noun",),
+}
+
+_DECOMPOSE_SELECTORS = (
+    "chn, deft, unxt, xt, labelx, unboxx, hanyl, "
+    "span.chn, span.cl-chn, span.gl, gl, span.pvarr"
+)
+_PAREN_GLOSS_RE = re.compile(r"\s*\(=[^)]*\)")
+
+_TOPIC_KEY_RE = re.compile(r"^@topic_([a-z0-9_-]+)_level=([a-z0-9]+)$", re.I)
+_THIN_BETWEEN_DIGITS_RE = re.compile(r"(?<=\d)[\u2009\u00a0\u202f](?=\d)")
+_THIN_ANY_RE = re.compile(r"[\u2009\u00a0\u202f\u200b\ufeff]")
+_SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,.;:?!])")
+_TRAILING_SENT_PUNCT_RE = re.compile(r"[.?!\"'’”]$")
+
+
+def clean_oald_text(el: Optional[Tag], *, strip_gl: bool = True) -> str:
+    """Extract clean English text from an OALD HTML node without spurious spaces."""
+    if el is None:
+        return ""
+    clone = BeautifulSoup(str(el), "html.parser")
+    sel = _DECOMPOSE_SELECTORS if strip_gl else _DECOMPOSE_SELECTORS.replace(", span.gl", "")
+    for bad in clone.select(sel):
+        bad.decompose()
+    raw = clone.get_text("")
+    if strip_gl:
+        raw = _PAREN_GLOSS_RE.sub("", raw)
+    raw = _THIN_BETWEEN_DIGITS_RE.sub(",", raw)
+    raw = _THIN_ANY_RE.sub(" ", raw)
+    raw = re.sub(r"\s+", " ", raw).strip()
+    raw = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", raw)
+    return raw.strip()
+
+
+def normalize_grammar_tags(raw_tags: List[str]) -> List[str]:
+    """Normalize OALD grammar labels into canonical PedLex tags."""
+    out: List[str] = []
+    seen: Set[str] = set()
+    for raw in raw_tags:
+        inner = raw.strip().strip("[]").strip().lower()
+        if not inner:
+            continue
+        mapped = OALD_GRAMMAR_MAP.get(inner)
+        if mapped:
+            for tok in mapped:
+                if tok not in seen:
+                    seen.add(tok)
+                    out.append(tok)
+        else:
+            for part in [p.strip() for p in inner.split(",") if p.strip()]:
+                sub = OALD_GRAMMAR_MAP.get(part, (part,))
+                for tok in sub:
+                    if tok not in seen:
+                        seen.add(tok)
+                        out.append(tok)
+    return out
+
+
+def _map_snippet_bucket(header_text: str, headword: str) -> str:
+    h = header_text.lower().strip()
+    hw = headword.lower().strip()
+    if "adjective" in h or h == "adj":
+        return "adjective"
+    if "adverb" in h or h == "adv":
+        return "adverb"
+    if "preposition" in h or h == "prep":
+        return "preposition"
+    if "phrase" in h:
+        return "phrases"
+    if f"verb + {hw}" in h or "verb +" in h:
+        return "verb_obj"
+    if f"{hw} + verb" in h or "+ verb" in h:
+        return "subj_verb"
+    if f"{hw} + noun" in h or "+ noun" in h:
+        return "noun_mod"
+    return h or "other"
+
+
+def _parse_snippet_box(snip_el: Tag, headword: str) -> Dict[str, List[str]]:
+    """Parse an OALD `unbox='snippet'` Oxford Collocations box into buckets."""
+    buckets: Dict[str, List[str]] = defaultdict(list)
+    body = snip_el.select_one("span.body") or snip_el
+    current_bucket = "other"
+    for child in body.children:
+        if not isinstance(child, Tag):
+            continue
+        cls = child.get("class") or []
+        if child.name == "span" and "unbox" in cls:
+            hdr = clean_oald_text(child)
+            current_bucket = _map_snippet_bucket(hdr, headword)
+        elif child.name == "ul" and "collocs_list" in cls:
+            for li in child.select("li"):
+                txt = clean_oald_text(li)
+                if not txt or txt in ("…", "...", "etc."):
+                    continue
+                if txt not in buckets[current_bucket]:
+                    buckets[current_bucket].append(txt)
+    return {k: v for k, v in buckets.items() if v}
+
+
+def _extract_opal_tags(node: Tag) -> List[str]:
+    tags: List[str] = []
+    for sp in node.select("span.opal_symbol"):
+        txt = clean_oald_text(sp).upper()
+        if "OPAL W" in txt and "W" not in tags:
+            tags.append("W")
+        if "OPAL S" in txt and "S" not in tags:
+            tags.append("S")
+    return tags
+
+
+def _split_example_or_fragment(
+    ex_text: str, examples: List[str], fragments: List[str]
+) -> None:
+    if not ex_text:
+        return
+    has_slash = "/" in ex_text
+    has_end_punct = bool(_TRAILING_SENT_PUNCT_RE.search(ex_text))
+    if has_slash and not has_end_punct:
+        if ex_text not in fragments:
+            fragments.append(ex_text)
+    else:
+        if ex_text not in examples:
+            examples.append(ex_text)
+
+
+def _parse_sense_node(
+    sense_el: Tag,
+    pos: str,
+    headword: str,
+    sensenum: int,
+    entry_opal: List[str],
+    exclude_nested_blocks: bool = True,
+) -> Dict[str, Any]:
+    """Parse a single OALD `li.sense` element."""
+    cefr_raw = str(sense_el.get("cefr") or "").strip().upper()
+    cefr = cefr_raw if cefr_raw in {"A1", "A2", "B1", "B2", "C1", "C2"} else None
+
+    opal = list(entry_opal)
+    for t in _extract_opal_tags(sense_el):
+        if t not in opal:
+            opal.append(t)
+
+    # Definition
+    def_el = None
+    for d in sense_el.select("span.def"):
+        if exclude_nested_blocks and d.find_parent(class_=["idioms", "pv-g", "idm-g", "unbox"]):
+            continue
+        def_el = d
+        break
+    definition = clean_oald_text(def_el)
+
+    # Grammar tags
+    raw_gram: List[str] = []
+    for g in sense_el.select("span.grammar"):
+        if exclude_nested_blocks and g.find_parent(class_=["idioms", "pv-g", "idm-g", "unbox"]):
+            continue
+        gt = clean_oald_text(g)
+        if gt:
+            raw_gram.append(gt)
+    grammar = normalize_grammar_tags(raw_gram)
+
+    # Register / labels
+    reg_parts: List[str] = []
+    for lb in sense_el.select("span.labels"):
+        if exclude_nested_blocks and lb.find_parent(class_=["idioms", "pv-g", "idm-g", "unbox"]):
+            continue
+        lt = clean_oald_text(lb).strip("() ")
+        if lt and lt not in reg_parts:
+            reg_parts.append(lt)
+
+    # Explicit valency patterns (span.cf ONLY — never mix snippet collocations)
+    patterns: List[str] = []
+    pattern_bundles: List[Dict[str, str]] = []
+    for cf in sense_el.find_all("span", class_="cf", recursive=False):
+        pt = clean_oald_text(cf)
+        if pt and pt not in patterns:
+            patterns.append(pt)
+
+    examples: List[str] = []
+    example_fragments: List[str] = []
+    for li_ex in sense_el.select("ul.examples > li"):
+        if exclude_nested_blocks and li_ex.find_parent(class_=["idioms", "pv-g", "idm-g", "unbox"]):
+            continue
+        cf_el = li_ex.select_one("span.cf")
+        pt = clean_oald_text(cf_el) if cf_el else ""
+        if pt and pt not in patterns:
+            patterns.append(pt)
+        x_el = li_ex.select_one("span.x")
+        if x_el:
+            ex_txt = clean_oald_text(x_el)
+            _split_example_or_fragment(ex_txt, examples, example_fragments)
+            if pt and ex_txt and ex_txt in examples:
+                pattern_bundles.append({"pattern": pt, "example": ex_txt, "source": "gramexa"})
+
+    # Extra examples inside unbox="extra_examples"
+    for ex_box in sense_el.select('[unbox="extra_examples"]'):
+        if exclude_nested_blocks and ex_box.find_parent(class_=["idioms", "pv-g", "idm-g"]):
+            continue
+        for unx in ex_box.select("span.unx"):
+            _split_example_or_fragment(clean_oald_text(unx), examples, example_fragments)
+
+    # Sense-locked Oxford Collocations snippet
+    collocations: Dict[str, List[str]] = {}
+    for snip in sense_el.select('[unbox="snippet"]'):
+        if exclude_nested_blocks and snip.find_parent(class_=["idioms", "pv-g", "idm-g"]):
+            continue
+        parsed_snip = _parse_snippet_box(snip, headword)
+        for b_key, b_vals in parsed_snip.items():
+            existing = collocations.setdefault(b_key, [])
+            for v in b_vals:
+                if v not in existing:
+                    existing.append(v)
+
+    _gram_labels = {"C": "countable", "U": "uncountable", "T": "transitive", "I": "intransitive", "S": "singular", "P": "plural"}
+    grammar_str = f"[{', '.join(_gram_labels.get(g, g) for g in grammar)}]" if grammar else ""
+
+    signpost = ""
+    if exclude_nested_blocks:
+        shcut_g = sense_el.find_parent(class_="shcut-g")
+        if shcut_g is not None:
+            shcut_el = shcut_g.select_one("h2.shcut, .shcut")
+            if shcut_el is not None:
+                signpost = clean_oald_text(shcut_el)
+
+    return {
+        "pos": pos,
+        "sensenum": str(sensenum),
+        "cefr": cefr,
+        "opal": opal,
+        "definition": definition,
+        "grammar": grammar_str,
+        "syntax_codes": grammar,
+        "register": ", ".join(reg_parts),
+        "patterns": patterns,
+        "pattern_bundles": pattern_bundles,
+        "units": [],
+        "signpost": signpost,
+        "variety": "",
+        "synonym": "",
+        "opposite": "",
+        "examples": examples,
+        "example_fragments": example_fragments,
+        "collocations": collocations,
+        "is_shared_snippet": False,
+        "shared_sense_indices": [],
+        "synonym_groups": [],
+    }
+
+
+def _parse_oald_grammar_box(gbox: Tag) -> Optional[Dict[str, Any]]:
+    """Parse an OALD `unbox="grammar"` node preserving `✗` wrong examples, bullets, and line breaks."""
+    title = clean_oald_text(gbox.select_one("span.box_title"))
+    body_el = gbox.select_one("span.body") or gbox
+    clone = BeautifulSoup(str(body_el), "html.parser")
+    for bad in clone.select(_DECOMPOSE_SELECTORS):
+        bad.decompose()
+
+    bad_examples: List[str] = []
+    for wx in clone.select("span.wx"):
+        wx_txt = clean_oald_text(wx)
+        if wx_txt:
+            bad_examples.append(wx_txt)
+        wx.insert(0, "✗ ")
+
+    for li in clone.select("li"):
+        li.insert(0, "\n• ")
+        li.append("\n")
+
+    for blk in clone.select("p, span.p, span.heading"):
+        blk.append("\n")
+
+    raw = clone.get_text("")
+    raw = _PAREN_GLOSS_RE.sub("", raw)
+    raw = _THIN_BETWEEN_DIGITS_RE.sub(",", raw)
+    raw = _THIN_ANY_RE.sub(" ", raw)
+
+    clean_lines: List[str] = []
+    for ln in raw.splitlines():
+        ln = re.sub(r"[ \t]+", " ", ln).strip()
+        ln = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", ln).strip()
+        if ln:
+            clean_lines.append(ln)
+    body_txt = "\n".join(clean_lines).strip()
+    if not body_txt:
+        return None
+    res: Dict[str, Any] = {"title": title, "body": body_txt}
+    if bad_examples:
+        res["bad_examples"] = bad_examples
+    return res
+
+
+def _annotate_shared_snippets(senses: List[Dict[str, Any]]) -> None:
+    """Detect identical collocation snippet payloads shared across senses of a word."""
+    sig_to_indices: Dict[str, List[int]] = defaultdict(list)
+    for idx, s in enumerate(senses):
+        col = s.get("collocations") or {}
+        if not col:
+            continue
+        sig = json.dumps(col, sort_keys=True, ensure_ascii=False)
+        sig_to_indices[sig].append(idx)
+    for indices in sig_to_indices.values():
+        if len(indices) >= 2:
+            for idx in indices:
+                senses[idx]["is_shared_snippet"] = True
+                senses[idx]["shared_sense_indices"] = list(indices)
+
+
+def parse_oald_html_entry(word: str, html: str) -> Dict[str, Any]:
+    """Parse one OALD 10 real HTML entry into a structured PedLex v3 word payload."""
+    soup = BeautifulSoup(html, "html.parser")
+    entries = soup.select("div.entry") or [soup]
+
+    all_poses: List[str] = []
+    pronunciations: List[str] = []
+    senses: List[Dict[str, Any]] = []
+    phrasal_verbs: List[Dict[str, Any]] = []
+    idioms: List[Dict[str, Any]] = []
+    oald_grammar_boxes: List[Dict[str, Any]] = []
+
+    for entry in entries:
+        raw_pos = clean_oald_text(entry.select_one("span.pos")).lower()
+        pos = POS_NORM.get(raw_pos, raw_pos or ("phrase" if " " in word else "noun"))
+        if pos and pos not in all_poses:
+            all_poses.append(pos)
+
+        for ph in entry.select("span.phon"):
+            pt = clean_oald_text(ph)
+            if pt and pt not in pronunciations:
+                pronunciations.append(pt)
+
+        entry_opal = _extract_opal_tags(entry.select_one("div.top-container") or entry)
+
+        main_senses = [
+            s
+            for s in entry.select("li.sense")
+            if not s.find_parent(class_=["idioms", "pv-g", "idm-g", "unbox"])
+        ]
+        for s_idx, s_el in enumerate(main_senses, 1):
+            parsed_s = _parse_sense_node(
+                s_el, pos=pos, headword=word, sensenum=s_idx, entry_opal=entry_opal
+            )
+            if parsed_s["definition"] or parsed_s["examples"]:
+                senses.append(parsed_s)
+
+        # Entry-level unbox="grammar" (deduplicated across sub-entries)
+        for gbox in entry.select('[unbox="grammar"]'):
+            parsed_gb = _parse_oald_grammar_box(gbox)
+            if not parsed_gb:
+                continue
+            gb_key = (parsed_gb.get("title", "").lower(), parsed_gb.get("body", ""))
+            if not any((x.get("title", "").lower(), x.get("body", "")) == gb_key for x in oald_grammar_boxes):
+                oald_grammar_boxes.append(parsed_gb)
+
+        # Phrasal verbs (.pv-g)
+        for pv_blk in entry.select(".pv-g"):
+            pv_hw = clean_oald_text(pv_blk.select_one("span.pv"))
+            if not pv_hw:
+                continue
+            pv_senses = []
+            for idx, ps in enumerate(pv_blk.select("li.sense") or [pv_blk], 1):
+                parsed_ps = _parse_sense_node(
+                    ps, pos="phrase", headword=pv_hw, sensenum=idx, entry_opal=[], exclude_nested_blocks=False
+                )
+                if parsed_ps["definition"] or parsed_ps["examples"]:
+                    pv_senses.append(parsed_ps)
+            if pv_senses:
+                phrasal_verbs.append({"phrase": pv_hw, "senses": pv_senses})
+
+        # Idioms (.idm-g)
+        for idm_blk in entry.select(".idm-g"):
+            idm_hw = clean_oald_text(idm_blk.select_one("span.idm"))
+            if not idm_hw:
+                continue
+            idm_senses = []
+            for idx, is_el in enumerate(idm_blk.select("li.sense") or [idm_blk], 1):
+                parsed_is = _parse_sense_node(
+                    is_el, pos="phrase", headword=idm_hw, sensenum=idx, entry_opal=[], exclude_nested_blocks=False
+                )
+                if parsed_is["definition"] or parsed_is["examples"]:
+                    idm_senses.append(parsed_is)
+            if idm_senses:
+                idioms.append({"phrase": idm_hw, "senses": idm_senses})
+
+    _annotate_shared_snippets(senses)
+
+    all_opal: List[str] = []
+    for s in senses:
+        for t in s.get("opal") or []:
+            if t not in all_opal:
+                all_opal.append(t)
+
+    cefr_rank = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+    graded = [s["cefr"] for s in senses if s.get("cefr") in cefr_rank]
+    min_cefr = min(graded, key=lambda c: cefr_rank[c]) if graded else None
+    pos_list = all_poses or (["phrase"] if " " in word else ["noun"])
+
+    return {
+        "word": word,
+        "kind": "article",
+        "base_word": None,
+        "entry_status": "active",
+        "payload_headword": word,
+        "pos": pos_list[0],
+        "all_poses": pos_list,
+        "pos_all": pos_list,
+        "pronunciations": pronunciations,
+        "cefr": min_cefr,
+        "core_level": {"A1": 1, "A2": 1, "B1": 2, "B2": 2, "C1": 3, "C2": 3}.get(min_cefr, 2) if min_cefr else None,
+        "opal": all_opal,
+        "is_awl": bool("W" in all_opal and min_cefr not in ("A1", "A2")),
+        "freq_tags": [],
+        "grammar_boxes": oald_grammar_boxes,
+        "collocations": {},
+        "senses": senses,
+        "phrasal_verbs": phrasal_verbs,
+        "idioms": idioms,
+    }
+
+
+def load_oald_mdx(
+    mdx_path: Path = OALD_MDX_PATH,
+    only_words: Optional[Set[str]] = None,
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, str], List[Tuple[str, str, str, str]]]:
+    """Stream `oaldpex.mdx` into (entries_by_word, aliases_map, topic_rows)."""
+    mdx = MDX(str(mdx_path))
+    entries: Dict[str, Dict[str, Any]] = {}
+    aliases: Dict[str, str] = {}
+    topic_rows: List[Tuple[str, str, str, str]] = []
+    wanted_lower = {w.lower() for w in only_words} if only_words else None
+
+    pending_links: Dict[str, str] = {}
+    raw_entries: Dict[str, str] = {}
+
+    for kb, vb in mdx.items():
+        k = kb.decode("utf-8", errors="ignore").strip()
+        if not k:
+            continue
+        v = vb.decode("utf-8", errors="ignore")
+
+        if k.startswith("@"):
+            m = _TOPIC_KEY_RE.match(k)
+            if m and not v.startswith("@@@LINK="):
+                slug, cefr = m.group(1), m.group(2).upper()
+                soup = BeautifulSoup(v, "html.parser")
+                for a in soup.select("a"):
+                    w_txt = clean_oald_text(a)
+                    if not w_txt:
+                        continue
+                    pos_el = a.find_next_sibling("span", class_="pos")
+                    pos_txt = POS_NORM.get(clean_oald_text(pos_el).lower(), "noun") if pos_el else "noun"
+                    topic_rows.append((slug, pos_txt, cefr, w_txt.lower()))
+            continue
+
+        kl = k.lower()
+        if v.startswith("@@@LINK="):
+            target = v.split("=", 1)[1].strip()
+            if wanted_lower is None or kl in wanted_lower:
+                pending_links[kl] = target
+            continue
+
+        if wanted_lower is None or kl in wanted_lower:
+            raw_entries[k] = v
+
+    # If smoke-filtering, resolve any @@@LINK targets that weren't directly in wanted_lower
+    if wanted_lower is not None:
+        missing_targets = {
+            t.lower()
+            for t in pending_links.values()
+            if t.lower() not in {rk.lower() for rk in raw_entries}
+        }
+        if missing_targets:
+            mdx2 = MDX(str(mdx_path))
+            for kb, vb in mdx2.items():
+                k = kb.decode("utf-8", errors="ignore").strip()
+                if k.lower() in missing_targets:
+                    v = vb.decode("utf-8", errors="ignore")
+                    if not v.startswith("@@@LINK="):
+                        raw_entries[k] = v
+
+    for k, v in raw_entries.items():
+        kl = k.lower()
+        parsed = parse_oald_html_entry(k, v)
+        if kl in entries:
+            # Merge duplicate-case headword entries cleanly
+            entries[kl]["senses"].extend(parsed["senses"])
+            entries[kl]["phrasal_verbs"].extend(parsed["phrasal_verbs"])
+            entries[kl]["idioms"].extend(parsed["idioms"])
+            for p in parsed["all_poses"]:
+                if p not in entries[kl]["all_poses"]:
+                    entries[kl]["all_poses"].append(p)
+        else:
+            entries[kl] = parsed
+
+    for kl, target in pending_links.items():
+        if kl not in entries:
+            aliases[kl] = target.lower()
+
+    return entries, aliases, topic_rows

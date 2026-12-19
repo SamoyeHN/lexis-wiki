@@ -56,7 +56,17 @@ wiki_config.json
 # =============================================================================
 # 6. Proprietary & Offline Build Tools (Copyright Protected, Kept in Private Repo)
 # =============================================================================
-scripts/
+scripts/*
+!scripts/build_pedlex_v3.py
+!scripts/pedlex_v3/
+scripts/pedlex_v3/*
+!scripts/pedlex_v3/*.py
+!scripts/clean_pedlex_error_traps.py
+!scripts/verify_pedlex_v3.py
+!scripts/upgrade_pedlex_db.py
+!scripts/enrich_pedlex_bbi_valency.py
+!scripts/enrich_pedlex_oald_pos_cefr.py
+!scripts/enrich_pedlex_oald_topics.py
 private_tools/
 internal/
 private_docs/
