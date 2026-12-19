@@ -143,7 +143,7 @@ Hard rules for EVERY distractor:
    - If `pos` is `"verb"`: ALWAYS output the single-word BASE/INFINITIVE form (`VB`, NEVER `-ed`/`-ing`/`-s` inflections unless part of the base verb), strictly matching `transitivity` (`"transitive"` verbs must take a direct object / passive voice with that patient; `"intransitive"` verbs must work without an object), collocating naturally with the subject/object in `slot_sentence`.
    - If `pos` is `"prep"` or `"conj"`: propose single-word prepositions or clausal complement traps (mixing semantic opposites and NP-vs-clause complement contrasts), avoiding repeating the same generic fillers (`although`/`unless`/`since`) across unrelated items.
 4. ZERO DOUBLE-KEY SLOT TEST:
-   - Prioritize strong polar opposites (especially for adjectives, adverbs, and verbs) and mutually exclusive same-domain peers.
+   - Mix at most 1-2 polar opposites with mutually exclusive same-domain peers from OTHER semantic dimensions (never cluster 3+ synonymous antonyms like common/typical/average or rural/remote/pastoral that create an odd-one-out giveaway).
    - Mentally plug each candidate into `____` in `slot_sentence`; if it creates an ALSO-PLAUSIBLE, synonymous, or TRUE reading in context, REJECT IT.
    - NO synonyms, NO hypernyms, NO hyponyms.
 
@@ -808,7 +808,22 @@ class LexicalDistractorProposer:
             cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w) or ())}
             if lookup_w in target_syns or base_w in cand_syns:
                 continue
-            if lookup_w in survivor_syns or bool(cand_syns & seen_norms):
+            oald_peer_syns: Set[str] = set()
+            if (
+                hasattr(self.engine, "get_ldoce_thesaurus")
+                and not (hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled())
+            ):
+                try:
+                    _th_pos = {"adj": "adj", "adv": "adv"}.get(pos, pos)
+                    for _th in (self.engine.get_ldoce_thesaurus(lookup_w, pos=_th_pos) or ()):
+                        if isinstance(_th, dict):
+                            _tw_s = str(_th.get("word") or "").strip().lower()
+                            if _tw_s and " " not in _tw_s:
+                                oald_peer_syns.add(_tw_s)
+                except Exception:
+                    pass
+            sib_syns = cand_syns | oald_peer_syns
+            if lookup_w in survivor_syns or bool(sib_syns & seen_norms):
                 continue
 
             collides, _ = self.engine.double_key_collision(
@@ -824,7 +839,7 @@ class LexicalDistractorProposer:
 
             seen_norms.add(w_clean)
             survivor_syns.add(w_clean)
-            survivor_syns.update(cand_syns)
+            survivor_syns.update(sib_syns)
             for _sg in fw_syn_groups:
                 if w_clean in _sg:
                     survivor_syns.update(_sg)

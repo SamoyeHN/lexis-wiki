@@ -1164,3 +1164,40 @@ def test_build_slot_sentence_prefers_non_bare_frame_over_quote():
         build("stranger", "", "He was tired of being accosted by stranger in the street.", "stranger")
         == "He was tired of being accosted by ____ in the street."
     )
+
+
+def test_filter_candidates_deduplicates_oald_synonym_group_siblings():
+    """Synonymous antonym clusters (common/typical/average) must deduplicate via OALD synonym_groups."""
+    from collections import Counter
+
+    stub = _StubEngine()
+    stub.ldoce_entries.update({
+        w: {"pos": "adjective", "pos_all": "adjective"}
+        for w in ("unparalleled", "common", "typical", "average", "fragile", "brief")
+    })
+    stub.get_ldoce_thesaurus = lambda w, pos=None: (
+        [{"word": "typical"}, {"word": "average"}] if w == "common" else []
+    )
+    proposer = LexicalDistractorProposer(stub)
+    entry = {
+        "pos": "adj",
+        "base_w": "unparalleled",
+        "target_word": "unparalleled",
+        "is_plural": False,
+        "anchor": "collection",
+        "anchor_type": "modified_noun",
+        "quote": "The museum houses an unparalleled collection of art.",
+        "frame": "... an ____ collection",
+        "cefr": "C1",
+        "position": "attributive",
+        "syntax_mode": None,
+        "syntax_prep": None,
+    }
+    survivors = proposer._filter_candidates(
+        ["common", "typical", "average", "fragile", "brief"],
+        entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="C1",
+    )
+    assert survivors == ["common", "fragile", "brief"], survivors
