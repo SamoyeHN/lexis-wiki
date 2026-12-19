@@ -817,7 +817,15 @@ class QuizSkeletonFramesMixin:
 
         # Tier 2C: Informative OALD collocations synthesis (preposition, noun verb_obj / adjective)
         # Never synthesize trivial `very ____` or `be ____` for adjectives.
-        if isinstance(col_dict, dict) and not bool(locked_sense.get("is_shared_snippet")):
+        # Allow narrow shared sibling-sense clusters (1-3 indices); block wide shared boxes.
+        is_shared_col = bool(locked_sense.get("is_shared_snippet"))
+        shared_indices = locked_sense.get("shared_sense_indices") or []
+        allow_shared_col = (
+            is_shared_col
+            and isinstance(shared_indices, (list, tuple))
+            and 1 <= len(shared_indices) <= 3
+        )
+        if isinstance(col_dict, dict) and (not is_shared_col or allow_shared_col):
             _cefr_ok_set = {"A1", "A2", "B1", "B2"}
 
             def _is_accessible_colloc_word(w_cand: str) -> bool:
@@ -875,6 +883,23 @@ class QuizSkeletonFramesMixin:
                         synth_cands.append(f"{art_a} {a_str} {ft_low}")
 
             if synth_cands:
+                if allow_shared_col:
+                    sense_evidence_txt = " ".join(
+                        [str(locked_sense.get("definition") or "")]
+                        + [str(e) for e in (locked_sense.get("examples") or [])]
+                    ).lower()
+                    ev_cands = [
+                        sc for sc in synth_cands
+                        if any(
+                            re.search(rf"\b{re.escape(ct)}\b", sense_evidence_txt)
+                            for ct in re.findall(r"[a-z]{3,}", sc.lower())
+                            if ct not in _stop and ct not in (bw_low, ft_low, "something", "someone")
+                        )
+                    ]
+                    if ev_cands:
+                        hit = _pick_best(ev_cands)
+                        if hit:
+                            return hit
                 hit = _pick_best(synth_cands)
                 if hit:
                     return hit

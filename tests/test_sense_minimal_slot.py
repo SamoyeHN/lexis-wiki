@@ -188,3 +188,58 @@ def test_adj_firm_uses_tier2_example_fragments_over_hard_slicing(monkeypatch):
     assert "socialism" not in frame
     assert "____" in frame
 
+
+def test_tier2c_narrow_shared_sense_indices_admitted_and_wide_blocked():
+    # Narrow cluster (2 sibling senses): `pressure` S5 (atmospheric pressure)
+    pressure_s5 = {
+        "pos": "noun",
+        "sensenum": "5",
+        "is_shared_snippet": True,
+        "shared_sense_indices": [3, 5],
+        "definition": "the force of the atmosphere on the earth's surface",
+        "examples": ["A band of high pressure is moving east."],
+        "collocations": {"adjective": ["elevated", "high", "low"]},
+    }
+    f_pressure = LE._project_sense_minimal_slot(
+        pressure_s5, "pressure", "pressure", "noun", is_pure_uncountable=True
+    )
+    assert f_pressure is not None
+    assert "____" in f_pressure
+    assert "high" in f_pressure.lower()
+
+    # Narrow cluster (3 sibling senses): `plan` S2 (drawing/map)
+    plan_s2 = {
+        "pos": "noun",
+        "sensenum": "2",
+        "is_shared_snippet": True,
+        "shared_sense_indices": [2, 3, 4],
+        "definition": "a drawing of a building, room, or town",
+        "examples": ["The architects showed us a detailed drawing."],
+        "collocations": {
+            "verb_obj": ["draw", "file"],
+            "adjective": ["street", "town", "seating"],
+        },
+    }
+    f_plan = LE._project_sense_minimal_slot(plan_s2, "plan", "plan", "noun")
+    assert f_plan is not None
+    assert "____" in f_plan
+    assert any(k in f_plan.lower() for k in ("draw", "file", "street", "town", "seating"))
+
+    # Wide shared box (>3 sibling senses) must stay strictly blocked
+    wide_shared = dict(pressure_s5, shared_sense_indices=[0, 1, 2, 3, 4, 5])
+    assert (
+        LE._project_sense_minimal_slot(
+            wide_shared, "pressure", "pressure", "noun", is_pure_uncountable=True
+        )
+        is None
+    )
+
+    # Empty shared_sense_indices with is_shared_snippet=True must stay strictly blocked
+    empty_shared = dict(pressure_s5, shared_sense_indices=[])
+    assert (
+        LE._project_sense_minimal_slot(
+            empty_shared, "pressure", "pressure", "noun", is_pure_uncountable=True
+        )
+        is None
+    )
+
