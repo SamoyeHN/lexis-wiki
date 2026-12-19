@@ -160,3 +160,16 @@ def test_plan_listening_scenario_forwards_custom_scenario():
     assert res is not None
     user_msg = captured["messages"][1]["content"]
     assert "Returning a broken phone charger" in user_msg
+
+
+def test_over_ceiling_tokens_exempts_verb_trying_but_flags_adj_trying():
+    """`trying` as a verb (`try` A2) must pass A2 ceiling, while `trying` as a C2 adjective must be flagged."""
+    from librarian.linguistics import LinguisticEngine
+
+    assert LinguisticEngine.over_ceiling_tokens(
+        "What are Aria and Andrew trying to do?", "A2", mode="spoken"
+    ) == []
+    flagged = LinguisticEngine.over_ceiling_tokens(
+        "This was a very trying experience.", "A2", mode="spoken"
+    )
+    assert any(tok == "trying" for tok, _ in flagged), flagged

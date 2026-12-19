@@ -672,7 +672,7 @@ class QuizIntegrityGatesMixin:
         flagged_indices = set()
         defect_messages = []
         passage_lower = passage_text.lower() if passage_text else ""
-        seen_targets = set()
+        seen_targets: Dict[str, int] = {}
 
         for idx, q in enumerate(questions):
             q_dict = q if isinstance(q, dict) else (dataclasses.asdict(q) if dataclasses.is_dataclass(q) else {})
@@ -688,12 +688,16 @@ class QuizIntegrityGatesMixin:
                 defect_messages.append(f"Cloze Item #{idx + 1}: Missing target word.")
             else:
                 target_key = target.lower()
-                if target_key in seen_targets:
-                    flagged_indices.add(idx)
-                    defect_messages.append(
-                        f"Cloze Item #{idx + 1}: Duplicate target_word '{target}' already blanked in this passage."
-                    )
-                seen_targets.add(target_key)
+                prev_cnt = seen_targets.get(target_key, 0)
+                if prev_cnt >= 1:
+                    _cat_low = str(q_dict.get("category") or "").lower()
+                    # Allow up to 2 distinct-collocate prepositions in open cloze (aligned with slim_cloze), e.g. `amount of` vs `instead of`.
+                    if not (is_open_cloze and "preposition" in _cat_low and prev_cnt == 1):
+                        flagged_indices.add(idx)
+                        defect_messages.append(
+                            f"Cloze Item #{idx + 1}: Duplicate target_word '{target}' already blanked in this passage."
+                        )
+                seen_targets[target_key] = prev_cnt + 1
 
             if is_open_cloze:
                 cleaned_accepted = [str(a).strip().lower() for a in accepted if str(a).strip()]

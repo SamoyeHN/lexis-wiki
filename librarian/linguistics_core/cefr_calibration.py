@@ -1566,15 +1566,47 @@ class CefrCalibrationMixin:
         seen: Set[str] = set()
         doc = None
 
-        def is_name(word: str) -> bool:
-            """True when the graded list is rating a person or place, not a word."""
+        def _get_doc():
             nonlocal doc
             if doc is None:
                 try:
                     doc = cls.get_spacy()(text or "")
                 except Exception:
+                    return None
+            return doc
+
+        def _is_name_or_pos_ok(word: str) -> bool:
+            """True when every occurrence of `word` in `text` is a PROPN or has contextual OALD POS/verb-lemma CEFR <= ceiling."""
+            d = _get_doc()
+            if d is None:
+                return False
+            matches = [tok for tok in d if tok.text.lower() == word]
+            if not matches:
+                return False
+            _pos_map = {"VERB": "verb", "AUX": "verb", "NOUN": "noun", "ADJ": "adjective", "ADV": "adverb"}
+            for tok in matches:
+                if tok.pos_ == "PROPN":
+                    continue
+                oald_pos = _pos_map.get(tok.pos_)
+                if oald_pos == "verb" and tok.dep_ in ("amod", "acomp") and word.endswith(("ed", "ing")):
+                    oald_pos = "adjective"
+                if not oald_pos:
                     return False
-            return any(token.pos_ == "PROPN" and token.text.lower() == word for token in doc)
+                lem = tok.lemma_.lower() if tok.lemma_.isalpha() else word
+                lookup_w = word if (oald_pos == "adjective" and word.endswith(("ed", "ing"))) else lem
+                ctx_lvl = (
+                    cls.get_word_pos_cefr(lookup_w, oald_pos)
+                    if hasattr(cls, "get_word_pos_cefr")
+                    else None
+                )
+                if ctx_lvl and cls.CEFR_ORDER.get(ctx_lvl, 0) <= ceiling_rank:
+                    continue
+                if oald_pos == "verb" and lem != word:
+                    v_lvl = cls.get_word_cefr(lem)
+                    if v_lvl and cls.CEFR_ORDER.get(v_lvl, 0) <= ceiling_rank:
+                        continue
+                return False
+            return True
 
         for raw in word_re.findall(text or ""):
             token = raw.lower()
@@ -1609,7 +1641,7 @@ class CefrCalibrationMixin:
                             or ("S" in _sp_opal and _lvl_tag not in ("A1", "A2"))
                         ):
                             continue
-                if is_name(token):
+                if _is_name_or_pos_ok(token):
                     continue
                 found[token] = level
         return sorted(found.items(), key=lambda kv: (-cls.CEFR_ORDER.get(kv[1], 0), kv[0]))
