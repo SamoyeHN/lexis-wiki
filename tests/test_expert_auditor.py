@@ -1143,7 +1143,10 @@ class TestIntegrityGate(unittest.TestCase):
         )
         self.assertEqual(
             QuizTranslationMixin._format_diff_pair("made -> did caused"),
-            ("use `did caused`, NOT `made`", "replacing `did caused` with erroneous `made`"),
+            (
+                "use `did caused`, NOT `made`",
+                "replacing `did caused` with erroneous `made` (keeping tense/inflection grammatical for the clause)",
+            ),
         )
         self.assertEqual(QuizTranslationMixin._format_diff_pair(""), ("", ""))
 

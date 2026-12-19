@@ -428,7 +428,7 @@ def test_conjunction_recall_pos_and_proposer_routing():
         ],
         "C1",
     )
-    assert elig and "NO conjunctive adverbs" in elig[0]["allowed_distractor_cefr"], elig
+    assert elig and "no conjunctive adverbs" in elig[0]["allowed_distractor_cefr"].lower(), elig
 
 
 def test_purpose_manner_paradigms_and_conjunction_direct_notes():

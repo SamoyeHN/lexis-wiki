@@ -78,11 +78,13 @@ def test_bbi_valency_gate_integration():
     assert reason_inf == "bbi_infinitive_vs_gerund_clash"
 
     # 3. BBI V+N collocation double-key guard
+    # (`affirm` vs `uphold`: both strictly transitive with `decision` in OALD & BBI;
+    #  BrE OALD marks `appeal` intransitive -> `appeal against a decision`)
     is_dk, dk_kind = LinguisticEngine.double_key_collision(
-        "affirm", "appeal", anchor="decision", anchor_type="object", pos="verb"
+        "affirm", "uphold", anchor="decision", anchor_type="object", pos="verb"
     )
     assert is_dk is True
-    assert dk_kind == "double_key_collocation"
+    assert dk_kind in ("double_key_collocation", "double_key_synonym", "double_key_slot")
 
     # 4. Polysemous adjectives with BBI cannot_stand_alone (e.g. 'hard') must NOT be barred in bare predicative slots
     clash_hard, reason_hard = LinguisticEngine.evaluate_syntactic_slot_clash(

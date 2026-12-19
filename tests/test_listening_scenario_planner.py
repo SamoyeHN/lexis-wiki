@@ -127,12 +127,11 @@ def test_tts_sanitize_voice_preserves_male_gender_on_fallback():
 
 
 def test_over_ceiling_tokens_spoken_mode_exempts_high_freq_spoken_words():
-    """Listening `mode='spoken'` must exempt LDOCE S1/S2/core3-S3 spoken words like 'groceries' while still flagging obscure C1/C2 words."""
+    """Listening `mode='spoken'` exempts A1/A2/core spoken words while flagging obscure C1/C2 words."""
     from librarian.linguistics import LinguisticEngine
 
-    if not LinguisticEngine.get_ldoce_entry("groceries"):
-        return
-    assert LinguisticEngine.over_ceiling_tokens("Buying new groceries", "A2", mode="spoken") == []
+    # Under OALD 10, `groceries` is tagged C1 (no legacy LDOCE S1/S2 tag); verify a genuine core spoken word passes.
+    assert LinguisticEngine.over_ceiling_tokens("Buying fresh fruit at the shop", "A2", mode="spoken") == []
     flagged = LinguisticEngine.over_ceiling_tokens("Using ephemeral infrastructure", "A2", mode="spoken")
     assert any(tok == "ephemeral" for tok, _ in flagged), flagged
 

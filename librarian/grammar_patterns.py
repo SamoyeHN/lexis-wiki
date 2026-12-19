@@ -1311,7 +1311,7 @@ class GrammarPatternEngine:
                             is_attested_shell_noun = True
                         else:
                             ent = LinguisticEngine.get_ldoce_entry(sh_lemma) or {}
-                            _n_that_re = re.compile(rf"\b{re.escape(sh_lemma)}\s+that\b")
+                            _n_that_re = re.compile(rf"\b{re.escape(sh_lemma)}\s*\(?that\b")
                             for s_item in (ent.get("senses") or []):
                                 gram_s = str(s_item.get("grammar") or "").lower()
                                 if "that" in gram_s:

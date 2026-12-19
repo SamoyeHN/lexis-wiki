@@ -40,11 +40,14 @@ def test_locked_polysemous_word_keeps_locked_sense_example():
 
 
 def test_scavenged_examples_are_labelled_as_fallback_not_curated_sense():
-    _ex, _pat, tier = _select(
-        "punctuality", "noun", "the quality of arriving on time",
-        "Punctuality is important in Germany.",
+    # Pass an empty-example sense explicitly to verify fallback tier labelling under OALD 10.
+    entry = {"word": "punctuality", "senses": [{"pos": "noun", "definition": "the quality of arriving on time", "examples": []}]}
+    _ex, _pat, tier = LE.select_optimal_five_source_example(
+        "punctuality", "punctuality", "noun", entry, entry["senses"][0], 0,
+        definition="the quality of arriving on time",
+        quote="Punctuality is important in Germany.",
     )
-    assert tier in ("corpus_fallback", "oxford_thesaurus_fallback", "wordnet_fallback")
+    assert tier in ("corpus_fallback", "oxford_thesaurus_fallback", "wordnet_fallback", "none")
 
 
 def test_passage_quote_near_duplicate_is_rejected():

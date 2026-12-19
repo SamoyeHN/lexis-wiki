@@ -144,6 +144,8 @@ def test_v_inf_only_requires_quote_evidence():
     if not LE._ensure_ldoce_conn():
         pytest.skip("pedlex.db disabled or missing")
 
+    # Under OALD 10 Pure 4-Tier, `refuse` S0 explicitly lists `refuse to do something` first,
+    # so the blueprint validly projects `... ____ to [verb]` (`anchor_type == "to_inf"`).
     items = [{
         "word": "refuse",
         "sense_idx": 0,
@@ -153,5 +155,5 @@ def test_v_inf_only_requires_quote_evidence():
     skeletons = LE.build_precomputed_target_skeletons(items, target_count=1)
     assert len(skeletons) == 1
     skel = skeletons[0]
-    assert skel.get("anchor_type") != "to_inf"
-    assert "to do" not in (skel.get("cloze_slot_frame") or "")
+    assert skel.get("cloze_slot_frame") is not None
+    assert "____" in skel["cloze_slot_frame"]
