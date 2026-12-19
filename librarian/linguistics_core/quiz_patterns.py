@@ -766,6 +766,15 @@ class QuizPatternsMixin:
                         b = dict(b, prep=cp.lower())
                         prep = b["prep"]
                         break
+            elif quote_verb_preps and any(cp and cp.lower() in quote_verb_preps for cp in cand_preps):
+                for cp in cand_preps:
+                    if cp and cp.lower() in quote_verb_preps and (
+                        not ex or cls._example_attests_prep_valency(ex, tw_l, cp.lower(), prep_dir=b_prep_dir)
+                    ):
+                        score += 55
+                        b = dict(b, prep=cp.lower())
+                        prep = b["prep"]
+                        break
             elif any(re.search(rf"\b{re.escape(cp)}\b", q_l) for cp in cand_preps):
                 for cp in cand_preps:
                     if re.search(rf"\b{re.escape(cp)}\b", q_l) and (

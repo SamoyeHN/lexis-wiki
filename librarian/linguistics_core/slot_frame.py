@@ -113,8 +113,8 @@ class SlotFrame:
                 flags=re.IGNORECASE,
             )
 
-        # 2b. Replace `[doing sth]` / `doing something` with an authentic gerund or rule
-        if re.search(r"\[doing\s+sth\]|\bdoing\s+something\b", surface, flags=re.IGNORECASE):
+        # 2b. Replace `[doing sth]` / `[doing something]` / `doing something` with an authentic gerund or rule
+        if re.search(r"\[(?:doing\s+sth|doing\s+something)\]|\bdoing\s+something\b", surface, flags=re.IGNORECASE):
             gerund_v = ""
             corpus_sources = []
             if example_txt:
@@ -136,9 +136,9 @@ class SlotFrame:
                 if gerund_v:
                     break
             if gerund_v:
-                surface = re.sub(r"\[doing\s+sth\]|\bdoing\s+something\b", gerund_v, surface, flags=re.IGNORECASE)
+                surface = re.sub(r"\[(?:doing\s+sth|doing\s+something)\]|\bdoing\s+something\b", gerund_v, surface, flags=re.IGNORECASE)
             else:
-                surface = re.sub(r"\[doing\s+sth\]|\bdoing\s+something\b", "[action in -ing form]", surface, flags=re.IGNORECASE)
+                surface = re.sub(r"\[(?:doing\s+sth|doing\s+something)\]|\bdoing\s+something\b", "[action in -ing form]", surface, flags=re.IGNORECASE)
                 notes.append("Follow '____' directly with an action verb in -ing form (never write literal 'doing something').")
 
         # 3. Replace mandative subjunctive `that [sb] (should) [V-base]` with an authentic model
