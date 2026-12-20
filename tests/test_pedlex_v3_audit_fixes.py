@@ -204,3 +204,15 @@ def test_cleft_and_extraposition_traps_never_omit_dummy_it():
     )
     rendered = "\n".join(str(b) for b in bps).lower()
     assert "omitting dummy subject" not in rendered, rendered
+
+
+def test_oald_pattern_projection_5_edge_cases():
+    proj = LinguisticEngine._project_dictionary_pattern_to_frame
+    assert proj("establish somebody/something/yourself in something", "establish", "establish", "verb") == "... ____ [someone/something] in [something]"
+    assert proj("retaliate (by doing something/with something)", "retaliate", "retaliate", "verb") == "... ____ by [doing something]"
+    assert proj("A is plastered with B", "plaster", "plaster", "verb") == "... [something] is ____ with [something]"
+    assert proj("choose A over B", "choose", "choose", "verb") == "... ____ [something] over [something]"
+    assert proj("ask if, whether, etc…", "ask", "ask", "verb") == "... ____ whether [clause]"
+    assert proj("blurt that…", "blurt", "blurt", "verb") == "... ____ that [clause]"
+    assert proj("it is agreed(that)…", "agree", "agree", "verb") == "it is ____ that [clause]"
+    assert proj("adv. + named", "named", "named", "verb") is None

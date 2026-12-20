@@ -385,6 +385,8 @@ class QuizSkeletonFramesMixin:
             p_clean,
             flags=re.IGNORECASE,
         )
+        # Missing space before opening paren (e.g. "it is agreed(that)…", excluding "a(n)")
+        p_clean = re.sub(r"\b(?!a\()([a-zA-Z]+)\(", r"\1 (", p_clean)
 
         # 2. Ellipsis (`…` / `...`) normalization
         # Trailing ellipsis after `etc` -> `etc.`
@@ -405,6 +407,13 @@ class QuizSkeletonFramesMixin:
             return None
 
         # 3. `+` grammar meta-suffixes (before optional paren unwrapping so empty `()` can be cleaned)
+        # Strip leading grammar-stub prefixes (e.g. "adv. + named", "prep. + there")
+        p_clean = re.sub(
+            r"^(?:adv|prep|adj|noun)\.?\s*\+\s*",
+            "",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
         p_clean = re.sub(r"\+\s*noun\b\.?(?=\s|\)|$)", "[noun]", p_clean, flags=re.IGNORECASE)
         p_clean = re.sub(r"\+\s*adj\.?(?=\s|\)|$)", "[adj]", p_clean, flags=re.IGNORECASE)
         p_clean = re.sub(
@@ -462,9 +471,15 @@ class QuizSkeletonFramesMixin:
             p_clean,
             flags=re.IGNORECASE,
         )
-        # 5b. wh-clause enumerations: `what, which, whether, etc.`
+        # 5b. wh-clause / if-whether enumerations: `what, which, whether, etc.`, `if, whether, etc.`
         p_clean = re.sub(
-            r"\b(?:what|which|whether|how|where|when|why|who)(?:\s*,\s*(?:what|which|whether|how|where|when|why|who|that))+(?:\s*,\s*etc\.?)?",
+            r"\bif\s*,\s*whether(?:\s*,\s*etc\.?)?",
+            "whether [clause]",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
+        p_clean = re.sub(
+            r"\b(?:what|which|whether|how|where|when|why|who|if)(?:\s*,\s*(?:what|which|whether|how|where|when|why|who|if|that))+(?:\s*,\s*etc\.?)?",
             "[wh-clause]",
             p_clean,
             flags=re.IGNORECASE,
@@ -476,7 +491,12 @@ class QuizSkeletonFramesMixin:
 
         # 6. Capital slot variables `A` / `B` (case-sensitive!)
         p_clean = re.sub(r"\bA\s+and\s+B\b", "[something] and [something]", p_clean)
-        p_clean = re.sub(r"(?<=\s)A(?=\s+(?:to|onto|into|from|with|for|and|or|in|on|at)\b|\s*$)", "[something]", p_clean)
+        p_clean = re.sub(r"^(?:A|B)(?=\s+(?:is|are|was|were|be)\b)", "[something]", p_clean)
+        p_clean = re.sub(
+            r"(?<=\s)A(?=\s+(?:to|onto|into|from|with|for|and|or|in|on|at|over|under|as|against|through|across|away|up|down|out|off|back|by)\b|\s*$)",
+            "[something]",
+            p_clean,
+        )
         p_clean = re.sub(r"(?<=\s)B(?=\s|$)", "[something]", p_clean)
 
         return p_clean
@@ -525,8 +545,8 @@ class QuizSkeletonFramesMixin:
             else "[someone/something]"
         )
         p_clean = re.sub(
-            r"\[(?:sb/sth|sth/sb|somebody/something|something/somebody|someone/something|something/someone)\]"
-            r"|\b(?:somebody/something|something/somebody|someone/something|something/someone|sb/sth|sth/sb)\b",
+            r"\[(?:sb/sth|sth/sb|somebody/something|something/somebody|someone/something|something/someone)(?:/(?:yourself|oneself|somebody|something|someone|sb|sth))*\]"
+            r"|\b(?:somebody|something|someone|sb|sth)(?:/(?:somebody|something|someone|sb|sth|yourself|oneself))+\b",
             slash_obj_repl,
             p_clean,
             flags=re.IGNORECASE,
@@ -560,7 +580,7 @@ class QuizSkeletonFramesMixin:
             flags=re.IGNORECASE,
         )
         p_clean = re.sub(
-            r"\[(?!(?:sb|sth|someone|something|someone's|something/someone|someone/something|\(doing\) something|doing something|doing sth|V-base|verb|noun|adj|wh-clause|close|great|special)\]).*?\]",
+            r"\[(?!(?:sb|sth|someone|something|someone's|something/someone|someone/something|\(doing\) something|doing something|doing sth|V-base|verb|noun|adj|wh-clause|clause|close|great|special)\]).*?\]",
             "",
             p_clean,
             flags=re.IGNORECASE,
@@ -570,6 +590,12 @@ class QuizSkeletonFramesMixin:
         # 3. Resolve non-placeholder slash alternatives outside [...] (take first/highest-freq option)
         if "/" in p_clean:
             p_clean = re.sub(r"\b([a-z]+)(?:/[a-z]+)*/out\s+of\b", r"\1", p_clean, flags=re.IGNORECASE)
+            p_clean = re.sub(
+                r"(\[[^\]]+\])/(?:(?:with|by|for|to|in|on|at|of|from|about|as|into)\s+)?(?:\[[^\]]+\]|that\b|[a-z]+)",
+                r"\1",
+                p_clean,
+                flags=re.IGNORECASE,
+            )
             p_clean = re.sub(
                 r"(?<!\[)\b([a-zA-Z'-]+)(?:/[a-zA-Z'-]+)+(?![a-zA-Z'\[\]/])",
                 r"\1",
@@ -605,6 +631,8 @@ class QuizSkeletonFramesMixin:
             frame = re.sub(r"\b(?:a|an)\s+_{2,}\b", "____", frame, flags=re.IGNORECASE).strip()
         if re.match(r"^(?:a|an|the|to)?\s*_{2,}\s*$", frame, flags=re.IGNORECASE):
             return None
+        if re.search(r"\b(?:that|whether)\s*$", frame, flags=re.IGNORECASE):
+            frame = f"{frame.rstrip()} [clause]"
         if not frame.startswith("...") and not frame.lower().startswith("it "):
             frame = f"... {frame}"
         return frame
