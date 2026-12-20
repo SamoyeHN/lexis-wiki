@@ -49,6 +49,15 @@ def handle_quiz(args: argparse.Namespace) -> None:
         print(f"❌ {exc}", file=sys.stderr)
         sys.exit(2)
 
+    from ..linguistics import LinguisticEngine
+
+    if LinguisticEngine._is_pedlex_disabled() or not LinguisticEngine._ensure_ldoce_conn():
+        print(
+            "❌ PedLex dictionary database (librarian/data/pedlex.db) is required for quiz generation.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
     if len(templates) == 1 and templates[0] != "all":
         target_count = args.count if args.count is not None else resolve_quiz_default_count(config, templates[0])
         print(f"Generating quiz from {args.filename} (Target: {target_count} questions, Template: {templates[0]})...")

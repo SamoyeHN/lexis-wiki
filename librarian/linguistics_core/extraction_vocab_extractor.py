@@ -661,14 +661,6 @@ class ExtractionVocabExtractorMixin:
                         w, target_pos=pos, context_sentence=matching_sent,
                         require_sense_confidence=False
                     )
-                if cls._is_pedlex_disabled() and not definition and not (matching_sent and cls.get_pedlex_entry(w) and not cand_pool):
-                    # Fallback to WordNet definition ONLY when PedLex is disabled
-                    try:
-                        best_s = cls.disambiguate_wordnet_synset(w, pos=pos, context_sentence=matching_sent)
-                        if best_s:
-                            definition = best_s.definition()
-                    except Exception:
-                        pass
 
                 if pos == "adjective" and definition and re.match(r"^to\s+be\s+", definition.strip(), flags=re.IGNORECASE):
                     definition = re.sub(r"^to\s+be\s+", "", definition.strip(), flags=re.IGNORECASE)
@@ -692,12 +684,6 @@ class ExtractionVocabExtractorMixin:
                             and not cls.are_spelling_variants(w, dict_hw)
                         ):
                             w = dict_hw
-                    elif cls._is_pedlex_disabled():
-                        lem_v = cls._surface_lemma(w)
-                        if lem_v and lem_v != w:
-                            wn = cls.get_wordnet()
-                            if wn and wn.synsets(lem_v, pos="v"):
-                                w = lem_v
                 if w in seen_words or (not cand.get("is_syllabus") and any(cls.are_same_word_family(w, sw) for sw in seen_words)):
                     continue
                 if not example and not locked_raw_sense:

@@ -752,39 +752,6 @@ class ExtractionExpressionsCandidatesMixin:
                     cand_exs = [m_ex] + [e for e in cand_exs if e != m_ex]
                 _add_cand(df, locked_expr_type, f"{c_tok} #{s_i}", cand_exs, s, True)
 
-        # Pass 3B: WordNet (oewn:2025+) Multi-Word Synsets & Unit-Example-Attested Synsets ONLY when PedLex is disabled
-        if cls._is_pedlex_disabled() and not candidates and len(tokens) >= 2:
-            try:
-                wn = cls.get_wordnet()
-                if wn:
-                    for mw_q in (clean, " ".join(lem_tokens), u_key):
-                        if not mw_q or len(mw_q.split()) < 2:
-                            continue
-                        for syn in (wn.synsets(mw_q) or wn.synsets(mw_q.replace(" ", "_")) or []):
-                            s_def = (syn.definition() or "").strip()
-                            if not s_def:
-                                continue
-                            s_pos = getattr(syn, "pos", lambda: "")() if callable(getattr(syn, "pos", None)) else getattr(syn, "pos", "")
-                            if s_pos == "v" and not s_def.lower().startswith("to "):
-                                s_def = f"to {s_def}"
-                            s_exs = [str(e).strip().strip('"“”') for e in (syn.examples() or []) if e]
-                            _add_cand(s_def, locked_expr_type, f"wn:{mw_q}", s_exs, {"definition": s_def, "examples": s_exs}, True)
-                    if not candidates:
-                        for c_tok in [t for t in content_toks if t not in LIGHT_OR_MODAL_TOKS]:
-                            for syn in (wn.synsets(c_tok) or []):
-                                s_def = (syn.definition() or "").strip()
-                                s_exs = [str(e).strip().strip('"“”') for e in (syn.examples() or []) if e]
-                                if not s_def or not s_exs:
-                                    continue
-                                m_wn_ex = cls._unit_example(u_key, s_exs)
-                                if m_wn_ex:
-                                    s_pos = getattr(syn, "pos", lambda: "")() if callable(getattr(syn, "pos", None)) else getattr(syn, "pos", "")
-                                    mock_wn_s = {"definition": s_def, "pos": s_pos, "examples": [m_wn_ex] + [e for e in s_exs if e != m_wn_ex]}
-                                    comp_def = cls._compose_collocation_definition(u_key, locked_expr_type, c_tok, mock_wn_s, s_def, quote) or s_def
-                                    _add_cand(comp_def, locked_expr_type, f"wn:{c_tok}", mock_wn_s["examples"], mock_wn_s, True)
-            except Exception:
-                pass
-
         # Pass 3C: Constituent single-word fallback ONLY if NO phrase-attested candidates were found above
         is_verb_slot_frame = bool(re.search(r"[\[\(](?:sb|sth|oneself|one's)[\]\)]", expr_word, re.IGNORECASE)) and len(tokens) >= 1
         if not candidates and (is_verb_slot_frame or cls.is_attested_phrase(clean)):
@@ -833,33 +800,6 @@ class ExtractionExpressionsCandidatesMixin:
                 _add_cand(df, locked_expr_type, f"{c_tok} #{s_i}", s.get('examples', []), s, False)
                 if len(candidates) >= k - 2:
                     break
-                # Also include WordNet verb synsets for verb-slot expressions ONLY when PedLex is disabled
-                if cls._is_pedlex_disabled() and expect_verb and c_tok in (tokens[0], lem_0) and len(candidates) < k:
-                    try:
-                        wn = cls.get_wordnet()
-                        if wn:
-                            q_words = set(re.findall(r"[a-z]{3,}", q_low))
-                            wn_syns = wn.synsets(c_tok, pos="v") or []
-                            scored_v_syns = []
-                            for syn in wn_syns:
-                                s_def = (syn.definition() or "").strip()
-                                if not s_def:
-                                    continue
-                                s_exs = [str(e).strip().strip('"“”') for e in (syn.examples() or []) if e]
-                                s_bag = set(re.findall(r"[a-z]{3,}", (s_def + " " + " ".join(s_exs)).lower()))
-                                ov = len(q_words & s_bag)
-                                if ("out of" in clean or "from" in clean) and any(w in (s_def + " " + " ".join(s_exs)).lower() for w in ("condition", "rank", "poverty", "state", "from")):
-                                    ov += 3
-                                scored_v_syns.append((ov, s_def, s_exs))
-                            scored_v_syns.sort(key=lambda x: -x[0])
-                            for _ov, s_def, s_exs in scored_v_syns[:4]:
-                                if not s_def.lower().startswith("to "):
-                                    s_def = f"to {s_def}"
-                                _add_cand(s_def, locked_expr_type, f"wn:{c_tok}", s_exs, {"definition": s_def, "examples": s_exs}, False)
-                                if len(candidates) >= k:
-                                    break
-                    except Exception:
-                        pass
                 if len(candidates) >= k:
                     break
 

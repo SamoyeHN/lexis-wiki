@@ -505,48 +505,6 @@ class ExtractionVocabExamplesMixin:
             except Exception:
                 pass
 
-        # 5. Check WordNet synset examples ONLY when PedLex is disabled and monosemous in WordNet
-        allow_wn_examples = bool(cls._is_pedlex_disabled() and (not entry or not pos_senses))
-        if not is_multi and is_monosemous and allow_wn_examples:
-            try:
-                wn = cls.get_wordnet()
-                if wn:
-                    wn_pos_map = {"noun": ("n",), "verb": ("v",), "adjective": ("a", "s"), "adverb": ("r",)}
-                    wn_poses = wn_pos_map.get(pos_low)
-                    synsets = [s for p_code in wn_poses for s in (wn.synsets(clean_target.replace(" ", "_"), pos=p_code) or [])] if wn_poses else wn.synsets(clean_target.replace(" ", "_"))
-                    if len(synsets) <= 1:
-                        for syn in synsets:
-                            for ex in (syn.examples() or []):
-                                if not ex:
-                                    continue
-                                ex_s = re.sub(r"\s*\((?:or|e\.g\.)\s+[^)]+\)", "", str(ex)).strip()
-                                if ex_s and _is_valid_distinct(ex_s):
-                                    c_ex_str = ex_s.strip().strip('"“”')
-                                    if _is_full_sentence_example(c_ex_str):
-                                        return c_ex_str
-                                    if not fallback_short_ex:
-                                        fallback_short_ex = c_ex_str
-            except Exception:
-                pass
-        elif cls._is_pedlex_disabled() and is_multi and is_monosemous_multi and u_key:
-            try:
-                wn = cls.get_wordnet()
-                if wn:
-                    synsets_m = list(wn.synsets(u_key.replace(" ", "_")) or [])
-                    for syn in synsets_m:
-                        for ex in (syn.examples() or []):
-                            if not ex:
-                                continue
-                            ex_s = re.sub(r"\s*\((?:or|e\.g\.)\s+[^)]+\)", "", str(ex)).strip()
-                            if ex_s and _is_valid_distinct(ex_s):
-                                c_ex_str = ex_s.strip().strip('"“”')
-                                if _is_full_sentence_example(c_ex_str):
-                                    return c_ex_str
-                                if not fallback_short_ex:
-                                    fallback_short_ex = c_ex_str
-            except Exception:
-                pass
-
         return fallback_short_ex or ""
 
 

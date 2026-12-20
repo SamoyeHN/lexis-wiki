@@ -36,6 +36,15 @@ def handle_compile(args: argparse.Namespace) -> None:
         print(f"❌ {exc}", file=sys.stderr)
         sys.exit(2)
 
+    from ..linguistics import LinguisticEngine
+
+    if LinguisticEngine._is_pedlex_disabled() or not LinguisticEngine._ensure_ldoce_conn():
+        print(
+            "❌ PedLex dictionary database (librarian/data/pedlex.db) is required for compilation and extraction.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
     print(f"Compiling {args.filename} via modular pipeline (categories: {cats or 'all'})...")
     res = run_compile(args.filename, categories=cats, proc=processor)
     status = res["status"]

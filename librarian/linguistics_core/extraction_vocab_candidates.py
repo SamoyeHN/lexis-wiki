@@ -1228,65 +1228,6 @@ class ExtractionVocabCandidatesMixin:
                     candidates[0]["margin"] = 999.0
                     candidates[0]["confidence"] = "high"
 
-        if cls._is_pedlex_disabled() and (not candidates or not has_pos_match):
-            try:
-                wn = cls.get_wordnet()
-                if wn:
-                    wn_pos_map = {"n": ("n",), "v": ("v",), "a": ("a", "s"), "adj": ("a", "s"), "r": ("r",), "adv": ("r",)}
-                    wn_poses = wn_pos_map.get(target_p) if target_p else None
-                    syns = [s for p_code in wn_poses for s in (wn.synsets(word, pos=p_code) or [])] if wn_poses else wn.synsets(word)
-                    lem_w = cls._surface_lemma(word)
-                    if not syns and lem_w and lem_w != word:
-                        syns = [s for p_code in wn_poses for s in (wn.synsets(lem_w, pos=p_code) or [])] if wn_poses else wn.synsets(lem_w)
-                    if syns:
-                        seen_norm = {re.sub(r"[^a-z0-9]+", " ", (c.get("definition") or "").lower()).strip() for c in candidates}
-                        q_words = set(re.findall(r"[a-z]{3,}", q_low))
-                        scored_syns = []
-                        for syn in syns:
-                            s_def = (syn.definition() or "").strip()
-                            if not s_def:
-                                continue
-                            s_norm = re.sub(r"[^a-z0-9]+", " ", s_def.lower()).strip()
-                            if s_norm in seen_norm:
-                                continue
-                            s_exs = [str(e).strip().strip('"“”') for e in (syn.examples() or []) if e]
-                            # Only include WordNet synsets that either have examples or when PedLex has 0 POS-matched candidates
-                            if not s_exs and candidates and has_pos_match:
-                                continue
-                            seen_norm.add(s_norm)
-                            s_bag = set(re.findall(r"[a-z]{3,}", (s_def + " " + " ".join(s_exs)).lower()))
-                            overlap = len(q_words & s_bag)
-                            if f"{word.lower()} of " in q_low and any(kw in s_def.lower() for kw in ("quantity", "excess", "number", "amount", "multitude", "group", "competitors")):
-                                overlap += 3
-                            scored_syns.append((overlap, syn, s_def, s_exs, s_norm))
-                        scored_syns.sort(key=lambda x: -x[0])
-                        if not has_pos_match and scored_syns:
-                            candidates = []
-                        is_wn_sentinel = bool(candidates and has_pos_match)
-                        wn_slots = min(2, len(scored_syns)) if is_wn_sentinel else min(k, len(scored_syns))
-                        if is_wn_sentinel and len(candidates) + wn_slots > k:
-                            candidates = candidates[:max(1, k - wn_slots)]
-                        for _ov, _syn, s_def, s_exs, s_norm in scored_syns[:wn_slots]:
-                            if len(candidates) >= k:
-                                break
-                            if target_p == "v" and not s_def.lower().startswith("to "):
-                                s_def = f"to {s_def}"
-                            cand_exs = [] if is_wn_sentinel else s_exs
-                            candidates.append({
-                                "definition": s_def,
-                                "pos": target_pos or pos or "noun",
-                                "sense_idx": -1,
-                                "signpost": "",
-                                "patterns": [],
-                                "examples": cand_exs,
-                                "raw_sense": {"definition": s_def, "pos": target_pos or pos or "noun", "examples": cand_exs},
-                                "score": 0.0,
-                                "margin": 0.0,
-                                "confidence": "high",
-                            })
-            except Exception:
-                pass
-
         return candidates[:k]
 
 
