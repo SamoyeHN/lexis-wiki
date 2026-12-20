@@ -1243,7 +1243,7 @@ def test_role_based_unified_one_plus_two_pure_semantic_and_antonym_recalibration
         batch_used=Counter(),
         passage_level="B1",
     )
-    assert survivors == ["release", "avoid", "ignore"], survivors
+    assert survivors == ["release", "drop", "avoid"], survivors
 
 
 def test_prep_mode_allows_near_synonym_valency_traps_and_preserves_symbolic_traps():
@@ -1378,6 +1378,8 @@ def test_noun_to_inf_frame_passes_to_inf_anchor_to_double_key_collision():
         w: {"pos": "noun", "pos_all": "noun"}
         for w in ("failure", "refusal", "hesitation", "tendency")
     })
+    stub._is_primarily_uncountable_noun = lambda w: w in ("failure", "refusal", "hesitation", "tendency")
+    stub._is_primarily_countable_noun = lambda w: False
     dk_calls = []
 
     def spy_dk(target, cand, anchor, anchor_type, pos=None, quote=None):
@@ -1414,4 +1416,60 @@ def test_noun_to_inf_frame_passes_to_inf_anchor_to_double_key_collision():
         passage_level="B2",
     )
     assert "refusal" not in survivors, survivors
+    assert dk_calls, "Expected double_key_collision to be called"
+    assert "refusal" in (entry.get("_rejected_dk") or set())
     assert all(c[2] == "to_inf" and c[3] == "to_inf" for c in dk_calls), dk_calls
+
+    sk_fail = _make_skeleton(
+        "failure",
+        pos="noun",
+        frame="... ____ to [verb]",
+        options=["failure", "refusal", "attempt", "struggle"],
+    )
+    LexicalDistractorProposer._apply_survivors(
+        sk_fail, "failure", "noun", survivors, Counter(), rejected_dk=entry.get("_rejected_dk")
+    )
+    assert "refusal" not in sk_fail["prescribed_options"], sk_fail["prescribed_options"]
+
+
+def test_one_hop_synonym_overlap_blocks_near_double_key_orthogonal():
+    """1-hop synonym overlap (perspective <-> opinion via 'view') blocks 'orthogonal' near-synonyms,
+    while allowing safe peers ('evidence') and never blocking explicit 'opposite' or verified valency_traps."""
+    from collections import Counter
+
+    stub = _StubEngine()
+    stub.ldoce_entries.update({
+        w: {"pos": "noun", "pos_all": "noun"}
+        for w in ("perspective", "opinion", "evidence", "blindness")
+    })
+    stub.get_ldoce_thesaurus = lambda w, pos=None: (
+        [{"word": "view"}] if w in ("perspective", "opinion") else []
+    )
+    proposer = LexicalDistractorProposer(stub)
+    entry = {
+        "pos": "noun",
+        "base_w": "perspective",
+        "target_word": "perspective",
+        "is_plural": False,
+        "countability": "countable",
+        "anchor": "on",
+        "anchor_type": "collocation",
+        "quote": "A historical perspective may help us understand the issue.",
+        "frame": "... ____ on [something]",
+        "cefr": "B2",
+        "syntax_mode": None,
+        "syntax_prep": None,
+    }
+    survivors = proposer._filter_candidates(
+        [
+            {"word": "blindness", "role": "opposite"},
+            {"word": "opinion", "role": "orthogonal"},  # shares 'view' -> blocked!
+            {"word": "evidence", "role": "orthogonal"},
+        ],
+        entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B2",
+    )
+    assert "opinion" not in survivors, survivors
+    assert survivors == ["blindness", "evidence"], survivors

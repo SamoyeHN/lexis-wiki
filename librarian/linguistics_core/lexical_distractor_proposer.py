@@ -144,7 +144,7 @@ Hard rules for EVERY distractor:
    - If `pos` is `"prep"` or `"conj"`: propose single-word prepositions or clausal complement traps (mixing semantic opposites and NP-vs-clause complement contrasts), avoiding repeating the same generic fillers (`although`/`unless`/`since`) across unrelated items.
 4. ZERO DOUBLE-KEY SLOT TEST & EXPLICIT `role` QUOTA:
    - Label EVERY candidate with `"role"`: `"opposite"`, `"orthogonal"`, or `"valency_trap"`.
-   - For pure semantic slots (no `syntax_note` preposition/construction): return EXACTLY **2 `"opposite"`** (clear polar opposites fitting the slot) and **6 `"orthogonal"`** (mutually exclusive same-domain peers from OTHER semantic dimensions — never cluster 3+ opposites or synonymous antonyms like common/typical/average).
+   - For pure semantic slots (no `syntax_note` preposition/construction): return EXACTLY **4 `"opposite"`** (distinct, non-synonymous polar opposites fitting the slot) and **4 `"orthogonal"`** (mutually exclusive same-domain peers from OTHER semantic dimensions — never cluster synonymous antonyms like common/typical/average).
    - For hard syntax/valency slots (`syntax_note` specifies `prep` / `gerund` / `to_inf`): return **2 `"opposite"`** (fitting that syntax), **4 `"valency_trap"`** (including near-synonyms that do NOT take that preposition/construction), and **2 `"orthogonal"`**.
    - Mentally plug each candidate into `____` in `slot_sentence`; if it creates an ALSO-PLAUSIBLE, synonymous, or TRUE reading in context, REJECT IT.
    - NO same-syntax synonyms, NO hypernyms, NO hyponyms.
@@ -737,6 +737,21 @@ class LexicalDistractorProposer:
                 scalar_advs = {str(x).strip().lower() for x in (grad.get("scalar_degree_adverbs") or [])}
 
         target_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(base_w) or ())}
+        target_1hop_syns: Set[str] = set(target_syns)
+        if (
+            pos in ("noun", "verb", "adj", "adv")
+            and hasattr(self.engine, "get_ldoce_thesaurus")
+            and not (hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled())
+        ):
+            try:
+                _t_th_pos = {"adj": "adj", "adv": "adv"}.get(pos, pos)
+                for _th in (self.engine.get_ldoce_thesaurus(base_w, pos=_t_th_pos) or ()):
+                    if isinstance(_th, dict):
+                        _tw_s = str(_th.get("word") or "").strip().lower()
+                        if _tw_s and " " not in _tw_s:
+                            target_1hop_syns.add(_tw_s)
+            except Exception:
+                pass
         target_ants: Set[str] = set()
         if hasattr(self.engine, "get_antonyms"):
             try:
@@ -777,6 +792,7 @@ class LexicalDistractorProposer:
 
         survivors: List[str] = []
         survivor_records: List[Tuple[str, str, str]] = []
+        rejected_dk: Set[str] = set()
         has_explicit_roles = any(
             isinstance(sib, dict)
             and str(sib.get("role") or "").strip().lower() in ("opposite", "orthogonal", "valency_trap")
@@ -908,6 +924,16 @@ class LexicalDistractorProposer:
             sib_syns = cand_syns | oald_peer_syns
             if lookup_w in survivor_syns or bool(sib_syns & seen_norms):
                 continue
+            # 1-hop synonym overlap gate: block 2nd-degree near-synonyms (e.g. perspective <-> opinion via view)
+            if (
+                pos in ("noun", "verb", "adj", "adv")
+                and not is_verified_valency_trap
+                and raw_role != "opposite"
+                and lookup_w not in target_ants
+                and w_clean not in target_ants
+                and bool((target_1hop_syns - {base_w, lookup_w}) & (sib_syns - {base_w, lookup_w}))
+            ):
+                continue
 
             dk_anchor = anchor
             dk_anchor_type = anchor_type
@@ -923,6 +949,9 @@ class LexicalDistractorProposer:
                 quote=quote,
             )
             if collides:
+                rejected_dk.add(lookup_w)
+                rejected_dk.add(w_clean)
+                rejected_dk.add(surf_low)
                 continue
 
             if is_verified_valency_trap:
@@ -942,6 +971,8 @@ class LexicalDistractorProposer:
                     survivor_syns.update(_sg)
             survivors.append(surface)
             survivor_records.append((w_clean, surface, eff_role))
+
+        entry["_rejected_dk"] = rejected_dk
 
         # Unified 1+2 Assembly
         # Branch A: Hard syntax/valency slots -> 1 opposite + 2 verified valency_trap (backfill orthogonal -> opposite)
@@ -976,15 +1007,17 @@ class LexicalDistractorProposer:
                 blended.append(opps.pop(0))
             return blended[:3]
 
-        # Branch B: Pure semantic slots -> 1 opposite + 2 orthogonal (relax to 2nd opposite only if orthogonal < 2)
+        # Branch B: Pure semantic slots -> 2 distinct opposites (synonym-cluster deduped) + 1 orthogonal
         if any(r == "opposite" for _, _, r in survivor_records) and any(
             r != "opposite" for _, _, r in survivor_records
         ):
             opps = [s for _, s, r in survivor_records if r == "opposite"]
             orthos = [s for _, s, r in survivor_records if r != "opposite"]
             blended_sem: List[str] = []
-            if opps:
+            while opps and len(blended_sem) < 2:
                 blended_sem.append(opps.pop(0))
+            if orthos and len(blended_sem) < 3:
+                blended_sem.append(orthos.pop(0))
             while orthos and len(blended_sem) < 3:
                 blended_sem.append(orthos.pop(0))
             while opps and len(blended_sem) < 3:
@@ -1000,6 +1033,7 @@ class LexicalDistractorProposer:
         pos: str,
         survivors: List[str],
         batch_used: Counter,
+        rejected_dk: Optional[Set[str]] = None,
     ) -> Tuple[List[str], Dict[str, str]]:
         tw_low = tw.lower()
         old_dists = [
@@ -1019,9 +1053,12 @@ class LexicalDistractorProposer:
         for od in old_dists:
             if len(final_dists) >= 3:
                 break
-            if od.lower() not in used_lows:
+            od_low = od.lower()
+            if rejected_dk and od_low in rejected_dk:
+                continue
+            if od_low not in used_lows:
                 final_dists.append(od)
-                used_lows.add(od.lower())
+                used_lows.add(od_low)
 
         for d in final_dists:
             batch_used[d.lower()] += 1
@@ -1131,7 +1168,14 @@ class LexicalDistractorProposer:
             if not survivors:
                 continue
             sk = skeletons[entry["sk_idx"]]
-            self._apply_survivors(sk, entry["target_word"], entry["pos"], survivors, batch_used)
+            self._apply_survivors(
+                sk,
+                entry["target_word"],
+                entry["pos"],
+                survivors,
+                batch_used,
+                rejected_dk=entry.get("_rejected_dk"),
+            )
             updated += 1
 
         return updated
