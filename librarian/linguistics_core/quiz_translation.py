@@ -981,11 +981,18 @@ class QuizTranslationMixin:
                 "zh_cue": "如果/除非……，就……",
             }
         if any(k in header_low for k in ("cleft", "extraposition", "dummy-it", "it + [be]", "it is")):
+            if "cleft" in header_low:
+                return {
+                    "flaw_label": "Cleft Structure Connector / Agreement Trap (replacing 'that/who' with 'what/when/where/which' or verb-number mismatch)",
+                    "corruption_step": "replacing the required cleft connector 'that/who' with 'what/when/where/which' (or mismatching the verb number) while keeping 'It is/was ...' intact",
+                    "constraint_note": "preserve `It is/was ... that/who` frame",
+                    "zh_cue": "正是/是……使得……",
+                }
             return {
-                "flaw_label": "Extraposition / Cleft Structure Trap (missing dummy `It` or malformed connector)",
-                "corruption_step": "omitting dummy subject `It` or replacing the required `that/to` complementizer",
+                "flaw_label": "Dummy-It Extraposition Trap (wrong 'of/for' preposition, finite verb after 'to', or tense/mood slip in 'that'-clause)",
+                "corruption_step": "replacing 'for' with 'of' (or using an ungrammatical finite/bare verb form in the extraposed 'to/that'-clause) while keeping 'It is/was ...' intact",
                 "constraint_note": "preserve `It is ... that/to` frame",
-                "zh_cue": "正是/……是必要的",
+                "zh_cue": "……是必要的/重要的是……",
             }
         if (
             "object complement" in name_form_low

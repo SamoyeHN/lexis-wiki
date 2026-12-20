@@ -171,3 +171,36 @@ def test_translation_rejects_contradictory_prep_colloc_trap():
     rendered = "\n".join(str(b) for b in bps)
     assert "convert from something" not in rendered.lower(), rendered
     assert "*convert of*" not in rendered.lower(), rendered
+
+
+def test_copula_causative_slash_pattern_drops_shared_object():
+    norm = LinguisticEngine.normalize_oald_pattern("be/leave somebody scarred")
+    assert norm == "be scarred", f"Expected 'be scarred', got {norm!r}"
+    norm2 = LinguisticEngine.normalize_oald_pattern("get/make somebody/something ready")
+    assert norm2 == "get ready", f"Expected 'get ready', got {norm2!r}"
+
+
+def test_cleft_and_extraposition_traps_never_omit_dummy_it():
+    import json
+    from pathlib import Path
+
+    raw = Path("librarian/data/grammar_profiles.json").read_text(encoding="utf-8")
+    assert "omitting dummy subject" not in raw.lower()
+    data = json.loads(raw)
+    for key in ("cleft_focus", "dummy_it_extraposition"):
+        if key in data.get("profiles", {}):
+            trap = data["profiles"][key].get("translation_trap", {})
+            assert "omitting dummy subject" not in str(trap).lower()
+            assert "keeping 'it is/was" in str(trap.get("corruption_step", "")).lower()
+
+    bps = LinguisticEngine.build_translation_micro_task_blueprints(
+        vocab_content="",
+        grammar_content=(
+            "## Cleft Sentences & Rhetorical Focus\n"
+            "- **Pattern Formula**: `It + [be] + [Focal Element] + that/who + [Clause]`\n"
+            "- **Example**: It was this effort that brought success.\n"
+        ),
+        target_count=1,
+    )
+    rendered = "\n".join(str(b) for b in bps).lower()
+    assert "omitting dummy subject" not in rendered, rendered

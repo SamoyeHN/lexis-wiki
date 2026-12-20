@@ -417,6 +417,14 @@ class QuizSkeletonFramesMixin:
 
         # 4. Optional parentheses `(...)` & leading `(be)`
         p_clean = re.sub(r"^\(\s*be\s*\)\s+", "be ", p_clean, flags=re.IGNORECASE)
+        # Copula slashed with causative/transitive verb sharing an object slot
+        # (e.g. "be/leave somebody scarred" -> "be scarred", never "be somebody scarred")
+        p_clean = re.sub(
+            r"^\s*(be|get|become)/[a-z]+\s+(?:somebody|someone|something|sb|sth)(?:/(?:somebody|someone|something|sb|sth))?\s+",
+            r"\1 ",
+            p_clean,
+            flags=re.IGNORECASE,
+        )
         p_clean = re.sub(
             r"\(\s*doing\s*\)\s+(?:something|\[sth\]|sth)\b",
             "[(doing) something]",
