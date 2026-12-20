@@ -338,3 +338,50 @@ def test_oald_syntactic_variants_alt_parsed_and_filtered():
 
     burden = LinguisticEngine.get_ldoce_entry("burden") or {}
     assert any("be burdened with something" in (s.get("patterns") or []) for s in (burden.get("senses") or []))
+
+    # Slashed negative-modal pair must collapse cleanly (never `cannot not ____`)
+    assert (
+        LinguisticEngine.normalize_oald_pattern("cannot/could not abide somebody/something")
+        == "cannot abide somebody/something"
+    )
+    assert (
+        LinguisticEngine._project_dictionary_pattern_to_frame(
+            "cannot/could not abide somebody/something", "abide", "abide", "verb"
+        )
+        == "... cannot ____ [someone/something]"
+    )
+
+    from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+
+    orig_propose = LexicalDistractorProposer.propose_for_skeletons
+    LexicalDistractorProposer.propose_for_skeletons = lambda *a, **kw: 0
+    try:
+        sks = LinguisticEngine.build_precomputed_target_skeletons(
+            [
+                {
+                    "word": "abide",
+                    "pos": "verb",
+                    "definition": "to dislike somebody/something so much that you hate having to be with or deal with them",
+                    "quote": "I can't abide people with no sense of humour.",
+                },
+                {
+                    "word": "brook",
+                    "pos": "verb",
+                    "definition": "to not allow something",
+                    "quote": "She would brook no interference.",
+                },
+                {
+                    "word": "composed",
+                    "pos": "adjective",
+                    "definition": "to be made or formed from several parts, things or people",
+                    "quote": "Water is composed of hydrogen and oxygen.",
+                },
+            ]
+        )
+    finally:
+        LexicalDistractorProposer.propose_for_skeletons = orig_propose
+
+    by_word = {sk.get("target_word"): sk.get("cloze_slot_frame") for sk in sks}
+    assert by_word.get("abide") in ("... could not ____ [someone/something]", "... cannot ____ [someone/something]"), by_word
+    assert by_word.get("brook") in ("... not ____ [something]", "... ____ no"), by_word
+    assert by_word.get("composed") == "... is ____ of [something]", by_word

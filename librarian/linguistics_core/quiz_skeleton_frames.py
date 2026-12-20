@@ -499,6 +499,12 @@ class QuizSkeletonFramesMixin:
         )
         p_clean = re.sub(r"(?<=\s)B(?=\s|$)", "[something]", p_clean)
 
+        # 7. Slashed negative-modal pairs where one side fuses `not` (e.g. `cannot/could not` -> `cannot`)
+        p_clean = re.sub(r"\bcannot/could\s+not\b", "cannot", p_clean, flags=re.IGNORECASE)
+        p_clean = re.sub(r"\bcan/could\s+not\b", "cannot", p_clean, flags=re.IGNORECASE)
+        p_clean = re.sub(r"\bwill/would\s+not\b", "will not", p_clean, flags=re.IGNORECASE)
+        p_clean = re.sub(r"\b(?:cannot|can't|couldn't)\s+not\b", "cannot", p_clean, flags=re.IGNORECASE)
+
         return p_clean
 
     @classmethod
@@ -1220,7 +1226,16 @@ class QuizSkeletonFramesMixin:
                 if opt_pat:
                     best_pattern = opt_pat
                 elif opt_ex:
-                    best_pattern = None
+                    _keep_neg_modal_pat = bool(
+                        best_pattern
+                        and re.match(
+                            r"^(?:cannot|can't|couldn't|could not|not|never)\b",
+                            str(best_pattern).strip(),
+                            re.I,
+                        )
+                    )
+                    if not _keep_neg_modal_pat:
+                        best_pattern = None
             elif opt_pat and not best_pattern:
                 best_pattern = opt_pat
 
@@ -1672,6 +1687,16 @@ class QuizSkeletonFramesMixin:
                 best_pattern,
                 flags=re.IGNORECASE,
             )
+            if "/" in best_pattern:
+                _clause_parts = [sp.strip() for sp in best_pattern.split("/") if sp.strip()]
+                _bw_for_clause = (w_lower or final_target.lower()).strip()
+                if (
+                    len(_clause_parts) >= 2
+                    and all(len(sp.split()) >= 2 for sp in _clause_parts)
+                    and _bw_for_clause
+                    and all(re.search(rf"\b{re.escape(_bw_for_clause)}\b", sp.lower()) for sp in _clause_parts)
+                ):
+                    best_pattern = _clause_parts[0]
             if "/" in best_pattern:
                 ex_low_for_slash = (ldoce_pattern_example or "").lower()
                 anc_low_for_slash = str(anchor or "").strip().lower()

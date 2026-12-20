@@ -234,8 +234,14 @@ class WsdGatesMixin:
             return res
 
         # 2. Full multi-word phrase alternatives: e.g. 'be high on the agenda/be top of the agenda'
+        #    or headword-repeating clause alternatives like 'not brook something/not brook somebody doing something/brook no…'
         parts = [p.strip() for p in pat_clean.split("/") if p.strip()]
-        if len(parts) >= 2 and all(len(p.split()) >= 3 for p in parts):
+        _slash_stop = {"the", "and", "for", "with", "from", "into", "somebody", "something", "someone", "doing"}
+        _part_lex = [set(re.findall(r"[a-z]{3,}", p)) - _slash_stop for p in parts]
+        if len(parts) >= 2 and (
+            all(len(p.split()) >= 3 for p in parts)
+            or (all(len(p.split()) >= 2 for p in parts) and bool(set.intersection(*_part_lex)))
+        ):
             return parts
 
         # 3. Token-level slash expansion (preserves parentheses and placeholders):
