@@ -587,6 +587,23 @@ class LexicalDistractorProposer:
                         entry["slot_sentence"] = frame
             elif pos == "verb":
                 vtag = str(sk.get("verb_form_tag") or "VB").upper()
+                if vtag not in ("VBD", "VBG", "VBN", "VBZ") and tw_low_s != base_w:
+                    try:
+                        _mtag, _ = self.engine._analyse_word_form_cached(tw_low_s)
+                        if _mtag in ("VBD", "VBG", "VBN", "VBZ"):
+                            vtag = _mtag
+                    except Exception:
+                        pass
+                    if vtag not in ("VBD", "VBG", "VBN", "VBZ"):
+                        for _cand_tag in ("VBN", "VBD", "VBG", "VBZ"):
+                            try:
+                                if (self.engine._inflect_verb(base_w, _cand_tag) or "").lower() == tw_low_s:
+                                    vtag = _cand_tag
+                                    break
+                            except Exception:
+                                continue
+                if vtag == "VBD" and frame and _VERB_PASSIVE_RE.search(frame):
+                    vtag = "VBN"
                 entry["vtag"] = vtag
                 entry["transitivity"] = (
                     "transitive"
@@ -789,11 +806,13 @@ class LexicalDistractorProposer:
                         continue
                     if entry.get("transitivity") == "intransitive" and not can_i:
                         continue
-                surface = (
-                    (self.engine._inflect_verb(w_clean, vtag) or w_clean)
-                    if vtag in ("VBD", "VBG", "VBN", "VBZ")
-                    else w_clean
-                )
+                if vtag in ("VBD", "VBG", "VBN", "VBZ"):
+                    inf_form = self.engine._inflect_verb(lookup_w, vtag)
+                    if tw_low.endswith(("ed", "ing", "s")) and (not inf_form or inf_form.lower() == lookup_w.lower()):
+                        continue
+                    surface = inf_form or w_clean
+                else:
+                    surface = w_clean
 
             surf_low = surface.lower()
             if surf_low in (base_w, tw_low) or surf_low in banned or surf_low in frame_banned or batch_used[surf_low] >= 2:

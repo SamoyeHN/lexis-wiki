@@ -2465,6 +2465,18 @@ class QuizSkeletonFramesMixin:
 
         if _is_npi_sense:
             stem_core += " (Negative/modal polarity usage: usually used with 'can't / couldn't / don't' or in questions.)"
+        if canonical_pos == "verb" and cloze_slot_frame:
+            _intrans_prep_m = re.search(
+                r"_{2,}\s+(for|into|to|on|in|at|with|from|about|over|upon|against|through)\b",
+                str(cloze_slot_frame),
+                re.I,
+            )
+            if _intrans_prep_m:
+                _ip = _intrans_prep_m.group(1).lower()
+                stem_core += (
+                    f" (Intransitive slot: place '{_ip}' immediately after '____' "
+                    "with NO direct object in between.)"
+                )
 
         if "one's" in w_lower.split():
             m_poss_sync = re.search(r"\b(her|his|their|its)\b", final_target.lower())

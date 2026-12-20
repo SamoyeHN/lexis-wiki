@@ -691,8 +691,17 @@ class QuizIntegrityGatesMixin:
                 prev_cnt = seen_targets.get(target_key, 0)
                 if prev_cnt >= 1:
                     _cat_low = str(q_dict.get("category") or "").lower()
-                    # Allow up to 2 distinct-collocate prepositions in open cloze (aligned with slim_cloze), e.g. `amount of` vs `instead of`.
-                    if not (is_open_cloze and "preposition" in _cat_low and prev_cnt == 1):
+                    _is_prep_tok = (
+                        "preposition" in _cat_low
+                        or "particle" in _cat_low
+                        or target_key in {
+                            "of", "to", "in", "on", "at", "for", "with", "from",
+                            "by", "into", "about", "as", "over", "after", "before",
+                            "up", "out", "off", "down", "through", "between", "against",
+                        }
+                    )
+                    # Allow up to 2 distinct-collocate prepositions/particles in open cloze (aligned with slim_cloze), e.g. `amount of` vs `instead of`.
+                    if not (is_open_cloze and _is_prep_tok and prev_cnt == 1):
                         flagged_indices.add(idx)
                         defect_messages.append(
                             f"Cloze Item #{idx + 1}: Duplicate target_word '{target}' already blanked in this passage."

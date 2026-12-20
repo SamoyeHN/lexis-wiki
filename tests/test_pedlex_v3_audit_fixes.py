@@ -1,0 +1,143 @@
+# -*- coding: utf-8 -*-
+"""Regression tests for 3 symbolic bugs exposed by the PedLex v3 cross-level benchmark."""
+
+from collections import Counter
+
+from librarian.linguistics import LinguisticEngine
+from librarian.linguistics_core.cloze_llm_proposer import SlimClozeProposer
+from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+from librarian.linguistics_core.quiz_cloze import ClozeCandidate
+
+
+def test_proposer_inflects_verb_distractors_for_immersed():
+    eng = LinguisticEngine()
+    proposer = LexicalDistractorProposer(eng)
+    sk = {
+        "target_word": "immersed",
+        "base_headword": "immerse",
+        "part_of_speech": "verb",
+        "definition": "to become or make somebody completely involved in something",
+        "cloze_slot_frame": "... is ____ in [something]",
+        "prescribed_options": ["immersed", "detached", "distracted", "absorbed"],
+        "correct_answer_index": 0,
+        # Simulate missing verb_form_tag (defaulting to VB)
+        "verb_form_tag": "VB",
+        "cefr_level": "B2",
+    }
+    eligible = proposer._collect_eligible([sk], passage_level="B2")
+    assert eligible, "immersed should be eligible"
+    entry = eligible[0]
+    assert entry["vtag"] == "VBN"
+
+    survivors = proposer._filter_candidates(
+        raw_siblings=[
+            {"word": "ignore", "distinction": "not pay attention vs deeply involved"},
+            {"word": "avoid", "distinction": "stay away from vs deeply involved"},
+            {"word": "removed", "distinction": "taken away vs deeply involved"},
+        ],
+        entry=entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B2",
+    )
+    lows = {s.lower() for s in survivors}
+    assert "ignore" not in lows
+    assert "avoid" not in lows
+    assert "removeded" not in lows
+    assert any(s.endswith("ed") for s in survivors), f"Expected -ed forms, got {survivors}"
+
+
+def test_intransitive_verb_frame_emits_direct_note():
+    eng = LinguisticEngine()
+    items = [
+        {
+            "word": "substitute",
+            "pos": "verb",
+            "definition": (
+                "to take the place of somebody/something else; "
+                "to use somebody/something instead of somebody/something else"
+            ),
+            "quote": "You can substitute for me while I am away.",
+            "cefr_level": "C1",
+        }
+    ]
+    sks = eng.build_precomputed_target_skeletons(
+        items, target_count=1, passage_level="B2"
+    )
+    assert sks
+    frame = str(sks[0].get("cloze_slot_frame") or "")
+    hint = str(sks[0].get("slot_grammar_hint") or sks[0].get("slot_note") or sks[0].get("stem_instruction") or "")
+    # If the frame places a preposition directly after ____, the Direct note must forbid a direct object
+    import re
+    if re.search(r"_{2,}\s+(for|into|to|on|in|at|with|from|about|over|upon|against|through)\b", frame, re.I):
+        assert "NO direct object in between" in hint or "NO direct object" in str(sks[0])
+
+
+def test_slim_cloze_proposer_deduplicates_prepositions():
+    eng = LinguisticEngine()
+    nlp = eng.get_spacy()
+    text = (
+        "Intro sentence to start the passage cleanly here. "
+        "We listened closely to the guide and walked right on the narrow trail toward the ridge. "
+        "Later they pointed directly to the peak and moved smoothly on the wooden bridge over the stream. "
+        "Closing sentence wraps up the story cleanly."
+    )
+    sents = list(nlp(text).sents)
+
+    def _fake_llm(_prompt):
+        return {
+            "blanks": [
+                {
+                    "sentence_index": 2,
+                    "target_word": "to",
+                    "exact_phrase": "listened closely to the guide",
+                    "rationale": "bound prep",
+                },
+                {
+                    "sentence_index": 2,
+                    "target_word": "on",
+                    "exact_phrase": "walked right on the narrow",
+                    "rationale": "bound prep",
+                },
+                {
+                    "sentence_index": 3,
+                    "target_word": "to",
+                    "exact_phrase": "pointed directly to the peak",
+                    "rationale": "dup prep",
+                },
+                {
+                    "sentence_index": 3,
+                    "target_word": "on",
+                    "exact_phrase": "moved smoothly on the wooden",
+                    "rationale": "dup prep",
+                },
+            ]
+        }
+
+    cands = SlimClozeProposer.propose_and_filter(
+        sents=sents,
+        lead_in_idx=0,
+        lead_out_idx=len(sents) - 1,
+        effective_target=4,
+        cefr_level="B1",
+        unit_vocab_lemmas=set(),
+        unit_vocab_prompts=[],
+        unit_grammar_prompts=[],
+        candidate_cls=ClozeCandidate,
+        enable_llm=True,
+        llm_caller=_fake_llm,
+    )
+    targets = [c.target.lower() for c in cands]
+    assert targets.count("to") <= 2
+    assert targets.count("on") <= 2
+
+    # audit_cloze_integrity must accept up to 2 distinct-collocate 'to'/'on' open cloze blanks
+    from librarian.processor_core.quiz_integrity_gates import QuizIntegrityGatesMixin
+    qs = [
+        {"target_word": "to", "category": "Collocations", "accepted_answers": ["to"], "question": "____"},
+        {"target_word": "on", "category": "Collocations", "accepted_answers": ["on"], "question": "____"},
+        {"target_word": "to", "category": "Grammar & Usage", "accepted_answers": ["to"], "question": "____"},
+        {"target_word": "on", "category": "Grammar & Usage", "accepted_answers": ["on"], "question": "____"},
+    ]
+    _flagged, msgs = QuizIntegrityGatesMixin.audit_cloze_integrity({"questions": qs}, passage_text=text)
+    assert not any("Duplicate target_word" in m for m in msgs), msgs
