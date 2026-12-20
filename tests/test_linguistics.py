@@ -1624,7 +1624,6 @@ class TestExampleHeadwordAlignmentGate:
         )
         assert definition and example, (definition, example)
 
-    @pytest.mark.xfail(reason="Superseded by Oct 25 strict derived entry exclusion architecture")
     def test_passage_quote_replaces_a_dropped_example(self):
         text = (
             "[S-1] The abandonment of the treaty surprised the ministers. "

@@ -31,7 +31,7 @@ class PedlexCoreMixin:
     }
     _DERIVED_BORROW_KEYS = (
         "collocations", "cross_collocations", "word_family",
-        "grammar_boxes", "thesaurus", "language_activator"
+        "grammar_boxes", "thesaurus"
     )
 
     _NATIVE_LL_STEMS = frozenset({
@@ -390,7 +390,7 @@ class PedlexCoreMixin:
                                 ]
                                 if t_senses:
                                     expanded.extend(t_senses)
-                                    for meta_k in ("collocations", "cross_collocations", "thesaurus", "language_activator", "grammar_boxes", "word_family", "phrases", "phrasal_verbs", "units", "all_poses"):
+                                    for meta_k in ("collocations", "cross_collocations", "thesaurus", "grammar_boxes", "word_family", "phrases", "phrasal_verbs", "units", "all_poses"):
                                         if not entry_dict.get(meta_k) and t_data.get(meta_k):
                                             entry_dict[meta_k] = t_data[meta_k]
                                     continue
@@ -408,8 +408,7 @@ class PedlexCoreMixin:
 
         # Orthographic Equivalence Closure across AmE <-> BrE rows in `ldoce`:
         # When both regional spellings exist as rows in `ldoce` (e.g. `favor` has only noun senses while
-        # `favour` has noun + verb senses and 13 `language_activator` clusters; `analyze` and `analyse`
-        # each hold 1 distinct `language_activator` cluster), merge their senses and lexicographic compartments
+        # `favour` has noun + verb senses), merge their senses and lexicographic compartments
         # so AmE and BrE queries observe identical lexical knowledge.
         if " " not in w_clean:
             ortho_peers = [ov for ov in cls._pure_orthographic_variants(w_clean) if ov != w_clean]
@@ -477,18 +476,6 @@ class PedlexCoreMixin:
                                 if ci and ci not in cbucket:
                                     cbucket.append(ci)
                         data["collocations"] = cur_collocs
-
-                    # Merge language_activator
-                    if ov_data.get("language_activator"):
-                        cur_la = list(data.get("language_activator") or [])
-                        seen_la = {str(x.get("concept") or "").strip().lower() for x in cur_la if isinstance(x, dict)}
-                        for la_item in ov_data["language_activator"]:
-                            if isinstance(la_item, dict):
-                                c_key = str(la_item.get("concept") or "").strip().lower()
-                                if c_key not in seen_la:
-                                    seen_la.add(c_key)
-                                    cur_la.append(la_item)
-                        data["language_activator"] = cur_la
 
                     # Merge thesaurus
                     if ov_data.get("thesaurus"):

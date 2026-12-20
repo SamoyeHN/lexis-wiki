@@ -606,29 +606,18 @@ class QuizSkeletonPrepMixin:
         if locked_sense and not it.get("definition"):
             it["definition"] = cls.format_ldoce_definition(locked_sense)
 
-        # Enrich bare-gloss definitions (e.g. 'luncheon' -> '[formal] lunch') using PedLex Activator/Thesaurus distinction
+        # Enrich bare-gloss definitions (e.g. 'luncheon' -> '[formal] lunch') using PedLex Thesaurus distinction
         raw_def_curr = str(it.get("definition") or "").strip()
         def_body_curr = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", raw_def_curr).strip()
         if def_body_curr and len(def_body_curr.split()) <= 2 and target_entry:
-            for la in (target_entry.get("language_activator") or []):
-                if isinstance(la, dict):
-                    for exp in (la.get("words") or la.get("exponents") or []):
-                        if isinstance(exp, dict) and str(exp.get("word", "")).strip().lower() == w_lower:
-                            la_def = str(exp.get("definition", "")).strip()
-                            if la_def and len(la_def.split()) > 3 and la_def.lower() not in raw_def_curr.lower():
-                                it["definition"] = f"{raw_def_curr} ({la_def})"
-                                break
-                if "(" in str(it.get("definition", "")):
-                    break
-            if "(" not in str(it.get("definition", "")):
-                for th in (target_entry.get("thesaurus") or []):
-                    if isinstance(th, dict) and str(th.get("word", "")).strip().lower() == w_lower:
-                        if th.get("pos") and canonical_pos in ("noun", "verb", "adj", "adv") and cls._pos_code(th["pos"]) != cls._pos_code(canonical_pos):
-                            continue
-                        th_def = str(th.get("distinction", "")).strip()
-                        if th_def and len(th_def.split()) > 3 and th_def.lower() not in raw_def_curr.lower():
-                            it["definition"] = f"{raw_def_curr} ({th_def})"
-                            break
+            for th in (target_entry.get("thesaurus") or []):
+                if isinstance(th, dict) and str(th.get("word", "")).strip().lower() == w_lower:
+                    if th.get("pos") and canonical_pos in ("noun", "verb", "adj", "adv") and cls._pos_code(th["pos"]) != cls._pos_code(canonical_pos):
+                        continue
+                    th_def = str(th.get("distinction", "")).strip()
+                    if th_def and len(th_def.split()) > 3 and th_def.lower() not in raw_def_curr.lower():
+                        it["definition"] = f"{raw_def_curr} ({th_def})"
+                        break
 
         # 0.1 Pre-bind Atomic Sense Pattern Bundle (Pattern + Corpus Example + Bound Preposition)
         # before anchor selection and distractor generation so that sense-native prepositions

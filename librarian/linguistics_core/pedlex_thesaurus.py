@@ -162,13 +162,6 @@ class PedlexThesaurusMixin:
                     pool.extend(th.get("examples", []) or [])
                     if th.get("example"):
                         pool.append(th["example"])
-            for la in entry.get("language_activator", []):
-                if isinstance(la, dict):
-                    for exp in (la.get("words") or la.get("exponents") or []):
-                        if isinstance(exp, dict):
-                            pool.extend(exp.get("examples", []) or [])
-                            if exp.get("example"):
-                                pool.append(exp["example"])
 
         res: List[str] = []
         for cand in pool:
@@ -369,26 +362,6 @@ class PedlexThesaurusMixin:
         out = list(entry.get("thesaurus") or [])
         seen = {(str(t.get("word", "")).strip().lower(),
                  str(t.get("distinction", "")).strip().lower()) for t in out}
-        for concept in entry.get("language_activator") or []:
-            concept_name = concept.get("concept", "")
-            for act in concept.get("words") or []:
-                w_txt = str(act.get("word", "")).strip()
-                d_txt = str(act.get("definition", "")).strip()
-                if not w_txt:
-                    continue
-                marker = (w_txt.lower(), d_txt.lower())
-                if marker in seen:
-                    continue
-                seen.add(marker)
-                out.append({
-                    "word": w_txt,
-                    "form": act.get("form", "word"),
-                    "distinction": d_txt,
-                    "example": act.get("example", ""),
-                    "grammar": act.get("grammar", ""),
-                    "register": act.get("register", ""),
-                    "concept": concept_name,
-                })
 
         for i, s in enumerate(entry.get("senses") or []):
             if not isinstance(s, dict):
@@ -1433,23 +1406,6 @@ class PedlexThesaurusMixin:
                             ct_th = _clean_term(it.get("word", ""))
                             if ct_th and ct_th not in w_ortho_set:
                                 matched_sense_syns.add(ct_th)
-
-            for la in entry.get("language_activator", []):
-                if isinstance(la, dict):
-                    la_concept = str(la.get("concept") or "").strip().lower()
-                    # Skip negated/opposite activator concepts (e.g. 'not intelligent' attached to 'smart')
-                    if la_concept.startswith(("not ", "no ", "without ")) and not w_clean.startswith(("un", "in", "im", "ir", "il", "non", "dis")):
-                        continue
-                    la_words = [
-                        _clean_term(exp.get("word", ""))
-                        for exp in (la.get("words") or la.get("exponents") or [])
-                        if isinstance(exp, dict) and exp.get("word")
-                    ]
-                    # Only include cluster if target headword/lemma (or its orthographic variant) is an actual standalone exponent in the cluster
-                    _max_la_cluster = 45 if norm_pos == "noun" else 20
-                    if bool(w_ortho_set & set(la_words)) and len(la_words) <= _max_la_cluster:
-                        for lw in la_words:
-                            _add_syn(lw)
 
         # 2. Oxford Thesaurus of English / Oxford Synonyms 2nd
         # Collect group_headwords from any matched OALD 10 sense's synonym_groups for sense-locked OPP selection

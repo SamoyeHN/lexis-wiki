@@ -1188,18 +1188,11 @@ class QuizPatternsMixin:
         tier_bonuses = {
             "pattern_bundle_gramexa": 40,
             "oald_ed_adj": 38,
-            "grammar_boxes": 36,
             "sense_example": 36,
             "collocations_entry": 24,
             "pattern_bundle_sense_verb_colloc": 26,
-            "ldoce_thesaurus": 24,
-            "language_activator": 22,
-            "cross_collocations": 22,
             "collocation_anchor": 12,
             "pattern_bundle_colloinexa": 10,
-            # Out-of-compartment scavenging for monosemous sparse entries only (never curated-sense tiers)
-            "oxford_thesaurus_fallback": 6,
-            "wordnet_fallback": 4,
             "corpus_fallback": 0,
             "collocations_corpus": -35,
         }
@@ -1853,7 +1846,7 @@ class QuizPatternsMixin:
                 complete_fb = next((item for item in scored_exs if _complete_map.get(item[1])), None)
             if complete_fb is not None:
                 win_score, win_ex, win_pat, win_tier = complete_fb
-        if win_tier in ("collocations_corpus", "language_activator"):
+        if win_tier == "collocations_corpus":
             curated_fb = next(
                 (item for item in scored_exs if item[3] in _CURATED_SENSE_TIERS and item[0] >= 0 and _complete_map.get(item[1])),
                 None,

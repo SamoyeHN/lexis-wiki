@@ -32,7 +32,7 @@ def handle_init(args: argparse.Namespace) -> None:
         if ok and db_path.exists():
             print(f"[PedLex] Lexicon database ready ({db_path.stat().st_size / (1024 * 1024):.1f} MB).")
         else:
-            print("[PedLex] Warning: Could not download pedlex.db (running in open-source WordNet fallback mode).")
+            print("[PedLex] Warning: Could not download pedlex.db. pedlex.db is required for 'compile' and 'quiz' — run 'lexis-wiki pedlex --sync' or place librarian/data/pedlex.db manually.")
 
     # Pre-warm offline NLP assets (spaCy 'en_core_web_sm' & Open English WordNet 'oewn:2025+')
     try:

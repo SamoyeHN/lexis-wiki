@@ -439,7 +439,6 @@ class DistractorParonymsMixin:
                 not any(s.get("examples") for s in senses)
                 and not any((e_cand.get("collocations") or {}).values())
                 and not e_cand.get("thesaurus")
-                and not e_cand.get("language_activator")
                 and not cls.get_oxford_thesaurus_entries(cand)
             ):
                 return False
