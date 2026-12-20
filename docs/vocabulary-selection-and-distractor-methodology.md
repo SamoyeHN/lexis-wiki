@@ -267,6 +267,12 @@ Semantic precision and thematic diversity are strictly separated so distractors 
   - Symbolic assembly caps `max_antonyms` at `1` (`2` only when adjective candidates are sparse); open-class `LexicalDistractorProposer` enforces sibling-cluster deduplication (`WordNet synonyms ∪ OALD/Oxford Synonyms 2nd siblings`) so 3 synonymous antonyms cannot cluster together.
 - **Same-Domain, Different-Dimension Diversity (`signpost`-Gated `topics`)**:
   - `get_oxford_topic_peers()` accepts the locked sense's `signpost` to gate `pedlex_oxford_topics` slugs, and `distractor_vocab_harvest.py` explicitly excludes `global_synonyms ∪ sense_antonyms` (`topics − (synonyms ∪ antonyms)`), supplying same-scene peers from other semantic dimensions rather than extra synonyms/antonyms.
+- **LLM Explicit `role` Quota & Unified Code 1+2 Assembly (`LexicalDistractorProposer`)**:
+  - **Pure semantic slots**: LLM proposes `2 opposite + 6 orthogonal`; code recalibrates `opposite` against `get_antonyms() | ped_ox_ants`, enforces `WordNet ∪ OALD/Oxford 2nd` sibling-cluster deduplication, and assembles **`1 opposite + 2 orthogonal`** (preventing 3-antonym odd-one-out giveaways).
+  - **Hard syntax/valency slots (`prep / gerund / to_inf`)**: LLM proposes `2 opposite + 4 valency_trap + 2 orthogonal`; code verifies `_word_takes_prep` / `cxn_trap_set`, allows verified near-synonym `valency_trap`s past `target_syns` (while still enforcing `double_key_collision`), preserves `symbolic_valency_traps` when LLM yields zero traps, and assembles **`1 opposite + 2 valency_trap`**.
+  - **Negated slots** (`cannot / could not / not ____`) append an explicit polarity-inversion warning to `syntax_note`.
+- **OALD 10 Pattern Grounding (`sensetop` & Syntactic `variants[type="alt"]`)**:
+  - `scripts/pedlex_v3/oald_parser.py` extracts both `sensetop > span.cf` and structurally filtered syntactic `div.variants[type="alt"] > span.v` patterns (e.g., `cannot/could not abide somebody/something`, `be composed of something`), normalized via negative-modal slash collapse (`cannot/could not` → `cannot`) and headword-sharing clause splitting (`not brook something/not brook somebody doing something/brook no…`).
 
 Five-tier zero-token harvesting pipeline:
 1. **PedLex Topic & Activator Lexicon**: Concept cluster harvesting with cluster throttling and `signpost`-gated `pedlex_oxford_topics` (`topics − (synonyms ∪ antonyms)`).
