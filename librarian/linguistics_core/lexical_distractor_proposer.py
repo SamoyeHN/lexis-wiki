@@ -450,8 +450,16 @@ class LexicalDistractorProposer:
             if not tw or " " in tw:
                 continue
 
+            frame = str(sk.get("cloze_slot_frame") or "").strip()
             anc_type = str(sk.get("anchor_type") or "").strip().lower()
-            if anc_type in _PROTECTED_ANCHOR_TYPES:
+            anc_str_low = str(sk.get("context_anchor") or "").strip().lower()
+            is_appositive_of_noun = (
+                pos == "noun"
+                and anc_type == "partitive"
+                and anc_str_low.endswith(" of")
+                and bool(re.search(r"\bof\s+_{2,}\b", frame, re.I))
+            )
+            if anc_type in _PROTECTED_ANCHOR_TYPES and not is_appositive_of_noun:
                 continue
             if pos == "adj" and anc_type == "gradability":
                 continue
@@ -460,7 +468,6 @@ class LexicalDistractorProposer:
             if pos == "verb" and anc_type in ("v_obj_pp", "v_obj_to_inf"):
                 continue
 
-            frame = str(sk.get("cloze_slot_frame") or "").strip()
             syntax_mode: Optional[str] = None
             syntax_prep: Optional[str] = None
             if pos == "adj":
@@ -902,11 +909,16 @@ class LexicalDistractorProposer:
             if lookup_w in survivor_syns or bool(sib_syns & seen_norms):
                 continue
 
+            dk_anchor = anchor
+            dk_anchor_type = anchor_type
+            if pos == "noun" and anchor_type != "to_inf" and entry.get("frame") and _VERB_TO_INF_RE.search(str(entry.get("frame"))):
+                dk_anchor = "to_inf"
+                dk_anchor_type = "to_inf"
             collides, _ = self.engine.double_key_collision(
                 base_w,
                 lookup_w,
-                anchor,
-                anchor_type,
+                dk_anchor,
+                dk_anchor_type,
                 pos=pos,
                 quote=quote,
             )

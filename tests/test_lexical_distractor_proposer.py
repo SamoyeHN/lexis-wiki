@@ -1340,3 +1340,78 @@ def test_negated_slot_appends_polarity_warning_in_syntax_note():
     ])
     assert len(captured_payloads) == 1
     assert "directly negated" in captured_payloads[0].get("syntax_note", "").lower()
+
+
+def test_appositive_of_noun_slot_is_proposer_eligible_while_true_partitive_stays_protected():
+    """'crime of ____' (burglary) must enter LexicalDistractorProposer; true partitive 'a ____ of cake' stays skipped."""
+    stub = _StubEngine()
+    proposer = LexicalDistractorProposer(stub)
+
+    sk_burglary = _make_skeleton(
+        "burglary",
+        pos="noun",
+        frame="... crime of ____",
+        quote="She committed the crime of burglary.",
+        anchor_type="partitive",
+    )
+    sk_burglary["context_anchor"] = "crime of"
+
+    sk_piece = _make_skeleton(
+        "piece",
+        pos="noun",
+        frame="... a ____ of cake",
+        quote="He ate a piece of cake.",
+        anchor_type="partitive",
+    )
+    sk_piece["context_anchor"] = "cake"
+
+    eligible = proposer._collect_eligible([sk_burglary, sk_piece], "B1")
+    assert [e["base_w"] for e in eligible] == ["burglary"], eligible
+
+
+def test_noun_to_inf_frame_passes_to_inf_anchor_to_double_key_collision():
+    """Noun '____ to [verb]' frames must pass anchor='to_inf', anchor_type='to_inf' to double_key_collision."""
+    from collections import Counter
+
+    stub = _StubEngine()
+    stub.ldoce_entries.update({
+        w: {"pos": "noun", "pos_all": "noun"}
+        for w in ("failure", "refusal", "hesitation", "tendency")
+    })
+    dk_calls = []
+
+    def spy_dk(target, cand, anchor, anchor_type, pos=None, quote=None):
+        dk_calls.append((target, cand, anchor, anchor_type, pos))
+        if target == "failure" and cand == "refusal" and anchor_type == "to_inf":
+            return True, "double_key_pattern"
+        return False, "none"
+
+    stub.double_key_collision = spy_dk
+    proposer = LexicalDistractorProposer(stub)
+    entry = {
+        "pos": "noun",
+        "base_w": "failure",
+        "target_word": "failure",
+        "is_plural": False,
+        "countability": "uncountable",
+        "anchor": "to",
+        "anchor_type": "collocation",
+        "quote": "The witness faced perjury charges for his failure to disclose the assets.",
+        "frame": "... ____ to [verb]",
+        "cefr": "B2",
+        "syntax_mode": None,
+        "syntax_prep": None,
+    }
+    survivors = proposer._filter_candidates(
+        [
+            {"word": "refusal", "role": "opposite"},
+            {"word": "hesitation", "role": "orthogonal"},
+            {"word": "tendency", "role": "orthogonal"},
+        ],
+        entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B2",
+    )
+    assert "refusal" not in survivors, survivors
+    assert all(c[2] == "to_inf" and c[3] == "to_inf" for c in dk_calls), dk_calls
