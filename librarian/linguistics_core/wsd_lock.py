@@ -128,10 +128,16 @@ class WsdLockMixin:
                     if mt0.pos_ in ('VERB', 'AUX'):
                         _measure_nouns = {'time', 'times', 'day', 'days', 'week', 'weeks', 'month', 'months', 'year', 'years', 'hour', 'hours', 'minute', 'minutes', 'moment', 'way', 'ways', 'mile', 'miles', 'step', 'steps', 'lot', 'bit'}
                         _dobj_ch = [ch for ch in mt0.children if ch.dep_ in ('dobj', 'obj', 'dative') and ch.lemma_.lower() not in _measure_nouns]
+                        _is_adj_tough_inf = (
+                            mt0.head != mt0
+                            and mt0.head.pos_ == 'ADJ'
+                            and any(ch.dep_ == 'aux' and ch.lower_ == 'to' for ch in mt0.children)
+                        )
                         if _dobj_ch or any(ch.dep_ in ('nsubjpass', 'nsubj:pass', 'auxpass') for ch in mt0.children):
                             target_v_has_dobj = True
                         elif (
                             mt0.dep_ not in ('relcl', 'acl', 'amod')
+                            and not _is_adj_tough_inf
                             and not any(ch.dep_ in ('dobj', 'obj', 'dative', 'ccomp', 'xcomp', 'oprd', 'nsubjpass', 'auxpass', 'agent') for ch in mt0.children)
                         ):
                             target_v_is_bare_active_intrans = True

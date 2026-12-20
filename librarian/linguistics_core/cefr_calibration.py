@@ -38,6 +38,21 @@ class CefrCalibrationMixin:
                 return float(_WORDFREQ_ZIPF(w, "en"))
             except Exception:
                 return 0.0
+        if hasattr(cls, "_get_ldoce_zipf_map"):
+            zmap = cls._get_ldoce_zipf_map()
+            if zmap is not None:
+                z = zmap.get(w)
+                if z is not None and z > 0.0:
+                    return z
+                if hasattr(cls, "_headword_candidates"):
+                    best = 0.0
+                    for q_cand in cls._headword_candidates(w):
+                        zc = zmap.get(q_cand)
+                        if zc is not None and zc > best:
+                            best = zc
+                    if best > 0.0:
+                        return best
+                return 0.0
         if hasattr(cls, "get_ldoce_entry"):
             try:
                 ent = cls.get_ldoce_entry(w)
@@ -1594,11 +1609,11 @@ class CefrCalibrationMixin:
                     return False
                 lem = tok.lemma_.lower() if tok.lemma_.isalpha() else word
                 lookup_w = word if (oald_pos == "adjective" and word.endswith(("ed", "ing"))) else lem
-                ctx_lvl = (
-                    cls.get_word_pos_cefr(lookup_w, oald_pos)
-                    if hasattr(cls, "get_word_pos_cefr")
-                    else None
-                )
+                ctx_lvl = None
+                if hasattr(cls, "get_oald_pos_cefr_info"):
+                    info = cls.get_oald_pos_cefr_info(lookup_w, oald_pos)
+                    if info is not None and info[0] in cls.CEFR_ORDER:
+                        ctx_lvl = info[0]
                 if ctx_lvl and cls.CEFR_ORDER.get(ctx_lvl, 0) <= ceiling_rank:
                     continue
                 if oald_pos == "verb" and lem != word:

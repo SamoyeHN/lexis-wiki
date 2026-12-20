@@ -50,6 +50,23 @@ class MorphologyEngineMixin:
         return cls._spacy_nlp
 
     @classmethod
+    @lru_cache(maxsize=8192)
+    def _tag_only_doc(cls, text: str):
+        """
+        Thread-safe tagger+lemmatizer-only spaCy Doc (skips parser & NER).
+        For isolated word/carrier-phrase morphology lookups that only read
+        token text/pos_/tag_/lemma_ and never read dep_, head, or ents.
+        """
+        nlp = cls.get_spacy()
+        if not nlp:
+            return None
+        doc = nlp.make_doc(text)
+        for name, pipe in nlp.pipeline:
+            if name not in ("parser", "ner"):
+                doc = pipe(doc)
+        return doc
+
+    @classmethod
     def get_wordnet(cls):
         """Lazy-loads the Open English WordNet ('oewn:2025+') client with multithreading enabled."""
         if cls._wn is None:
@@ -774,21 +791,18 @@ class MorphologyEngineMixin:
                 return ("VB", closed_w)
             parts = w.split("-")
             if len(parts) == 2:
-                nlp = cls.get_spacy()
-                if nlp:
-                    d_tail = nlp(parts[1])
-                    if d_tail and len(d_tail) > 0:
-                        tail_lem = d_tail[0].lemma_.lower().strip() or parts[1]
-                        return (d_tail[0].tag_, f"{parts[0]}-{tail_lem}")
+                d_tail = cls._tag_only_doc(parts[1])
+                if d_tail and len(d_tail) > 0:
+                    tail_lem = d_tail[0].lemma_.lower().strip() or parts[1]
+                    return (d_tail[0].tag_, f"{parts[0]}-{tail_lem}")
             return (None, w)
         if w in cls._INVARIANT_PLURAL_NOUNS or (len(w) > 4 and w.endswith("ics")):
             return (None, w)
-        nlp = cls.get_spacy()
-        if not nlp:
+        if not cls.get_spacy():
             return (None, w)
         bare_tag, bare_lemma = None, w
         try:
-            doc = nlp(w)
+            doc = cls._tag_only_doc(w)
             if doc:
                 tok = doc[0]
                 bare_tag = tok.tag_ if tok.pos_ == "VERB" else None
@@ -829,7 +843,7 @@ class MorphologyEngineMixin:
         for frame in cls._LEMMA_CARRIERS[1:]:
             text = frame.format(w=w)
             try:
-                doc = nlp(text)
+                doc = cls._tag_only_doc(text)
             except Exception:
                 continue
             tok = next((t for t in doc if t.text.lower() == w), None)
@@ -1201,13 +1215,22 @@ class MorphologyEngineMixin:
             return None
         if f in cls._surface_lemma_cache:
             return cls._surface_lemma_cache[f]
-        nlp = cls.get_spacy()
-        if not nlp:
+        if (
+            not f.endswith(("s", "ed", "ing", "er", "est", "en"))
+            and f not in cls._INVARIANT_PLURAL_NOUNS
+            and hasattr(cls, "_ldoce_headword_set")
+        ):
+            hw_set = cls._ldoce_headword_set()
+            if hw_set is not None and f in hw_set:
+                if not any(f in forms for forms in cls._IRREGULAR_VERB_FORMS.values()):
+                    cls._surface_lemma_cache[f] = None
+                    return None
+        if not cls.get_spacy():
             return None
         lemma: Optional[str] = None
         for text in (f, f"the {f}", f"they {f} it", f"very {f} here"):
             try:
-                doc = nlp(text)
+                doc = cls._tag_only_doc(text)
             except Exception:
                 continue
             for tok in doc:

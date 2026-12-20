@@ -518,7 +518,22 @@ class WsdScoringDependenciesMixin:
                             and not any(t.text == "," for t in q_doc[tok.head.i : tok.i])
                             and any(ch.dep_ in ("nsubj", "csubj") and ch.lower_ not in ("which", "that", "who") for ch in tok.children)
                         ) else []
-                        deep_dobj_tokens = surface_dobjs + passive_dobjs + rel_dobjs
+                        tough_dobjs = (
+                            [ch for ch in tok.head.head.children if ch.dep_ in ("nsubj", "nsubjpass", "nsubj:pass")]
+                            if (
+                                tok.dep_ == "xcomp"
+                                and not surface_dobjs
+                                and not passive_dobjs
+                                and not rel_dobjs
+                                and tok.head != tok
+                                and tok.head.pos_ == "ADJ"
+                                and any(ch.dep_ == "aux" and ch.lower_ == "to" for ch in tok.children)
+                                and tok.head.head != tok.head
+                                and tok.head.head.pos_ in ("AUX", "VERB")
+                            )
+                            else []
+                        )
+                        deep_dobj_tokens = surface_dobjs + passive_dobjs + rel_dobjs + tough_dobjs
                         has_direct_obj = bool(deep_dobj_tokens)
 
                         # Locate by-agent for passive voice

@@ -633,12 +633,18 @@ class PedlexCoreMixin:
             except Exception:
                 pass
         cls._ldoce_conn = None
+        cls._ldoce_headwords = None
+        cls._ldoce_zipf_map = None
+        cls._ldoce_compounds = None
 
     @classmethod
     def _ensure_ldoce_conn(cls) -> bool:
         """Ensures a thread-local read-only SQLite connection to pedlex.db is open."""
         if cls._is_pedlex_disabled():
             cls._close_all_ldoce_conns()
+            cls._ldoce_headwords = None
+            cls._ldoce_zipf_map = None
+            cls._ldoce_compounds = None
             cls._phrase_by_key_cache = None
             cls._phrase_by_raw_cache = None
             cls._PHRASE_INDEX_CACHE = None
@@ -705,7 +711,10 @@ class PedlexCoreMixin:
 
         cls._ldoce_in_progress.add(w_clean)
         try:
+            headwords = cls._ldoce_headword_set()
             for q_cand in cls._headword_candidates(w_clean):
+                if headwords is not None and q_cand not in headwords:
+                    continue
                 fetched = cls._ldoce_raw_row(q_cand)
                 if fetched:
                     data = cls._resolve_ldoce_kind(q_cand, w_clean, *fetched)
@@ -729,6 +738,78 @@ class PedlexCoreMixin:
             return None
         finally:
             cls._ldoce_in_progress.discard(w_clean)
+
+    @classmethod
+    def _ldoce_headword_set(cls) -> Optional[Set[str]]:
+        """All lowercased headwords in PedLex `ldoce`, loaded once per process."""
+        if cls._is_pedlex_disabled():
+            return None
+        if cls._ldoce_headwords is None:
+            if not cls._ensure_ldoce_conn() or cls._ldoce_conn is None:
+                return None
+            try:
+                rows = cls._ldoce_conn.execute("SELECT word FROM ldoce").fetchall()
+                cls._ldoce_headwords = {
+                    str(w).strip().lower() for (w,) in rows if w
+                }
+            except Exception:
+                return None
+        return cls._ldoce_headwords
+
+    @classmethod
+    def _get_ldoce_zipf_map(cls) -> Optional[Dict[str, float]]:
+        """Precomputed fallback Zipf score map for PedLex `ldoce`, loaded once per process."""
+        if cls._is_pedlex_disabled():
+            return None
+        if cls._ldoce_zipf_map is None:
+            if not cls._ensure_ldoce_conn() or cls._ldoce_conn is None:
+                return None
+            zmap: Dict[str, float] = {}
+            try:
+                rows = cls._ldoce_conn.execute(
+                    "SELECT word, json_extract(data_json, '$.core_level'), "
+                    "json_extract(data_json, '$.is_awl'), "
+                    "json_extract(data_json, '$.freq_tags'), "
+                    "json_extract(data_json, '$.senses') IS NOT NULL "
+                    "FROM ldoce"
+                ).fetchall()
+                for w, core, is_awl, ftags_raw, has_senses in rows:
+                    if not w:
+                        continue
+                    wl = str(w).strip().lower()
+                    if not wl:
+                        continue
+                    core_i = 0
+                    if isinstance(core, int):
+                        core_i = core
+                    elif isinstance(core, str) and core.isdigit():
+                        core_i = int(core)
+                    if core_i >= 3:
+                        z = 5.2
+                    elif core_i == 2:
+                        z = 4.6
+                    elif core_i == 1:
+                        z = 4.1
+                    else:
+                        ftags = set(json.loads(ftags_raw)) if ftags_raw else set()
+                        if ftags & {"S1", "W1"}:
+                            z = 5.0
+                        elif ftags & {"S2", "W2"}:
+                            z = 4.5
+                        elif ftags & {"S3", "W3"}:
+                            z = 4.0
+                        elif is_awl:
+                            z = 3.8
+                        elif has_senses:
+                            z = 3.2
+                        else:
+                            z = 0.0
+                    if z > zmap.get(wl, 0.0):
+                        zmap[wl] = z
+                cls._ldoce_zipf_map = zmap
+            except Exception:
+                return None
+        return cls._ldoce_zipf_map
 
     @classmethod
     def _ldoce_compound_index(cls) -> Dict[str, str]:

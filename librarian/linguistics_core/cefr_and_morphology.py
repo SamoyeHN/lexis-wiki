@@ -42,6 +42,8 @@ class CefrAndMorphologyMixin(
     _plural_form_cache: Dict[str, str] = {}
     _inflected_forms_cache: Dict[Tuple[str, str], Set[str]] = {}
     _ldoce_tables: Optional[Set[str]] = None
+    _ldoce_headwords: Optional[Set[str]] = None
+    _ldoce_zipf_map: Optional[Dict[str, float]] = None
     _ldoce_compounds: Optional[Dict[str, str]] = None
     _pedlex_lexfile_cache: Dict[str, List[str]] = {}
     _pedlex_verb_lexfile_cache: Dict[str, List[str]] = {}
