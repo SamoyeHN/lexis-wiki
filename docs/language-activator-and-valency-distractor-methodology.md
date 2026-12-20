@@ -173,14 +173,14 @@ flowchart TD
 
 ### 6.3 单一真理源（SSOT）三支柱收敛架构（PedLex v3: OALD 10 主库 + LDOCE 6 补充层）
 
-> **当前生产口径（PedLex v3, `schema_version=3`）**：主词典骨架已切换为 **OALD 10（`oaldpex.mdx`）**（物理表名沿用 `ldoce` 以兼容旧代码），LDOCE 6 仅保留轻量的补充层（`freq_tags`、`S1–S3`/`W1–W3`、`grammar_boxes`、`language_activator`、`is_awl`）。同时，开放词类槽位的语义互斥干扰项已委托给无状态 `LexicalDistractorProposer`，并统一使用非裸 `Required Stem Frame` 作为 `slot_sentence`（与出题 100% 同源）。
+> **当前生产口径（PedLex v3, `schema_version=3`）**：主词典骨架已切换为 **OALD 10（`oaldpex.mdx`）**（物理表名沿用 `ldoce` 以兼容旧代码），LDOCE 6 仅保留轻量的补充层（`freq_tags`、`S1–S3`/`W1–W3`、`grammar_boxes` 仅用于 Wiki 卡片与 Error Traps，`is_awl`；`language_activator` 在 `pedlex.db` v3 中已为 0 行）。同时，开放词类槽位的语义互斥干扰项已委托给无状态 `LexicalDistractorProposer`，按 `role` 统一组装（纯语义槽位 `2 opposite + 1 orthogonal` + 1-hop 同义词重叠门禁；`prep`/`gerund`/`to_inf` 配价槽位 `1 opposite + 2 valency_trap` 并放行近义异配价陷阱），并统一使用非裸 `Required Stem Frame` 作为 `slot_sentence`（与出题 100% 同源）。
 
 为彻底避免在运行时同时维护 4–5 本词典带来的“多源同步地狱”，全系统放弃运行时接入 LLOCE、CALD 4 SMART 与 Merriam-Webster 2026，将全部语料资产**离线提纯收敛为 `pedlex.db` 内的三支柱单一真理源**：
 
 | 保留支柱 | `pedlex.db` 存储形态 | 唯一正交职责 | 淘汰/退场资源 |
 | :--- | :--- | :--- | :--- |
-| **1. OALD 10（PedLex v3 核心主库）+ LDOCE 6 补充层** | `ldoce` 表（物理表名沿用：`senses`, `patterns`, `example_fragments`, `collocations`, `synonym_groups`, `OPAL` + LDOCE `freq_tags`/`grammar_boxes`/`language_activator`/`is_awl`） | OALD 10 提供核心义项、显性 `patterns`、`example_fragments`、`collocations` 与 `synonym_groups`；LDOCE 6 仅补充 `S1–S3`/`W1–W3` 词频标签、`grammar_boxes`、`Language Activator` 与 `is_awl` | **淘汰 MW 2026**（偏母语 GRE，无 CEFR）；**不保留 LLOCE 运行时** |
-| **2. Oxford Thesaurus** | `oxford_thesaurus` 表（已有 31,599 条） | 1. 防双解黑名单（`core_synonyms`）<br>2. 极性反义词第一真理源（`antonyms`）<br>3. B2–C2 75% 长尾近义补缺与 MWU 替换池 | — |
+| **1. OALD 10（PedLex v3 核心主库）+ LDOCE 6 补充层** | `ldoce` 表（物理表名沿用：`senses`, `patterns`, `example_fragments`, `collocations`, `synonym_groups`, `OPAL` + LDOCE `freq_tags`/`grammar_boxes`/`is_awl`） | OALD 10 提供核心义项、显性 `patterns`、`example_fragments`、`collocations` 与 `synonym_groups`；LDOCE 6 仅补充 `S1–S3`/`W1–W3` 词频标签、`grammar_boxes`（Wiki 卡片与 Error Traps）与 `is_awl` | **淘汰 MW 2026**（偏母语 GRE，无 CEFR）；**退场 `language_activator`（0 行）**；**不保留 LLOCE 运行时** |
+| **2. Oxford Synonyms 2nd** | `oxford_thesaurus` 表（清洗后 ASCII `10,505` 行，`1,590` 行含 `opposites`，按 `group_headword` 义项作用域隔离 + signpost 门控） | 1. 防双解黑名单（`core_synonyms`）<br>2. 极性反义词第一真理源（`antonyms`）<br>3. B2–C2 75% 长尾近义补缺与 MWU 替换池 | — |
 | **3. OALD 10 Oxford Topics** | 离线注入 `ldoce.senses[i]["topics"]` 或轻量映射索引 | **A1–B1 现代场景同位词主力池**：覆盖 2026 现代词汇（`internet`, `app`, `recycle`），**原生按义项绑定 + 原生 CEFR 标签（`a1`–`c1`）**，运行时按同 POS + CEFR 过滤 | **淘汰 CALD 4 SMART**（避免维护两套重叠 Topic 体系） |
 
 ### 6.4 LLOCE（1981）的真实定位：仅作离线一次性 `syntax_codes` 补盲源，绝不进运行时

@@ -8,7 +8,7 @@
 1. [Candidate Selection & Three-Gate Pipeline ("宁缺勿滥")](#1-candidate-selection--three-gate-pipeline-宁缺勿滥)
 2. [Contextual Grounding & Syntactic POS Resolution Hierarchy](#2-contextual-grounding--syntactic-pos-resolution-hierarchy)
 3. [Two-Stage Neuro-Symbolic WSD & Domain Register Penalty](#3-two-stage-neuro-symbolic-wsd--domain-register-penalty)
-4. [Five-Source Optimal Example Pre-Selection Architecture](#4-five-source-optimal-example-pre-selection-architecture)
+4. [Pure OALD 10 Example Pre-Selection & 4-Tier Minimal Pair Architecture](#4-pure-oald-10-example-pre-selection--4-tier-minimal-pair-architecture)
 5. [Linguistic Principles of Optimal Example Selection across Parts of Speech](#5-linguistic-principles-of-optimal-example-selection-across-parts-of-speech)
    - [5.1 Nouns (名词精选例句的语言学原理)](#51-nouns-名词精选例句的语言学原理)
    - [5.2 Verbs (动词精选例句的语言学原理)](#52-verbs-动词精选例句的语言学原理)
@@ -142,10 +142,14 @@ Unless the passage contains verified domain anchor tokens (e.g., *doctor, patien
 
 ---
 
-## 4. Pure OALD 4-Tier Minimal Pair & Example Selection Architecture (PedLex v3)
+## 4. Pure OALD 10 Example Pre-Selection & 4-Tier Minimal Pair Architecture
 
 ### 4.1 Current Architecture (OALD 10 Primary + Retired Heuristic Slicing)
-> **Updated (PedLex v3 / `b62e73f`)**: Heuristic dependency-tree slicing of long dictionary sentences was permanently retired. Single-word slots now project directly from **OALD 10** (`oaldpex.mdx`, physical table name `ldoce` in `pedlex.db`), with **LDOCE 6** retained only as a supplemental layer (`freq_tags`/`S1–S3`/`W1–W3`, `grammar_boxes`, `language_activator`, `is_awl`).
+> **Updated (PedLex v3 / Pure OALD 10)**: Heuristic dependency-tree slicing of long dictionary sentences was permanently retired. Single-word slots now project directly from **OALD 10** (`oaldpex.mdx`, physical table name `ldoce` in `pedlex.db`), with **LDOCE 6** retained only as a supplemental layer (`freq_tags`/`S1–S3`/`W1–W3`, `grammar_boxes` strictly for Wiki `Grammar & Usage` cards & translation Error Traps — **not** quiz example selection, and `is_awl`).
+
+**Pure OALD 10 Single-Track Example Pre-Selection**: `Sense.pattern_bundles` → `Sense.examples` → monosemous cross-entry `search_corpus_examples`. The legacy Five-Source pipeline (`grammar_boxes` Source 1, `thesaurus`/`language_activator`, `oxford_thesaurus_fallback`, and `wordnet_fallback`) is retired.
+
+**Stage-1 vs. Stage-2 Passage-Quote Boundary**: Passage `quote` is consumed strictly for Stage-1 POS/WSD sense locking; Stage-2 example selection, distractor generation, and `double_key_collision` operate strictly on `cloze_slot_frame` and OALD 10 examples (zero passage-quote fallback).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -166,7 +170,7 @@ Unless the passage contains verified domain anchor tokens (e.g., *doctor, patien
    - Attributive adjectives paired against `[not before noun]` distractors receive an attributive pre-noun example (`det/poss + ____ + noun`).
    - Countable singular nouns paired against `[uncountable]` distractors receive an explicit singular indefinite article example (`verb + a/an + noun`).
 3. **Pattern Hierarchy**: `gramexa` core valency $\gg$ general collocations $\gg$ narrow coordinate idioms (`colloinexa`).
-4. **Length & Universal Hygiene (`_is_dirty_example`)**: Sentences of 6–22 everyday words outrank technical extracts. Across all 5 tiers (including native sense examples and `pick_atomic_pattern_bundle`), `_is_dirty_example` blocks glued proper-noun artifacts (`DornanSanchez`), BNC spoken-transcript headers, over-long run-ons (`> 45` words), and classroom-unsafe phrases (`making bombs`, `sexual harassment`, `burned alive`).
+4. **Length & Universal Hygiene (`_is_dirty_example`)**: Sentences of 6–22 everyday words outrank technical extracts. Across all tiers (including native sense examples and `pick_atomic_pattern_bundle`), `_is_dirty_example` blocks glued proper-noun artifacts (`DornanSanchez`), BNC spoken-transcript headers, over-long run-ons (`> 45` words), and classroom-unsafe phrases (`making bombs`, `sexual harassment`, `burned alive`).
 
 ---
 
@@ -178,7 +182,7 @@ To ensure assessment items achieve maximum psychometric validity, cognitive focu
 1. **Stabilized 5-Layer Anchor & Example Precedence**:
    - **P0 Shell Noun Complements** (*reluctance to do*, *possibility of doing*, *evidence that*): Quote-attested shell complements lock first.
    - **P1 Quote-Attested Collocations**: `N + bound prep` (*insight into*, *hunt for*), fixed `prep + N` (*in surprise*, *in possession of*), `V + N` (*repay a loan*, *lodge a complaint*), and `Adj + N` (*worthy cause*) — preserved against unattested external `sense_verb_colloc` overrides (`from_quote_verb=False`).
-   - **P2 Dictionary Fallback (Bare Passage Nouns)**: Tier 1/2 `sense_native_prep` (`grammar_boxes` / `gramexa`, e.g. `expert on`) strictly outranks Tier 5 `verb_before` (`talk to / consult`) when the passage quote itself has no collocation.
+   - **P2 Dictionary Fallback (Bare Passage Nouns)**: Tier 1/2 `sense_native_prep` (`gramexa` / OALD `pattern_bundles`, e.g. `expert on`) strictly outranks Tier 5 `verb_before` (`talk to / consult`) when the passage quote itself has no collocation.
 2. **Sense-Isolation & Concrete-Noun Metaphor Guard**:
    - **Sense-Isolated `prep`**: Entry-level `n_entry["prep"]` fallbacks must be attested inside `locked_sense`, and partitive `of` (`piece of equipment`) is barred from leaking onto non-partitive senses (`equipment`).
    - **1st-Order Concrete Entities** (*torch*, *vicar*): Concrete `noun.artifact`/`noun.person` entries reject metaphorical `target_word + of + <abstract noun>` collocations (`carry the torch of freedom`) whenever `locked_sense.examples` provides a literal finite sentence (`We shone our torches around the cavern.`).

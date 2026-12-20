@@ -514,8 +514,8 @@ At startup (or first phrase query), `_ensure_in_memory_phrase_index()` loads all
 | `get_ldoce_phrasal_verbs(word)` | `set[str]` | Returns all attested phrasal verbs (`verb + particle`) under `word`. |
 | `get_sense_cue_scores(word, context_tokens)` | `dict[int, float]` | Queries `ldoce_sense_cue_index` for `context_tokens` (after filtering `_get_pedlex_stop_cues` super-degree nodes appearing in >500 entries) and returns `{sense_idx: cumulative_weight}`. |
 | `get_ldoce_grammar_alert(word, quote="", sense_index=None, pos=None)` | `Optional[dict]` | Extracts sense- and POS-compatible `Grammar Boxes` (`Don't say: ✗ ...`, `comparison_peers`, `syntactic_constraints`, `sense_indices`) for vocabulary cards and translation quiz error injection. |
-| `get_ldoce_thesaurus(word)` | `list[dict]` | Returns PedLex `thesaurus` and `language_activator` synonym discrimination tables for `word`. |
-| `get_oxford_thesaurus_entries(word)` | `list[dict]` | Queries `oxford_thesaurus` in `pedlex.db` (cached in `_oxford_cache`), returning per-sense `definition`, `synonyms`, and `antonyms`. |
+| `get_ldoce_thesaurus(word)` | `list[dict]` | Legacy LDOCE `thesaurus` / `language_activator` are retired (0 rows in PedLex v3); synonym discrimination is now served by OALD `synonym_groups`. |
+| `get_oxford_thesaurus_entries(word)` | `list[dict]` | Queries `oxford_thesaurus` (Oxford Synonyms 2nd) in `pedlex.db` with sense-scoped lookup via `group_headword` (cached in `_oxford_thesaurus_cache` / `_oxford_thesaurus_rows_cache`), returning per-sense `definition`, `synonyms`, and `opposites`. |
 | `get_pedlex_and_oxford_synonyms_antonyms(word, pos="", definition="", quote="")` | `tuple[list[str], list[str]]` | Combines sense-locked synonyms and antonyms from both `ldoce` and `oxford_thesaurus`, including 1-hop reciprocal antonym discovery (`synonym -> antonym`). |
 | `get_word_cxn_specs(word, sense_idx=None)` | `list[dict]` | Queries `pedlex_cxn_index` (and entry/sense `cxn_specs`) for constructional specs (`family_id`, `subcat_group`, `canonical_pattern`, `canonical_blank`, `cloze_frame`, `contrast_groups`, `ban_groups`). |
 | `query_cxn_contrast_distractors(contrast_groups, ban_groups=None, pos=None, exclude_words=None, limit=12)` | `list[str]` | Executes a <0.2ms set-difference SQL query (`contrast_groups \ ban_groups`) on `pedlex_cxn_index` ordered by `zipf_score DESC`. |
@@ -698,7 +698,7 @@ Empirical inspection of `oaldpex.mdx` (Oxford Advanced Learner's Dictionary, 10t
    - Valency-governed senses (`prep`, `to_inf`, `passive`, fixed expressions) lock hard slots directly from `span.cf`.
    - Open semantic-collocation senses (`verb + obj`, `adj + noun`, `verb + adv`) can pass minimal sense-locked collocation pairs from `unbox="snippet"` + inflection/countability constraints directly to the LLM for free, natural sentence generation without brittle long-example slicing.
 3. **Minimal LDOCE 6 Supplemental Retention**:
-   - Retain only LDOCE 6's `grammar_boxes` (611 boxes across 579 words — light enough for ~2 min offline alignment + audit) and `language_activator` (read-only lookup table), retiring LDOCE 6's noisy `source == "corpus"` collocations and over-fragmented sense tree.
+   - Retain only LDOCE 6's `grammar_boxes` (Wiki `Grammar & Usage` cards & Error Traps only — retired from quiz example selection) and `freq_tags` (`S1–S3`/`W1–W3`) / `is_awl`, retiring LDOCE 6's noisy `source == "corpus"` collocations, `language_activator`, and over-fragmented sense tree.
 
 #### Empirical Audit & Parsing Caveats (`oaldpex.mdx`: 293,754 keys / 69,566 real entries)
 
@@ -722,10 +722,10 @@ PedLex v3 (`schema_version=3`, `224.9 MB`, promoted to production `librarian/dat
 
 | Table | Production Rows | Role in PedLex v3 |
 | :--- | ---: | :--- |
-| `ldoce` | **286,226** | OALD 10 primary entries + `@@@LINK=` redirects + supplemental LDOCE 6 merges (`freq_tags`: `3,357`, `grammar_boxes`: `561`, `spoken_s1_s3`: `2,719`, calibrated `is_awl`: `1,669` = LDOCE AWL $\cup$ `OPAL W` B1+) and OALD `synonym_groups` (`10,664` matched senses across `30,615` records) |
+| `ldoce` | **286,226** | OALD 10 primary entries + `@@@LINK=` redirects + supplemental LDOCE 6 merges (`freq_tags`: `3,357`, `grammar_boxes`: `592` for Wiki cards & Error Traps only — retired from quiz example selection, `spoken_s1_s3`: `2,719`, calibrated `is_awl`: `1,669` = LDOCE AWL $\cup$ `OPAL W` B1+; legacy `thesaurus`/`language_activator`/`collocations`/`cross_collocations`: `0` rows) and OALD `synonym_groups` (`10,664` matched senses across `30,615` records) |
 | `ldoce_sense_cue_index` | **1,367,006** | Inverted cue-to-sense WSD index built from OALD definitions, examples, patterns, and sense-locked collocations |
 | `ldoce_phrase_index` | **41,516** | Multi-word phrasal verbs (`pv-g`), idioms (`idm-g`), and sense-pattern phrase index |
-| `oxford_thesaurus` | **26,062** | Lightweight headword/synonym-cluster companion table |
+| `oxford_thesaurus` | **10,505** | Cleaned ASCII Oxford Synonyms 2nd (`1,590` rows with `opposites`, sense-scoped via `group_headword`) |
 | `pedlex_oxford_topics` | **29,917** | Oxford Topics semantic-field peer index |
 | `pedlex_oald_pos_cefr` | **64,779** | Sense/POS-level CEFR calibration table |
 | `pedlex_collocation_peers` | **162,582** | Distributional collocation bipartite graph peers |
@@ -741,6 +741,9 @@ PedLex v3 (`schema_version=3`, `224.9 MB`, promoted to production `librarian/dat
   - **2a/2b Concrete Verb-Object Slot Selector**: Open transitive verbs select concrete generic objects (`poss=False > poss=True`) from sense-locked OALD `unbox="snippet"` + `examples`.
   - **OALD `synonym_groups` Double-Key Guard (`distractor_guards_collision.py`)**: `are_oald_synonym_group_peers()` blocks same-group synonym peers (`double_key_synonym_group`) **after** `evaluate_syntactic_slot_clash()` so syntactic/aspectual slot-clash exemptions (e.g. `quick glance` vs. `stare`) remain preserved.
   - **OPAL & Wiki Card Enrichment**: `OPAL W` (B1+) calibrates `is_awl`, `OPAL S` calibrates `mode="spoken"` exemptions in `cefr_calibration.py`, and `vocab_card_enrichment.py` surfaces `thesaurus_note` (`Synonyms (...)`) + `ipa` on Obsidian Wiki cards (with `opal_badge` intentionally omitted from card headers).
+  - **OALD 10 Pattern Extraction Upgrades (`oald_parser.py`)**: Now extracts `sensetop > span.cf` (`3,747` rows / `4,524` senses) and syntactic `div.variants[type="alt"] > span.v` (`58` rows / `66` senses, e.g., `cannot/could not abide somebody/something`).
+  - **Pure OALD 10 Example Pre-Selection**: `quiz_patterns.py` consumes strictly OALD `pattern_bundles`, OALD `examples`, and monosemous `search_corpus_examples` (retiring legacy Five-Source LDOCE `grammar_boxes` Source 1, `thesaurus`/`language_activator`, old `oxford_thesaurus`, and `wordnet_fallback`).
+  - **Fail-Fast `pedlex.db` Enforcement**: `cmd_compile.py` and `cmd_quiz.py` fail fast when `pedlex.db` is missing or disabled (`DISABLE_PEDLEX=1`); offline WordNet extraction fallbacks are retired.
 
 ### 10.3 Golden-Set v3 Multi-Level Benchmark (`2026-12-16`)
 
