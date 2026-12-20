@@ -233,13 +233,18 @@ def _parse_sense_node(
         if lt and lt not in reg_parts:
             reg_parts.append(lt)
 
-    # Explicit valency patterns (span.cf ONLY — never mix snippet collocations)
+    # Explicit valency patterns (span.cf direct child or inside span.sensetop — never mix snippet collocations)
     patterns: List[str] = []
     pattern_bundles: List[Dict[str, str]] = []
     for cf in sense_el.find_all("span", class_="cf", recursive=False):
         pt = clean_oald_text(cf)
         if pt and pt not in patterns:
             patterns.append(pt)
+    for st in sense_el.find_all("span", class_="sensetop", recursive=False):
+        for cf in st.find_all("span", class_="cf"):
+            pt = clean_oald_text(cf)
+            if pt and pt not in patterns:
+                patterns.append(pt)
 
     examples: List[str] = []
     example_fragments: List[str] = []

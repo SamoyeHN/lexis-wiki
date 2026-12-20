@@ -282,3 +282,26 @@ def test_oxford_topic_peers_signpost_gating_warm():
     assert friendly_peers, "Expected non-empty personal-qualities topic peers for warm[friendly]"
     assert not (friendly_peers & {"rainy", "windy", "snowy", "stormy"}), friendly_peers
     assert temp_peers, "Expected non-empty weather topic peers for warm[temperature]"
+
+
+def test_oald_sensetop_cf_patterns_parsed_and_gaze_placeholder_safe():
+    gaze = LinguisticEngine.get_ldoce_entry("gaze") or {}
+    gaze_v_pats = [
+        p
+        for s in (gaze.get("senses") or [])
+        if str(s.get("pos") or "").lower().startswith("v")
+        for p in (s.get("patterns") or [])
+    ]
+    assert "+ adv./prep." in gaze_v_pats, f"Expected '+ adv./prep.' in gaze verb patterns, got {gaze_v_pats}"
+
+    abhorrent = LinguisticEngine.get_ldoce_entry("abhorrent") or {}
+    abh_pats = [
+        p
+        for s in (abhorrent.get("senses") or [])
+        for p in (s.get("patterns") or [])
+    ]
+    assert "abhorrent (to somebody)" in abh_pats, f"Expected 'abhorrent (to somebody)' in abhorrent patterns, got {abh_pats}"
+
+    # Pure placeholder '+ adv./prep.' must normalize to empty so it never leaks into a Required Stem Frame
+    assert LinguisticEngine.normalize_oald_pattern("+ adv./prep.") == ""
+    assert LinguisticEngine.normalize_oald_pattern("abhorrent (to somebody)") == "abhorrent to somebody"
