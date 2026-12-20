@@ -1201,3 +1201,142 @@ def test_filter_candidates_deduplicates_oald_synonym_group_siblings():
         passage_level="C1",
     )
     assert survivors == ["common", "fragile", "brief"], survivors
+
+
+def test_role_based_unified_one_plus_two_pure_semantic_and_antonym_recalibration():
+    """Pure semantic slots cap 'opposite' to 1 and promote 2 'orthogonal' peers;
+    symbolic get_antonyms overrides a mis-tagged 'orthogonal' back into 'opposite'."""
+    from collections import Counter
+
+    stub = _StubEngine()
+    stub.ldoce_entries.update({
+        w: {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "grammar": "[transitive]"}]}
+        for w in ("grab", "release", "drop", "lose", "avoid", "ignore")
+    })
+    stub.get_antonyms = lambda w, pos=None: {"release", "drop"} if w == "grab" else set()
+    proposer = LexicalDistractorProposer(stub)
+    entry = {
+        "pos": "verb",
+        "base_w": "grab",
+        "target_word": "grab",
+        "verb_form_tag": "VB",
+        "is_plural": False,
+        "anchor": "hold",
+        "anchor_type": "object",
+        "quote": "She grabbed hold of his arm.",
+        "frame": "... ____ [someone/something]",
+        "cefr": "B1",
+        "transitivity": "transitive",
+        "syntax_mode": None,
+        "syntax_prep": None,
+    }
+    survivors = proposer._filter_candidates(
+        [
+            {"word": "release", "role": "opposite"},
+            {"word": "drop", "role": "orthogonal"},  # mis-tagged; recalibrated to 'opposite' via get_antonyms!
+            {"word": "lose", "role": "opposite"},
+            {"word": "avoid", "role": "orthogonal"},
+            {"word": "ignore", "role": "orthogonal"},
+        ],
+        entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B1",
+    )
+    assert survivors == ["release", "avoid", "ignore"], survivors
+
+
+def test_prep_mode_allows_near_synonym_valency_traps_and_preserves_symbolic_traps():
+    """In syntax_mode='prep', near-synonyms that do NOT take the anchor prep become verified valency_trap,
+    same-prep synonyms stay blocked, and symbolic_valency_traps survive when LLM returns zero traps."""
+    from collections import Counter
+
+    stub = _StubEngine()
+    stub.ldoce_entries.update({
+        "gaze": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "patterns": ["gaze at sb/sth"]}]},
+        "stare": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "patterns": ["stare at sb/sth"]}]},
+        "glare": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "patterns": ["glare at sb/sth"]}]},
+        "watch": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "patterns": ["watch sb/sth"]}]},
+        "observe": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "patterns": ["observe sb/sth"]}]},
+        "notice": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "patterns": ["notice sb/sth"]}]},
+        "ignore": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "patterns": ["ignore sb/sth"]}]},
+        "blink": {"pos": "verb", "pos_all": "verb", "senses": [{"pos": "verb", "patterns": ["blink at sb/sth"]}]},
+    })
+    stub.synonyms.update({
+        "gaze": {"stare", "watch", "observe"},
+        "stare": {"gaze"},
+        "watch": {"gaze"},
+        "observe": {"gaze"},
+    })
+
+    proposer = LexicalDistractorProposer(stub)
+    entry = {
+        "pos": "verb",
+        "base_w": "gaze",
+        "target_word": "gaze",
+        "verb_form_tag": "VB",
+        "is_plural": False,
+        "anchor": "at",
+        "anchor_type": "prep",
+        "quote": "She gazed at him in amazement.",
+        "frame": "... ____ at",
+        "cefr": "B2",
+        "transitivity": "intransitive",
+        "syntax_mode": "prep",
+        "syntax_prep": "at",
+        "symbolic_valency_traps": [],
+    }
+    survivors = proposer._filter_candidates(
+        [
+            {"word": "stare", "role": "valency_trap"},  # takes 'at' -> blocked synonym double-key
+            {"word": "glare", "role": "opposite"},
+            {"word": "blink", "role": "orthogonal"},
+            {"word": "watch", "role": "valency_trap"},  # near-synonym NOT taking 'at' -> kept!
+            {"word": "observe", "role": "valency_trap"},
+        ],
+        entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B2",
+    )
+    assert "stare" not in survivors, survivors
+    assert survivors == ["glare", "watch", "observe"], survivors
+
+    entry_fb = dict(entry, symbolic_valency_traps=["ignore", "notice"])
+    survivors_fb = proposer._filter_candidates(
+        [{"word": "glare", "role": "opposite"}, {"word": "blink", "role": "orthogonal"}],
+        entry_fb,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B2",
+    )
+    assert survivors_fb == ["glare", "ignore", "notice"], survivors_fb
+
+
+def test_negated_slot_appends_polarity_warning_in_syntax_note():
+    captured_payloads = []
+
+    def stub_llm(messages):
+        user_msg = messages[-1]["content"]
+        items_block = user_msg.split("Items: ", 1)[1].split("\n\nReturn", 1)[0].strip()
+        captured_payloads.extend(json.loads(items_block))
+        return {"items": []}
+
+    stub = _StubEngine()
+    proposer = LexicalDistractorProposer(stub, llm_client=stub_llm)
+    proposer._call_llm([
+        {
+            "id": 1,
+            "base_w": "abide",
+            "pos": "verb",
+            "cefr": "C2",
+            "allowed_distractor_cefr": "B2-C2",
+            "transitivity": "transitive",
+            "sense_gloss": "to dislike somebody/something so much",
+            "slot_sentence": "I could not ____ people with no sense of humour.",
+            "syntax_mode": None,
+            "syntax_prep": None,
+        }
+    ])
+    assert len(captured_payloads) == 1
+    assert "directly negated" in captured_payloads[0].get("syntax_note", "").lower()

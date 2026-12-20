@@ -142,10 +142,12 @@ Hard rules for EVERY distractor:
    - If `pos` is `"adv"`: match the exact adverbial class (manner vs degree vs frequency vs stance) and position of `____`; avoid repeating the exact same distractors across multiple degree-adverb items in the same quiz, and respect adjective gradability (never pair `very`/`extremely` with extreme adjectives like `impossible`).
    - If `pos` is `"verb"`: ALWAYS output the single-word BASE/INFINITIVE form (`VB`, NEVER `-ed`/`-ing`/`-s` inflections unless part of the base verb), strictly matching `transitivity` (`"transitive"` verbs must take a direct object / passive voice with that patient; `"intransitive"` verbs must work without an object), collocating naturally with the subject/object in `slot_sentence`.
    - If `pos` is `"prep"` or `"conj"`: propose single-word prepositions or clausal complement traps (mixing semantic opposites and NP-vs-clause complement contrasts), avoiding repeating the same generic fillers (`although`/`unless`/`since`) across unrelated items.
-4. ZERO DOUBLE-KEY SLOT TEST:
-   - Mix at most 1-2 polar opposites with mutually exclusive same-domain peers from OTHER semantic dimensions (never cluster 3+ synonymous antonyms like common/typical/average or rural/remote/pastoral that create an odd-one-out giveaway).
+4. ZERO DOUBLE-KEY SLOT TEST & EXPLICIT `role` QUOTA:
+   - Label EVERY candidate with `"role"`: `"opposite"`, `"orthogonal"`, or `"valency_trap"`.
+   - For pure semantic slots (no `syntax_note` preposition/construction): return EXACTLY **2 `"opposite"`** (clear polar opposites fitting the slot) and **6 `"orthogonal"`** (mutually exclusive same-domain peers from OTHER semantic dimensions — never cluster 3+ opposites or synonymous antonyms like common/typical/average).
+   - For hard syntax/valency slots (`syntax_note` specifies `prep` / `gerund` / `to_inf`): return **2 `"opposite"`** (fitting that syntax), **4 `"valency_trap"`** (including near-synonyms that do NOT take that preposition/construction), and **2 `"orthogonal"`**.
    - Mentally plug each candidate into `____` in `slot_sentence`; if it creates an ALSO-PLAUSIBLE, synonymous, or TRUE reading in context, REJECT IT.
-   - NO synonyms, NO hypernyms, NO hyponyms.
+   - NO same-syntax synonyms, NO hypernyms, NO hyponyms.
 
 Items: {items_json}
 
@@ -156,7 +158,7 @@ Return ONLY valid JSON matching:
       "id": 1,
       "word": "headword",
       "siblings": [
-        {{"word": "single_word", "distinction": "3-6 word contrast in slot"}}
+        {{"word": "single_word", "role": "opposite|orthogonal|valency_trap", "distinction": "3-6 word contrast in slot"}}
       ]
     }}
   ]
@@ -574,6 +576,15 @@ class LexicalDistractorProposer:
                 "quote": quote,
                 "syntax_mode": syntax_mode,
                 "syntax_prep": syntax_prep,
+                "symbolic_valency_traps": [
+                    str(o).strip()
+                    for o in (sk.get("prescribed_options") or [])
+                    if str(o).strip().lower() != tw_low_s
+                    and any(
+                        frag in str(mechs.get(o) or "").lower()
+                        for frag in ("valency_clash", "preposition_valency", "cxn_contrast")
+                    )
+                ],
             }
             if pos == "noun":
                 entry["countability"] = self._infer_countability(base_w, is_plural, frame, defn)
@@ -640,8 +651,20 @@ class LexicalDistractorProposer:
                 item_d["syntax_note"] = "Slot takes to-infinitive; mix same-domain semantic opposites and V_GERUND_ONLY syntactic traps."
             elif s_mode == "prep" and s_prep:
                 item_d["syntax_note"] = (
-                    f'Slot is followed by "{s_prep}"; mix same-domain opposites taking "{s_prep}" '
-                    f'and valency traps not taking "{s_prep}".'
+                    f'Slot is followed by "{s_prep}"; return 2 "opposite" taking "{s_prep}", '
+                    f'4 "valency_trap" (including near-synonyms that do NOT take "{s_prep}"), and 2 "orthogonal".'
+                )
+            if re.search(
+                r"\b(?:cannot|can't|couldn't|could\s+not|not|never)\s+_{2,}",
+                str(e.get("slot_sentence") or ""),
+                re.I,
+            ):
+                neg_note = (
+                    "Slot is directly negated; choose \"opposite\" candidates that invert the NEGATED "
+                    "meaning in context (avoid words that flip into the same negative polarity)."
+                )
+                item_d["syntax_note"] = (
+                    f"{item_d['syntax_note']} {neg_note}" if item_d.get("syntax_note") else neg_note
                 )
             if e.get("is_hyphen_target"):
                 hyphen_note = (
@@ -707,6 +730,28 @@ class LexicalDistractorProposer:
                 scalar_advs = {str(x).strip().lower() for x in (grad.get("scalar_degree_adverbs") or [])}
 
         target_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(base_w) or ())}
+        target_ants: Set[str] = set()
+        if hasattr(self.engine, "get_antonyms"):
+            try:
+                target_ants.update(
+                    str(a).strip().lower() for a in (self.engine.get_antonyms(base_w, pos=pos) or ()) if a
+                )
+            except Exception:
+                pass
+        if (
+            hasattr(self.engine, "get_pedlex_and_oxford_synonyms_antonyms")
+            and not (hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled())
+        ):
+            try:
+                _, _ped_ants = self.engine.get_pedlex_and_oxford_synonyms_antonyms(
+                    base_w,
+                    pos=pos,
+                    definition=entry.get("sense_gloss") or entry.get("definition"),
+                    quote=quote,
+                )
+                target_ants.update(str(a).strip().lower() for a in (_ped_ants or ()) if a)
+            except Exception:
+                pass
         fw_syn_groups = (
             getattr(self.engine, "_FUNCTION_WORD_SYNONYM_GROUPS", ())
             if pos in ("prep", "conj")
@@ -724,7 +769,12 @@ class LexicalDistractorProposer:
                 cxn_trap_set = set()
 
         survivors: List[str] = []
-        survivor_norms: List[Tuple[str, str]] = []
+        survivor_records: List[Tuple[str, str, str]] = []
+        has_explicit_roles = any(
+            isinstance(sib, dict)
+            and str(sib.get("role") or "").strip().lower() in ("opposite", "orthogonal", "valency_trap")
+            for sib in raw_siblings
+        )
         seen_norms: Set[str] = set()
         survivor_syns: Set[str] = set()
 
@@ -739,9 +789,10 @@ class LexicalDistractorProposer:
 
         is_hyphen_target = bool(entry.get("is_hyphen_target"))
         for sib in raw_siblings:
-            if not syntax_mode and len(survivors) >= 3:
-                break
             raw_w = sib.get("word", "") if isinstance(sib, dict) else str(sib)
+            raw_role = str(sib.get("role") or "").strip().lower() if isinstance(sib, dict) else ""
+            if raw_role not in ("opposite", "orthogonal", "valency_trap"):
+                raw_role = ""
             w_raw = str(raw_w).strip().lower()
             if is_hyphen_target:
                 if not re.fullmatch(r"[a-z]+-[a-z]+(?:-[a-z]+)*", w_raw):
@@ -824,8 +875,14 @@ class LexicalDistractorProposer:
             elif not self.engine.is_cefr_compliant_distractor(surface, base_w, passage_level=eff_passage):
                 continue
 
+            is_verified_valency_trap = False
+            if syntax_mode == "prep" and syntax_prep:
+                is_verified_valency_trap = not self._word_takes_prep(lookup_w, pos, syntax_prep)
+            elif syntax_mode in ("gerund", "to_inf"):
+                is_verified_valency_trap = lookup_w in cxn_trap_set
+
             cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w) or ())}
-            if lookup_w in target_syns or base_w in cand_syns:
+            if (lookup_w in target_syns or base_w in cand_syns) and not is_verified_valency_trap:
                 continue
             oald_peer_syns: Set[str] = set()
             if (
@@ -856,6 +913,15 @@ class LexicalDistractorProposer:
             if collides:
                 continue
 
+            if is_verified_valency_trap:
+                eff_role = "valency_trap"
+            elif lookup_w in target_ants or w_clean in target_ants:
+                eff_role = "opposite"
+            elif raw_role in ("opposite", "orthogonal"):
+                eff_role = raw_role
+            else:
+                eff_role = "orthogonal" if (has_explicit_roles or syntax_mode) else ""
+
             seen_norms.add(w_clean)
             survivor_syns.add(w_clean)
             survivor_syns.update(sib_syns)
@@ -863,25 +929,55 @@ class LexicalDistractorProposer:
                 if w_clean in _sg:
                     survivor_syns.update(_sg)
             survivors.append(surface)
-            survivor_norms.append((w_clean, surface))
+            survivor_records.append((w_clean, surface, eff_role))
 
-        if syntax_mode in ("prep", "gerund", "to_inf") and len(survivors) > 3:
-            sem_opps: List[str] = []
-            traps: List[str] = []
-            for w_clean, surf in survivor_norms:
-                if syntax_mode == "prep":
-                    is_trap = bool(syntax_prep and not self._word_takes_prep(w_clean, pos, syntax_prep))
-                else:
-                    is_trap = w_clean in cxn_trap_set
-                (traps if is_trap else sem_opps).append(surf)
+        # Unified 1+2 Assembly
+        # Branch A: Hard syntax/valency slots -> 1 opposite + 2 verified valency_trap (backfill orthogonal -> opposite)
+        if syntax_mode in ("prep", "gerund", "to_inf") and survivors:
+            traps = [s for _, s, r in survivor_records if r == "valency_trap"]
+            opps = [s for _, s, r in survivor_records if r == "opposite"]
+            orthos = [s for _, s, r in survivor_records if r not in ("valency_trap", "opposite")]
+            if not traps:
+                used_surf_lows = {s.lower() for s in survivors}
+                for sym_t in entry.get("symbolic_valency_traps") or ():
+                    st_low = sym_t.lower()
+                    if (
+                        st_low not in used_surf_lows
+                        and st_low not in seen_norms
+                        and st_low not in banned
+                        and st_low not in frame_banned
+                    ):
+                        traps.append(sym_t)
+                        used_surf_lows.add(st_low)
+                        if len(traps) >= 2:
+                            break
             blended: List[str] = []
-            if sem_opps:
-                blended.append(sem_opps.pop(0))
+            if opps:
+                blended.append(opps.pop(0))
+            elif orthos:
+                blended.append(orthos.pop(0))
             while traps and len(blended) < 3:
                 blended.append(traps.pop(0))
-            while sem_opps and len(blended) < 3:
-                blended.append(sem_opps.pop(0))
+            while orthos and len(blended) < 3:
+                blended.append(orthos.pop(0))
+            while opps and len(blended) < 3:
+                blended.append(opps.pop(0))
             return blended[:3]
+
+        # Branch B: Pure semantic slots -> 1 opposite + 2 orthogonal (relax to 2nd opposite only if orthogonal < 2)
+        if any(r == "opposite" for _, _, r in survivor_records) and any(
+            r != "opposite" for _, _, r in survivor_records
+        ):
+            opps = [s for _, s, r in survivor_records if r == "opposite"]
+            orthos = [s for _, s, r in survivor_records if r != "opposite"]
+            blended_sem: List[str] = []
+            if opps:
+                blended_sem.append(opps.pop(0))
+            while orthos and len(blended_sem) < 3:
+                blended_sem.append(orthos.pop(0))
+            while opps and len(blended_sem) < 3:
+                blended_sem.append(opps.pop(0))
+            return blended_sem[:3]
 
         return survivors[:3]
 
