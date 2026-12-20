@@ -149,6 +149,14 @@ class DistractorFallbacksMixin:
                                 + ([adj_lem + "ally"] if adj_lem.endswith("ic") else [])
                             ):
                                 _add_ant(ly_c)
+        if hasattr(cls, "get_oxford_opposites") and not (
+            hasattr(cls, "_is_ldoce_disabled") and cls._is_ldoce_disabled()
+        ):
+            try:
+                for ox_opp in cls.get_oxford_opposites(target, pos=pos) or ():
+                    _add_ant(ox_opp)
+            except Exception:
+                pass
         return antonyms
 
     _CORPUS_FALLBACK_INDEX: Optional[Dict[str, Dict[str, Dict[str, List[str]]]]] = None

@@ -216,3 +216,28 @@ def test_oald_pattern_projection_5_edge_cases():
     assert proj("blurt that…", "blurt", "blurt", "verb") == "... ____ that [clause]"
     assert proj("it is agreed(that)…", "agree", "agree", "verb") == "it is ____ that [clause]"
     assert proj("adv. + named", "named", "named", "verb") is None
+
+
+def test_oxford_synonyms_2nd_fallback_opposites_and_clean_keys():
+    import sqlite3
+    from pathlib import Path
+
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        return
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    bad = conn.execute(
+        "SELECT COUNT(*) FROM oxford_thesaurus WHERE word GLOB '*[^ -~]*'"
+    ).fetchone()[0]
+    conn.close()
+    assert bad == 0, f"Expected 0 non-ASCII junk keys in oxford_thesaurus, found {bad}"
+
+    th = LinguisticEngine.get_ldoce_thesaurus("scarce", pos="adj")
+    th_words = {str(x.get("word") or "").lower() for x in th}
+    assert th_words & {"low", "short"}, f"Expected Oxford fallback siblings for 'scarce', got {th_words}"
+
+    opps = set(LinguisticEngine.get_oxford_opposites("scarce", pos="adj"))
+    assert "plentiful" in opps, f"Expected 'plentiful' in Oxford opposites for 'scarce', got {opps}"
+
+    ants = LinguisticEngine.get_antonyms("ancient", pos="adj")
+    assert ants & {"modern", "recent"}, f"Expected Oxford opposites 'modern'/'recent' in get_antonyms('ancient'), got {ants}"

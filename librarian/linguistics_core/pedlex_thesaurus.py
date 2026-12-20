@@ -429,7 +429,95 @@ class PedlexThesaurusMixin:
                         "pos": s_pos_raw,
                         "source": "oald_synonym_group",
                     })
+        if not out:
+            for rec in cls._get_oxford_thesaurus_rows(target_low):
+                r_pos_raw = str(rec.get("pos") or "").strip().lower()
+                r_pos_norm = _norm_pos(r_pos_raw)
+                if target_pos_norm and r_pos_norm and r_pos_norm != target_pos_norm:
+                    continue
+                group_hw = str(rec.get("group_headword") or "").strip()
+                group_def = str(rec.get("group_def") or "").strip()
+                group_reg = str(rec.get("register") or "").strip()
+                candidates = list(rec.get("siblings") or [])
+                if group_hw and group_hw.lower() not in {str(c).strip().lower() for c in candidates}:
+                    candidates.append(group_hw)
+                for raw_w in candidates:
+                    w_txt = str(raw_w or "").strip()
+                    w_low = w_txt.lower()
+                    if not w_txt or w_low == target_low:
+                        continue
+                    marker = (w_low, group_def.lower())
+                    if marker in seen:
+                        continue
+                    seen.add(marker)
+                    out.append({
+                        "word": w_txt,
+                        "form": "phrase" if " " in w_txt else "word",
+                        "distinction": group_def,
+                        "example": "",
+                        "grammar": "",
+                        "register": group_reg,
+                        "concept": group_hw,
+                        "pos": r_pos_raw,
+                        "source": "oxford_thesaurus_table",
+                    })
         return out
+
+    @classmethod
+    def _get_oxford_thesaurus_rows(cls, word: str) -> List[Dict[str, Any]]:
+        """Cached lookup in `oxford_thesaurus` (Oxford Synonyms Learner's Dictionary 2nd)."""
+        w_clean = str(word or "").strip().lower()
+        if not w_clean or cls._is_ldoce_disabled():
+            return []
+        cache = getattr(cls, "_oxford_thesaurus_cache", None)
+        if cache is None:
+            cache = {}
+            cls._oxford_thesaurus_cache = cache
+        if w_clean in cache:
+            return cache[w_clean]
+        if not cls._ensure_ldoce_conn() or cls._ldoce_conn is None:
+            return []
+        try:
+            row = cls._ldoce_conn.execute(
+                "SELECT data_json FROM oxford_thesaurus WHERE word = ?", (w_clean,)
+            ).fetchone()
+            parsed = json.loads(row[0]) if row and row[0] else []
+            if not isinstance(parsed, list):
+                parsed = []
+        except Exception:
+            parsed = []
+        cache[w_clean] = parsed
+        return parsed
+
+    @classmethod
+    def get_oxford_opposites(cls, word: str, pos: Optional[str] = None) -> List[str]:
+        """Return deduplicated Oxford Synonyms 2nd `OPP` opposites for `word` (filtered by POS)."""
+        def _norm_pos(p_val: Any) -> str:
+            pv = str(p_val or "").strip().lower()
+            if pv.startswith("v"):
+                return "verb"
+            if pv.startswith("n"):
+                return "noun"
+            if pv.startswith("adj"):
+                return "adj"
+            if pv.startswith("adv"):
+                return "adv"
+            return pv
+
+        w_low = str(word or "").strip().lower()
+        target_pos_norm = _norm_pos(pos) if pos else ""
+        opps: List[str] = []
+        seen: Set[str] = {w_low}
+        for rec in cls._get_oxford_thesaurus_rows(w_low):
+            r_pos_norm = _norm_pos(rec.get("pos"))
+            if target_pos_norm and r_pos_norm and r_pos_norm != target_pos_norm:
+                continue
+            for raw_o in rec.get("opposites") or []:
+                o_low = str(raw_o or "").strip().lower()
+                if o_low and o_low.isascii() and o_low not in seen:
+                    seen.add(o_low)
+                    opps.append(o_low)
+        return opps
 
     @classmethod
     def is_exact_pedlex_headword(cls, word: str) -> bool:

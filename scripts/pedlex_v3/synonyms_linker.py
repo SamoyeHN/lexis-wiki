@@ -63,6 +63,8 @@ def _infer_pos_from_sh(sh_g: Optional[Tag], fallback_pos: str) -> str:
 
 
 def _parse_synonym_record(word: str, html: str) -> Optional[Dict[str, Any]]:
+    if not word or not word.isascii():
+        return None
     soup = BeautifulSoup(html, "html.parser")
     ref = soup.select_one("div.ref")
     syn_g = soup.select_one("syn-g")
@@ -116,6 +118,15 @@ def _parse_synonym_record(word: str, html: str) -> Optional[Dict[str, Any]]:
         if pt and pt not in shared_patterns:
             shared_patterns.append(pt)
 
+    opposites: List[str] = []
+    for blk in soup.select('xr-blk[xth="opp"]'):
+        raw_opp = _clean_syn_text(blk)
+        raw_opp = re.sub(r"^\s*OPP\b\s*", "", raw_opp, flags=re.IGNORECASE).strip()
+        for part in re.split(r"[→,;/]+", raw_opp):
+            tok = re.sub(r"\s+\d+$", "", part.strip()).strip().lower()
+            if tok and tok.isascii() and tok != wl and tok not in opposites:
+                opposites.append(tok)
+
     if not word_def and not group_def:
         return None
 
@@ -124,6 +135,7 @@ def _parse_synonym_record(word: str, html: str) -> Optional[Dict[str, Any]]:
         "pos": pos,
         "group_headword": group_hw.lower() if group_hw else wl,
         "siblings": siblings,
+        "opposites": opposites,
         "group_def": group_def,
         "word_def": word_def,
         "register": reg,
