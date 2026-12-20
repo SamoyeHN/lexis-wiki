@@ -1601,6 +1601,22 @@ class CefrCalibrationMixin:
             _pos_map = {"VERB": "verb", "AUX": "verb", "NOUN": "noun", "ADJ": "adjective", "ADV": "adverb"}
             for tok in matches:
                 if tok.pos_ == "PROPN":
+                    # Sentence-initial capitalized common nouns (e.g. 'Arachnids') are often mis-tagged
+                    # as PROPN by spaCy; do not exempt them when attested in PedLex and not a named entity.
+                    if (tok.i == 0 or tok.is_sent_start) and tok.ent_type_ not in (
+                        "PERSON", "GPE", "LOC", "ORG", "NORP", "FAC", "EVENT", "WORK_OF_ART", "PRODUCT"
+                    ):
+                        _lem_c = (
+                            (cls.lemma_of(word) if hasattr(cls, "lemma_of") else "")
+                            or (cls._surface_lemma(word) if hasattr(cls, "_surface_lemma") else "")
+                            or word
+                        )
+                        _is_dict_word = bool(
+                            hasattr(cls, "get_ldoce_entry")
+                            and (cls.get_ldoce_entry(word) or (_lem_c != word and cls.get_ldoce_entry(_lem_c)))
+                        )
+                        if _is_dict_word:
+                            return False
                     continue
                 oald_pos = _pos_map.get(tok.pos_)
                 if oald_pos == "verb" and tok.dep_ in ("amod", "acomp") and word.endswith(("ed", "ing")):

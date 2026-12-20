@@ -18,6 +18,7 @@ Create a reading comprehension assessment calibrated to the curriculum level ({c
 
 3. **Curriculum Calibration ({cefr_level}) & Lexical Ceiling**:
 {cefr_calibration_block}
+   - **Plain-Register Paraphrasing (No Jargon Escalation)**: Paraphrase using clear, everyday CEFR {cefr_level} vocabulary (at or below the passage's lexical register). NEVER upgrade plain passage words into obscure Latinate or technical jargon (e.g., never rewrite 'spiders' as 'arachnids' or 'insect-eating animals' as 'predatory organisms').
 
 4. **Single-Fit Validity & Textual Anchoring**:
    - ⚠️ **Verbatim Passage Grounding**: Every question MUST be anchored to specific, verifiable statements in the passage. The correct answer must be supported by direct textual evidence.

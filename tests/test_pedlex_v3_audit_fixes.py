@@ -141,3 +141,16 @@ def test_slim_cloze_proposer_deduplicates_prepositions():
     ]
     _flagged, msgs = QuizIntegrityGatesMixin.audit_cloze_integrity({"questions": qs}, passage_text=text)
     assert not any("Duplicate target_word" in m for m in msgs), msgs
+
+
+def test_over_ceiling_catches_sentence_initial_propn_mistag():
+    eng = LinguisticEngine()
+    over = eng.over_ceiling_tokens(
+        "Arachnids eliminate far more insects than other predators combined.",
+        "B1",
+        mode="support",
+    )
+    words = {w.lower() for w, _ in over}
+    assert "arachnids" in words, f"Expected sentence-initial 'arachnids' to be flagged, got {over}"
+    over_name = eng.over_ceiling_tokens("England has many quiet gardens.", "B1", mode="support")
+    assert not any(w.lower() == "england" for w, _ in over_name), over_name
