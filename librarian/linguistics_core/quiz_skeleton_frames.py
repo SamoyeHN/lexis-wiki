@@ -1178,9 +1178,10 @@ class QuizSkeletonFramesMixin:
             elif "only before noun" in adj_sense_gram or bool(adj_gram_prof.get("only_before_noun")):
                 is_attributive_only_adj = True
             if not is_copula_adj and not is_attributive_only_adj and distractors:
+                _s2_q_adj = ldoce_pattern_example or best_pattern or it.get("quote")
                 for d_cand in distractors:
                     d_clash, d_reason = cls.evaluate_syntactic_slot_clash(
-                        w_lower, d_cand, anchor=anchor, anchor_type=anchor_type, pos="adj", quote=it.get("quote")
+                        w_lower, d_cand, anchor=anchor, anchor_type=anchor_type, pos="adj", quote=_s2_q_adj
                     )
                     if d_clash and d_reason == "adj_not_before_noun_in_attributive_slot" and anchor_type != "prep":
                         is_attributive_only_adj = True
@@ -1541,6 +1542,7 @@ class QuizSkeletonFramesMixin:
                 a.split()[0].lower() for a in _mn_coll.get("adj", []) if a
             }
 
+        _s2_q_dk = ldoce_pattern_example or best_pattern or it.get("quote")
         has_double_key_collision = (
             not half_slice_target
             and canonical_pos != "function_word"
@@ -1548,7 +1550,7 @@ class QuizSkeletonFramesMixin:
                 opt.lower() != final_target.lower()
                 and (
                     cls.double_key_collision(
-                        final_target, opt, anchor, anchor_type, pos=eff_pos, quote=it.get("quote")
+                        final_target, opt, anchor, anchor_type, pos=eff_pos, quote=_s2_q_dk
                     )[0]
                     or (
                         dist_meta.get(opt) != "antonym"
@@ -1564,7 +1566,7 @@ class QuizSkeletonFramesMixin:
                 if f.lower() != final_target.lower()
                 and (
                     cls.double_key_collision(
-                        final_target, f, anchor, anchor_type, pos=eff_pos, quote=it.get("quote")
+                        final_target, f, anchor, anchor_type, pos=eff_pos, quote=_s2_q_dk
                     )[0]
                     or (
                         dist_meta.get(b) != "antonym"
@@ -2381,11 +2383,16 @@ class QuizSkeletonFramesMixin:
                 )
                 if (new_anchor, new_anchor_type) != (anchor, anchor_type):
                     anchor, anchor_type = new_anchor, new_anchor_type
+                    _s2_q_v = (
+                        re.sub(r"\[verb\]", "do", cloze_slot_frame.replace("____", final_target), flags=re.I)
+                        if cloze_slot_frame and "____" in cloze_slot_frame
+                        else (ldoce_pattern_example or best_pattern or it.get("quote"))
+                    )
                     bad_bases = {
                         b for b, f in zip(_base_options, final_options)
                         if f.lower() != final_target.lower()
                         and cls.double_key_collision(
-                            final_target, f, anchor, anchor_type, pos="verb", quote=it.get("quote")
+                            final_target, f, anchor, anchor_type, pos="verb", quote=_s2_q_v
                         )[0]
                     }
                     if bad_bases:
@@ -2738,6 +2745,11 @@ class QuizSkeletonFramesMixin:
                 and bool(re.search(r"\b(?:is|are|was|were|be|been)\s+_{2,}(?:\s+by)?\b", (cloze_slot_frame or "").lower()))
             )
             _dk_excluded: Set[str] = set()
+            _s2_eval_q = (
+                re.sub(r"\[verb\]", "do", cloze_slot_frame.replace("____", final_target or w_lower), flags=re.I)
+                if cloze_slot_frame and "____" in cloze_slot_frame
+                else (ldoce_pattern_example or best_pattern or it.get("quote"))
+            )
             for _dk_pass in range(2):
                 _colliding_dk = []
                 for d in dist_list:
@@ -2751,10 +2763,10 @@ class QuizSkeletonFramesMixin:
                     if (dist_meta or {}).get(d) in ("antonym", "countability_contrast_uncountable"):
                         continue
                     _dk1, _dk1_kind = cls.double_key_collision(
-                        w_lower, d.lower(), anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
+                        w_lower, d.lower(), anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=_s2_eval_q
                     )
                     _sc1, _sc1_r = cls.evaluate_syntactic_slot_clash(
-                        w_lower, d.lower(), anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
+                        w_lower, d.lower(), anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=_s2_eval_q
                     )
                     # Do not let unattested_prepositional_government_clash mask a direct double_key_prep collision
                     if _dk1 and (not _sc1 or (_dk1_kind == "double_key_prep" and _sc1_r == "unattested_prepositional_government_clash")):
@@ -2762,10 +2774,10 @@ class QuizSkeletonFramesMixin:
                         continue
                     if _frame_gov_verb:
                         _dk2, _ = cls.double_key_collision(
-                            w_lower, d.lower(), anchor=_frame_gov_verb, anchor_type="verb", pos="noun", quote=it.get("quote")
+                            w_lower, d.lower(), anchor=_frame_gov_verb, anchor_type="verb", pos="noun", quote=_s2_eval_q
                         )
                         _sc2, _ = cls.evaluate_syntactic_slot_clash(
-                            w_lower, d.lower(), anchor=_frame_gov_verb, anchor_type="verb", pos="noun", quote=it.get("quote")
+                            w_lower, d.lower(), anchor=_frame_gov_verb, anchor_type="verb", pos="noun", quote=_s2_eval_q
                         )
                         if _dk2 and not _sc2:
                             _colliding_dk.append(d)

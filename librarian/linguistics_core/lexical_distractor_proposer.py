@@ -937,16 +937,22 @@ class LexicalDistractorProposer:
 
             dk_anchor = anchor
             dk_anchor_type = anchor_type
-            if pos == "noun" and anchor_type != "to_inf" and entry.get("frame") and _VERB_TO_INF_RE.search(str(entry.get("frame"))):
+            frame_str = str(entry.get("frame") or "")
+            if pos == "noun" and anchor_type != "to_inf" and frame_str and _VERB_TO_INF_RE.search(frame_str):
                 dk_anchor = "to_inf"
                 dk_anchor_type = "to_inf"
+            dk_quote = (
+                re.sub(r"\[verb\]", "do", frame_str.replace("____", base_w), flags=re.I)
+                if frame_str and "____" in frame_str
+                else None
+            ) or quote
             collides, _ = self.engine.double_key_collision(
                 base_w,
                 lookup_w,
                 dk_anchor,
                 dk_anchor_type,
                 pos=pos,
-                quote=quote,
+                quote=dk_quote,
             )
             if collides:
                 rejected_dk.add(lookup_w)

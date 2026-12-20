@@ -1473,3 +1473,45 @@ def test_one_hop_synonym_overlap_blocks_near_double_key_orthogonal():
     )
     assert "opinion" not in survivors, survivors
     assert survivors == ["blindness", "evidence"], survivors
+
+
+def test_oxbridge_failure_blocks_refusal_using_frame_not_passage_quote():
+    """Even when the passage quote separates 'failure' and 'to' ('failure of state schools to achieve'),
+    Stage-2 double_key_collision must screen against the actual frame ('... failure to [verb]') and block 'refusal'."""
+    from unittest.mock import patch
+    from librarian.linguistics import LinguisticEngine as LE
+
+    item = {
+        "word": "failure",
+        "pos": "noun",
+        "definition": "an act of not doing something, especially something that you are expected to do",
+        "quote": (
+            "After all, parents cannot be blamed for wanting the best education for their children "
+            "and Oxbridge cannot be held responsible for the failure of state schools to achieve the necessary grades."
+        ),
+    }
+
+    def _fake_call(self, eligible):
+        return {
+            "items": [
+                {
+                    "id": e["id"],
+                    "siblings": [
+                        {"word": "refusal", "role": "opposite"},
+                        {"word": "readiness", "role": "opposite"},
+                        {"word": "hesitation", "role": "orthogonal"},
+                        {"word": "struggle", "role": "orthogonal"},
+                    ],
+                }
+                for e in eligible
+            ]
+        }
+
+    with patch.object(LexicalDistractorProposer, "_call_llm", _fake_call):
+        sks = LE.build_precomputed_target_skeletons([item], enable_llm_rerank=True)
+
+    assert len(sks) == 1
+    opts = [o.lower() for o in (sks[0].get("prescribed_options") or [])]
+    assert sks[0].get("cloze_slot_frame") == "... ____ to [verb]", sks[0].get("cloze_slot_frame")
+    assert "refusal" not in opts, opts
+    assert "readiness" not in opts, opts

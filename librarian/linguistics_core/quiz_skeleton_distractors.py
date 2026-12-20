@@ -13,6 +13,19 @@ from .quiz_skeleton_context import CXN_ANCHOR_TYPES, SkeletonContext
 
 
 class QuizSkeletonDistractorsMixin:
+    @staticmethod
+    def _eval_quote_from_ctx(ctx: SkeletonContext) -> Optional[str]:
+        """Stage-2 evaluation context: prefer actual quiz frame / dictionary example over passage quote."""
+        frame = str(getattr(ctx, "cloze_slot_frame", None) or "").strip()
+        target = str(getattr(ctx, "final_target", None) or getattr(ctx, "w_lower", None) or "").strip()
+        if frame and "____" in frame and target:
+            return re.sub(r"\[verb\]", "do", frame.replace("____", target), flags=re.I)
+        return (
+            getattr(ctx, "ldoce_pattern_example", None)
+            or getattr(ctx, "best_pattern", None)
+            or (ctx.it.get("quote") if isinstance(getattr(ctx, "it", None), dict) else None)
+        )
+
     @classmethod
     def _is_double_key(cls, ctx: SkeletonContext, cand: str) -> bool:
         """Evaluates whether cand forms a double-key collision with ctx.w_lower / ctx.final_target."""
@@ -20,15 +33,15 @@ class QuizSkeletonDistractorsMixin:
         w_lower = ctx.w_lower
         anchor = ctx.anchor
         anchor_type = ctx.anchor_type
-        it = ctx.it
+        eval_q = cls._eval_quote_from_ctx(ctx)
         if canonical_pos == "function_word":
             return False
         if ctx.is_quantifier_frame and ctx.quant_head_noun:
             c_low_p = cand.strip().lower()
-            return cls.double_key_collision(ctx.quant_head_noun, c_low_p, anchor, anchor_type, pos="noun", quote=it.get("quote"))[0]
+            return cls.double_key_collision(ctx.quant_head_noun, c_low_p, anchor, anchor_type, pos="noun", quote=eval_q)[0]
         if canonical_pos in ("phrase", "idiom_slot"):
             c_low_p = cand.strip().lower()
-            return cls.double_key_collision(w_lower, c_low_p, pos="phrase", quote=it.get("quote"))[0]
+            return cls.double_key_collision(w_lower, c_low_p, pos="phrase", quote=eval_q)[0]
         if anchor_type == "v_obj_pp" and ctx.v_obj_pp_tail:
             c_low_v = cand.strip().lower()
             return bool(
@@ -36,27 +49,27 @@ class QuizSkeletonDistractorsMixin:
                 or cls.lookup_ldoce_phrase(f"{c_low_v} something {ctx.v_obj_pp_tail}")
             )
         flag, _kind = cls.double_key_collision(
-            w_lower, cand, anchor, anchor_type, pos=canonical_pos, quote=it.get("quote")
+            w_lower, cand, anchor, anchor_type, pos=canonical_pos, quote=eval_q
         )
         if flag:
             return True
         if ctx.orig_disc_prep and ctx.orig_disc_prep != anchor:
             flag_orig_p, _ = cls.double_key_collision(
-                w_lower, cand, ctx.orig_disc_prep, "prep", pos=canonical_pos, quote=it.get("quote")
+                w_lower, cand, ctx.orig_disc_prep, "prep", pos=canonical_pos, quote=eval_q
             )
             if flag_orig_p:
                 return True
         raw_w_low = str(ctx.raw_w_item or "").strip().lower()
         if raw_w_low and raw_w_low != w_lower:
             flag_raw, _ = cls.double_key_collision(
-                raw_w_low, cand, anchor, anchor_type, pos=canonical_pos, quote=it.get("quote")
+                raw_w_low, cand, anchor, anchor_type, pos=canonical_pos, quote=eval_q
             )
             if flag_raw:
                 return True
         ft_low = str(ctx.final_target or "").strip().lower()
         if ft_low and ft_low not in (w_lower, raw_w_low):
             flag_ft, _ = cls.double_key_collision(
-                ft_low, cand, anchor, anchor_type, pos=canonical_pos, quote=it.get("quote")
+                ft_low, cand, anchor, anchor_type, pos=canonical_pos, quote=eval_q
             )
             if flag_ft:
                 return True
@@ -65,7 +78,7 @@ class QuizSkeletonDistractorsMixin:
             p_cand = cls.pluralize_noun(cand)
             if p_tw != w_lower or p_cand != cand:
                 flag_p, _ = cls.double_key_collision(
-                    p_tw, p_cand, anchor, anchor_type, pos=canonical_pos, quote=it.get("quote")
+                    p_tw, p_cand, anchor, anchor_type, pos=canonical_pos, quote=eval_q
                 )
                 if flag_p:
                     return True
@@ -137,12 +150,13 @@ class QuizSkeletonDistractorsMixin:
             near_s, ants_s = cls.semantic_fields(w_lower, pos=canonical_pos)
         near_only_s = near_s - ants_s
         excl_set = set(used_distractors) | set(extra_exclude or set())
+        eval_q = cls._eval_quote_from_ctx(ctx)
         cleared_list: List[str] = []
         for d in curr_distractors:
             if d in excl_set or not cls._is_valid_distractor(ctx, d):
                 continue
             has_d_clash, _ = cls.evaluate_syntactic_slot_clash(
-                w_lower, d, anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
+                w_lower, d, anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=eval_q
             )
             if (
                 not has_d_clash
@@ -168,7 +182,7 @@ class QuizSkeletonDistractorsMixin:
                         count=8,
                         exclude_words=excl_set | set(cleared_list),
                         definition=it.get("definition"),
-                        quote=it.get("quote"),
+                        quote=eval_q,
                     )
                     r_meta = {}
                 else:
@@ -176,7 +190,7 @@ class QuizSkeletonDistractorsMixin:
                         target_word=w_lower, pos=canonical_pos,
                         context_anchor=anchor, anchor_type=anchor_type,
                         target_count=8, exclude_words=excl_set,
-                        definition=it.get("definition"), quote=it.get("quote") or ctx.ldoce_pattern_example or ctx.best_pattern,
+                        definition=it.get("definition"), quote=eval_q,
                         return_metadata=True,
                         passage_level=ctx.passage_cefr,
                     )
@@ -188,7 +202,7 @@ class QuizSkeletonDistractorsMixin:
                     break
                 if cand and cand not in cleared_list and cand not in excl_set and cls._is_valid_distractor(ctx, cand):
                     has_c_clash, _ = cls.evaluate_syntactic_slot_clash(
-                        w_lower, cand, anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
+                        w_lower, cand, anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=eval_q
                     )
                     if (
                         not has_c_clash
@@ -402,7 +416,7 @@ class QuizSkeletonDistractorsMixin:
                 target_count=3,
                 exclude_words=set(used_distractors) | (set(batch_target_words or set()) - {w_lower}),
                 definition=it.get("definition"),
-                quote=it.get("quote") or ctx.ldoce_pattern_example or best_pattern,
+                quote=ctx.ldoce_pattern_example or best_pattern or it.get("quote"),
                 return_metadata=True,
                 passage_level=ctx.passage_cefr,
             )
@@ -494,14 +508,15 @@ class QuizSkeletonDistractorsMixin:
                     plural_target = cls.pluralize_noun(w_lower)
 
         def _is_double_key(cand: str) -> bool:
+            eval_q = cls._eval_quote_from_ctx(ctx)
             if canonical_pos == "function_word":
                 return False
             if is_quantifier_frame and quant_head_noun:
                 c_low_p = cand.strip().lower()
-                return cls.double_key_collision(quant_head_noun, c_low_p, anchor, anchor_type, pos="noun", quote=it.get("quote"))[0]
+                return cls.double_key_collision(quant_head_noun, c_low_p, anchor, anchor_type, pos="noun", quote=eval_q)[0]
             if canonical_pos in ("phrase", "idiom_slot"):
                 c_low_p = cand.strip().lower()
-                return cls.double_key_collision(w_lower, c_low_p, pos="phrase", quote=it.get("quote"))[0]
+                return cls.double_key_collision(w_lower, c_low_p, pos="phrase", quote=eval_q)[0]
             if anchor_type == "v_obj_pp" and v_obj_pp_tail:
                 c_low_v = cand.strip().lower()
                 return bool(
@@ -509,27 +524,27 @@ class QuizSkeletonDistractorsMixin:
                     or cls.lookup_ldoce_phrase(f"{c_low_v} something {v_obj_pp_tail}")
                 )
             flag, _kind = cls.double_key_collision(
-                w_lower, cand, anchor, anchor_type, pos=canonical_pos, quote=it.get("quote")
+                w_lower, cand, anchor, anchor_type, pos=canonical_pos, quote=eval_q
             )
             if flag:
                 return True
             if orig_disc_prep and orig_disc_prep != anchor:
                 flag_orig_p, _ = cls.double_key_collision(
-                    w_lower, cand, orig_disc_prep, "prep", pos=canonical_pos, quote=it.get("quote")
+                    w_lower, cand, orig_disc_prep, "prep", pos=canonical_pos, quote=eval_q
                 )
                 if flag_orig_p:
                     return True
             raw_w_low = str(raw_w_item or "").strip().lower()
             if raw_w_low and raw_w_low != w_lower:
                 flag_raw, _ = cls.double_key_collision(
-                    raw_w_low, cand, anchor, anchor_type, pos=canonical_pos, quote=it.get("quote")
+                    raw_w_low, cand, anchor, anchor_type, pos=canonical_pos, quote=eval_q
                 )
                 if flag_raw:
                     return True
             ft_low = str(locals().get("final_target") or "").strip().lower()
             if ft_low and ft_low not in (w_lower, raw_w_low):
                 flag_ft, _ = cls.double_key_collision(
-                    ft_low, cand, anchor, anchor_type, pos=canonical_pos, quote=it.get("quote")
+                    ft_low, cand, anchor, anchor_type, pos=canonical_pos, quote=eval_q
                 )
                 if flag_ft:
                     return True
@@ -538,7 +553,7 @@ class QuizSkeletonDistractorsMixin:
                 p_cand = cls.pluralize_noun(cand)
                 if p_tw != w_lower or p_cand != cand:
                     flag_p, _ = cls.double_key_collision(
-                        p_tw, p_cand, anchor, anchor_type, pos=canonical_pos, quote=it.get("quote")
+                        p_tw, p_cand, anchor, anchor_type, pos=canonical_pos, quote=eval_q
                     )
                     if flag_p:
                         return True
@@ -591,12 +606,13 @@ class QuizSkeletonDistractorsMixin:
                 near_s, ants_s = cls.semantic_fields(w_lower, pos=canonical_pos)
             near_only_s = near_s - ants_s
             excl_set = set(used_distractors) | set(extra_exclude or set()) | (set(batch_target_words or set()) - {w_lower})
+            eval_q = cls._eval_quote_from_ctx(ctx)
             cleared_list: List[str] = []
             for d in curr_distractors:
                 if d in excl_set or not _is_valid_distractor(d):
                     continue
                 has_d_clash, _ = cls.evaluate_syntactic_slot_clash(
-                    w_lower, d, anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
+                    w_lower, d, anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=eval_q
                 )
                 if (
                     not has_d_clash
@@ -618,7 +634,7 @@ class QuizSkeletonDistractorsMixin:
                             count=8,
                             exclude_words=excl_set | set(cleared_list),
                             definition=it.get("definition"),
-                            quote=it.get("quote"),
+                            quote=eval_q,
                         )
                         r_meta = {}
                     else:
@@ -626,7 +642,7 @@ class QuizSkeletonDistractorsMixin:
                             target_word=w_lower, pos=canonical_pos,
                             context_anchor=anchor, anchor_type=anchor_type,
                             target_count=8, exclude_words=excl_set,
-                            definition=it.get("definition"), quote=it.get("quote") or ctx.ldoce_pattern_example or ctx.best_pattern,
+                            definition=it.get("definition"), quote=eval_q,
                             return_metadata=True
                         )
                         r_meta = r_meta or {}
@@ -637,7 +653,7 @@ class QuizSkeletonDistractorsMixin:
                         break
                     if cand and cand not in cleared_list and cand not in excl_set and _is_valid_distractor(cand):
                         has_c_clash, _ = cls.evaluate_syntactic_slot_clash(
-                            w_lower, cand, anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=it.get("quote")
+                            w_lower, cand, anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=eval_q
                         )
                         if (
                             not has_c_clash
