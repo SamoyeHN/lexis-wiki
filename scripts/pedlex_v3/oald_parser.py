@@ -191,6 +191,7 @@ def _parse_sense_node(
     headword: str,
     sensenum: int,
     entry_opal: List[str],
+    entry_grammar: Optional[List[str]] = None,
     exclude_nested_blocks: bool = True,
 ) -> Dict[str, Any]:
     """Parse a single OALD `li.sense` element."""
@@ -220,6 +221,8 @@ def _parse_sense_node(
         if gt:
             raw_gram.append(gt)
     grammar = normalize_grammar_tags(raw_gram)
+    if not grammar and entry_grammar:
+        grammar = list(entry_grammar)
 
     # Register / labels
     reg_parts: List[str] = []
@@ -391,6 +394,16 @@ def parse_oald_html_entry(word: str, html: str) -> Dict[str, Any]:
                 pronunciations.append(pt)
 
         entry_opal = _extract_opal_tags(entry.select_one("div.top-container") or entry)
+        webtop_el = entry.select_one("div.webtop") or entry.select_one("div.top-container")
+        raw_entry_gram: List[str] = []
+        if webtop_el is not None:
+            for g in webtop_el.select("span.grammar"):
+                if g.find_parent(class_=["idioms", "pv-g", "idm-g", "unbox"]):
+                    continue
+                gt = clean_oald_text(g)
+                if gt:
+                    raw_entry_gram.append(gt)
+        entry_grammar = normalize_grammar_tags(raw_entry_gram)
 
         main_senses = [
             s
@@ -399,7 +412,12 @@ def parse_oald_html_entry(word: str, html: str) -> Dict[str, Any]:
         ]
         for s_idx, s_el in enumerate(main_senses, 1):
             parsed_s = _parse_sense_node(
-                s_el, pos=pos, headword=word, sensenum=s_idx, entry_opal=entry_opal
+                s_el,
+                pos=pos,
+                headword=word,
+                sensenum=s_idx,
+                entry_opal=entry_opal,
+                entry_grammar=entry_grammar,
             )
             if parsed_s["definition"] or parsed_s["examples"]:
                 senses.append(parsed_s)
