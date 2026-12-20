@@ -866,14 +866,13 @@ class QuizPatternsMixin:
         has_uncountable_contrast_foil: bool = False,
     ) -> Tuple[Optional[str], Optional[str], str]:
         """
-        Five-Source Optimal Example Pre-Selector (GEMINI.md §3.2).
-        Evaluates sense-isolated candidate examples across pure 5 LDOCE compartments in `pedlex.db`:
-          1. Sense-locked `grammar_boxes`
-          2. Locked `Sense.pattern_bundles` (`gramexa`) & `Sense.examples`
-          3. Sense-matched `LDOCE Thesaurus`
-          4. Sense-matched `Language Activator`
-          5. Sense-isolated Curated `Collocations` & `Cross-Collocations`
-        (Note: Oxford Thesaurus and raw BNC corpus dumps are permanently excluded for hygiene).
+        Optimal Example Pre-Selector (pure OALD 10 track).
+        Evaluates sense-isolated candidate examples from `pedlex.db`:
+          1. Locked `Sense.pattern_bundles` (`gramexa`) & `Sense.examples`
+          2. `current_example` / OALD extra-examples (when sense-isolated)
+          3. Monosemous-only cross-entry OALD 10 `search_corpus_examples` fallback
+        (Legacy LDOCE `grammar_boxes`, dead `thesaurus`/`language_activator` compartments,
+        old `oxford_thesaurus` examples, and `wordnet_fallback` are excluded from quiz example selection.)
         Returns `(winning_example, synchronized_pattern, winning_source_tier)`.
         """
         ft_low = (final_target or "").strip().lower()
@@ -977,23 +976,7 @@ class QuizPatternsMixin:
         # Gather `(example_text, pattern_hint, source_tier)` candidates
         raw_candidates: List[Tuple[str, Optional[str], str]] = []
 
-        # Source 1: Sense-locked `grammar_boxes`
-        if target_entry:
-            for gb in (target_entry.get("grammar_boxes") or []):
-                if not isinstance(gb, dict):
-                    continue
-                gb_pos = str(gb.get("homograph_pos") or "").strip().lower()
-                if gb_pos and canonical_pos in ("noun", "verb", "adj", "adv") and cls._pos_code(gb_pos) != cls._pos_code(canonical_pos):
-                    continue
-                if not _passes_sense_isolation(f"{gb.get('heading') or ''} {' '.join(str(r) for r in (gb.get('notes') or gb.get('rules') or []))}", gb.get("sense_indices")):
-                    continue
-                bad_set = {str(bx).strip().lower() for bx in (gb.get("bad_examples") or []) if bx}
-                for g_ex in (gb.get("examples") or []):
-                    g_ex_s = str(g_ex or "").strip()
-                    if g_ex_s and g_ex_s.lower() not in bad_set and "✗" not in g_ex_s and "don't say" not in g_ex_s.lower():
-                        raw_candidates.append((g_ex_s, best_pattern, "grammar_boxes"))
-
-        # Source 2: Locked `Sense.pattern_bundles` & `Sense.examples`
+        # Source: Locked OALD 10 `Sense.pattern_bundles` & `Sense.examples`
         _gramexa_order_map: Dict[str, int] = {}
         if locked_sense:
             _sense_pbs = list(cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=quote or ""))
@@ -1013,48 +996,6 @@ class QuizPatternsMixin:
                     src_tag = f"pattern_bundle_{pb.get('source') or 'native'}"
                     raw_candidates.append((str(pb["example"]), pb.get("pattern"), src_tag))
 
-        # Source 3: Sense-matched `LDOCE Thesaurus`
-        if target_entry:
-            for th in (target_entry.get("thesaurus") or []):
-                if not isinstance(th, dict):
-                    continue
-                if th.get("pos") and canonical_pos in ("noun", "verb", "adj", "adv") and cls._pos_code(th["pos"]) != cls._pos_code(canonical_pos):
-                    continue
-                if not (cls._thesaurus_variant_matches(th.get("word"), final_target) or cls._thesaurus_variant_matches(th.get("word"), bw_low)):
-                    continue
-                th_probe = f"{th.get('section') or ''} {th.get('concept') or ''} {th.get('distinction') or ''}"
-                if not _passes_sense_isolation(th_probe, strict_positive=True):
-                    continue
-                for th_ex in (th.get("examples") or []):
-                    if th_ex:
-                        raw_candidates.append((str(th_ex), None, "ldoce_thesaurus"))
-
-        # Source 4: Sense-matched `Language Activator`
-        if target_entry:
-            def_is_neg = bool(re.search(r"\b(?:not|no|never|without|lack|fail|stop|prevent|refuse)\b", (definition or "").lower()))
-            for la in (target_entry.get("language_activator") or []):
-                if not isinstance(la, dict):
-                    continue
-                concept_str = str(la.get("concept") or "").strip().lower()
-                if (concept_str.startswith("not ") or " not " in concept_str) and not def_is_neg:
-                    continue
-                for exp in (la.get("exponents") or la.get("words") or []):
-                    if not isinstance(exp, dict):
-                        continue
-                    if not (cls._thesaurus_variant_matches(exp.get("word"), final_target) or cls._thesaurus_variant_matches(exp.get("word"), bw_low)):
-                        continue
-                    la_probe = f"{concept_str} {la.get('section_gloss') or ''} {exp.get('definition') or ''}"
-                    if not _passes_sense_isolation(la_probe, strict_positive=True):
-                        continue
-                    for la_ex in (exp.get("examples") or []):
-                        if la_ex:
-                            raw_candidates.append((str(la_ex), None, "language_activator"))
-
-        # Source 5: Curated `Collocations`, `Cross-Collocations` & `current_example`
-        # Note: Oxford Thesaurus (`oxford_thesaurus`) is intentionally excluded because it contains unedited
-        # BNC corpus dumps and lacks sense-level valency structure. Within `target_entry["collocations"]`,
-        # curated LDOCE Collocation Box items (`source in ("entry", "sense", None)`) are strictly separated
-        # from raw corpus dumps (`source == "corpus"`).
         if current_example and (" " in ft_low or not is_poly or _passes_sense_isolation(current_example)):
             raw_candidates.append((current_example, best_pattern, "sense_example" if " " in ft_low else "collocation_anchor"))
         raw_candidates.extend(oald_ed_candidates)
@@ -1189,10 +1130,9 @@ class QuizPatternsMixin:
         ):
             raw_candidates.extend(corpus_candidates)
 
-        # For derived or sparse entries (especially `-ly` adverbs whose `target_entry` resolved to the base adjective
-        # or entries like `thereafter` whose primary sense only stores a short fragment), harvest authentic examples
-        # from Oxford Thesaurus, WordNet (`oewn:2025+`), and PedLex cross-entry corpus examples (`search_corpus_examples`)
-        # whenever no curated compartment provides a complete finite sentence containing `ft_low`.
+        # For derived or sparse monosemous entries (e.g. `-ly` adverbs or `thereafter`), harvest
+        # authentic OALD 10 cross-entry examples via `search_corpus_examples` when no locked-sense
+        # example provides a complete finite sentence containing `ft_low`.
         # Monosemous words only (Gate 2): polysemous words must NEVER scavenge ungrounded cross-sense examples.
         if not is_poly and " " not in ft_low and not any(
             len(re.findall(r"[A-Za-z]+", str(r_ex or ""))) >= 5
@@ -1205,27 +1145,6 @@ class QuizPatternsMixin:
             and re.sub(r"\s+", " ", str(r_ex or "").strip()).lower() != q_norm
             for r_ex, _, _ in raw_candidates
         ):
-            try:
-                p_code = cls._pos_code(canonical_pos)
-                for ox_ent in (cls.get_oxford_thesaurus_entries(ft_low) or []):
-                    if p_code and ox_ent.get("pos") and cls._pos_code(ox_ent["pos"]) != p_code:
-                        continue
-                    for ox_s in (ox_ent.get("senses") or []):
-                        ox_ex = str(ox_s.get("example") or "").strip()
-                        if ox_ex and re.search(rf"\b{re.escape(ft_low)}\b", ox_ex.lower()):
-                            raw_candidates.append((ox_ex, None, "oxford_thesaurus_fallback"))
-            except Exception:
-                pass
-            try:
-                _wn_pos_code = {"noun": "n", "verb": "v", "adj": "a", "adv": "r"}.get(canonical_pos, canonical_pos)
-                for wn_syn in (cls.get_wordnet_synsets(ft_low, pos=_wn_pos_code) or []):
-                    _wn_exs = wn_syn.examples() if hasattr(wn_syn, "examples") and callable(wn_syn.examples) else (wn_syn.get("examples") if isinstance(wn_syn, dict) else [])
-                    for wn_ex in (_wn_exs or []):
-                        wn_ex_s = str(wn_ex or "").strip()
-                        if wn_ex_s and re.search(rf"\b{re.escape(ft_low)}\b", wn_ex_s.lower()):
-                            raw_candidates.append((wn_ex_s, None, "wordnet_fallback"))
-            except Exception:
-                pass
             try:
                 for ch_ex in (cls.search_corpus_examples(ft_low, limit=8) or []):
                     ch_s = str(ch_ex or "").strip()
