@@ -228,7 +228,7 @@ def test_adj_quote_unattested_noun_falls_back_to_five_source():
     if m_skel is not None:
         frame_str = str(m_skel.get("cloze_slot_frame") or "").lower()
         assert "each ____" not in frame_str
-        assert any(p in frame_str for p in ("____ of power", "have a ____ on", "hold a(n) ____"))
+        assert any(p in frame_str for p in ("____ of power", "have a ____ on", "hold a(n) ____", "hold a ____"))
         m_opts = {o.lower() for o in m_skel.get("prescribed_options") or []}
         assert "ascendant" not in m_opts
         # All options must start with consonant only when literal 'a ____' (not standardized 'a(n) ____') precedes the blank

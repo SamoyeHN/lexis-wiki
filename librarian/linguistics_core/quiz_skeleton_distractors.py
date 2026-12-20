@@ -14,16 +14,19 @@ from .quiz_skeleton_context import CXN_ANCHOR_TYPES, SkeletonContext
 
 class QuizSkeletonDistractorsMixin:
     @staticmethod
-    def _eval_quote_from_ctx(ctx: SkeletonContext) -> Optional[str]:
-        """Stage-2 evaluation context: prefer actual quiz frame / dictionary example over passage quote."""
+    def _eval_quote_from_ctx(ctx: SkeletonContext) -> str:
+        """Stage-2 evaluation context: pure quiz frame / dictionary example chain (zero passage quote)."""
         frame = str(getattr(ctx, "cloze_slot_frame", None) or "").strip()
         target = str(getattr(ctx, "final_target", None) or getattr(ctx, "w_lower", None) or "").strip()
         if frame and "____" in frame and target:
             return re.sub(r"\[verb\]", "do", frame.replace("____", target), flags=re.I)
-        return (
+        ls = getattr(ctx, "locked_sense", None)
+        ls_ex = (ls.get("examples") or [None])[0] if isinstance(ls, dict) else None
+        return str(
             getattr(ctx, "ldoce_pattern_example", None)
             or getattr(ctx, "best_pattern", None)
-            or (ctx.it.get("quote") if isinstance(getattr(ctx, "it", None), dict) else None)
+            or ls_ex
+            or ""
         )
 
     @classmethod
@@ -416,7 +419,7 @@ class QuizSkeletonDistractorsMixin:
                 target_count=3,
                 exclude_words=set(used_distractors) | (set(batch_target_words or set()) - {w_lower}),
                 definition=it.get("definition"),
-                quote=ctx.ldoce_pattern_example or best_pattern or it.get("quote"),
+                quote=cls._eval_quote_from_ctx(ctx),
                 return_metadata=True,
                 passage_level=ctx.passage_cefr,
             )

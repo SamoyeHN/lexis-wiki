@@ -546,12 +546,7 @@ class LexicalDistractorProposer:
             )
             defn = str(sk.get("definition") or "").strip()
             defn = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", defn).strip()
-            quote = str(
-                sk.get("authentic_example")
-                or sk.get("licensed_quote")
-                or sk.get("candidate_quote")
-                or ""
-            ).strip()
+            quote = str(sk.get("authentic_example") or "").strip()
 
             t_lvl = self.engine._lexicon_profile(base_w)[2] or default_lvl
             t_lvl = str(t_lvl).strip().upper()

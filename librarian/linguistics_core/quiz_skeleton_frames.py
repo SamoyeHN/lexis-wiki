@@ -1178,7 +1178,8 @@ class QuizSkeletonFramesMixin:
             elif "only before noun" in adj_sense_gram or bool(adj_gram_prof.get("only_before_noun")):
                 is_attributive_only_adj = True
             if not is_copula_adj and not is_attributive_only_adj and distractors:
-                _s2_q_adj = ldoce_pattern_example or best_pattern or it.get("quote")
+                _ls_ex_adj = ((locked_sense.get("examples") or [None])[0] if isinstance(locked_sense, dict) else None)
+                _s2_q_adj = ldoce_pattern_example or best_pattern or _ls_ex_adj or ""
                 for d_cand in distractors:
                     d_clash, d_reason = cls.evaluate_syntactic_slot_clash(
                         w_lower, d_cand, anchor=anchor, anchor_type=anchor_type, pos="adj", quote=_s2_q_adj
@@ -1542,7 +1543,8 @@ class QuizSkeletonFramesMixin:
                 a.split()[0].lower() for a in _mn_coll.get("adj", []) if a
             }
 
-        _s2_q_dk = ldoce_pattern_example or best_pattern or it.get("quote")
+        _ls_ex_dk = ((locked_sense.get("examples") or [None])[0] if isinstance(locked_sense, dict) else None)
+        _s2_q_dk = ldoce_pattern_example or best_pattern or _ls_ex_dk or ""
         has_double_key_collision = (
             not half_slice_target
             and canonical_pos != "function_word"
@@ -2383,10 +2385,11 @@ class QuizSkeletonFramesMixin:
                 )
                 if (new_anchor, new_anchor_type) != (anchor, anchor_type):
                     anchor, anchor_type = new_anchor, new_anchor_type
+                    _ls_ex_v = ((locked_sense.get("examples") or [None])[0] if isinstance(locked_sense, dict) else None)
                     _s2_q_v = (
                         re.sub(r"\[verb\]", "do", cloze_slot_frame.replace("____", final_target), flags=re.I)
                         if cloze_slot_frame and "____" in cloze_slot_frame
-                        else (ldoce_pattern_example or best_pattern or it.get("quote"))
+                        else (ldoce_pattern_example or best_pattern or _ls_ex_v or "")
                     )
                     bad_bases = {
                         b for b, f in zip(_base_options, final_options)
@@ -2745,10 +2748,11 @@ class QuizSkeletonFramesMixin:
                 and bool(re.search(r"\b(?:is|are|was|were|be|been)\s+_{2,}(?:\s+by)?\b", (cloze_slot_frame or "").lower()))
             )
             _dk_excluded: Set[str] = set()
+            _ls_ex_eval = ((locked_sense.get("examples") or [None])[0] if isinstance(locked_sense, dict) else None)
             _s2_eval_q = (
                 re.sub(r"\[verb\]", "do", cloze_slot_frame.replace("____", final_target or w_lower), flags=re.I)
                 if cloze_slot_frame and "____" in cloze_slot_frame
-                else (ldoce_pattern_example or best_pattern or it.get("quote"))
+                else (ldoce_pattern_example or best_pattern or _ls_ex_eval or "")
             )
             for _dk_pass in range(2):
                 _colliding_dk = []
