@@ -98,6 +98,17 @@ MODEL_CAPABILITY_PROFILES = [
         "num_predict": 12288,
     },
     {
+        # NemoChonk / Mistral 5 Nano Preview MoE thinking family:
+        # Natively accepts reasoning_effort in {"low", "high", "max"} (ignoring "none" / enable_thinking=False).
+        # Prompt-guided JSON mode with think="low" and 16384 output budget prevents multi-item batch truncation.
+        "match": ["nemochonk"],
+        "enforce_gbnf": False,
+        "enforce_json_format": True,
+        "think": "low",
+        "num_ctx": 32768,
+        "num_predict": 16384,
+    },
+    {
         # Native GBNF / strict grammar standard families (Llama 3+, Mistral, Mixtral, Codestral):
         # Perfectly compatible with context-free grammar parsers (llama.cpp, vLLM, SGLang).
         "match": ["llama", "mistral", "mixtral", "codestral"],
