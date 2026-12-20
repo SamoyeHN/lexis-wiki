@@ -114,12 +114,15 @@ class DistractorVocabMixin(
         target_synonyms = cls.get_synonyms(target_lower)
         target_synonyms.add(target_lower)
 
-        antonyms = cls.get_antonyms(target_lower)
+        antonyms = cls.get_antonyms(target_lower, pos=pos)
+        ox_ordered = cls.get_oxford_opposites(target_lower, pos=pos) if hasattr(cls, "get_oxford_opposites") else []
+        ox_rank = {w: i for i, w in enumerate(ox_ordered)}
+        ordered_antonyms = sorted(antonyms, key=lambda a: (0 if a in ox_rank else 1, ox_rank.get(a, 999), a))
 
         candidates: List[str] = []
 
         # Antonyms make outstanding, collision-free distractors
-        for ant in antonyms:
+        for ant in ordered_antonyms:
             if ant not in target_synonyms and " " not in ant and cls.is_cefr_compliant_distractor(ant, target_lower):
                 candidates.append(ant)
 

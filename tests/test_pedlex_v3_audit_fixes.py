@@ -241,3 +241,20 @@ def test_oxford_synonyms_2nd_fallback_opposites_and_clean_keys():
 
     ants = LinguisticEngine.get_antonyms("ancient", pos="adj")
     assert ants & {"modern", "recent"}, f"Expected Oxford opposites 'modern'/'recent' in get_antonyms('ancient'), got {ants}"
+
+
+def test_oxford_opposites_sense_scoped_isolation_warm():
+    # Prime POS-grouped cache first to guard against cache-shape collision with raw rows
+    LinguisticEngine.get_oxford_thesaurus_entries("warm")
+    opps_temp = set(LinguisticEngine.get_oxford_opposites("warm", pos="adj", sense_idx=0))
+    opps_color = set(LinguisticEngine.get_oxford_opposites("warm", pos="adj", sense_idx=3))
+    assert "cold" in opps_temp and "pale" not in opps_temp, opps_temp
+    assert "pale" in opps_color and "cold" not in opps_color, opps_color
+
+    syns_color, ants_color = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms(
+        "warm",
+        pos="adjective",
+        definition="containing red, orange or yellow, which creates a pleasant, comfortable feeling",
+    )
+    assert "pale" in ants_color and "cold" not in ants_color, (syns_color, ants_color)
+    assert "dark" in syns_color or "mellow" in syns_color, syns_color

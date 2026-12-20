@@ -636,6 +636,10 @@ class PedlexCoreMixin:
         cls._ldoce_headwords = None
         cls._ldoce_zipf_map = None
         cls._ldoce_compounds = None
+        if isinstance(getattr(cls, "_oxford_thesaurus_cache", None), dict):
+            cls._oxford_thesaurus_cache.clear()
+        if isinstance(getattr(cls, "_oxford_thesaurus_rows_cache", None), dict):
+            cls._oxford_thesaurus_rows_cache.clear()
 
     @classmethod
     def _ensure_ldoce_conn(cls) -> bool:

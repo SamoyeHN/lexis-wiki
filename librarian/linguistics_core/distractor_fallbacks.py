@@ -40,6 +40,7 @@ class DistractorFallbacksMixin:
         pos: Optional[str] = None,
         definition: Optional[str] = None,
         quote: Optional[str] = None,
+        sense_idx: Optional[int] = None,
     ) -> Set[str]:
         """Returns direct and indirect (synset-peer, satellite-head, and cross-POS pertainym/derivation)
         antonyms from WordNet sense relations, filtered by headword and taboo/proper-noun safety gates."""
@@ -153,7 +154,7 @@ class DistractorFallbacksMixin:
             hasattr(cls, "_is_ldoce_disabled") and cls._is_ldoce_disabled()
         ):
             try:
-                for ox_opp in cls.get_oxford_opposites(target, pos=pos) or ():
+                for ox_opp in cls.get_oxford_opposites(target, pos=pos, sense_idx=sense_idx) or ():
                     _add_ant(ox_opp)
             except Exception:
                 pass

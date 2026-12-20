@@ -469,10 +469,10 @@ class PedlexThesaurusMixin:
         w_clean = str(word or "").strip().lower()
         if not w_clean or cls._is_ldoce_disabled():
             return []
-        cache = getattr(cls, "_oxford_thesaurus_cache", None)
+        cache = getattr(cls, "_oxford_thesaurus_rows_cache", None)
         if cache is None:
             cache = {}
-            cls._oxford_thesaurus_cache = cache
+            cls._oxford_thesaurus_rows_cache = cache
         if w_clean in cache:
             return cache[w_clean]
         if not cls._ensure_ldoce_conn() or cls._ldoce_conn is None:
@@ -490,8 +490,13 @@ class PedlexThesaurusMixin:
         return parsed
 
     @classmethod
-    def get_oxford_opposites(cls, word: str, pos: Optional[str] = None) -> List[str]:
-        """Return deduplicated Oxford Synonyms 2nd `OPP` opposites for `word` (filtered by POS)."""
+    def get_oxford_opposites(
+        cls,
+        word: str,
+        pos: Optional[str] = None,
+        sense_idx: Optional[int] = None,
+    ) -> List[str]:
+        """Return deduplicated Oxford Synonyms 2nd `OPP` opposites for `word` (filtered by POS and optional `sense_idx` group_headword)."""
         def _norm_pos(p_val: Any) -> str:
             pv = str(p_val or "").strip().lower()
             if pv.startswith("v"):
@@ -506,12 +511,29 @@ class PedlexThesaurusMixin:
 
         w_low = str(word or "").strip().lower()
         target_pos_norm = _norm_pos(pos) if pos else ""
+
+        sense_ghws: Set[str] = set()
+        if sense_idx is not None:
+            entry = cls.get_ldoce_entry(w_low)
+            senses = (entry or {}).get("senses") or []
+            if 0 <= sense_idx < len(senses):
+                for sg in senses[sense_idx].get("synonym_groups") or []:
+                    if isinstance(sg, dict):
+                        gh = str(sg.get("group_headword") or "").strip().lower()
+                        if gh:
+                            sense_ghws.add(gh)
+
         opps: List[str] = []
         seen: Set[str] = {w_low}
         for rec in cls._get_oxford_thesaurus_rows(w_low):
-            r_pos_norm = _norm_pos(rec.get("pos"))
-            if target_pos_norm and r_pos_norm and r_pos_norm != target_pos_norm:
-                continue
+            if sense_ghws:
+                r_gh = str(rec.get("group_headword") or "").strip().lower()
+                if r_gh not in sense_ghws:
+                    continue
+            else:
+                r_pos_norm = _norm_pos(rec.get("pos"))
+                if target_pos_norm and r_pos_norm and r_pos_norm != target_pos_norm:
+                    continue
             for raw_o in rec.get("opposites") or []:
                 o_low = str(raw_o or "").strip().lower()
                 if o_low and o_low.isascii() and o_low not in seen:
@@ -589,7 +611,7 @@ class PedlexThesaurusMixin:
 
         out: List[Dict[str, Any]] = []
         by_pos_merged: Dict[str, List[Dict[str, Any]]] = {}
-        seen_sense_sigs: Set[Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = set()
+        seen_sense_sigs: Set[Tuple[str, str, Tuple[str, ...], Tuple[str, ...], Tuple[str, ...]]] = set()
         try:
             for q_var in sorted(set(cls.orthographic_variants(w_clean))):
                 cur = conn.execute(
@@ -614,9 +636,11 @@ class PedlexThesaurusMixin:
                                     blks_to_add.append(b_copy)
                         for blk in blks_to_add:
                             p = str(blk.get("pos", "other") or "other").strip().lower()
+                            gh_sig = str(blk.get("group_headword") or "").strip().lower()
+                            sib_sig = tuple(str(x).lower() for x in (blk.get("siblings") or [])[:5])
                             core_sig = tuple(str(x).lower() for x in (blk.get("core_synonyms") or []))
                             syn_sig = tuple(str(x).lower() for x in (blk.get("synonyms") or [])[:5])
-                            sig = (p, core_sig, syn_sig)
+                            sig = (p, gh_sig, sib_sig, core_sig, syn_sig)
                             if sig not in seen_sense_sigs:
                                 seen_sense_sigs.add(sig)
                                 by_pos_merged.setdefault(p, []).append(blk)
@@ -1426,10 +1450,46 @@ class PedlexThesaurusMixin:
                         for lw in la_words:
                             _add_syn(lw)
 
-        # 2. Oxford Thesaurus of English
-        ox_entries = list(cls.get_oxford_thesaurus_entries(w_clean))
-        if w_lemma != w_clean and not ox_entries:
-            ox_entries = list(cls.get_oxford_thesaurus_entries(w_lemma))
+        # 2. Oxford Thesaurus of English / Oxford Synonyms 2nd
+        # Collect group_headwords from any matched OALD 10 sense's synonym_groups for sense-locked OPP selection
+        matched_oald_ghws: Set[str] = set()
+        if entry:
+            for s in entry.get("senses") or []:
+                if not isinstance(s, dict):
+                    continue
+                s_def_l = re.sub(r"^\s*(?:\[[^\]]+\]\s*)+", "", str(s.get("definition") or "")).strip().lower()
+                if def_low and s_def_l and (s_def_l == def_low or s_def_l in def_low or def_low in s_def_l):
+                    for sg in s.get("synonym_groups") or []:
+                        if isinstance(sg, dict) and sg.get("group_headword"):
+                            matched_oald_ghws.add(str(sg["group_headword"]).strip().lower())
+        ox2_rows = list(cls._get_oxford_thesaurus_rows(w_clean))
+        if w_lemma != w_clean and not ox2_rows:
+            ox2_rows = list(cls._get_oxford_thesaurus_rows(w_lemma))
+        ox2_candidates: List[Tuple[int, int, Dict[str, Any]]] = []
+        for idx_ox, ox in enumerate(ox2_rows):
+            if not isinstance(ox, dict) or not ("siblings" in ox or "opposites" in ox):
+                continue
+            ox_pos = str(ox.get("pos", "")).strip().lower()
+            ox_gh = str(ox.get("group_headword") or "").strip().lower()
+            gh_matched = bool(matched_oald_ghws and ox_gh in matched_oald_ghws)
+            if not gh_matched and norm_pos and ox_pos and norm_pos in {"verb", "noun", "adjective", "adverb"}:
+                if ox_pos != norm_pos:
+                    continue
+            ox_sibs = {_clean_term(x) for x in (ox.get("siblings") or []) if _clean_term(x)}
+            ox_def_toks = set(re.findall(r"[a-z]{3,}", f"{ox.get('word_def', '')} {ox.get('group_def', '')}".lower()))
+            sc2 = 20 if gh_matched else 0
+            if def_lemmas:
+                sc2 += len(def_lemmas & ox_def_toks) * 2 + len(def_lemmas & ox_sibs) * 4
+            if matched_sense_syns:
+                sc2 += len(matched_sense_syns & ox_sibs) * 3
+            if quote_tokens:
+                sc2 += len(quote_tokens & ox_def_toks) * 2
+            ox2_candidates.append((sc2, idx_ox, ox))
+        ox_entries: List[Dict[str, Any]] = []
+        if not ox2_candidates:
+            ox_entries = list(cls.get_oxford_thesaurus_entries(w_clean))
+            if w_lemma != w_clean and not ox_entries:
+                ox_entries = list(cls.get_oxford_thesaurus_entries(w_lemma))
         for ox in ox_entries:
             ox_pos = str(ox.get("pos", "")).strip().lower()
             if norm_pos and ox_pos and norm_pos in {"verb", "noun", "adjective", "adverb"}:
@@ -1588,6 +1648,21 @@ class PedlexThesaurusMixin:
                                     ct_as = _clean_term(asyn)
                                     if ct_as and " " not in ct_as and ct_as not in synonyms:
                                         _add_ant(ct_as)
+
+        if ox2_candidates:
+            ox2_candidates.sort(key=lambda item: (-item[0], item[1]))
+            top_sc2 = ox2_candidates[0][0]
+            has_sig2 = bool(top_sc2 > 0)
+            for rank2, (sc2, _i2, ox2) in enumerate(ox2_candidates):
+                if len(ox2_candidates) == 1 or rank2 == 0 or (has_sig2 and sc2 >= max(4, top_sc2 - 2)) or not has_sig2:
+                    gh2 = str(ox2.get("group_headword") or "").strip()
+                    if gh2:
+                        _add_syn(gh2)
+                    for sib2 in (ox2.get("siblings") or []):
+                        _add_syn(sib2)
+                    if rank2 == 0 or (has_sig2 and sc2 >= 20) or not has_sig2:
+                        for opp2 in (ox2.get("opposites") or []):
+                            _add_ant(opp2)
 
         # Antonyms take precedence: never classify an attested antonym as a synonym
         synonyms -= seen_ant
