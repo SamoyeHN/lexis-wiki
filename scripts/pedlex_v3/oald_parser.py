@@ -15,6 +15,35 @@ OALD_MDX_PATH = Path(
     "/mnt/d/English/Dictionary/mdx/Oxford/牛津高阶英汉双解词典第10版/oaldpex.mdx"
 )
 
+_ARG_PLACEHOLDER_RE = re.compile(
+    r"\b(?:somebody|something|someone|oneself|yourself|myself|himself|herself|themselves|doing)\b",
+    re.I,
+)
+_NP_DET_PREFIX_RE = re.compile(r"^(?:the|a|an|my|your|our|his|her|their)\s+", re.I)
+_SYNTACTIC_VAR_HEAD_RE = re.compile(
+    r"^(?:be|be/get|get|cannot|can't|couldn't|could not|can/could|will/would|not|never)\b",
+    re.I,
+)
+_SYNTACTIC_VAR_TAIL_RE = re.compile(
+    r"\b(?:not|nothing|no|from|to|with|of|in|on|at|about)(?:…|\.\.\.)?$",
+    re.I,
+)
+
+
+def _is_syntactic_variant_pattern(text: str) -> bool:
+    """Return True iff an OALD `div.variants[type=alt] > span.v` string encodes a real syntactic/valency pattern."""
+    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    if " " not in t:
+        return False
+    alpha_toks = [tok for tok in t.split() if any(c.isalpha() for c in tok)]
+    if alpha_toks and all(tok[0].isupper() for tok in alpha_toks):
+        return False
+    has_arg = bool(_ARG_PLACEHOLDER_RE.search(t))
+    if _NP_DET_PREFIX_RE.match(t) and not has_arg:
+        return False
+    return bool(has_arg or _SYNTACTIC_VAR_HEAD_RE.match(t) or _SYNTACTIC_VAR_TAIL_RE.search(t))
+
+
 POS_NORM: Dict[str, str] = {
     "noun": "noun",
     "n": "noun",
@@ -245,6 +274,12 @@ def _parse_sense_node(
             pt = clean_oald_text(cf)
             if pt and pt not in patterns:
                 patterns.append(pt)
+    for var_div in sense_el.find_all("div", class_="variants", recursive=False):
+        if str(var_div.get("type") or "").strip().lower() == "alt":
+            for v_el in var_div.find_all("span", class_="v"):
+                vt = clean_oald_text(v_el)
+                if vt and _is_syntactic_variant_pattern(vt) and vt not in patterns:
+                    patterns.append(vt)
 
     examples: List[str] = []
     example_fragments: List[str] = []

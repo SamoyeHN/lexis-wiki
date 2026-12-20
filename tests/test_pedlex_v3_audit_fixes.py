@@ -305,3 +305,36 @@ def test_oald_sensetop_cf_patterns_parsed_and_gaze_placeholder_safe():
     # Pure placeholder '+ adv./prep.' must normalize to empty so it never leaks into a Required Stem Frame
     assert LinguisticEngine.normalize_oald_pattern("+ adv./prep.") == ""
     assert LinguisticEngine.normalize_oald_pattern("abhorrent (to somebody)") == "abhorrent to somebody"
+
+
+def test_oald_syntactic_variants_alt_parsed_and_filtered():
+    from scripts.pedlex_v3.oald_parser import _is_syntactic_variant_pattern
+
+    for good in (
+        "cannot/could not abide somebody/something",
+        "be composed of something",
+        "be burdened with something",
+        "across from",
+        "absolutely not",
+    ):
+        assert _is_syntactic_variant_pattern(good), f"Expected True for {good!r}"
+
+    for bad in (
+        "the army",
+        "the aged",
+        "Appeal Court",
+        "Act",
+        "accommodations",
+        "the City (of London)",
+    ):
+        assert not _is_syntactic_variant_pattern(bad), f"Expected False for {bad!r}"
+
+    abide = LinguisticEngine.get_ldoce_entry("abide") or {}
+    abide_v0_pats = abide["senses"][0]["patterns"]
+    assert "cannot/could not abide somebody/something" in abide_v0_pats, abide_v0_pats
+
+    composed = LinguisticEngine.get_ldoce_entry("composed") or {}
+    assert any("be composed of something" in (s.get("patterns") or []) for s in (composed.get("senses") or []))
+
+    burden = LinguisticEngine.get_ldoce_entry("burden") or {}
+    assert any("be burdened with something" in (s.get("patterns") or []) for s in (burden.get("senses") or []))
