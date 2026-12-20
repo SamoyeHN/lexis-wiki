@@ -507,6 +507,18 @@ class QuizTranslationMixin:
                             return True
                     if t_type != "PREP_COLLOC_TRAP":
                         return False
+                    # Reject PREP_COLLOC_TRAP whose bound preposition contradicts the locked required_frame
+                    # (e.g., targeting 'convert something into something' must never pair with 'convert from something').
+                    if required_frame and required_frame.lower() != w_clean.lower():
+                        _bound_preps = {
+                            "into", "from", "to", "with", "on", "in", "for", "of",
+                            "at", "about", "by", "as", "against", "over", "through",
+                            "upon", "between", "under",
+                        }
+                        req_preps = set(re.findall(r"\b[a-z]+\b", required_frame.lower())) & _bound_preps
+                        cf_preps = set(re.findall(r"\b[a-z]+\b", cf_low)) & _bound_preps
+                        if req_preps and cf_preps and not (req_preps & cf_preps):
+                            return True
                     # Reject generic nominal 'Noun + of' preposition traps (e.g. 'emblem of' vs '*emblem from*',
                     # 'population of' vs '*population from*'), which force artificial tautologies on standalone nouns.
                     if pos_str.lower() in ("noun", "n") and _generic_noun_of_re.match(cf):

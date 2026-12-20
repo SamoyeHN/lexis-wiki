@@ -154,3 +154,20 @@ def test_over_ceiling_catches_sentence_initial_propn_mistag():
     assert "arachnids" in words, f"Expected sentence-initial 'arachnids' to be flagged, got {over}"
     over_name = eng.over_ceiling_tokens("England has many quiet gardens.", "B1", mode="support")
     assert not any(w.lower() == "england" for w, _ in over_name), over_name
+
+
+def test_translation_rejects_contradictory_prep_colloc_trap():
+    vocab_md = """## [[convert]] verb B2
+- **Definition**: to change or make something change from one form, purpose, system, etc. to another
+- **Quoted Sentence**: "Big ones. Like pilots. They have converted their desks into cockpits," he said.
+- **Example Usage**: They converted the old warehouse into a modern art gallery.
+- **Pattern**: *convert something into something*
+"""
+    bps = LinguisticEngine.build_translation_micro_task_blueprints(
+        vocab_content=vocab_md,
+        grammar_content="",
+        target_count=1,
+    )
+    rendered = "\n".join(str(b) for b in bps)
+    assert "convert from something" not in rendered.lower(), rendered
+    assert "*convert of*" not in rendered.lower(), rendered
