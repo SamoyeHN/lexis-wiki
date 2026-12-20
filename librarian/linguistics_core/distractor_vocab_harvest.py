@@ -686,7 +686,11 @@ class DistractorVocabHarvestMixin:
                     definition=definition,
                     target_synsets=target_synsets,
                     anchor=context_anchor,
+                    signpost=wsd_ctx.get("pedlex_signpost"),
                 )
+                _sense_ant_set = {
+                    str(a).strip().lower() for a in (wsd_ctx.get("sense_antonyms") or ()) if a
+                }
                 for raw_peer in topic_peers:
                     peer = (raw_peer or "").strip().lower()
                     if (
@@ -695,6 +699,7 @@ class DistractorVocabHarvestMixin:
                         or peer == clean_target
                         or peer in seen
                         or peer in global_synonyms
+                        or peer in _sense_ant_set
                         or not cls.is_exact_pedlex_headword(peer)
                         or not _pos_ok(peer)
                         or not cls.is_cefr_compliant_distractor(peer, clean_target)

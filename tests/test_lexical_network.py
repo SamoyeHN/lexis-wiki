@@ -98,10 +98,24 @@ def extract_lexical_network(
         target_count=5
     )
 
-    # Direct Antonyms
-    ants = list(L.get_antonyms(item_clean, pos=pos_clean))
-    if locked_sense.get("opposite") and locked_sense.get("opposite") not in ants:
-        ants.insert(0, locked_sense.get("opposite"))
+    # Direct Antonyms (deterministic order: locked OALD opposite first, then Oxford 2nd salience, then alpha)
+    ox_ordered = L.get_oxford_opposites(item_clean, pos=pos_clean) if hasattr(L, "get_oxford_opposites") else []
+    ox_rank = {w: i for i, w in enumerate(ox_ordered)}
+    ants = sorted(
+        L.get_antonyms(item_clean, pos=pos_clean),
+        key=lambda a: (0 if a in ox_rank else 1, ox_rank.get(a, 999), a),
+    )
+    opp_val = locked_sense.get("opposite")
+    if isinstance(opp_val, str) and opp_val:
+        if opp_val in ants:
+            ants.remove(opp_val)
+        ants.insert(0, opp_val)
+    elif isinstance(opp_val, list):
+        for ov in reversed(opp_val):
+            if isinstance(ov, str) and ov:
+                if ov in ants:
+                    ants.remove(ov)
+                ants.insert(0, ov)
 
     # Collocations
     raw_collocs = entry.get("collocations", {}) or {}

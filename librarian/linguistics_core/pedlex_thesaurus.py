@@ -665,6 +665,7 @@ class PedlexThesaurusMixin:
         definition: Optional[str] = None,
         target_synsets: Optional[List[Any]] = None,
         anchor: Optional[str] = None,
+        signpost: Optional[str] = None,
     ) -> List[str]:
         """
         Retrieves same-POS, CEFR-bounded thematic co-hyponym peers from `pedlex_oxford_topics`.
@@ -722,14 +723,14 @@ class PedlexThesaurusMixin:
 
             # 2. Sense-gating: If multiple candidate topics exist, score against context/definition/synsets
             winning_slugs = cand_slugs
-            has_context = bool(quote or definition or target_synsets or anchor)
+            has_context = bool(quote or definition or target_synsets or anchor or signpost)
             if len(cand_slugs) > 1:
                 # Niche sports topic pruning: if non-sports topics exist and context lacks sports cues,
                 # prune domain-skewed sports topics (e.g. 'sports-ball-and-racket-sports' for 'advantage' in tennis).
                 _niche_sports = {"sports-ball-and-racket-sports", "sports-other-sports", "sports-water-sports", "games-and-toys"}
                 non_sports_slugs = [s for s in cand_slugs if s not in _niche_sports]
                 if non_sports_slugs and any(s in _niche_sports for s in cand_slugs):
-                    all_text = f"{quote or ''} {definition or ''} {anchor or ''}".lower()
+                    all_text = f"{quote or ''} {definition or ''} {anchor or ''} {signpost or ''}".lower()
                     sports_cues = {"sport", "sports", "game", "match", "tennis", "ball", "racket", "tournament", "race", "team", "player", "athlete", "championship"}
                     if not any(sc in all_text for sc in sports_cues):
                         cand_slugs = non_sports_slugs
@@ -750,7 +751,7 @@ class PedlexThesaurusMixin:
                         if not _s.get("pos") or norm_pos in str(_s.get("pos")).lower()
                     ]
                     if len(_t_pos_senses) >= 2:
-                        _ctx_txt = f"{quote or ''} {definition or ''} {anchor or ''}"
+                        _ctx_txt = f"{quote or ''} {definition or ''} {anchor or ''} {signpost or ''}"
                         _raw_toks = set(re.findall(r"[a-zA-Z]{3,}", _ctx_txt.lower()))
                         _t_lem_ox = cls.lemma_of(w_clean)
                         _raw_toks.discard(w_clean)
@@ -773,7 +774,7 @@ class PedlexThesaurusMixin:
                                 return []
 
             if len(cand_slugs) > 1 and has_context:
-                context_text = f"{quote or ''} {definition or ''} {anchor or ''}"
+                context_text = f"{quote or ''} {definition or ''} {anchor or ''} {signpost or ''}"
                 if target_synsets:
                     for s in target_synsets[:2]:
                         try:

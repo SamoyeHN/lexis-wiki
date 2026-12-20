@@ -258,3 +258,27 @@ def test_oxford_opposites_sense_scoped_isolation_warm():
     )
     assert "pale" in ants_color and "cold" not in ants_color, (syns_color, ants_color)
     assert "dark" in syns_color or "mellow" in syns_color, syns_color
+
+
+def test_oxford_topic_peers_signpost_gating_warm():
+    friendly_peers = set(
+        LinguisticEngine.get_oxford_topic_peers(
+            "warm",
+            pos="adj",
+            max_cefr="B2",
+            signpost="friendly",
+            definition="showing kindness and enthusiasm",
+        )
+    )
+    temp_peers = set(
+        LinguisticEngine.get_oxford_topic_peers(
+            "warm",
+            pos="adj",
+            max_cefr="B2",
+            signpost="at pleasant temperature",
+            definition="at a fairly high temperature in a way that is pleasant",
+        )
+    )
+    assert friendly_peers, "Expected non-empty personal-qualities topic peers for warm[friendly]"
+    assert not (friendly_peers & {"rainy", "windy", "snowy", "stormy"}), friendly_peers
+    assert temp_peers, "Expected non-empty weather topic peers for warm[temperature]"

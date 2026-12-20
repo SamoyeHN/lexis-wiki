@@ -260,9 +260,17 @@ Authentic dictionary examples and collocation anchors frequently contain institu
 
 ## 7. Distractor Generation Architecture & Universal Double-Key Guard
 
-### 7.1 Five-Tier Zero-Token Distractor Generation
-1. **PedLex Topic & Activator Lexicon**: Concept cluster harvesting with cluster throttling.
-2. **PedLex Thesaurus Synonyms & Antonyms**: Concept-aligned sister words filtered against synonym collision.
+### 7.1 Four-Layer Lexicographic Division & Five-Tier Distractor Generation
+Semantic precision and thematic diversity are strictly separated so distractors neither drift across senses nor collapse into 3-antonym odd-one-out giveaways:
+- **Axis-Locked Synonyms & Antonyms (`shortcut`/`signpost` + `group_headword`)**:
+  - Locked OALD 10 `signpost`/`shortcut` maps polysemous entries to their sense-specific `group_headword` in Oxford Synonyms Learner's Dictionary 2nd (`siblings` / `opposites`), combined with OALD `OPP` and WordNet. Example: `warm[0]` (temperature) yields `cold`/`cool` (no `pale`), while `warm[3]` (colours) yields `cool`/`pale` (no `cold`).
+  - Symbolic assembly caps `max_antonyms` at `1` (`2` only when adjective candidates are sparse); open-class `LexicalDistractorProposer` enforces sibling-cluster deduplication (`WordNet synonyms ∪ OALD/Oxford Synonyms 2nd siblings`) so 3 synonymous antonyms cannot cluster together.
+- **Same-Domain, Different-Dimension Diversity (`signpost`-Gated `topics`)**:
+  - `get_oxford_topic_peers()` accepts the locked sense's `signpost` to gate `pedlex_oxford_topics` slugs, and `distractor_vocab_harvest.py` explicitly excludes `global_synonyms ∪ sense_antonyms` (`topics − (synonyms ∪ antonyms)`), supplying same-scene peers from other semantic dimensions rather than extra synonyms/antonyms.
+
+Five-tier zero-token harvesting pipeline:
+1. **PedLex Topic & Activator Lexicon**: Concept cluster harvesting with cluster throttling and `signpost`-gated `pedlex_oxford_topics` (`topics − (synonyms ∪ antonyms)`).
+2. **Oxford Synonyms 2nd & PedLex Thesaurus**: Sense-locked `group_headword` siblings and `OPP` opposites filtered against synonym collision.
 3. **WordNet Coordinate Sisters**: Strict POS and semantic field alignment.
 4. **Orthographic / Paronym Tier (`get_orthographic_distractors`)**:
    - High-discrimination look-alikes (`adapt`/`adopt`/`adept`, `complement`/`compliment`, `specimen`/`spectrum`/`spectacle`), guarded by WordNet synset disjointness to ban root-sharing double keys (`historic`/`historical`).
