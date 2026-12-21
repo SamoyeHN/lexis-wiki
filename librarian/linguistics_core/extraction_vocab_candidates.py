@@ -293,7 +293,7 @@ class ExtractionVocabCandidatesMixin:
                     surf_entry = cls.get_ldoce_entry(surf_low)
                     if (
                         surf_entry
-                        and surf_entry.get("kind") != "derived"
+                        and surf_entry.get("kind") == "article"
                         and str(surf_entry.get("word") or "").strip().lower() == surf_low
                         and any(
                             "noun" in str(p).lower()

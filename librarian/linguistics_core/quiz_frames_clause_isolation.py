@@ -97,11 +97,19 @@ class QuizFramesClauseIsolationMixin:
             cand_prep = m_cop.group(2).lower()
             adj_ent = cls.get_ldoce_entry(cand_adj)
             all_p = [p.lower() for p in ((adj_ent or {}).get("all_poses", []) or [])]
+            _NON_PARTICIPLE_TOKENS = {
+                "in", "on", "at", "by", "for", "with", "from", "to", "of", "out",
+                "up", "down", "off", "over", "under", "into", "about", "as",
+                "not", "no", "a", "an", "the", "all", "very", "too", "so",
+            }
             is_valid_adj_participle = (
-                cand_adj in _PARTICIPLE_DISTRACTORS
-                or (adj_ent and ("adjective" in (adj_ent.get("pos") or "").lower() or "adjective" in all_p))
-                or bool(cls._wordnet_pos(cand_adj) & {"a", "s"})
-                or (cand_adj.endswith(("ed", "ing", "en")) and len(cand_adj) > 4)
+                cand_adj not in _NON_PARTICIPLE_TOKENS
+                and (
+                    cand_adj in _PARTICIPLE_DISTRACTORS
+                    or (adj_ent and ("adjective" in (adj_ent.get("pos") or "").lower() or "adjective" in all_p))
+                    or bool(cls._wordnet_pos(cand_adj) & {"a", "s"})
+                    or (cand_adj.endswith(("ed", "ing", "en")) and len(cand_adj) > 4)
+                )
             ) and cand_adj not in ("worry", "care", "think", "talk", "hear", "know", "speak", "tell", "ask", "look")
             if is_valid_adj_participle and cand_adj in p_words and (cand_prep in p_words or cand_prep in ("with", "of", "on", "in", "by", "for", "about", "to")):
                 v_tok_str = m_cop.group(1)
@@ -480,10 +488,19 @@ class QuizFramesClauseIsolationMixin:
         }
         if len(p_words) == 2 and p_words[1] in _PARTICLES_AND_PREPS:
             v_base, part_word = p_words[0], p_words[1]
-            m_pv = re.search(
-                rf"\b([a-zA-Z]+)\s+({re.escape(part_word)})\b",
-                sentence,
-                re.IGNORECASE,
+            _is_pv_head = (
+                cls._get_phrase_index().get(clean_p) == "phrasal_verb"
+                or str(pos or "").strip().lower() in ("phrasal verb", "phrasal_verb")
+                or cls.is_primary_verb_head(v_base)
+            )
+            m_pv = (
+                re.search(
+                    rf"\b([a-zA-Z]+)\s+({re.escape(part_word)})\b",
+                    sentence,
+                    re.IGNORECASE,
+                )
+                if _is_pv_head
+                else None
             )
             if m_pv:
                 cand_v = m_pv.group(1).lower()
@@ -507,7 +524,7 @@ class QuizFramesClauseIsolationMixin:
                     }
 
         # 9. Guarded 2-Word Compound Noun / Modifier Half-Slice
-        if len(p_words) == 2:
+        if len(p_words) == 2 and p_words[1] not in _PARTICLES_AND_PREPS:
             w0, w1 = p_words[0], p_words[1]
             m_2w = re.search(rf"\b({re.escape(w0)})\s+({re.escape(w1)})\b", sentence, re.IGNORECASE)
             if m_2w:
@@ -520,6 +537,7 @@ class QuizFramesClauseIsolationMixin:
                     and k.split()[0] != w0
                     and k.split()[0].isalpha()
                     and k.split()[0] not in _PARTICLES_AND_PREPS
+                    and phrase_index.get(k) != "pattern"
                 ]
                 if len(attested_mod_peers) >= 3:
                     w0_tok = m_2w.group(1)

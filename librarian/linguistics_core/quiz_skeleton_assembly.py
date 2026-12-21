@@ -1137,7 +1137,15 @@ class QuizSkeletonAssemblyMixin:
             elif _is_cxn_family or ("..." not in best_pattern and "…" not in best_pattern):
                 # Fallback for prepositional patterns where target headword is omitted (e.g. 'on behalf of')
                 p_clean = re.sub(r"\([^)]*\)", "", best_pattern).strip()
-                if any(p_clean.lower().startswith(prep) for prep in ("on ", "in ", "at ", "for ", "with ", "about ", "under ", "from ", "to ", "by ")):
+                _p_low = p_clean.lower()
+                _ft_low = final_target.lower()
+                _self_leaks = (
+                    _p_low == _ft_low
+                    or _p_low == w_lower
+                    or bool(re.search(rf"\b{re.escape(_ft_low)}\b", _p_low))
+                    or bool(re.search(rf"\b{re.escape(w_lower)}\b", _p_low))
+                )
+                if not _self_leaks and any(_p_low.startswith(prep) for prep in ("on ", "in ", "at ", "for ", "with ", "about ", "under ", "from ", "to ", "by ")):
                     cloze_slot_frame = f"... {p_clean} ____"
                 elif (
                     not any(final_target.lower().endswith(" " + prep) for prep in ("on", "in", "at", "for", "with", "about", "under", "from", "to", "by", "of", "into"))

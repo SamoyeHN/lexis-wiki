@@ -193,3 +193,70 @@ class TestPhraseDoubleKeyUnification:
         dists_air = le.generate_phrase_distractors("disappear into thin air", count=3)
         assert "vanish into thin air" not in dists_air, dists_air
 
+    def test_phrase_distractors_exclude_pattern_tier_and_oald_artifacts(self):
+        import re
+
+        le = LinguisticEngine
+        pidx = le._get_phrase_index()
+
+        for phrase in ("no more than", "a hostage to fortune", "to this day", "a little bit"):
+            dists = le.generate_phrase_distractors(phrase, count=3)
+            for d in dists:
+                assert pidx.get(d) != "pattern", f"{phrase}: leaked pattern-tier distractor {d!r}"
+                assert "…" not in d and "+" not in d, f"{phrase}: leaked punctuation artifact {d!r}"
+                assert not re.search(r"(?:^|\s)[’']s\b", d), f"{phrase}: leaked orphan possessive {d!r}"
+                assert not re.search(r"\ban\s+[bcdfgjklmnpqrstvwxyz]", d), f"{phrase}: leaked 'an + consonant' {d!r}"
+
+    def test_prep_led_phrases_do_not_self_leak_in_slot_frame(self, monkeypatch):
+        from librarian.config import config
+
+        orig_get = config.get
+        monkeypatch.setattr(
+            config,
+            "get",
+            lambda k, default=None: False
+            if k in ("enable_llm_lexical_distractors", "enable_llm_distractor_rerank", "enable_llm_vocab_selection", "enable_llm_disambiguation")
+            else orig_get(k, default),
+        )
+        le = LinguisticEngine
+        for w, q in (
+            ("to this day", "To this day, it has never written a word."),
+            ("in the world", "What in the world is that?"),
+        ):
+            sk = le.build_precomputed_target_skeletons(
+                [{"word": w, "part_of_speech": "set phrase", "quote": q}],
+                target_count=1,
+                passage_level="B1",
+            )[0]
+            frame = (sk.get("cloze_slot_frame") or "").lower()
+            assert w not in frame, f"{w}: leaked outside blank in {frame!r}"
+
+    def test_half_slice_guards_prepositions_and_non_verb_heads(self):
+        le = LinguisticEngine
+        hs_att = le.collocation_half_slice(
+            "be in attendance",
+            "Hundreds of guests will be in attendance.",
+            pos="set phrase",
+        )
+        assert not (
+            hs_att
+            and hs_att.get("slot_type") == "participle_collocator"
+            and str(hs_att.get("target_slot") or "").lower() == "in"
+        ), hs_att
+
+        hs_new = le.collocation_half_slice(
+            "newcomer to",
+            "She is a newcomer to the city.",
+            pos="collocation",
+        )
+        assert hs_new is None, hs_new
+
+    def test_classify_expression_type_oald_idiom_teaching_split(self):
+        le = LinguisticEngine
+        assert le.classify_expression_type("get rid of") == "set phrase"
+        assert le.classify_expression_type("to this day") == "set phrase"
+        assert le.classify_expression_type("on board") == "set phrase"
+        assert le.classify_expression_type("walk away") == "phrasal verb"
+        assert le.classify_expression_type("go to great lengths") == "idiom"
+        assert le.classify_expression_type("a hostage to fortune") == "idiom"
+

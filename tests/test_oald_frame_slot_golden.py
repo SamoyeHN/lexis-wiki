@@ -268,3 +268,30 @@ def test_ink_not_tagged_set_phrase_and_eligible_for_proposer(monkeypatch):
     assert "phrase_slot_peer" not in (sk.get("distractor_mechanisms") or {}).values()
     elig = LexicalDistractorProposer(LE)._collect_eligible(sks, "B2")
     assert len(elig) == 1 and elig[0]["target_word"] == "ink"
+
+
+def test_plural_lemma_unification_extraction_and_quiz(monkeypatch):
+    _disable_llm(monkeypatch)
+    cands = LE.mine_vocabulary_skeletons(
+        "Small boats loaded with wares carried diamonds, silks, and personal belongings.",
+        target_count=10,
+    )
+    words = {c["word"] for c in cands}
+    assert {"diamond", "silk", "ware", "belongings"}.issubset(words), words
+    assert not (words & {"diamonds", "silks", "wares"}), words
+
+    sks = LE.build_precomputed_target_skeletons(
+        [
+            {
+                "word": "ware",
+                "part_of_speech": "noun",
+                "quote": "Small boats loaded with wares sped to the great liner as she was entering the harbour.",
+                "definition": "things that somebody is selling, especially in the street or at a market",
+            }
+        ],
+        target_count=1,
+        passage_level="C1",
+    )
+    assert len(sks) == 1
+    assert sks[0]["target_word"] == "wares"
+    assert sks[0]["part_of_speech"] == "noun"

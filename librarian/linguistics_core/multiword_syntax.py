@@ -317,6 +317,18 @@ class MultiwordSyntaxMixin:
                 if cls._is_pedlex_disabled() or not cls._ensure_ldoce_conn():
                     return "phrasal verb"
 
+        # OALD 10 stores fixed expressions and idioms together under `tier == 'idiom'`.
+        # Keep the LDOCE-style teaching split: light-verb + prep/particle frames (e.g.
+        # 'get rid of', 'take part in') are 'set phrase'; remaining idioms are 'idiom'.
+        _p_info = cls.lookup_ldoce_phrase(clean) if hasattr(cls, "lookup_ldoce_phrase") else None
+        if (_p_info and len(_p_info) >= 3 and _p_info[2] == "idiom") or "idiom" in tiers:
+            _LIGHT_VERB_SET_PHRASE_HEADS = {
+                "be", "get", "take", "make", "have", "give", "keep", "put", "pay", "hold", "catch"
+            }
+            if head in _LIGHT_VERB_SET_PHRASE_HEADS and len(tokens) <= 3 and tail in cls._PHRASAL_TAILS:
+                return "set phrase"
+            return "idiom"
+
         # Attested in PedLex's collocation / pattern tiers, or simply a verb-noun
         # pairing that the learner must hold together: both are collocations.
         return "collocation"

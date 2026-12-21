@@ -310,7 +310,11 @@ class DistractorPhrasesMixin:
                     or (n_words >= 3 and _norm_det_poss(cand) == target_norm_det_poss)
                     or cand in _target_frame_syn_set
                     or cand in exclude or cand in synonym_set
-                    or "." in cand or "[" in cand or "]" in cand or "(" in cand or ")" in cand or "/" in cand
+                    or "." in cand or "…" in cand or "+" in cand
+                    or "[" in cand or "]" in cand or "(" in cand or ")" in cand or "/" in cand
+                    or bool(re.search(r"(?:^|\s)[’']s\b", cand))
+                    or bool(re.search(r"\ban\s+[bcdfgjklmnpqrstvwxyz]", cand))
+                    or phrase_index.get(cand) == "pattern"
                     or cls.is_inappropriate_phrase(cand)
                     or not (cand in phrase_index or cls.is_attested_phrase(cand))):
                 return False
