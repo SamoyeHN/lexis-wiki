@@ -37,6 +37,7 @@ from .quiz_frames import (
     QuizFramesSlotSlicingMixin,
 )
 from .quiz_skeleton_anchors import QuizSkeletonAnchorsMixin
+from .quiz_skeleton_assembly import QuizSkeletonAssemblyMixin
 from .quiz_skeleton_builder import QuizSkeletonBuilderMixin
 from .quiz_skeleton_context import CXN_ANCHOR_TYPES, SkeletonContext
 from .quiz_skeleton_distractors import QuizSkeletonDistractorsMixin
@@ -97,6 +98,7 @@ __all__ = [
     "QuizFramesSlicingMixin",
     "QuizFramesSlotSlicingMixin",
     "QuizSkeletonAnchorsMixin",
+    "QuizSkeletonAssemblyMixin",
     "QuizSkeletonBuilderMixin",
     "QuizSkeletonDistractorsMixin",
     "QuizSkeletonFramesMixin",
