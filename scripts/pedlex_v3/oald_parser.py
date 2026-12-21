@@ -253,11 +253,13 @@ def _parse_sense_node(
     if not grammar and entry_grammar:
         grammar = list(entry_grammar)
 
-    # Register / labels
+    # Register / labels (strictly sense-level: direct child of li.sense or li.sense > span.sensetop;
+    # never leak labels from ul.examples or span.un usage notes)
     reg_parts: List[str] = []
-    for lb in sense_el.select("span.labels"):
-        if exclude_nested_blocks and lb.find_parent(class_=["idioms", "pv-g", "idm-g", "unbox"]):
-            continue
+    label_els: List[Tag] = list(sense_el.find_all("span", class_="labels", recursive=False))
+    for st in sense_el.find_all("span", class_="sensetop", recursive=False):
+        label_els.extend(st.find_all("span", class_="labels", recursive=False))
+    for lb in label_els:
         lt = clean_oald_text(lb).strip("() ")
         if lt and lt not in reg_parts:
             reg_parts.append(lt)

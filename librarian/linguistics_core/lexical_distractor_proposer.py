@@ -145,6 +145,7 @@ Hard rules for EVERY distractor:
 4. ZERO DOUBLE-KEY SLOT TEST & EXPLICIT `role` QUOTA:
    - Label EVERY candidate with `"role"`: `"opposite"`, `"orthogonal"`, or `"valency_trap"`.
    - For pure semantic slots (no `syntax_note` preposition/construction): return EXACTLY **4 `"opposite"`** (distinct, non-synonymous polar opposites fitting the slot) and **4 `"orthogonal"`** (mutually exclusive same-domain peers from OTHER semantic dimensions — never cluster synonymous antonyms like common/typical/average).
+   - **Plausibility requirement for `"orthogonal"`**: Every `"orthogonal"` candidate MUST fit the same realistic discourse scenario and collocation frame (a plausible trap a learner might consider before checking meaning, e.g. `observe animals` → `chase`/`capture`/`feed`, `spot a dolphin` → `reach`/`feed`, `search for a hiker` → `route`/`warning`) while still being clearly false/mutually exclusive in context. NEVER emit trivially absurd or out-of-domain giveaways (like `dance`, `taste`, `push`, `flat`, `yes`) that can be eliminated at a glance.
    - For hard syntax/valency slots (`syntax_note` specifies `prep` / `gerund` / `to_inf`): return **2 `"opposite"`** (fitting that syntax), **4 `"valency_trap"`** (including near-synonyms that do NOT take that preposition/construction), and **2 `"orthogonal"`**.
    - Mentally plug each candidate into `____` in `slot_sentence`; if it creates an ALSO-PLAUSIBLE, synonymous, or TRUE reading in context, REJECT IT.
    - NO same-syntax synonyms, NO hypernyms, NO hyponyms.

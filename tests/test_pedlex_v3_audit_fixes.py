@@ -385,3 +385,44 @@ def test_oald_syntactic_variants_alt_parsed_and_filtered():
     assert by_word.get("abide") in ("... could not ____ [someone/something]", "... cannot ____ [someone/something]"), by_word
     assert by_word.get("brook") in ("... not ____ [something]", "... ____ no"), by_word
     assert by_word.get("composed") == "... is ____ of [something]", by_word
+
+
+def test_oald_register_labels_strictly_sense_level():
+    from scripts.pedlex_v3.oald_parser import parse_oald_html_entry
+
+    sample_html = """
+    <div class="entry">
+      <div class="top-container"><span class="pos">verb</span></div>
+      <ol class="senses_multiple">
+        <li class="sense" sensenum="1">
+          <span class="labels">(formal)</span>
+          <span class="def">to keep watch carefully</span>
+          <ul class="examples"><li><span class="labels">(informal)</span><span class="x">Keep an eye out.</span></li></ul>
+          <span class="un"><span class="labels">(specialist)</span> usage note</span>
+        </li>
+        <li class="sense" sensenum="2">
+          <span class="sensetop"><span class="labels">(literary)</span></span>
+          <span class="def">to behold something</span>
+          <ul class="examples"><li><span class="labels">(humorous)</span><span class="x">A grand sight.</span></li></ul>
+        </li>
+      </ol>
+    </div>
+    """
+    parsed = parse_oald_html_entry("watch", sample_html)
+    assert parsed["senses"][0]["register"] == "formal"
+    assert parsed["senses"][1]["register"] == "literary"
+
+    for word in ("investigate", "manage", "evidence"):
+        entry = LinguisticEngine.get_ldoce_entry(word) or {}
+        senses = entry.get("senses") or []
+        assert senses, word
+        regs = [str(s.get("register") or "").strip().lower() for s in senses]
+        if word == "investigate":
+            assert "informal" not in regs[0], regs
+        elif word == "manage":
+            assert "humorous" not in regs[1], regs
+        elif word == "evidence":
+            assert "specialist" not in regs[0], regs
+
+    observe = LinguisticEngine.get_ldoce_entry("observe") or {}
+    assert "formal" in str(observe["senses"][0].get("register") or "").lower()
