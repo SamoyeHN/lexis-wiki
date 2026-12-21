@@ -314,6 +314,7 @@ class DistractorPhrasesMixin:
                     or "[" in cand or "]" in cand or "(" in cand or ")" in cand or "/" in cand
                     or bool(re.search(r"(?:^|\s)[’']s\b", cand))
                     or bool(re.search(r"\ban\s+[bcdfgjklmnpqrstvwxyz]", cand))
+                    or bool(re.search(r"\ba\s+(?!(?:uni|use|usu|urol|utens|eul|eup|eur|one)\w*)[aeiou][a-z]+\b", cand))
                     or phrase_index.get(cand) == "pattern"
                     or cls.is_inappropriate_phrase(cand)
                     or not (cand in phrase_index or cls.is_attested_phrase(cand))):
@@ -748,9 +749,8 @@ class DistractorPhrasesMixin:
                             alt_n = alt_n.strip()
                             if alt_n and alt_n != words[1] and alt_n.isalpha() and alt_n not in w1_syns:
                                 cand_alt = f"{kw[0]} {alt_n}"
-                                if cand_alt not in exclude and cand_alt not in synonym_set and not cls.is_inappropriate_phrase(cand_alt):
-                                    if cand_alt not in same_mod_cands:
-                                        same_mod_cands.append(cand_alt)
+                                if ships(cand_alt) and cand_alt not in same_mod_cands:
+                                    same_mod_cands.append(cand_alt)
                         continue
                     if "/" in k:
                         continue
@@ -761,12 +761,12 @@ class DistractorPhrasesMixin:
                             continue
                         w1_pos = cls._wordnet_pos(kw[1])
                         if ("n" in w1_pos) and not cls.double_key_collision(words[1], kw[1], pos="noun")[0]:
-                            if k not in exclude and k not in synonym_set and not cls.is_inappropriate_phrase(k) and k not in same_mod_cands:
+                            if ships(k) and k not in same_mod_cands:
                                 same_mod_cands.append(k)
                     elif kw[1] == words[1] and kw[0] != words[0]:
                         w0_pos = cls._wordnet_pos(kw[0])
                         if (w0_pos & {"n", "a", "s"}) and not cls.double_key_collision(words[0], kw[0])[0]:
-                            if k not in exclude and k not in synonym_set and not cls.is_inappropriate_phrase(k) and k not in same_head_cands:
+                            if ships(k) and k not in same_head_cands:
                                 same_head_cands.append(k)
 
             same_mod_cands.sort(
@@ -818,10 +818,9 @@ class DistractorPhrasesMixin:
             prep_state_cands: List[str] = []
             for ps in canonical_prep_states:
                 ps_w = ps.split()
-                if ps != phrase_clean and ps not in exclude and ps not in synonym_set and len(ps_w) == 2:
+                if len(ps_w) == 2 and ships(ps):
                     if not cls.double_key_collision(words[1], ps_w[1], pos="noun")[0]:
-                        if ps in phrase_index or cls.is_attested_phrase(ps):
-                            prep_state_cands.append(ps)
+                        prep_state_cands.append(ps)
             if len(prep_state_cands) >= count:
                 return prep_state_cands[:count]
             distractors.extend(prep_state_cands)
@@ -1393,4 +1392,5 @@ class DistractorPhrasesMixin:
             re.sub(r"\ba\s+(?!(?:uni|use|usu|urol|utens|eul|eup|eur|one)\w*)([aeiou][a-z]+)\b", r"an \1", d)
             for d in res
         ]
+        res = list(dict.fromkeys(res))
         return res
