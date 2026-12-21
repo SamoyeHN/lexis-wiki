@@ -434,11 +434,15 @@ class LexicalDistractorProposer:
         return bool(self.engine.is_cefr_compliant_distractor(cand, base_w, passage_level=eff_passage))
 
     def _normalize_uk_spelling(self, w_clean: str, pos: str = "noun") -> str:
+        # Check exact US->UK map first because OALD 10 stores US spellings (e.g. 'color')
+        # as alias rows that would otherwise satisfy `_is_ldoce_pos(w_clean, pos)`.
+        if w_clean in US_TO_UK_EXACT:
+            uk_exact = US_TO_UK_EXACT[w_clean]
+            if self._is_ldoce_pos(uk_exact, pos):
+                return uk_exact
         if self._is_ldoce_pos(w_clean, pos):
             return w_clean
         cands: List[str] = []
-        if w_clean in US_TO_UK_EXACT:
-            cands.append(US_TO_UK_EXACT[w_clean])
         if w_clean.endswith("ize"):
             cands.append(w_clean[:-3] + "ise")
         if w_clean.endswith("ized"):
