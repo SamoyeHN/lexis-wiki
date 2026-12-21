@@ -166,7 +166,46 @@ Return ONLY valid JSON matching:
 
 
 class LexicalDistractorProposer:
-    """Proposes context- and syntax-aligned lexical distractors in one batched LLM call."""
+    """Proposes context- and syntax-aligned lexical distractors in bounded batched LLM calls."""
+
+    MAX_BATCH_SIZE: int = 5
+
+    @staticmethod
+    def _parse_or_salvage_json(raw: str) -> Dict[str, Any]:
+        """Parse JSON normally; on truncated responses, salvage all complete objects inside `items`."""
+        text = str(raw or "").strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+            text = re.sub(r"\s*```$", "", text)
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            m = re.search(r'"items"\s*:\s*\[', text)
+            if not m:
+                raise
+            decoder = json.JSONDecoder()
+            idx = m.end()
+            length = len(text)
+            recovered: List[Dict[str, Any]] = []
+            while idx < length:
+                while idx < length and text[idx] in " \t\r\n,":
+                    idx += 1
+                if idx >= length or text[idx] == "]":
+                    break
+                try:
+                    obj, end_idx = decoder.raw_decode(text, idx)
+                except json.JSONDecodeError:
+                    break
+                if isinstance(obj, dict) and "id" in obj and isinstance(obj.get("siblings"), list):
+                    recovered.append(obj)
+                idx = end_idx
+            if recovered:
+                logger.warning(
+                    "LexicalDistractorProposer salvaged %d complete item(s) from truncated JSON response.",
+                    len(recovered),
+                )
+                return {"items": recovered}
+            raise
 
     def __init__(
         self,
@@ -719,7 +758,7 @@ class LexicalDistractorProposer:
                 json_mode=True,
             )
         if isinstance(resp, str):
-            resp = json.loads(resp)
+            resp = self._parse_or_salvage_json(resp)
         return resp
 
     def _filter_candidates(
@@ -1222,47 +1261,53 @@ class LexicalDistractorProposer:
             stats["status"] = "no_eligible"
             return 0
 
-        try:
-            resp = self._call_llm(eligible, passage_level=passage_level)
-        except Exception as exc:
-            fb_words = [str(e.get("target_word") or "") for e in eligible]
-            stats["status"] = "llm_error"
-            stats["error"] = str(exc)
-            stats["fallback_words"] = fb_words
-            for e in eligible:
-                skeletons[e["sk_idx"]]["distractor_proposer_status"] = "symbolic_fallback"
-            logger.warning(
-                "LexicalDistractorProposer degraded to symbolic fallback (llm_error: %s) for %d/%d items: %s",
-                exc,
-                len(fb_words),
-                len(eligible),
-                fb_words,
-            )
-            return 0
-
-        if not isinstance(resp, dict):
-            fb_words = [str(e.get("target_word") or "") for e in eligible]
-            stats["status"] = "invalid_response"
-            stats["error"] = f"expected dict, got {type(resp).__name__}"
-            stats["fallback_words"] = fb_words
-            for e in eligible:
-                skeletons[e["sk_idx"]]["distractor_proposer_status"] = "symbolic_fallback"
-            logger.warning(
-                "LexicalDistractorProposer degraded to symbolic fallback (invalid_response: %s) for %d/%d items: %s",
-                stats["error"],
-                len(fb_words),
-                len(eligible),
-                fb_words,
-            )
-            return 0
-
         by_id: Dict[int, List[Any]] = {}
-        for row in resp.get("items") or []:
-            if isinstance(row, dict) and "id" in row:
-                try:
-                    by_id[int(row["id"])] = list(row.get("siblings") or [])
-                except (TypeError, ValueError):
-                    continue
+        chunk_errors: List[str] = []
+        chunk_size = max(1, int(getattr(self, "MAX_BATCH_SIZE", 5)))
+        chunks = [eligible[i : i + chunk_size] for i in range(0, len(eligible), chunk_size)]
+        saw_dict = False
+        for chunk in chunks:
+            try:
+                resp = self._call_llm(chunk, passage_level=passage_level)
+            except Exception as exc:
+                chunk_errors.append(str(exc))
+                continue
+            if not isinstance(resp, dict):
+                chunk_errors.append(f"expected dict, got {type(resp).__name__}")
+                continue
+            saw_dict = True
+            for row in resp.get("items") or []:
+                if isinstance(row, dict) and "id" in row:
+                    try:
+                        by_id[int(row["id"])] = list(row.get("siblings") or [])
+                    except (TypeError, ValueError):
+                        continue
+
+        if not saw_dict:
+            fb_words = [str(e.get("target_word") or "") for e in eligible]
+            err_msg = chunk_errors[0] if chunk_errors else "unknown error"
+            is_invalid = err_msg.startswith("expected dict, got ")
+            stats["status"] = "invalid_response" if is_invalid else "llm_error"
+            stats["error"] = err_msg
+            stats["fallback_words"] = fb_words
+            for e in eligible:
+                skeletons[e["sk_idx"]]["distractor_proposer_status"] = "symbolic_fallback"
+            logger.warning(
+                "LexicalDistractorProposer degraded to symbolic fallback (%s: %s) for %d/%d items: %s",
+                stats["status"],
+                err_msg,
+                len(fb_words),
+                len(eligible),
+                fb_words,
+            )
+            return 0
+        if chunk_errors:
+            logger.warning(
+                "LexicalDistractorProposer had %d/%d failing chunk(s): %s",
+                len(chunk_errors),
+                len(chunks),
+                chunk_errors[0],
+            )
 
         banned = {str(w).strip().lower() for w in (batch_target_words or set()) if w}
         batch_used: Counter = Counter()

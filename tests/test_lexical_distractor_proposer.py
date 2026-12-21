@@ -1746,3 +1746,59 @@ def test_polysemous_1hop_dual_bridge_allows_voice_vs_song():
     )
     assert "songs" in {s.lower() for s in survivors}, survivors
 
+
+def test_proposer_chunks_large_batches_by_max_batch_size():
+    engine = _StubEngine()
+    chunk_sizes = []
+
+    def stub_llm(messages):
+        user_msg = messages[-1]["content"]
+        items_block = user_msg.split("Items: ", 1)[1].split("\n\nReturn", 1)[0].strip()
+        items = json.loads(items_block)
+        chunk_sizes.append(len(items))
+        return {
+            "items": [
+                {
+                    "id": it["id"],
+                    "word": it["word"],
+                    "siblings": [
+                        {"word": "clinic", "role": "orthogonal"},
+                        {"word": "hostel", "role": "orthogonal"},
+                        {"word": "canteen", "role": "orthogonal"},
+                    ],
+                }
+                for it in items
+            ]
+        }
+
+    sks = [
+        _make_skeleton(f"shelter", pos="noun", frame="... a ____", quote="A shelter.")
+        for _ in range(12)
+    ]
+    for w in ("shelter", "clinic", "hostel", "canteen"):
+        engine.ldoce_entries[w] = {"pos": "noun", "pos_all": "noun", "senses": [{"pos": "noun", "grammar": "[countable]"}]}
+        engine.cefr_map[w] = "B1"
+
+    proposer = LexicalDistractorProposer(engine, llm_client=stub_llm)
+    proposer.propose_for_skeletons(sks, passage_level="B2", enabled=True)
+    assert chunk_sizes == [5, 5, 2], chunk_sizes
+
+
+def test_proposer_salvages_complete_items_from_truncated_json():
+    truncated = (
+        '{\n'
+        '  "items": [\n'
+        '    {"id": 8, "word": "outrageous", "siblings": [\n'
+        '      {"word": "acceptable", "role": "opposite"},\n'
+        '      {"word": "reasonable", "role": "opposite"},\n'
+        '      {"word": "polite", "role": "opposite"}\n'
+        '    ]},\n'
+        '    {"id": 10, "word": "closely", "siblings": [\n'
+        '      {"word": "directly", "role": "orthogonal", "distinction": '
+    )
+    parsed = LexicalDistractorProposer._parse_or_salvage_json(truncated)
+    assert [it["id"] for it in parsed["items"]] == [8]
+    assert [s["word"] for s in parsed["items"][0]["siblings"]] == [
+        "acceptable", "reasonable", "polite"
+    ]
+
