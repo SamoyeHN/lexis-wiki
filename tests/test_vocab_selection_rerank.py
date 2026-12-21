@@ -285,7 +285,7 @@ def test_preposition_skeletons_survive_gate3_and_route_unindexed_to_proposer():
     proposer = LexicalDistractorProposer(LE)
     captured_words = []
 
-    def _fake_llm(eligible):
+    def _fake_llm(eligible, **_kwargs):
         captured_words.extend(e["target_word"] for e in eligible)
         return {
             "items": [
@@ -373,7 +373,7 @@ def test_conjunction_recall_pos_and_proposer_routing():
     proposer = LexicalDistractorProposer(LE)
     captured = []
 
-    def _fake_llm(eligible):
+    def _fake_llm(eligible, **_kwargs):
         captured.extend((e["target_word"], e["pos"]) for e in eligible)
         return {
             "items": [
