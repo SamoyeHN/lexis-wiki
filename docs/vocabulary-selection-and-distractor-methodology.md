@@ -67,7 +67,7 @@ Candidate words and multi-word expressions extracted from authentic lesson passa
 4. **Polysemous Sense-Example Desynchronization (✅ Prevented via Sense Isolation)**:
    - If a polysemous word's contextual sense lacks an example in `pedlex.db` (e.g., `compromise` in the transitive *"harm/weaken"* sense), cross-sense example stealing is strictly forbidden (*"compromise with the bosses"*). The item is dropped rather than paired with a conflicting example.
 5. **Textual & CEFR Gates**:
-   - The headword must occur in the lesson sentence pool, and difficulty is calibrated deterministically via `cefrpy` + Zipf frequency ceilings.
+   - The headword must occur in the lesson sentence pool, and difficulty is calibrated deterministically via pure-`pedlex.db` 4-layer CEFR (`pedlex_oald_pos_cefr` ∪ `pedlex_oxford_topics` + Longman `S1–S3`/`W1–W3` + OPAL) + Zipf frequency ceilings.
 
 ---
 
@@ -296,7 +296,7 @@ Once the final options are assembled and inflected, `double_key_collision` check
 
 ### 7.3 Dual-Track CEFR Ceiling & SLA Lexical Accessibility Matrix (`is_cefr_compliant_distractor`)
 
-Statistical frequency algorithms (such as `cefrpy`) possess heuristic blind spots that inadvertently assign low CEFR scores (e.g. A2/B1) to obscure, formal, or archaic C1/C2 terms (e.g., `clamorous`, `subjugation`, `pretext`, `commiserate`, `impasse`, `salvation`). Furthermore, when an A1 passage contains an isolated B1 target word, naive target-based ceilings can pull in inappropriate B2 distractors, causing severe learner cognitive overload.
+Legacy statistical frequency algorithms (such as the now-retired `cefrpy` package) possessed heuristic blind spots that inadvertently assigned low CEFR scores (e.g. A2/B1) to obscure, formal, or archaic C1/C2 terms (e.g., `clamorous`, `subjugation`, `pretext`, `commiserate`, `impasse`, `salvation`). Furthermore, when an A1 passage contains an isolated B1 target word, naive target-based ceilings can pull in inappropriate B2 distractors, causing severe learner cognitive overload.
 
 To guarantee pedagogically valid distractors, `is_cefr_compliant_distractor` implements a **Dual-Track Ceiling and SLA Accessibility Matrix** grounded in PedLex LDOCE 1000/2000/3000 and Coxhead's Academic Word List (AWL):
 
@@ -323,7 +323,7 @@ Distractor candidates are filtered against their `pedlex.db` metadata (`core_lev
   - AWL candidates require high everyday frequency (`c_awl and c_freq`).
   - **+1 Band Frequency Lock**: Any candidate exceeding A2 (`c_rank > 2`, i.e., B1 ceiling) MUST carry verified everyday spoken/written frequency tags (`S1..S3`, `W1..W3`), blocking low-frequency cultural/domain words (e.g., `choir`, `orchestra`) while permitting high-frequency peers (e.g., `army` with `S1/W1`).
 - **B1 Contexts (Threshold)**:
-  - **Elementary Imposter Filter**: Any candidate claiming to be A1 or A2 (`c_rank <= 2`) that lacks LDOCE defining core vocabulary (`core_level >= 1`), everyday spoken/written frequency tags (`c_freq`), or AWL (`c_awl`) is identified as a false-positive artifact of `cefrpy` stem/prefix stripping (e.g. `transfix`/`transfixed` $\rightarrow$ `fix` [A2], `pretext` $\rightarrow$ `text` [A2], `impasse` $\rightarrow$ `pass` [A2]) and is barred from B1 assessments.
+  - **Elementary Imposter Filter**: Any candidate claiming to be A1 or A2 (`c_rank <= 2`) that lacks LDOCE defining core vocabulary (`core_level >= 1`), everyday spoken/written frequency tags (`c_freq`), or AWL (`c_awl`) is treated as an ungrounded low-level stem/frequency artifact and barred from B1 assessments.
   - Distractors at B1 (`c_rank == 3`, e.g. collective nouns like `swarm`, `dull`, `noisy`) are accepted as natural peer options.
   - **+1 Band Frequency Lock**: Distractors exceeding B1 (`c_rank > 3`, i.e. B2 ceiling words) must be grounded in everyday frequency (`c_freq`), recognized AWL (`c_awl`), or LDOCE 1000/2000 core vocabulary (`core_level >= 2`), systematically eliminating obscure non-core intruders.
 - **B2 / C1 Contexts (Upper-Intermediate & Advanced)**:

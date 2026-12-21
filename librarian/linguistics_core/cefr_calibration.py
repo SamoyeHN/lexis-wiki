@@ -32,7 +32,7 @@ _TAG_TO_OALD_POS = {
 
 
 class _PedLexCEFRAnalyzer:
-    """Lightweight pure-`pedlex.db` drop-in replacement for `cefrpy.CEFRAnalyzer`."""
+    """Lightweight pure-`pedlex.db` CEFR analyzer interface (OALD 10 + Oxford Topics + Longman S/W + OPAL)."""
 
     def __init__(self, engine_cls: Any) -> None:
         self._engine = engine_cls
@@ -716,7 +716,7 @@ class CefrCalibrationMixin:
         "eight", "nine", "ten", "first", "second", "third", "according",
     }
 
-    # Measurement units, era markers, and common initialisms that carry arbitrary C1/C2 noise in cefrpy
+    # Measurement units, era markers, and common initialisms excluded from CEFR ceiling checks
     _CEFR_NOISE_ABBREVS = {
         "cm", "mm", "km", "kg", "mg", "ml", "bc", "ad", "am", "pm", "uv", "led", "cfl",
         "ioc", "dna", "uk", "us", "tv", "pc", "id", "ok", "mr", "mrs", "ms", "dr", "st", "etc",
@@ -757,7 +757,14 @@ class CefrCalibrationMixin:
         else:
             cands = cls._headword_candidates(w)
             w_lvl = analyzer.get_average_word_level_float(w)
-            if len(cands) > 1:
+            # Do not downgrade a standalone C1/C2 dictionary headword (e.g. 'cowed' vs 'cow') to a stem.
+            keep_headword = bool(
+                w_lvl is not None
+                and w_lvl >= 5.0
+                and not cls._is_ldoce_disabled()
+                and cls.get_ldoce_entry(orig_w)
+            )
+            if len(cands) > 1 and not keep_headword:
                 best_lem: Optional[str] = None
                 best_lvl: Optional[float] = None
                 for c in cands[1:]:
@@ -795,75 +802,18 @@ class CefrCalibrationMixin:
                         w_lvl = min(5.3, max(4.0 if w_lvl is None else w_lvl, b_lvl + bonus))
                         break
 
-        if (
-            (w_lvl is None or w_lvl <= 2.75)
-            and not cls._is_ldoce_disabled()
-            and w not in cls._CEFR_FUNCTION_WORDS
-            and orig_w not in cls._CEFR_FUNCTION_WORDS
-        ):
-            p_orig = cls.get_word_cefr(orig_w)
-            p_lem = cls.get_word_cefr(w) if w != orig_w else None
-            ent_lem_c = (
-                str((cls.get_ldoce_entry(w) or {}).get("cefr") or "").strip().upper()
-                if (w != orig_w and orig_w.endswith(("s", "ing", "ed")))
-                else ""
-            )
-            skip_homograph_s_upgrade = ent_lem_c in ("A1", "A2")
-            if (
-                not skip_homograph_s_upgrade
-                and w_lvl is not None
-                and w_lvl <= 1.5
-                and cls._ldoce_conn
-                and cls._ldoce_table_exists("pedlex_oald_pos_cefr")
-            ):
-                try:
-                    _cf_row = cls._ldoce_conn.execute(
-                        "SELECT 1 FROM pedlex_oald_pos_cefr WHERE word = ? AND pos = 'combining form' LIMIT 1",
-                        (orig_w,),
-                    ).fetchone()
-                    if _cf_row is not None:
-                        skip_homograph_s_upgrade = True
-                except Exception:
-                    pass
-            if p_orig in ("C1", "C2"):
-                w = orig_w
-                w_lvl = 5.6 if p_orig == "C2" else 5.0
-            elif p_lem in ("C1", "C2"):
-                w_lvl = 5.6 if p_lem == "C2" else 5.0
-            elif (
-                (p_orig == "B2" and not skip_homograph_s_upgrade)
-                or p_lem == "B2"
-            ) and (w_lvl is None or w_lvl <= 2.5):
-                if p_orig == "B2" and not skip_homograph_s_upgrade and w != orig_w and p_lem in ("A1", "A2", None):
-                    w = orig_w
-                w_lvl = 4.0
-
-        # Reverse OALD 10 core-CEFR calibration guard: prevent cefrpy false-B2/C1
-        # ratings on everyday Oxford A1-B1 lemmas (e.g. `energy` A2, `mean` A1, `save` A2).
-        if w_lvl is not None and w_lvl >= 3.5 and not cls._is_ldoce_disabled():
-            ent_w = cls.get_ldoce_entry(w)
-            oald_c = str((ent_w or {}).get("cefr") or "").strip().upper()
-            _oald_cap = {"A1": 1.3, "A2": 2.0, "B1": 3.0}.get(oald_c)
-            if _oald_cap is not None:
-                w_lvl = min(w_lvl, _oald_cap)
-
         return w, w_lvl
 
     @classmethod
     def _calibrated_word_cefr_float(cls, word: str, fallback_rank: float) -> float:
-        """Return calibrated float CEFR score, rescuing cefrpy false-A1/A2 ratings via PedLex rank."""
+        """Return pure-`pedlex.db` float CEFR score, falling back to `fallback_rank` when unknown."""
         analyzer = cls.get_cefr_analyzer()
         raw = (
             analyzer.get_average_word_level_float(word)
             if analyzer is not None and hasattr(analyzer, "get_average_word_level_float")
             else None
         )
-        if raw is None:
-            return float(fallback_rank)
-        raw_f = float(raw)
-        if raw_f <= 2.75 and fallback_rank >= 5.0:
-            return 5.6 if fallback_rank >= 6.0 else 5.0
-        return raw_f
+        return float(raw) if raw is not None else float(fallback_rank)
 
     @classmethod
     def _compute_syntactic_complexity_bonus(cls, text: str) -> float:
@@ -913,8 +863,8 @@ class CefrCalibrationMixin:
     ) -> str:
         """
         Statistically computes the authentic, objective CEFR level ('A1'..'C2') of a passage
-        or word collection using offline CEFR-J + Cambridge frequency scores combined with
-        sentence and syntactic complexity (<5ms, zero token cost).
+        or word collection using pure-`pedlex.db` 4-layer CEFR (OALD 10 + Oxford Topics +
+        Longman S1–S3/W1–W3 + OPAL) combined with sentence and syntactic complexity (<5ms, zero token cost).
 
         Key Psychometric & Corpus Calibration Principles:
         1. Function-Word Exclusion (`_CEFR_FUNCTION_WORDS`):
@@ -1530,8 +1480,7 @@ class CefrCalibrationMixin:
         # 1. Foundational Levels (effective_base_rank <= 3):
         #    A distractor must come from the foundational core vocabulary:
         #    (LDOCE 3000 defining lexicon: core_level >= 1 or non-empty freq_tags, or is_awl, or inflection of such).
-        #    Rejects obscure/C1/C2 words like 'subjugation', 'pretext', 'commiserate', 'impasse', 'salvation'
-        #    which cefrpy heuristically/statistically misclassifies as A2 or B1.
+        #    Rejects obscure/C1/C2 words lacking core vocabulary, everyday frequency, or AWL grounding.
         # 2. C2 Accessibility Gate (c_rank >= 6):
         #    Any C2 distractor candidate must be grounded in everyday frequency (freq_tags), AWL, or LDOCE core vocabulary.
         #    Rejects obscure, literary, or domain-bound C2 words (e.g. 'ascendant', 'supererogation') while
@@ -1567,7 +1516,7 @@ class CefrCalibrationMixin:
             elif effective_base_rank == 3:
                 # B1 intermediate gate:
                 # 1. Any candidate claiming to be A1 or A2 (c_rank <= 2) that lacks LDOCE defining core vocabulary (core_level >= 1),
-                #    everyday spoken/written frequency tags, or AWL is a false-positive artifact of cefrpy stem-heuristics
+                #    everyday spoken/written frequency tags, or AWL is treated as an ungrounded low-level artifact
                 #    (e.g., 'transfix'/'transfixed' -> 'fix' [A2], 'pretext' -> 'text' [A2], 'impasse' -> 'pass' [A2])
                 #    and must be barred from foundational B1 assessments.
                 if c_rank <= 2 and not (c_core >= 1 or c_freq or c_awl):

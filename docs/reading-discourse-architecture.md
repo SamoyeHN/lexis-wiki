@@ -141,7 +141,7 @@ To eliminate trivial string matching, `audit_reading_integrity` in `librarian/pr
    - Calculates the proportion of 3-grams in the correct option that appear verbatim in the passage.
    - If verbatim overlap exceeds $45\%$, flags a **Lexical Leakage Defect** and penalizes the item by $-25.0$ points, triggering Level 2 surgical cure or rewriting.
 2. **Single Correct Key & Option Cardinality**: Exactly 4 options; `correct_answer_index` $\in \{0, 1, 2, 3\}$.
-3. **CEFR Lexical Ceiling**: Checks options against target passage CEFR ceiling via `cefrpy`.
+3. **CEFR Lexical Ceiling**: Checks options against target passage CEFR ceiling via pure-`pedlex.db` OALD 10 CEFR.
 4. **Dangling-Anaphor & Vague-Stem Guard**: Rejects options opening with unresolved demonstratives (`This is...`, `These are...`, `This leads to...`) and generic/placeholder question stems (`which of the following statements is true?`).
 5. **Blueprint Invariant Preservation**: Preserves assigned category, anchor paragraph, and question stem through option shuffling.
 

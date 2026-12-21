@@ -575,7 +575,7 @@ Because `pedlex.db` records all attested syntactic patterns for every headword, 
 | `PHR_FRONTED_INV` | `FAM6_FRONTED_NEG_INVERSION` | Negative fronted adverbial triggering `Aux + S + V` | `not only`, `under no circumstances`, `by no means`, `on no account`, `no sooner` | `PHR_NON_INV_PP` (`regardless of`, `owing to`, `in terms of`) |
 | `V_MANDATIVE_SUBJ` | `FAM8_MANDATIVE_AND_LV_TRIAD` | Mandative verb triggering `that S (should) V_base` | `insist`, `demand`, `suggest`, `recommend`, `propose`, `require` | `V_GERUND_ONLY` (`deny`, `admit`, `fancy`) |
 
-At runtime (<0.2ms), `LinguisticEngine.query_cxn_contrast_distractors(contrast_groups, ban_groups, pos)` executes a parameterized SQL set-difference query ordered by `zipf_score DESC`, filtered by `cefrpy` level and WordNet synset disjointness.
+At runtime (<0.2ms), `LinguisticEngine.query_cxn_contrast_distractors(contrast_groups, ban_groups, pos)` executes a parameterized SQL set-difference query ordered by `zipf_score DESC`, filtered by pure-`pedlex.db` 4-layer CEFR level and WordNet synset disjointness.
 
 ### 8.3 Physical Sense Gating, Sense-Evidence Gate & Declarative Whitelist (`pedlex_cxn_sense_whitelist.json`)
 
@@ -704,7 +704,7 @@ Empirical inspection of `oaldpex.mdx` (Oxford Advanced Learner's Dictionary, 10t
 
 A stratified 1/25 structural audit (2,782 entries, 3,955 senses, 6,461 examples) and 1,332-example spell/glue scan identified the exact ingestion and slot-projection rules required for PedLex v3:
 
-1. **Sense-Level CEFR Coverage (20.5% — `811 / 3,955` senses)**: Only Oxford 3000/5000 core senses carry `li.sense[cefr]`; keep `cefrpy` as fallback for ungraded/C2 senses.
+1. **Sense-Level CEFR Coverage (20.5% — `811 / 3,955` senses)**: Only Oxford 3000/5000 core senses carry `li.sense[cefr]`; ungraded/C2 senses fall through the pure-`pedlex.db` 4-layer CEFR engine (`pedlex_oald_pos_cefr` ∪ `pedlex_oxford_topics` + Longman `S1–S3`/`W1–W3` + OPAL + WordNet C2 tail; `cefrpy` retired).
 2. **Missing LDOCE-Exclusive Assets**: OALD 10 has **no** `S1–S3` / `W1–W3` spoken/written frequency bands (needed by `mode="spoken"` listening calibration) and only **73** `unbox="grammar"` boxes — retain LDOCE 6's `freq_tags` (`S1–S3`/`W1–W3`) and `grammar_boxes` as a supplemental layer.
 3. **Example Coverage & Cleaning**: **38.5%** (`1,523 / 3,955`) of senses lack primary `ul.examples` (harvest `unbox="extra_examples"` and keep `[DROP_INCOMPLETE_LEXICON]` for 0-example senses). Strip `chn` / `xt` Chinese nodes and `span.gl` parenthetical glosses (**4.4%** of examples), and split or mark `/` non-sentence fragments (**6.0%**, e.g. `wedding/victory celebrations`) so they are not fed raw to `spaCy` slot slicing.
 4. **`span.cf` Coverage (19.5%) & `+ adv./prep.` Handling**: `span.cf` contains slash variants (`261`), `to-inf` (`72`), `+ adv./prep.` (`67`), and `+ noun/adj.` (`10`), while open semantic senses rely on the **11,820** entries carrying `unbox="snippet"` collocations.

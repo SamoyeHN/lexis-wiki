@@ -7,7 +7,7 @@
 
 ## 1. Executive Summary
 
-- **Core Strengths**: Strong neuro-symbolic architecture (`spaCy + PedLex + WordNet + cefrpy`), 0-token deterministic quality gates, SLA/psychometric rigor, and 30-unit corpus regression auditing (`tests/audit_blueprints.py`, `tests/audit_cloze.py`).
+- **Core Strengths**: Strong neuro-symbolic architecture (`spaCy + PedLex + WordNet`), 0-token deterministic quality gates, SLA/psychometric rigor, and 30-unit corpus regression auditing (`tests/audit_blueprints.py`, `tests/audit_cloze.py`).
 - **Primary Risks**: Structural maintainability debt (multi-thousand-line functions and flat Mixin God Classes), missing engineering guardrails (no lint/typecheck/CI, 333 broad `except Exception` catches, uneven test coverage), frontend/template duplication, weak internal dict contracts, and documentation drift.
 
 ---
@@ -42,7 +42,7 @@
 - Seven interactive HTML templates (`video.html` 1,475 lines, `cloze.html` 1,249, `vocabulary.html` 1,153, `reading.html` 1,039, `mindmap.html` 979, `listening.html` 864, `translation.html` 856) inline large amounts of duplicated CSS/JS boilerplate (scoring, hints, theming, progress UI).
 
 ### P2 — Untyped Internal Contracts, Doc Drift & Repo Hygiene
-- Core pipelines pass deeply nested untyped `dict`s across `quiz_patterns` $\rightarrow$ `quiz_frames` $\rightarrow$ `quiz_vocab` $\rightarrow$ `quiz_generator` $\rightarrow$ `quiz_integrity_gates` (see also [pending-blueprint-and-distractor-refactoring.md](pending-blueprint-and-distractor-refactoring.md)).
+- Core pipelines pass deeply nested untyped `dict`s across `quiz_patterns` $\rightarrow$ `quiz_frames` $\rightarrow$ `quiz_vocab` $\rightarrow$ `quiz_generator` $\rightarrow$ `quiz_integrity_gates`.
 - **Documentation Drift**: `docs/cloze-discourse-architecture.md` and `GEMINI.md` still describe Cloze as Mode B (4-option fallback), whereas commit `531b105` transitioned Cloze to **Pure Open Cloze** (`options: []`, `accepted_answers`).
 - **Stray File**: Repo root contains a 0-byte `./pedlex.db` while the real 389MB database lives at `./librarian/data/pedlex.db`.
 
@@ -62,7 +62,7 @@
 
 ### Phase 2: Mid-Term (1–2 Months, Structural Debt Reduction)
 - [x] **Typed Contracts First, Then Decompose Top-4 Monoliths**:
-  - `[x]` Introduce lightweight `@dataclass` contracts (`SlotFrame` per [pending-blueprint-and-distractor-refactoring.md](pending-blueprint-and-distractor-refactoring.md)).
+  - `[x]` Introduce lightweight `@dataclass` contracts (`SlotFrame`).
   - `[x]` Decompose `generate_quiz` (shrunk from 1,349 lines to 291 lines) into modular services (`quiz_prompt_context.py`, `quiz_audio.py`, `quiz_expert_audit.py`).
   - `[x]` Decompose `distractor_engine.py` (shrunk from 8,825 lines) into 6 focused domain mixins (`distractor_guards`, `distractor_paronyms`, `distractor_phrases`, `distractor_inflections`, `distractor_fallbacks`, `distractor_vocab`).
   - `[x]` Decompose `wsd_engine.py` (shrunk from 5,041 lines to 47 lines) into 7 focused domain mixins (`wsd_gates`, `wsd_wordnet`, `wsd_scoring`, `wsd_lock`, `wsd_definitions`, `wsd_expressions`, `wsd_arbitration`) and `WsdContext` contract.
