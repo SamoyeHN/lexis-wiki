@@ -33,30 +33,67 @@ def test_tier1_example_fragments_slash_expansion_and_collision_avoidance():
     assert "/" not in frame
 
 
-def test_tier2_shared_phrases_gated_by_sense_preposition():
-    s1 = {
-        "pos": "noun",
-        "sensenum": "1",
-        "is_shared_snippet": True,
-        "definition": "the power or right to do or say what you want",
-        "patterns": ["freedom of something", "freedom to do something"],
-        "examples": ["Press freedom is under attack."],
-        "collocations": {"phrases": ["freedom of choice", "freedom of expression", "freedom of speech"]},
-    }
-    f1 = LE._project_sense_minimal_slot(s1, "freedom", "freedom", "noun")
-    assert f1 is not None and "____ of " in f1
-
-    s5 = {
-        "pos": "noun",
-        "sensenum": "5",
-        "is_shared_snippet": True,
-        "definition": "the state of not being affected by the thing mentioned",
-        "patterns": ["freedom from something"],
-        "examples": ["freedom from fear"],
-        "collocations": {"phrases": ["freedom of choice", "freedom of expression", "freedom of speech"]},
-    }
-    f5 = LE._project_sense_minimal_slot(s5, "freedom", "freedom", "noun")
-    assert f5 is None
+def test_collocations_phrases_excluded_for_single_words_across_pos():
+    """OALD `collocations.phrases` stores fixed set phrases/idioms/binomials and must not be
+    projected as single-word cloze frames for noun, verb, adj, or adv."""
+    cases = [
+        (
+            "noun",
+            "ink",
+            {
+                "pos": "noun",
+                "sensenum": "1",
+                "definition": "coloured liquid for writing, drawing and printing",
+                "patterns": ["in ink"],
+                "examples": ["written in ink"],
+                "collocations": {"phrases": ["pen and ink"]},
+            },
+        ),
+        (
+            "noun",
+            "ability",
+            {
+                "pos": "noun",
+                "sensenum": "1",
+                "definition": "the fact that somebody/something is able to do something",
+                "collocations": {"phrases": ["to the best of your ability"]},
+            },
+        ),
+        (
+            "adj",
+            "absent",
+            {
+                "pos": "adjective",
+                "sensenum": "1",
+                "definition": "not in a place because of illness, etc.",
+                "collocations": {"phrases": ["absent without leave"]},
+            },
+        ),
+        (
+            "adv",
+            "free",
+            {
+                "pos": "adverb",
+                "sensenum": "1",
+                "definition": "without having to pay",
+                "collocations": {"phrases": ["for free"]},
+            },
+        ),
+        (
+            "verb",
+            "accuse",
+            {
+                "pos": "verb",
+                "sensenum": "1",
+                "definition": "to say that somebody has done something wrong",
+                "collocations": {"phrases": ["stand accused of"]},
+            },
+        ),
+    ]
+    for pos, word, sense in cases:
+        assert LE._project_sense_minimal_slot(sense, word, word, pos) is None, (
+            f"{pos}:{word} should not project collocations.phrases"
+        )
 
 
 def test_tier3a_passive_be_vbn_prep_aligns_target_to_vbn(monkeypatch):

@@ -30,14 +30,14 @@ CREATE TABLE ldoce (
 ```
 
 ### 2.2 Table: `ldoce_phrase_index` (Active Pedagogical Phrase & Distractor Index)
-Contains 111,012 authentic multi-word phrase patterns catalogued across Pedagogical Lexicon entries across 4 structural tiers (`phrasal_verb`, `phrase_row`, `sense_unit`, and `colloc_phrase`, with direct 0-based `sense_idx` pointers; also aliased as `ldoce_phrase_index` for backward compatibility).
+Contains **41,516** authentic multi-word phrase patterns catalogued across PedLex v3 (OALD 10) entries across 3 structural tiers (`idiom`: 18,907; `pattern`: 15,248; `phrasal_verb`: 7,361, with direct 0-based `sense_idx` pointers where applicable). Note that `is_attested_phrase_slot()` filters strictly to genuine phrase tiers (`'idiom'`, `'phrasal_verb'`, plus legacy `'phrase_row'`/`'sense_unit'` for backward compatibility) so ordinary `tier = 'pattern'` collocations (e.g., `in ink`) are never misclassified as bound set-phrase slots.
 
 ```sql
 CREATE TABLE ldoce_phrase_index (
     phrase_key TEXT NOT NULL,    -- Normalized phrase lookup key
-    tier TEXT NOT NULL,          -- Index tier: 'phrasal_verb' | 'phrase_row' | 'sense_unit' | 'colloc_phrase'
+    tier TEXT NOT NULL,          -- Index tier: 'idiom' | 'pattern' | 'phrasal_verb'
     host_word TEXT NOT NULL,     -- Host headword where this phrase is catalogued in PedLex
-    sense_idx INTEGER,           -- Direct 0-based sense index under the host headword (dereferenced from sense_num)
+    sense_idx INTEGER,           -- Direct 0-based sense index under the host headword (nullable for idioms)
     raw_phrase TEXT NOT NULL,    -- Exact raw title / pattern as recorded in PedLex (with slots like 'sb/sth')
     PRIMARY KEY (phrase_key, tier, host_word, sense_idx, raw_phrase)
 );

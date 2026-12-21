@@ -794,8 +794,13 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
 
         Priority:
           1. `locked_sense["example_fragments"]` (100% sense-locked, slash-expanded).
-          2. `locked_sense["collocations"]["phrases"]` (unshared directly; shared gated by 0-token sense cue).
-          3. `N to do something` left-boundary completion for nouns.
+          2. `N to do something` left-boundary completion for nouns (preserves infinitive valency).
+          3. IDF-sorted open-class collocations (`noun_after`, `subj_verb`, `verb_obj`,
+             `adjective`, `with_nouns`, `obj_nouns`, `subj_nouns`, `verbs`, `adverb`).
+
+        Note: `locked_sense["collocations"]["phrases"]` is intentionally excluded from
+        single-word slot projection across all POS because OALD stores fixed idioms,
+        binomials, and set phrases there (e.g., `pen and ink`, `absent without leave`).
         """
         if not isinstance(locked_sense, dict) or not final_target or not base_word:
             return None
@@ -946,46 +951,9 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
         if only_example_fragments:
             return None
 
-        # Tier 2: OALD collocations.phrases (unshared directly; shared gated by 0-token sense verification)
+        # OALD `collocations.phrases` stores fixed set phrases/idioms/binomials (e.g. 'pen and ink',
+        # 'absent without leave') and must NOT be projected as single-word cloze frames.
         col_dict = locked_sense.get("collocations")
-        phrases = (
-            [str(p).strip() for p in (col_dict.get("phrases") or []) if str(p).strip()]
-            if isinstance(col_dict, dict)
-            else []
-        )
-        if phrases:
-            is_shared = bool(locked_sense.get("is_shared_snippet"))
-            if is_shared:
-                sense_pat_ex = " ".join(
-                    [str(p) for p in (locked_sense.get("patterns") or [])]
-                    + [str(e) for e in (locked_sense.get("examples") or [])]
-                ).lower()
-                sense_def_ex = (
-                    str(locked_sense.get("definition") or "") + " " + sense_pat_ex
-                ).lower()
-                is_primary = str(locked_sense.get("sensenum") or "") == "1"
-                _prep_re = re.compile(
-                    r"\b(of|from|in|on|at|for|with|to|by|about|into|over|under|against)\b"
-                )
-                verified_phrases: List[str] = []
-                for ph in phrases:
-                    ph_no_lead_to = re.sub(r"^to\s+", "", ph.strip().lower())
-                    ph_preps = _prep_re.findall(ph_no_lead_to)
-                    if ph_preps:
-                        if any(re.search(rf"\b{re.escape(pp)}\b", sense_pat_ex) for pp in ph_preps):
-                            verified_phrases.append(ph)
-                    else:
-                        ph_content = [
-                            t for t in re.findall(r"[a-z]{4,}", ph_no_lead_to)
-                            if t not in _stop and t != bw_low and t != ft_low
-                        ]
-                        if is_primary or any(re.search(rf"\b{re.escape(ct)}\b", sense_def_ex) for ct in ph_content):
-                            verified_phrases.append(ph)
-                phrases = verified_phrases
-            if phrases:
-                hit = _pick_best(phrases)
-                if hit:
-                    return hit
 
         # Tier 2B+: `N to do something` left-boundary completion for nouns (preserve infinitive valency)
         if canonical_pos == "noun" and best_pattern and re.search(r"\bto\s+(?:do\s+something|\[verb\])", best_pattern, re.I):

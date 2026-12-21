@@ -898,7 +898,10 @@ class PedlexPhrasesMixin:
         try:
             for hyp in hyps:
                 row = conn.execute(
-                    "SELECT 1 FROM ldoce_phrase_index WHERE phrase_key = ? OR phrase_key LIKE ? LIMIT 1",
+                    "SELECT 1 FROM ldoce_phrase_index "
+                    "WHERE (phrase_key = ? OR phrase_key LIKE ?) "
+                    "AND tier IN ('idiom', 'phrasal_verb', 'phrase_row', 'sense_unit') "
+                    "LIMIT 1",
                     (hyp, f"{hyp} %"),
                 ).fetchone()
                 if row is not None:

@@ -157,9 +157,9 @@ Unless the passage contains verified domain anchor tokens (e.g., *doctor, patien
 ├─────────────────────────────────────────────────────────────────────────┤
 │ Tier 1: OALD `patterns`            (Explicit syntactic valency frames)  │
 │ Tier 2A: OALD `example_fragments`  (Sense-locked minimal collocations)  │
-│ Tier 2B: OALD `collocations.phrases` (Unshared / 0-token cue-verified)  │
-│ Tier 2C: Informative `collocations`  (preposition, verb_obj, adjective) │
+│ Tier 2B: IDF-sorted `collocations` (Open-class, non-generic cues)       │
 │ Tier 3: Free LLM + `Sense Guard`   (No minimal pair -> slot_frame=None) │
+│ *Note: `collocations.phrases` (set phrases/idioms) excluded from 1-word │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 *(Oxford Thesaurus and unedited BNC corpus dumps are permanently excluded for hygiene).*

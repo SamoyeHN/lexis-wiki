@@ -1108,7 +1108,7 @@ class DistractorPhrasesMixin:
                             continue
                         # Reject truncated 3-word prefixes of 4-word phrasal idioms (e.g. 'keep your hands [off]', 'let your guard [down]')
                         if phrase_index.get(k) == "phrasal_verb" or (
-                            phrase_index.get(k) not in ("sense_unit", "phrase_row")
+                            phrase_index.get(k) not in ("idiom", "sense_unit", "phrase_row")
                             and any(f"{k} {p}" in phrase_index for p in (_RELATIONAL_PREPS | _ADV_PARTICLES))
                         ):
                             continue
@@ -1117,7 +1117,7 @@ class DistractorPhrasesMixin:
                 if poss_cands:
                     poss_cands.sort(
                         key=lambda c: (
-                            0 if phrase_index.get(c) in ("sense_unit", "phrase_row") else 1,
+                            0 if phrase_index.get(c) in ("idiom", "sense_unit", "phrase_row") else 1,
                             0 if c.split()[0] == words[0] else (1 if (poss_idx >= 1 and c.split()[poss_idx - 1] == words[poss_idx - 1]) else 2),
                             strength(c),
                             c,

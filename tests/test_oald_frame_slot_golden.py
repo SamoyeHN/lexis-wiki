@@ -109,7 +109,7 @@ GOLDEN_CASES = [
         "noun",
         "We could hear voices coming from the next room.",
         "A1",
-        lambda f: f == "... a babble of ____",
+        lambda f: f == "... ____ died away",
     ),
     (
         "voice",
@@ -238,3 +238,33 @@ def test_oald_multi_pos_golden_slots_and_invariants(monkeypatch):
             failures.append(f"{pos}:{word} -> unexpected frame={sf_llm!r} (pat={sk.get('best_pattern')!r})")
 
     assert not failures, "Golden slot mismatches:\n  " + "\n  ".join(failures)
+
+
+def test_is_attested_phrase_slot_excludes_pattern_tier():
+    assert LE.is_attested_phrase_slot("in ____", "ink") is False
+    assert LE.is_attested_phrase_slot("in ____", "advance") is True
+    assert LE.is_attested_phrase_slot("by ____", "accident") is True
+
+
+def test_ink_not_tagged_set_phrase_and_eligible_for_proposer(monkeypatch):
+    _disable_llm(monkeypatch)
+    from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+
+    item = {
+        "word": "ink",
+        "part_of_speech": "noun",
+        "cefr_level": "B2",
+        "definition": "coloured liquid for writing, drawing and printing",
+        "quote": "No matter how hard I tried, it was impossible to fill this beautiful pen with ink and to this day it has never written a single world!",
+        "example_usage": "He wrote very neatly in blue ink.",
+        "collocations": ["in ink", "pen and ink"],
+        "pattern": "in ink",
+    }
+    sks = LE.build_precomputed_target_skeletons([item], passage_level="B2")
+    assert len(sks) == 1
+    sk = sks[0]
+    assert sk["part_of_speech"] == "noun"
+    assert "pen and" not in (sk.get("cloze_slot_frame") or "").lower()
+    assert "phrase_slot_peer" not in (sk.get("distractor_mechanisms") or {}).values()
+    elig = LexicalDistractorProposer(LE)._collect_eligible(sks, "B2")
+    assert len(elig) == 1 and elig[0]["target_word"] == "ink"
