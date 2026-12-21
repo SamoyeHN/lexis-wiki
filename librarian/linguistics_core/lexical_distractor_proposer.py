@@ -900,6 +900,14 @@ class LexicalDistractorProposer:
                 is_verified_valency_trap = not self._word_takes_prep(lookup_w, pos, syntax_prep)
             elif syntax_mode in ("gerund", "to_inf"):
                 is_verified_valency_trap = lookup_w in cxn_trap_set
+            # A candidate labeled 'valency_trap' is semantically near-synonymous by the LLM's own declaration;
+            # if PedLex shows it actually takes the slot's preposition/construction (e.g. 'associate' on
+            # 'interlink ... with'), it is a guaranteed double-key and must be dropped unconditionally.
+            if raw_role == "valency_trap" and not is_verified_valency_trap:
+                rejected_dk.add(lookup_w)
+                rejected_dk.add(w_clean)
+                rejected_dk.add(surf_low)
+                continue
 
             cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w) or ())}
             if (lookup_w in target_syns or base_w in cand_syns) and not is_verified_valency_trap:

@@ -1606,3 +1606,54 @@ def test_proposer_observability_llm_error_invalid_and_partial_degradation(caplog
     assert sk_part["distractor_proposer_status"] == "llm_partial"
     assert sk_none["distractor_proposer_status"] == "symbolic_fallback"
     assert any("degraded" in r.message for r in caplog.records)
+
+
+def test_unverified_valency_trap_rejected_on_prep_slot():
+    """LLM-declared 'valency_trap' that actually takes the slot preposition (e.g. 'associate' + 'with') must be rejected."""
+    from librarian.linguistics import LinguisticEngine as LE
+
+    if not LE._ensure_ldoce_conn():
+        return
+
+    sk = {
+        "target_word": "interlinked",
+        "base_headword": "interlink",
+        "part_of_speech": "verb",
+        "verb_form_tag": "VBN",
+        "context_anchor": "with",
+        "anchor_type": "prep",
+        "definition": "to connect things; to be connected with other things",
+        "candidate_quote": "The systems are interlinked with each other.",
+        "cloze_slot_frame": "... is ____ with [something]",
+        "prescribed_options": ["interlinked", "disconnected", "detached", "separated"],
+        "correct_answer_index": 0,
+        "distractor_mechanisms": {"disconnected": "symbolic", "detached": "symbolic", "separated": "symbolic"},
+        "micro_task": "- Prescribed Options: [interlinked, disconnected, detached, separated]",
+    }
+
+    def _fake_llm(_eligible):
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "siblings": [
+                        {"word": "disconnect", "role": "opposite"},
+                        {"word": "detach", "role": "opposite"},
+                        {"word": "associate", "role": "valency_trap"},
+                        {"word": "relate", "role": "valency_trap"},
+                        {"word": "integrate", "role": "valency_trap"},
+                    ],
+                }
+            ]
+        }
+
+    proposer = LexicalDistractorProposer(LE, llm_client=_fake_llm)
+    updated = proposer.propose_for_skeletons([sk], passage_level="C1", enabled=True)
+    assert updated == 1
+    opts = [o.lower() for o in sk["prescribed_options"]]
+    assert "associated" not in opts, opts
+    assert "associate" not in opts, opts
+    assert "integrated" not in opts, opts  # PedLex attests 'integrate ... with'
+    assert "disconnected" in opts, opts
+    assert "detached" in opts, opts
+    assert "related" in opts, opts  # PedLex attests 'relate ... to' (not 'with')
