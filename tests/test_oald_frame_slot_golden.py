@@ -144,7 +144,7 @@ GOLDEN_CASES = [
         "noun",
         "We discussed the details over the telephone yesterday.",
         "A1",
-        lambda f: f is not None and f != "... over the ____" and "conversation" not in f and any(k in f for k in ("office", "public", "ring", "use", "lines")),
+        lambda f: f == "... the ____ rang",
     ),
     # --- Adjectives ---
     (

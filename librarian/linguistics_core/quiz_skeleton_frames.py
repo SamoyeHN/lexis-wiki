@@ -1000,10 +1000,8 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                     if not (1 <= len(sv_parts) <= 2) or sv_parts[0] in _subj_light_verbs or not _is_accessible_colloc_word(sv_str):
                         continue
                     v0 = sv_parts[0]
-                    if not is_plural_noun and hasattr(cls, "_inflect_verb"):
-                        v0_inf = cls._inflect_verb(v0, "VBZ") or v0
-                    else:
-                        v0_inf = v0
+                    # Use narrative past tense (VBD) for stronger situational context (e.g. 'the ____ rang' vs 'the ____ rings')
+                    v0_inf = (cls._inflect_verb(v0, "VBD") or v0) if hasattr(cls, "_inflect_verb") else v0
                     sv_phrase = " ".join([v0_inf] + sv_parts[1:])
                     det_sv = "" if (is_plural_noun or is_pure_uncountable) else "the "
                     subj_verb_scored.append((fanout.get(("subj_verb", sv_str), 999), f"{det_sv}{ft_low} {sv_phrase}"))
@@ -1070,10 +1068,15 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                         [str(locked_sense.get("definition") or "")]
                         + [str(e) for e in (locked_sense.get("examples") or [])]
                     ).lower()
+                    _ev_toks = set(re.findall(r"[a-z]{3,}", sense_evidence_txt))
+                    _has_lem = hasattr(cls, "lemma_of")
+                    _ev_lemmas = _ev_toks | (
+                        {(cls.lemma_of(t) or t).lower() for t in _ev_toks} if _has_lem else set()
+                    )
                     ev_cands = [
                         sc for sc in synth_cands
                         if any(
-                            re.search(rf"\b{re.escape(ct)}\b", sense_evidence_txt)
+                            ct in _ev_lemmas or (_has_lem and (cls.lemma_of(ct) or ct).lower() in _ev_lemmas)
                             for ct in re.findall(r"[a-z]{3,}", sc.lower())
                             if ct not in _stop and ct not in (bw_low, ft_low, "something", "someone")
                         )
