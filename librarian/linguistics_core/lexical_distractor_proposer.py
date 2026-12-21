@@ -142,11 +142,11 @@ Hard rules for EVERY distractor:
    - If `pos` is `"adv"`: match the exact adverbial class (manner vs degree vs frequency vs stance) and position of `____`; avoid repeating the exact same distractors across multiple degree-adverb items in the same quiz, and respect adjective gradability (never pair `very`/`extremely` with extreme adjectives like `impossible`).
    - If `pos` is `"verb"`: ALWAYS output the single-word BASE/INFINITIVE form (`VB`, NEVER `-ed`/`-ing`/`-s` inflections unless part of the base verb), strictly matching `transitivity` (`"transitive"` verbs must take a direct object / passive voice with that patient; `"intransitive"` verbs must work without an object), collocating naturally with the subject/object in `slot_sentence`.
    - If `pos` is `"prep"` or `"conj"`: propose single-word prepositions or clausal complement traps (mixing semantic opposites and NP-vs-clause complement contrasts), avoiding repeating the same generic fillers (`although`/`unless`/`since`) across unrelated items.
-4. ZERO DOUBLE-KEY SLOT TEST & EXPLICIT `role` QUOTA:
-   - Label EVERY candidate with `"role"`: `"opposite"`, `"orthogonal"`, or `"valency_trap"`.
-   - For pure semantic slots (no `syntax_note` preposition/construction): return EXACTLY **4 `"opposite"`** (distinct, non-synonymous polar opposites fitting the slot) and **4 `"orthogonal"`** (mutually exclusive same-domain peers from OTHER semantic dimensions — never cluster synonymous antonyms like common/typical/average).
+4. ZERO DOUBLE-KEY SLOT TEST & FLEXIBLE `role` LABELING:
+   - Label EVERY candidate with `"role"`: `"opposite"`, `"orthogonal"`, or `"valency_trap"`. Do NOT force fixed counts per role.
+   - For pure semantic slots (no `syntax_note` preposition/construction): use `"opposite"` ONLY when a genuine, natural polar opposite fits `slot_sentence` (never force awkward opposites like `anomaly`/`outlier`/`randomness` for neutral objective nouns such as `benchmark`, `infrastructure`, `jargon`); use plausible same-domain `"orthogonal"` peers freely (and never cluster synonymous antonyms like `common`/`typical`/`average`).
    - **Plausibility requirement for `"orthogonal"`**: Every `"orthogonal"` candidate MUST fit the same realistic discourse scenario and collocation frame (a plausible trap a learner might consider before checking meaning, e.g. `observe animals` → `chase`/`capture`/`feed`, `spot a dolphin` → `reach`/`feed`, `search for a hiker` → `route`/`warning`) while still being clearly false/mutually exclusive in context. NEVER emit trivially absurd or out-of-domain giveaways (like `dance`, `taste`, `push`, `flat`, `yes`) that can be eliminated at a glance.
-   - For hard syntax/valency slots (`syntax_note` specifies `prep` / `gerund` / `to_inf`): return **2 `"opposite"`** (fitting that syntax), **4 `"valency_trap"`** (including near-synonyms that do NOT take that preposition/construction), and **2 `"orthogonal"`**.
+   - For hard syntax/valency slots (`syntax_note` specifies `prep` / `gerund` / `to_inf`): naturally mix syntax-fitting `"opposite"`, `"valency_trap"` (near-synonyms that do NOT take that preposition/construction), and `"orthogonal"` without forcing fixed counts per role.
    - Mentally plug each candidate into `____` in `slot_sentence`; if it creates an ALSO-PLAUSIBLE, synonymous, or TRUE reading in context, REJECT IT.
    - NO same-syntax synonyms, NO hypernyms, NO hyponyms.
 
@@ -550,7 +550,15 @@ class LexicalDistractorProposer:
             defn = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", defn).strip()
             quote = str(sk.get("authentic_example") or "").strip()
 
-            t_lvl = self.engine._lexicon_profile(base_w)[2] or default_lvl
+            t_lvl = None
+            if (
+                pos in ("noun", "verb", "adj", "adv")
+                and hasattr(self.engine, "get_word_pos_cefr")
+                and not (hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled())
+            ):
+                t_lvl = self.engine.get_word_pos_cefr(base_w, pos)
+            if not t_lvl:
+                t_lvl = self.engine._lexicon_profile(base_w)[2] or default_lvl
             t_lvl = str(t_lvl).strip().upper()
             eff_lvl = t_lvl
             if passage_level and default_lvl in _CEFR_RANK and t_lvl in _CEFR_RANK:
@@ -655,8 +663,8 @@ class LexicalDistractorProposer:
                 item_d["syntax_note"] = "Slot takes to-infinitive; mix same-domain semantic opposites and V_GERUND_ONLY syntactic traps."
             elif s_mode == "prep" and s_prep:
                 item_d["syntax_note"] = (
-                    f'Slot is followed by "{s_prep}"; return 2 "opposite" taking "{s_prep}", '
-                    f'4 "valency_trap" (including near-synonyms that do NOT take "{s_prep}"), and 2 "orthogonal".'
+                    f'Slot is followed by "{s_prep}"; mix syntax-fitting "opposite", '
+                    f'"valency_trap" (near-synonyms that do NOT take "{s_prep}"), and "orthogonal" naturally (no fixed counts).'
                 )
             if re.search(
                 r"\b(?:cannot|can't|couldn't|could\s+not|not|never)\s+_{2,}",
@@ -1018,21 +1026,28 @@ class LexicalDistractorProposer:
                 blended.append(opps.pop(0))
             return blended[:3]
 
-        # Branch B: Pure semantic slots -> 2 distinct opposites (synonym-cluster deduped) + 1 orthogonal
+        # Branch B: Pure semantic slots -> preserve LLM best-to-weakest ranking while capping 'opposite' at <= 2
         if any(r == "opposite" for _, _, r in survivor_records) and any(
             r != "opposite" for _, _, r in survivor_records
         ):
-            opps = [s for _, s, r in survivor_records if r == "opposite"]
-            orthos = [s for _, s, r in survivor_records if r != "opposite"]
             blended_sem: List[str] = []
-            while opps and len(blended_sem) < 2:
-                blended_sem.append(opps.pop(0))
-            if orthos and len(blended_sem) < 3:
-                blended_sem.append(orthos.pop(0))
-            while orthos and len(blended_sem) < 3:
-                blended_sem.append(orthos.pop(0))
-            while opps and len(blended_sem) < 3:
-                blended_sem.append(opps.pop(0))
+            opp_cnt = 0
+            deferred_opps: List[str] = []
+            for _lk, s_word, r_role in survivor_records:
+                if r_role == "opposite":
+                    if opp_cnt < 2:
+                        blended_sem.append(s_word)
+                        opp_cnt += 1
+                    else:
+                        deferred_opps.append(s_word)
+                else:
+                    blended_sem.append(s_word)
+                if len(blended_sem) >= 3:
+                    break
+            for s_word in deferred_opps:
+                if len(blended_sem) >= 3:
+                    break
+                blended_sem.append(s_word)
             return blended_sem[:3]
 
         return survivors[:3]

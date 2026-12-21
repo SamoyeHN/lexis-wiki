@@ -118,3 +118,24 @@ def test_calculate_text_cefr_uses_pos_specific_oald_cefr():
     easy_lvl = LinguisticEngine.calculate_text_cefr(easy_passage)
     hard_lvl = LinguisticEngine.calculate_text_cefr(hard_passage)
     assert order[hard_lvl] > order[easy_lvl], (easy_lvl, hard_lvl)
+
+
+def test_oald_ssot_word_cefr_prevents_cefrpy_downgrades():
+    """POS-aware `get_word_pos_cefr` (used by LexicalDistractorProposer) returns OALD 10 C1 grades."""
+    for word, pos in (
+        ("excess", "adjective"),
+        ("availability", "noun"),
+        ("escalate", "verb"),
+        ("unparalleled", "adjective"),
+        ("detrimental", "adjective"),
+        ("infrastructure", "noun"),
+        ("devastating", "adjective"),
+        ("interlink", "verb"),
+    ):
+        assert LinguisticEngine.get_word_pos_cefr(word, pos) == "C1", (word, pos)
+    assert LinguisticEngine.get_word_cefr("unparalleled") == "C1"
+    assert LinguisticEngine.get_word_cefr("detrimental") == "C1"
+    assert LinguisticEngine.get_word_cefr("happy") == "A1"
+    assert LinguisticEngine.get_word_cefr("book") == "A1"
+    assert LinguisticEngine.get_word_cefr("water") == "A1"
+    assert LinguisticEngine.get_word_cefr("evidence") == "A2"

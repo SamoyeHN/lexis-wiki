@@ -419,12 +419,14 @@ class CefrCalibrationMixin:
                     lvl_str in ("A1", "A2")
                     and ent
                     and clean not in cls._CEFR_FUNCTION_WORDS
-                    and c_core == 0 and not c_freq and not c_awl
+                    and not c_freq
+                    and not ent.get("cefr")
+                    and c_core <= 1
                 ):
                     senses = ent.get("senses") or []
                     regs = " ".join(str(s.get("register") or "").lower() for s in senses)
                     is_high_reg = any(r in regs for r in ("formal", "literary", "rare", "old-fashioned"))
-                    if is_high_reg or c_exs <= 1 or len(clean) >= 7:
+                    if is_high_reg or c_exs <= 1 or len(clean) >= 7 or c_awl:
                         lvl_str = "C1" if c_exs >= 1 else "C2"
                 if topic_lvl:
                     # Only override a higher Oxford Topic CEFR level when PedLex grounds the word AND
@@ -689,10 +691,26 @@ class CefrCalibrationMixin:
             p_lem = cls.get_word_cefr(w) if w != orig_w else None
             ent_lem_c = (
                 str((cls.get_ldoce_entry(w) or {}).get("cefr") or "").strip().upper()
-                if (w != orig_w and orig_w.endswith("s"))
+                if (w != orig_w and orig_w.endswith(("s", "ing", "ed")))
                 else ""
             )
             skip_homograph_s_upgrade = ent_lem_c in ("A1", "A2")
+            if (
+                not skip_homograph_s_upgrade
+                and w_lvl is not None
+                and w_lvl <= 1.5
+                and cls._ldoce_conn
+                and cls._ldoce_table_exists("pedlex_oald_pos_cefr")
+            ):
+                try:
+                    _cf_row = cls._ldoce_conn.execute(
+                        "SELECT 1 FROM pedlex_oald_pos_cefr WHERE word = ? AND pos = 'combining form' LIMIT 1",
+                        (orig_w,),
+                    ).fetchone()
+                    if _cf_row is not None:
+                        skip_homograph_s_upgrade = True
+                except Exception:
+                    pass
             if p_orig in ("C1", "C2"):
                 w = orig_w
                 w_lvl = 5.6 if p_orig == "C2" else 5.0
