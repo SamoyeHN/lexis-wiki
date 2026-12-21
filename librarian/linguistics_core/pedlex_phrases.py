@@ -573,7 +573,8 @@ class PedlexPhrasesMixin:
             cur.execute("SELECT phrase_key, tier, host_word, sense_idx, raw_phrase FROM ldoce_phrase_index")
             for p_key, tier, host_word, sense_idx, raw_phrase in cur.fetchall():
                 item = (host_word, sense_idx, tier, raw_phrase)
-                for ek in _expand_phrase_index_keys(p_key):
+                expanded_keys = _expand_phrase_index_keys(p_key)
+                for ek in expanded_keys:
                     if ek in by_key:
                         if item not in by_key[ek]:
                             by_key[ek].append(item)
@@ -581,6 +582,15 @@ class PedlexPhrasesMixin:
                         by_key[ek] = [item]
                     if ek not in tier_map or tier == "phrasal_verb":
                         tier_map[ek] = tier
+
+                if len(expanded_keys) >= 2:
+                    grp_key = raw_phrase or p_key
+                    clean_vars = {
+                        ek for ek in expanded_keys
+                        if "|" not in ek and "/" not in ek and not re.search(r"\betc\b", ek, re.I)
+                    }
+                    if len(clean_vars) >= 2:
+                        slash_groups.setdefault(grp_key, set()).update(clean_vars)
 
                 if raw_phrase:
                     r_low = raw_phrase.lower()

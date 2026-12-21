@@ -187,3 +187,9 @@ class TestPhraseDoubleKeyUnification:
         )
         assert any(e["word"] == "go to great lengths" for e in exprs), exprs
 
+        dists_len = le.generate_phrase_distractors("go to great lengths", count=3)
+        assert "go to any lengths" not in dists_len, dists_len
+        assert "go to some lengths" not in dists_len, dists_len
+        dists_air = le.generate_phrase_distractors("disappear into thin air", count=3)
+        assert "vanish into thin air" not in dists_air, dists_air
+
