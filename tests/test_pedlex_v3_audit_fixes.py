@@ -426,3 +426,67 @@ def test_oald_register_labels_strictly_sense_level():
 
     observe = LinguisticEngine.get_ldoce_entry("observe") or {}
     assert "formal" in str(observe["senses"][0].get("register") or "").lower()
+
+
+def test_oald_snippet_span_p_collocations_and_slot_frames():
+    from scripts.pedlex_v3.oald_parser import parse_oald_html_entry
+
+    infra_html = """
+    <div class="entry">
+      <div class="top-container"><span class="pos">noun</span></div>
+      <ol class="sense_single">
+        <li class="sense" sensenum="1">
+          <span class="def">the basic systems and services</span>
+          <span class="unbox" unbox="snippet">
+            <span class="body">
+              <span class="p"><span class="eb">Infrastructure</span> is used before these nouns:
+                <ul class="collocs_list"><li class="li">improvement</li><li class="li">investment</li></ul>
+              </span>
+              <span class="p"><span class="eb">Infrastructure</span> is used after these nouns:
+                <ul class="collocs_list"><li class="li">distribution</li><li class="li">highway</li><li class="li">…</li></ul>
+              </span>
+            </span>
+          </span>
+        </li>
+      </ol>
+    </div>
+    """
+    parsed = parse_oald_html_entry("infrastructure", infra_html)
+    col = parsed["senses"][0]["collocations"]
+    assert col.get("noun_mod") == ["improvement", "investment"], col
+    assert col.get("noun_after") == ["distribution", "highway"], col
+
+    unpar = LinguisticEngine.get_ldoce_entry("unparalleled") or {}
+    assert "opportunity" in ((unpar["senses"][0].get("collocations") or {}).get("with_nouns") or [])
+    infra = LinguisticEngine.get_ldoce_entry("infrastructure") or {}
+    infra_col = infra["senses"][0].get("collocations") or {}
+    assert "highway" in (infra_col.get("noun_after") or [])
+    assert "investment" in (infra_col.get("noun_mod") or [])
+
+    from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+
+    orig_propose = LexicalDistractorProposer.propose_for_skeletons
+    LexicalDistractorProposer.propose_for_skeletons = lambda *a, **kw: 0
+    try:
+        sks = LinguisticEngine.build_precomputed_target_skeletons(
+            [
+                {
+                    "word": "unparalleled",
+                    "part_of_speech": "adjective",
+                    "definition": "used to emphasize that something is bigger, better or worse than anything else like it",
+                },
+                {
+                    "word": "infrastructure",
+                    "part_of_speech": "noun",
+                    "definition": "the basic systems and services that are necessary for a country or an organization to run smoothly, for example buildings, transport and water and power supplies",
+                },
+            ],
+            target_count=2,
+            passage_level="C1",
+        )
+    finally:
+        LexicalDistractorProposer.propose_for_skeletons = orig_propose
+
+    by_word = {sk.get("target_word"): sk.get("cloze_slot_frame") for sk in sks}
+    assert by_word.get("unparalleled"), by_word
+    assert by_word.get("infrastructure"), by_word

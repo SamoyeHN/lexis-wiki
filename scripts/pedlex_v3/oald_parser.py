@@ -149,6 +149,20 @@ def normalize_grammar_tags(raw_tags: List[str]) -> List[str]:
 def _map_snippet_bucket(header_text: str, headword: str) -> str:
     h = header_text.lower().strip()
     hw = headword.lower().strip()
+    if "used with these nouns as the object" in h:
+        return "obj_nouns"
+    if "used with these nouns as the subject" in h:
+        return "subj_nouns"
+    if "used before these nouns" in h:
+        return "noun_mod"
+    if "used after these nouns" in h:
+        return "noun_after"
+    if "used with these nouns" in h:
+        return "with_nouns"
+    if "used with these verbs" in h:
+        return "verbs"
+    if "used with these adjectives" in h:
+        return "adjective"
     if "adjective" in h or h == "adj":
         return "adjective"
     if "adverb" in h or h == "adv":
@@ -167,7 +181,7 @@ def _map_snippet_bucket(header_text: str, headword: str) -> str:
 
 
 def _parse_snippet_box(snip_el: Tag, headword: str) -> Dict[str, List[str]]:
-    """Parse an OALD `unbox='snippet'` Oxford Collocations box into buckets."""
+    """Parse an OALD `unbox='snippet'` Oxford Collocations box into buckets (supports both Layout A and Layout B `span.p`)."""
     buckets: Dict[str, List[str]] = defaultdict(list)
     body = snip_el.select_one("span.body") or snip_el
     current_bucket = "other"
@@ -185,6 +199,26 @@ def _parse_snippet_box(snip_el: Tag, headword: str) -> Dict[str, List[str]]:
                     continue
                 if txt not in buckets[current_bucket]:
                     buckets[current_bucket].append(txt)
+        elif child.name == "span" and "p" in cls:
+            ul_els = child.select("ul.collocs_list")
+            if not ul_els:
+                continue
+            hdr_parts: List[str] = []
+            for sub in child.children:
+                if isinstance(sub, Tag) and sub.name == "ul" and "collocs_list" in (sub.get("class") or []):
+                    continue
+                if isinstance(sub, Tag):
+                    hdr_parts.append(clean_oald_text(sub))
+                else:
+                    hdr_parts.append(str(sub))
+            p_bucket = _map_snippet_bucket(" ".join(hdr_parts), headword)
+            for ul_el in ul_els:
+                for li in ul_el.select("li"):
+                    txt = clean_oald_text(li)
+                    if not txt or txt in ("…", "...", "etc."):
+                        continue
+                    if txt not in buckets[p_bucket]:
+                        buckets[p_bucket].append(txt)
     return {k: v for k, v in buckets.items() if v}
 
 

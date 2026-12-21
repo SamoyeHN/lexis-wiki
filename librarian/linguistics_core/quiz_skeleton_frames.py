@@ -926,6 +926,46 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                         art_a = "an" if a_str[0] in "aeiou" else "a"
                         synth_cands.append(f"{art_a} {a_str} {ft_low}")
 
+            # 2C-3: Adjective `with_nouns` (OALD Layout B: 'Unparalleled is used with these nouns: opportunity, record, success')
+            if canonical_pos == "adj":
+                _adj_gram_low = str(locked_sense.get("grammar") or "").lower()
+                _is_pred_only = "not before noun" in _adj_gram_low or "usually after verb" in _adj_gram_low
+                if not _is_pred_only:
+                    for n_raw in (col_dict.get("with_nouns") or []):
+                        n_str = re.sub(r"\s+", " ", str(n_raw or "")).strip().lower()
+                        if not n_str or "/" in n_str or "-" in n_str or len(n_str.split()) != 1:
+                            continue
+                        if not _is_accessible_colloc_word(n_str):
+                            continue
+                        n_is_unc = bool(
+                            hasattr(cls, "_is_primarily_uncountable_noun")
+                            and cls._is_primarily_uncountable_noun(n_str)
+                        )
+                        if n_is_unc:
+                            synth_cands.append(f"{ft_low} {n_str}")
+                        elif has_mixed_vc_initials:
+                            synth_cands.append(f"a(n) {ft_low} {n_str}")
+                        else:
+                            art_adj = "an" if ft_low[:1] in "aeiou" else "a"
+                            synth_cands.append(f"{art_adj} {ft_low} {n_str}")
+
+            # 2C-4: Noun `noun_after` & `noun_mod` (OALD Layout B: 'Infrastructure is used after/before these nouns: ...')
+            if canonical_pos == "noun":
+                for n_raw in (col_dict.get("noun_after") or []):
+                    n_str = re.sub(r"\s+", " ", str(n_raw or "")).strip().lower()
+                    if not n_str or "/" in n_str or "-" in n_str or len(n_str.split()) != 1:
+                        continue
+                    if not _is_accessible_colloc_word(n_str):
+                        continue
+                    synth_cands.append(f"{n_str} {ft_low}")
+                for n_raw in (col_dict.get("noun_mod") or []):
+                    n_str = re.sub(r"\s+", " ", str(n_raw or "")).strip().lower()
+                    if not n_str or "/" in n_str or "-" in n_str or len(n_str.split()) != 1:
+                        continue
+                    if not _is_accessible_colloc_word(n_str):
+                        continue
+                    synth_cands.append(f"{ft_low} {n_str}")
+
             if synth_cands:
                 if allow_shared_col:
                     sense_evidence_txt = " ".join(
