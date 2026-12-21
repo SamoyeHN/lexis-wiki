@@ -304,3 +304,39 @@ Single-word slots (`noun`, `verb`, `adj`, `adv`) are projected strictly from OAL
   - Preserved native dictionary `[someone/something]` and `to [verb]` placeholders (removed legacy animacy guessing and infinitive verb scraping from examples); fixed double-bracket `[[action in -ing form]]` and `[[someone/something]]` regex bugs.
   - Aligned `LexicalDistractorProposer._build_slot_sentence` to prefer non-bare `Required Stem Frame` verbatim (single truth between distractor nomination and quiz generation), boosting `Book_1_Unit_1_Passage_A` to **`90.0%` (`10/10 PASS`)** in `2m52s`.
   - Added 22-word multi-POS 0-token golden regression gate (`tests/test_oald_frame_slot_golden.py`).
+
+---
+
+### 6.5 Empirical Noun & Adjective Collocation Anti-Double-Key Rankings & IDF Priority (2026-12-21, `d1bbe4d` / `8bed130` / `2df55fc`)
+
+**Metric — Global Cue Fan-Out (Inverse Specificity / IDF)**: Measured across all single-word entries in `pedlex.db` (`ldoce`), *fan-out* is the number of distinct headwords sharing a `(bucket, cue)` pair. Lower fan-out = higher selectional exclusivity = lower double-key risk.
+
+#### Noun Collocation Anti-Double-Key Ranking
+
+| Rank | Collocation Type | Headword Coverage | Mean Fan-Out | Unique (`≤3` Nouns) | Empirical Notes & Examples |
+| :---: | :--- | ---: | ---: | ---: | :--- |
+| **1** | **Right-valency `patterns`** (`N + prep / to [verb]`) | — | — | **Highest** | Hard dictionary valency (`control over [sth]`, `freedom to [verb]`, `burden on [sb]`); enables verified `valency_trap` distractors. |
+| **2** | **`phrases` / `example_fragments`** | `2,209` | **`1.03`** | **`100.0%`** | `a babble of voices`, `the burden of proof`, `medical/legal jargon`. |
+| **3** | **`noun_after`** (`N2 + target`) | `435` | **`1.43`** | **`94.0%`** | `distribution infrastructure`, `performance benchmark`. |
+| **4** | **`subj_verb`** (`target + verb`) | `1,886` | **`2.86`** | **`82.9%`** | Strong selectional constraint (`the telephone rang`, `voice died away`, `burden fell on`). Cast in narrative past tense (`VBD`). |
+| **5** | **`noun_mod`** (`target + N2`) | `3,224` | **`3.09`** | **`76.0%`** | **Barred from Tier 2C head-noun slots**: places target noun in pre-nominal `dep_ == "compound"` position where adjectives collide (`a ____ conversation` → `private`/`short`). |
+| **6** | **Specific `verb_obj`** (`verb + target`) | `4,505` | **`5.53`** | **`75.6%`** | Bimodal: high-IDF verbs excel (`stick a stamp` `1`, `ease a burden` `2`, `speak jargon` `5`), while generic verbs invite double-keys (`use` `149`, `bear` `43`, `put` `29`). |
+| **7** | **`adjective + target`** | `4,908` | **`4.38`** | **`78.9%`** | Bimodal: classifying modifiers excel (`postage stamp` `1`, `impenetrable jargon` `5`), while evaluative modifiers collide (`heavy` `111`, `bad` `57`, `public` `49`). |
+| **8** | **Left-preposition** (`prep + (the) target`) | `3,505` | Unbounded | **Lowest** | Open-world adverbial adjunct (`over the telephone` collides with `internet`/`radio`). Demoted strictly to fallback. |
+
+#### Adjective Collocation Anti-Double-Key Ranking
+
+| Rank | Collocation Type | Headword / Pattern Coverage | Mean Fan-Out | Unique (`≤3` Adjs) | Empirical Notes & Examples |
+| :---: | :--- | ---: | ---: | ---: | :--- |
+| **1** | **Right-valency `patterns`** (`adj + prep` / `to [verb]` / `that`) | `928` / `307` / `122` | — | **Highest** | `detrimental to`, `aware of`, `fond of`, `keen on`, `reluctant to [verb]`. |
+| **2** | **`phrases` / `example_fragments`** | `218` + `frags` | **`1.04`** | **`100.0%`** | `a devastating explosion`, `demographic changes`, `nothing to be afraid of`. |
+| **3** | **IDF-sorted `with_nouns`** (`target + N`) | `2,310` | **`2.25`** | **`83.5%`** | Primary open-class pool (`unparalleled opportunity`, `outdated equipment`); excludes `[not before noun]` adjectives. |
+| **4** | **Specific linking `verbs` & ultra-specific `adverb`** | `1,412` / `1,400` | `33.33` / `14.29` | `71.7%` / `69.7%` | Strict filtering required: whitelist linking verbs (`remain`/`stay`/`fall`/`grow`/`prove`/`turn`/`keep`) and cap adverbs at `fan-out <= 5` (auto-drops `very`/`extremely`/`fairly`/`quite`/`be`/`seem`). |
+| **5** | **Free LLM + `Sense Guard`** (`None`) | Remainder | — | — | Used when no specific OALD minimal pair exists (`unsustainable`, `smart`, `excess`). |
+
+#### Four Shipped Production Invariants
+
+1. **Left-Preposition Demotion (`quiz_skeleton_assembly.py`)**: Pure left-side `prep + (the) ____` noun frames (`... over the ____`) are demoted below Tier 2 and kept only when Tier 2 yields no stronger slot; right-valency frames (`control over`, `freedom to [verb]`) stay locked in Tier 1.
+2. **Head-Noun Slot Invariant (`dep_ == "compound"` guard)**: Nouns must occupy head-noun positions, rejecting pre-nominal compound modifier frames (`a(n) ____ conversation` where adjectives collide) while exempting verbs attested in the sense's own `subj_verb` collocations.
+3. **Narrative Past Tense (`VBD`) for `subj_verb` + Lemma-Aware Evidence Gate**: `subj_verb` inflects to past tense (`... the ____ rang`) for stronger situational context, number-neutrality, and zero `NNS` mis-tagging; `allow_shared_col` matches evidence via `lemma_of` (`rang` ↔ `ring`).
+4. **Single-Scan Global IDF Cache (`_ensure_colloc_fanout_caches`)**: Lazily scans `ldoce` once to cache noun and adjective cue fan-out, sorting `noun_after`, `subj_verb`, `verb_obj`, `adjective`, `with_nouns`, and `adverb` by inverse specificity with zero hardcoded word lists.
