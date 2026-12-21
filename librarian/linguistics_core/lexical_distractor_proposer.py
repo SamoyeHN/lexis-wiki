@@ -886,10 +886,25 @@ class LexicalDistractorProposer:
                     if entry.get("transitivity") == "intransitive" and not can_i:
                         continue
                 if vtag in ("VBD", "VBG", "VBN", "VBZ"):
-                    inf_form = self.engine._inflect_verb(lookup_w, vtag)
-                    if tw_low.endswith(("ed", "ing", "s")) and (not inf_form or inf_form.lower() == lookup_w.lower()):
+                    base_cand = (
+                        self.engine._surface_lemma(lookup_w)
+                        if hasattr(self.engine, "_surface_lemma")
+                        else lookup_w
+                    )
+                    if base_cand and base_cand != lookup_w:
+                        re_inf = self.engine._inflect_verb(base_cand, vtag)
+                        if (re_inf or "").lower() == lookup_w.lower():
+                            inf_form = lookup_w
+                        else:
+                            inf_form = re_inf
+                    else:
+                        inf_form = self.engine._inflect_verb(lookup_w, vtag)
+                    if tw_low.endswith(("ed", "ing", "s")) and (not inf_form or inf_form.lower() == (base_cand or lookup_w).lower()):
                         continue
                     surface = inf_form or w_clean
+                    if surface.lower() != lookup_w.lower() and hasattr(self.engine, "is_attested_form"):
+                        if not self.engine.is_attested_form(surface):
+                            continue
                 else:
                     surface = w_clean
 

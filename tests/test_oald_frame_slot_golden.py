@@ -137,7 +137,7 @@ GOLDEN_CASES = [
         "noun",
         "Do not forget to put a stamp on the envelope.",
         "A2",
-        lambda f: f is not None and "put a(n) ____" in f,
+        lambda f: f is not None and ("put a(n) ____" in f or "put a ____" in f),
     ),
     (
         "telephone",

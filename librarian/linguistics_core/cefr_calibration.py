@@ -22,6 +22,41 @@ except Exception:
 # Thread-safe and async-safe context variable for the currently active passage CEFR level.
 _CURRENT_PASSAGE_CEFR: ContextVar[Optional[str]] = ContextVar("_CURRENT_PASSAGE_CEFR", default=None)
 
+_CEFR_TO_FLOAT = {"A1": 1.0, "A2": 2.0, "B1": 3.0, "B2": 4.0, "C1": 5.0, "C2": 5.6}
+_TAG_TO_OALD_POS = {
+    "NN": "noun", "NNS": "noun", "NNP": "noun", "NNPS": "noun",
+    "VB": "verb", "VBD": "verb", "VBG": "verb", "VBN": "verb", "VBP": "verb", "VBZ": "verb",
+    "JJ": "adjective", "JJR": "adjective", "JJS": "adjective",
+    "RB": "adverb", "RBR": "adverb", "RBS": "adverb",
+}
+
+
+class _PedLexCEFRAnalyzer:
+    """Lightweight pure-`pedlex.db` drop-in replacement for `cefrpy.CEFRAnalyzer`."""
+
+    def __init__(self, engine_cls: Any) -> None:
+        self._engine = engine_cls
+
+    def get_average_word_level_CEFR(self, word: str) -> Optional[str]:
+        return self._engine._pure_pedlex_word_cefr(word)
+
+    def get_average_word_level_float(self, word: str) -> Optional[float]:
+        lvl = self._engine._pure_pedlex_word_cefr(word)
+        return _CEFR_TO_FLOAT.get(lvl) if lvl else None
+
+    def get_word_pos_level_CEFR(self, word: str, pos_tag: str) -> Optional[str]:
+        p = _TAG_TO_OALD_POS.get(str(pos_tag or "").upper(), str(pos_tag or "").lower())
+        return self._engine._pure_pedlex_word_cefr(word, pos=p or None)
+
+    def is_word_in_database(self, word: str) -> bool:
+        w = str(word or "").strip().lower()
+        if not w:
+            return False
+        if self._engine._is_ldoce_disabled():
+            return False
+        ent = self._engine.get_ldoce_entry(w)
+        return bool(ent and (ent.get("senses") or ent.get("cefr")))
+
 
 class CefrCalibrationMixin:
     _cefr_analyzer = None
@@ -344,23 +379,219 @@ class CefrCalibrationMixin:
         return distractors, meta
 
     @classmethod
+    def _ensure_oald_cefr_caches(cls) -> bool:
+        """Load OALD 10 POS CEFR & Oxford Topics (incl. 5,691 phrases) into memory once."""
+        if cls._is_ldoce_disabled():
+            return False
+        if getattr(cls, "_oald_pos_cefr_map", None) is not None and getattr(cls, "_oald_topic_phrase_cefr", None) is not None:
+            return True
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        if cls._ldoce_conn is None:
+            return False
+        pos_map: Dict[Tuple[str, str], Tuple[str, int]] = {}
+        word_min: Dict[str, str] = {}
+        topic_pos: Dict[Tuple[str, str], str] = {}
+        topic_word: Dict[str, str] = {}
+        topic_phrase: Dict[str, str] = {}
+        order = cls.CEFR_ORDER
+        try:
+            if cls._ldoce_table_exists("pedlex_oald_pos_cefr"):
+                for w, pos, min_c, has_ox in cls._ldoce_conn.execute(
+                    "SELECT word, pos, min_cefr, has_ox5000 FROM pedlex_oald_pos_cefr"
+                ):
+                    wl = str(w or "").strip().lower()
+                    pl = str(pos or "").strip().lower()
+                    mc = str(min_c or "").strip().upper()
+                    if not wl:
+                        continue
+                    pos_map[(wl, pl)] = (mc, int(has_ox or 0))
+                    if mc in order:
+                        prev = word_min.get(wl)
+                        if not prev or order[mc] < order[prev]:
+                            word_min[wl] = mc
+            if cls._ldoce_table_exists("pedlex_oxford_topics"):
+                for w, pos, cefr in cls._ldoce_conn.execute(
+                    "SELECT word, pos, cefr FROM pedlex_oxford_topics WHERE cefr IS NOT NULL AND cefr != ''"
+                ):
+                    wl = str(w or "").strip().lower()
+                    pl = str(pos or "").strip().lower()
+                    c = str(cefr or "").strip().upper()
+                    if not wl or c not in order:
+                        continue
+                    if " " in wl:
+                        prev_p = topic_phrase.get(wl)
+                        if not prev_p or order[c] < order[prev_p]:
+                            topic_phrase[wl] = c
+                    else:
+                        prev_tp = topic_pos.get((wl, pl))
+                        if not prev_tp or order[c] < order[prev_tp]:
+                            topic_pos[(wl, pl)] = c
+                        prev_tw = topic_word.get(wl)
+                        if not prev_tw or order[c] < order[prev_tw]:
+                            topic_word[wl] = c
+                        # Fold Topics CEFR into word_min (prevents rare homograph POS from inflating core words like main/police/coast)
+                        prev_wm = word_min.get(wl)
+                        if not prev_wm or order[c] < order[prev_wm]:
+                            word_min[wl] = c
+                        # Fill empty min_cefr slots in pos_map (e.g. ('main', 'adjective'))
+                        if (wl, pl) in pos_map and not pos_map[(wl, pl)][0]:
+                            pos_map[(wl, pl)] = (c, pos_map[(wl, pl)][1])
+        except Exception:
+            return False
+        cls._oald_pos_cefr_map = pos_map
+        cls._oald_word_min_cefr = word_min
+        cls._oald_topic_pos_cefr = topic_pos
+        cls._oald_topic_word_cefr = topic_word
+        cls._oald_topic_phrase_cefr = topic_phrase
+        return True
+
+    @classmethod
     def get_cefr_analyzer(cls):
-        """Lazy-loads the offline CEFRAnalyzer (CEFR-J + Google N-Gram, <10ms lookup)."""
-        if cls._cefr_analyzer is None:
-            try:
-                from cefrpy import CEFRAnalyzer
-                cls._cefr_analyzer = CEFRAnalyzer()
-            except Exception:
-                pass
+        """Returns the pure-`pedlex.db` CEFR analyzer (zero `cefrpy` dependency)."""
+        if cls._cefr_analyzer is None or not isinstance(cls._cefr_analyzer, _PedLexCEFRAnalyzer):
+            cls._cefr_analyzer = _PedLexCEFRAnalyzer(cls)
         return cls._cefr_analyzer
+
+    @classmethod
+    def get_phrase_cefr(cls, phrase: str, default: Optional[str] = None) -> Optional[str]:
+        """Return official OALD 10 Topic / entry CEFR for a multi-word phrase, or constituent max fallback."""
+        clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(phrase or "").lower()).strip()
+        clean = re.sub(r"\s+", " ", clean)
+        if not clean:
+            return default
+        if cls._ensure_oald_cefr_caches():
+            tp = cls._oald_topic_phrase_cefr.get(clean)
+            if tp:
+                return tp
+            ent = cls.get_ldoce_entry(clean)
+            if ent:
+                ec = str(ent.get("cefr") or "").strip().upper()
+                if ec in cls.CEFR_ORDER:
+                    return ec
+                s_cefrs = [
+                    str(s.get("cefr") or "").strip().upper()
+                    for s in (ent.get("senses") or [])
+                    if isinstance(s, dict) and str(s.get("cefr") or "").strip().upper() in cls.CEFR_ORDER
+                ]
+                if s_cefrs:
+                    return min(s_cefrs, key=lambda c: cls.CEFR_ORDER[c])
+        tokens = [
+            t for t in re.findall(r"[a-z]+", clean)
+            if t not in ("be", "a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "with", "from", "about", "as", "into", "up", "down", "out", "off", "over", "one", "ones", "sth", "sb")
+        ]
+        if not tokens:
+            tokens = re.findall(r"[a-z]+", clean)
+        best_lvl = None
+        best_rank = 0
+        for tok in tokens:
+            lvl = cls._pure_pedlex_word_cefr(tok)
+            if lvl and cls.CEFR_ORDER.get(lvl, 0) > best_rank:
+                best_rank = cls.CEFR_ORDER[lvl]
+                best_lvl = lvl
+        return best_lvl or default
+
+    @classmethod
+    def _pure_pedlex_word_cefr(
+        cls,
+        word: str,
+        pos: Optional[str] = None,
+        *,
+        mode: str = "written",
+        _depth: int = 0,
+    ) -> Optional[str]:
+        """
+        Pure-`pedlex.db` 4-layer CEFR lookup (zero `cefrpy` dependency):
+          - Spoken mode: Longman S1–S3 / OPAL S spoken frequency exemptions.
+          - L1: OALD 10 `pedlex_oald_pos_cefr` (POS-specific, then headword min).
+          - L2: OALD 10 `pedlex_oxford_topics` (POS-specific, then word min; guarded for S1/W1).
+          - L3: Longman `S1–S3`/`W1–W3` + `OPAL` + `is_awl`.
+          - L4: Beyond-Oxford-5000 tail in OALD 10 (`examples >= 2 -> C1`, else `C2`).
+        """
+        if not word or _depth > 2:
+            return None
+        clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word).lower()).strip()
+        if not clean:
+            return None
+        if " " in clean:
+            return cls.get_phrase_cefr(clean)
+        if not cls._ensure_oald_cefr_caches():
+            return None
+
+        p_norm = str(pos or "").strip().lower()
+        p_norm = {"n": "noun", "v": "verb", "adj": "adjective", "adv": "adverb"}.get(p_norm, p_norm)
+
+        ent = cls.get_ldoce_entry(clean)
+        ftags = {str(t).upper() for t in ((ent or {}).get("freq_tags") or [])}
+        opal = {str(t).upper() for t in ((ent or {}).get("opal") or [])}
+
+        if mode == "spoken":
+            if "S1" in ftags:
+                ox_min = cls._oald_word_min_cefr.get(clean)
+                return "A1" if ox_min == "A1" else "A2"
+            if "S2" in ftags:
+                return "B1"
+            if "S3" in ftags or "S" in opal:
+                return "B2"
+
+        # L1: OALD 10 pedlex_oald_pos_cefr (union with Topics)
+        if p_norm in ("noun", "verb", "adjective", "adverb"):
+            info = cls._oald_pos_cefr_map.get((clean, p_norm))
+            if info and info[0] in cls.CEFR_ORDER:
+                return info[0]
+        if clean in cls._oald_word_min_cefr:
+            wm = cls._oald_word_min_cefr[clean]
+            if not p_norm and cls.CEFR_ORDER.get(wm, 0) >= 5 and ("W1" in ftags or "S1" in ftags):
+                return "B2"
+            return wm
+        if ent:
+            ec = str(ent.get("cefr") or "").strip().upper()
+            if ec in cls.CEFR_ORDER:
+                if not p_norm and cls.CEFR_ORDER.get(ec, 0) >= 5 and ("W1" in ftags or "S1" in ftags):
+                    return "B2"
+                return ec
+
+        # L2: OALD 10 pedlex_oxford_topics (guarded against niche inflation on S1/W1 words)
+        if "W1" in ftags or "S1" in ftags:
+            return "A2"
+        if p_norm in ("noun", "verb", "adjective", "adverb"):
+            tp = cls._oald_topic_pos_cefr.get((clean, p_norm))
+            if tp:
+                if ("W2" in ftags or "S2" in ftags) and cls.CEFR_ORDER.get(tp, 0) >= 5:
+                    return "B1"
+                return tp
+        tw = cls._oald_topic_word_cefr.get(clean)
+        if tw:
+            if ("W2" in ftags or "S2" in ftags) and cls.CEFR_ORDER.get(tw, 0) >= 5:
+                return "B1"
+            return tw
+
+        # L3: Longman W1-W3 / S1-S3 / OPAL (do NOT cap beyond-Oxford-5000 is_awl-only words to B2)
+        if "W2" in ftags or "S2" in ftags:
+            return "B1"
+        if "W3" in ftags or "S3" in ftags or "W" in opal:
+            return "B2"
+
+        # L4: Inflectional surface lemma fallback -> beyond-Oxford-5000 tail -> WordNet C2
+        if "-" not in clean:
+            s_lem = cls._surface_lemma(clean) if hasattr(cls, "_surface_lemma") else None
+            if s_lem and s_lem != clean:
+                lem_lvl = cls._pure_pedlex_word_cefr(s_lem, pos=p_norm or None, mode=mode, _depth=_depth + 1)
+                if lem_lvl:
+                    return lem_lvl
+        if ent and ent.get("senses"):
+            ex_cnt = sum(len(s.get("examples") or []) for s in ent.get("senses") if isinstance(s, dict))
+            return "C1" if ex_cnt >= 2 else "C2"
+        if ent is None:
+            wn = cls.get_wordnet() if hasattr(cls, "get_wordnet") else None
+            if wn is not None and wn.lemmas(clean):
+                return "C2"
+        return None
 
     @classmethod
     def get_word_cefr(cls, word: str, default: Optional[str] = None) -> Optional[str]:
         """Returns the CEFR level string ('A1', 'A2', 'B1', 'B2', 'C1', 'C2') for a word or multi-word expression."""
         if not word:
-            return default
-        analyzer = cls.get_cefr_analyzer()
-        if not analyzer:
             return default
         clean = re.sub(r"\[.*?\]|\(.*?\)", "", word.lower()).strip()
         if not clean:
@@ -371,116 +602,9 @@ class CefrCalibrationMixin:
 
     @classmethod
     def _compute_word_cefr_uncached(cls, clean: str) -> Optional[str]:
-        analyzer = cls.get_cefr_analyzer()
-        if not analyzer:
-            return None
-        try:
-            # 1. Oxford Topics CEFR (OALD 10 topic lists). Each row rates ONE topical sense
-            # ('focus' in the-environment = C2 earthquake focus, 'box' in sports = C2 penalty box,
-            # 'matter' in physics = B2), so it is an upper bound on the headword level, not the
-            # headword level itself. The general-sense headword level is resolved below.
-            topic_lvl: Optional[str] = None
-            if not cls._is_ldoce_disabled() and " " not in clean:
-                if cls._ldoce_conn is None:
-                    cls.get_ldoce_entry("the")
-                if cls._ldoce_conn and cls._ldoce_table_exists("pedlex_oxford_topics"):
-                    try:
-                        cur = cls._ldoce_conn.execute(
-                            """
-                            SELECT cefr FROM pedlex_oxford_topics
-                            WHERE word = ? AND cefr IS NOT NULL AND cefr != ''
-                            ORDER BY CASE cefr
-                                WHEN 'A1' THEN 1
-                                WHEN 'A2' THEN 2
-                                WHEN 'B1' THEN 3
-                                WHEN 'B2' THEN 4
-                                WHEN 'C1' THEN 5
-                                WHEN 'C2' THEN 6
-                                ELSE 9 END ASC
-                            LIMIT 1
-                            """,
-                            (clean,),
-                        )
-                        r = cur.fetchone()
-                        if r and r[0] and str(r[0]).upper() in cls.CEFR_ORDER:
-                            topic_lvl = str(r[0]).upper()
-                    except Exception:
-                        pass
-
-            res = analyzer.get_average_word_level_CEFR(clean)
-            if res and " " not in clean:
-                lvl_str = str(res).upper()
-                ent = cls.get_ldoce_entry(clean) if not cls._is_ldoce_disabled() else None
-                if ent:
-                    c_core, c_freq, c_awl, c_exs = cls._pedlex_accessibility_profile(clean)
-                else:
-                    c_core, c_freq, c_awl, c_exs = (0, False, False, 0)
-                if (
-                    lvl_str in ("A1", "A2")
-                    and ent
-                    and clean not in cls._CEFR_FUNCTION_WORDS
-                    and not c_freq
-                    and not ent.get("cefr")
-                    and c_core <= 1
-                ):
-                    senses = ent.get("senses") or []
-                    regs = " ".join(str(s.get("register") or "").lower() for s in senses)
-                    is_high_reg = any(r in regs for r in ("formal", "literary", "rare", "old-fashioned"))
-                    if is_high_reg or c_exs <= 1 or len(clean) >= 7 or c_awl:
-                        lvl_str = "C1" if c_exs >= 1 else "C2"
-                if topic_lvl:
-                    # Only override a higher Oxford Topic CEFR level when PedLex grounds the word AND
-                    # the topical sense sits >= 2 CEFR bands above the general-sense level (niche-sense inflation:
-                    # e.g. 'matter' A2 vs B2 physics, 'box' A1 vs B2 sports, 'focus' A2 vs C2 environment, 'flock' B1 vs C1).
-                    is_grounded = bool(c_freq or c_core >= 2 or (c_core == 0 and c_exs >= 3 and lvl_str == "B1"))
-                    if is_grounded and (cls.CEFR_ORDER.get(topic_lvl, 0) - cls.CEFR_ORDER.get(lvl_str, 9)) >= 2:
-                        return lvl_str
-                    return topic_lvl
-                return lvl_str
-            if topic_lvl:
-                return topic_lvl
-            # Single-token inflection unknown to the analyzer ('reappoints', 'costlinesses'):
-            # resolve through its inflectional surface lemma only, never through a min-over-stems guess.
-            if " " not in clean and "-" not in clean:
-                s_lem = cls._surface_lemma(clean) if hasattr(cls, "_surface_lemma") else None
-                if s_lem and s_lem != clean:
-                    return cls.get_word_cefr(s_lem, default=None)
-                return None
-            tokens = [
-                t for t in re.findall(r"[a-z]+", clean)
-                if t not in ("be", "a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "with", "from", "about", "as", "into", "up", "down", "out", "off", "over", "one", "ones", "sth", "sb")
-            ]
-            if not tokens:
-                tokens = re.findall(r"[a-z]+", clean)
-            best_lvl = None
-            best_rank = 0
-            for tok in tokens:
-                cand_cands = [tok]
-                lemma = cls._surface_lemma(tok) if hasattr(cls, "_surface_lemma") else None
-                if lemma and lemma != tok and lemma not in cand_cands:
-                    cand_cands.append(lemma)
-                if hasattr(cls, "lemma_of"):
-                    sp_lem = cls.lemma_of(tok)
-                    if sp_lem and sp_lem != tok and sp_lem not in cand_cands:
-                        cand_cands.append(sp_lem)
-                tok_best_lvl = None
-                tok_best_rank = 99
-                for c_tok in cand_cands:
-                    t_res = analyzer.get_average_word_level_CEFR(c_tok)
-                    if t_res:
-                        lvl_str = str(t_res).upper()
-                        rank = cls.CEFR_ORDER.get(lvl_str, 0)
-                        if rank > 0 and rank < tok_best_rank:
-                            tok_best_rank = rank
-                            tok_best_lvl = lvl_str
-                if tok_best_lvl and tok_best_rank > best_rank:
-                    best_rank = tok_best_rank
-                    best_lvl = tok_best_lvl
-            if best_lvl:
-                return best_lvl
-            return str(res).upper() if res else None
-        except Exception:
-            return None
+        if " " in clean:
+            return cls.get_phrase_cefr(clean)
+        return cls._pure_pedlex_word_cefr(clean)
 
     _oald_pos_cefr_cache: Dict[Tuple[str, str], Optional[Tuple[Optional[str], Optional[str], bool]]] = {}
 
@@ -549,10 +673,9 @@ class CefrCalibrationMixin:
         cls, word: str, pos: Optional[str] = None, default: Optional[str] = None
     ) -> Optional[str]:
         """
-        POS-aware CEFR lookup:
-          1. Queries OALD 10 `pedlex_oald_pos_cefr` for (word, pos).
-          2. Falls back to cefrpy's `get_word_pos_level_CEFR` when OALD row is absent.
-          3. Falls back to `get_word_cefr(word, default=default)`.
+        Pure-`pedlex.db` POS-aware CEFR lookup:
+          1. OALD 10 `pedlex_oald_pos_cefr` for (word, pos).
+          2. 4-layer `_pure_pedlex_word_cefr(word, pos=p_norm)`.
         """
         if not word:
             return default
@@ -566,17 +689,8 @@ class CefrCalibrationMixin:
                     return min_c
                 if not has_ox:
                     return "C1"
-            analyzer = cls.get_cefr_analyzer()
-            tag_map = {"noun": "NN", "verb": "VB", "adjective": "JJ", "adverb": "RB"}
-            if analyzer and p_norm in tag_map:
-                try:
-                    w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word).lower()).strip()
-                    lvl = analyzer.get_word_pos_level_CEFR(w_clean, tag_map[p_norm])
-                    if lvl and str(lvl).upper() in cls.CEFR_ORDER:
-                        return str(lvl).upper()
-                except Exception:
-                    pass
-        return cls.get_word_cefr(word, default=default)
+        res = cls._pure_pedlex_word_cefr(word, pos=p_norm or None)
+        return res if res is not None else default
 
     # Closed-class function words / grammar stopwords excluded from passage CEFR lexical density
     # so function-word dilution (~55-60% of running tokens at A1=1.0) never artificially caps
@@ -599,7 +713,7 @@ class CefrCalibrationMixin:
         "sometimes", "usually", "again", "here", "there", "now", "well", "much", "many",
         "more", "most", "some", "any", "all", "both", "each", "every", "other", "another",
         "such", "same", "own", "one", "ones", "two", "three", "four", "five", "six", "seven",
-        "eight", "nine", "ten", "first", "second", "third",
+        "eight", "nine", "ten", "first", "second", "third", "according",
     }
 
     # Measurement units, era markers, and common initialisms that carry arbitrary C1/C2 noise in cefrpy
@@ -790,7 +904,13 @@ class CefrCalibrationMixin:
         return bonus
 
     @classmethod
-    def calculate_text_cefr(cls, text_or_words: Union[str, List[str]], default: str = "B1") -> str:
+    def calculate_text_cefr(
+        cls,
+        text_or_words: Union[str, List[str]],
+        default: str = "B1",
+        *,
+        mode: str = "written",
+    ) -> str:
         """
         Statistically computes the authentic, objective CEFR level ('A1'..'C2') of a passage
         or word collection using offline CEFR-J + Cambridge frequency scores combined with
@@ -879,17 +999,24 @@ class CefrCalibrationMixin:
                             continue
                         hit_surf = False
                         min_cefr = None
-                        if (oald_pos == "adjective" and w.endswith(("ed", "ing"))) or (
-                            oald_pos == "noun" and w != lem
-                        ):
-                            s_info = cls.get_oald_pos_cefr_info(w, oald_pos)
-                            if s_info and s_info[0] in _oald_pos_cefr_float:
-                                min_cefr = s_info[0]
-                                hit_surf = True
-                        if min_cefr is None:
-                            l_info = cls.get_oald_pos_cefr_info(lem, oald_pos)
-                            if l_info and l_info[0] in _oald_pos_cefr_float:
-                                min_cefr = l_info[0]
+                        if mode == "spoken":
+                            sp_target = w if (oald_pos == "adjective" and w.endswith(("ed", "ing"))) else lem
+                            sp_c = cls._pure_pedlex_word_cefr(sp_target, pos=oald_pos, mode="spoken")
+                            if sp_c in _oald_pos_cefr_float:
+                                min_cefr = sp_c
+                                hit_surf = (sp_target == w)
+                        else:
+                            if (oald_pos == "adjective" and w.endswith(("ed", "ing"))) or (
+                                oald_pos == "noun" and w != lem
+                            ):
+                                s_info = cls.get_oald_pos_cefr_info(w, oald_pos)
+                                if s_info and s_info[0] in _oald_pos_cefr_float:
+                                    min_cefr = s_info[0]
+                                    hit_surf = True
+                            if min_cefr is None:
+                                l_info = cls.get_oald_pos_cefr_info(lem, oald_pos)
+                                if l_info and l_info[0] in _oald_pos_cefr_float:
+                                    min_cefr = l_info[0]
                         if min_cefr is not None:
                             key = f"{w if hit_surf else lem}:{oald_pos}"
                             type_scores.setdefault(key, []).append(_oald_pos_cefr_float[min_cefr])
@@ -999,17 +1126,22 @@ class CefrCalibrationMixin:
             and c2_typ >= 0.05
         )
 
-        # Content-Word Type + Sentence Complexity Calibration across CEFR A1..C2:
+        # Content-Word Type + Smooth Continuous Coverage Calibration across CEFR A1..C2:
         if used_spacy_pos:
-            if eff_avg <= 1.68 and b2_typ < 0.10:
+            b2_pct = b2_typ * 100.0
+            c1_pct = c1_typ * 100.0
+            cont_idx = typ_avg + 0.025 * b2_pct + 0.025 * c1_pct + syn_bonus
+            if syn_bonus >= 0.14 and cont_idx >= 3.85 and c1_pct >= 11.5:
+                return "C1"
+            if cont_idx < 1.95:
                 return "A1"
-            elif eff_avg <= 1.98 and b2_typ <= 0.135 and c1_typ <= 0.052:
+            elif cont_idx < 2.85:
                 return "A2"
-            elif eff_avg <= 2.48 and c1_typ <= 0.145:
+            elif cont_idx < 3.70:
                 return "B1"
-            elif not c1_syntactic_bridge and (eff_avg <= 2.85 or c1_typ < 0.12):
+            elif cont_idx < 4.35:
                 return "B2"
-            elif eff_avg <= 3.45 and c1_typ < 0.28:
+            elif cont_idx < 5.10:
                 return "C1"
             else:
                 return "C2"

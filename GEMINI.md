@@ -6,7 +6,7 @@
 
 ## 1. Neuro-Symbolic Core Architecture (Quad-Tier Separation)
 
-1. **Symbolic Grounding (`LinguisticEngine` + `pedlex.db` + WordNet `oewn:2025+` + `cefrpy`)**: 100% authoritative semantic truth and constraint engine. Runs deterministic extraction, two-stage WSD (symbolic Top-$K$ ranking + standalone `WsdArbiter` 1-token local LLM arbitration with neutral `allow_none`), valency/construction gating, and zero-collision distractor generation.
+1. **Symbolic Grounding (`LinguisticEngine` + `pedlex.db` + WordNet `oewn:2025+`)**: 100% authoritative semantic truth and constraint engine. Runs deterministic extraction, two-stage WSD (symbolic Top-$K$ ranking + standalone `WsdArbiter` 1-token local LLM arbitration with neutral `allow_none`), valency/construction gating, and zero-collision distractor generation.
 2. **Level-1 Code Gate (`processor.py`, `evaluator.py`)**: Enforces physical invariants at 0 tokens (<5ms) — single-blank constraints, 4-option parity, 3-gram verbatim anti-copy checks, dual-track CEFR lexical ceilings (`effective_ceiling = min(Target_CEFR, Passage_CEFR)`), and instant programmatic self-healing.
 3. **Pedagogical Prompting (`librarian/prompts/*.md`)**: Executes pre-computed `🎯 Micro-Task for LLM` blueprints (or discourse synthesis), focusing strictly on SLA naturalness without inventing distractors.
 4. **Schema Enforcement (`schemas.py`)**: Strict `snake_case` JSON via Prompt-Guided JSON Mode (`format: "json"`).

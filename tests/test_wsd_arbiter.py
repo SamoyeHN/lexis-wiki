@@ -367,7 +367,7 @@ def test_lexical_distractor_proposer_enforces_hyphen_symmetry_for_hyphenated_tar
         return '{"items": [{"id": 1, "word": "stand-by", "siblings": [{"word": "network"}, {"word": "set-up"}, {"word": "add-on"}, {"word": "follow-up"}, {"word": "profile"}]}]}'
 
     proposer = LexicalDistractorProposer(LinguisticEngine, llm_client=fake_llm)
-    eligible = proposer._collect_eligible([sk_hyphen], "A2")
+    eligible = proposer._collect_eligible([sk_hyphen], "C1")
     assert len(eligible) == 1
     assert eligible[0]["target_word"] == "stand-by"
     assert eligible[0]["is_hyphen_target"] is True
@@ -380,7 +380,7 @@ def test_lexical_distractor_proposer_enforces_hyphen_symmetry_for_hyphenated_tar
         eligible[0],
         banned=set(),
         batch_used=Counter(),
-        passage_level="A2",
+        passage_level="C1",
     )
     assert len(survivors) == 3
     assert all("-" in s for s in survivors), f"Expected all hyphenated survivors, got {survivors}"
@@ -427,14 +427,14 @@ def test_lexical_distractor_proposer_bans_tokens_already_in_stem_frame():
     eligible = proposer._collect_eligible([sk], "A2")
     assert len(eligible) == 1
     survivors = proposer._filter_candidates(
-        [{"word": "burn"}, {"word": "waste"}, {"word": "ignore"}, {"word": "discard"}],
+        [{"word": "burn"}, {"word": "waste"}, {"word": "ignore"}, {"word": "drop"}],
         eligible[0],
         banned=set(),
         batch_used=Counter(),
         passage_level="A2",
     )
     assert "waste" not in survivors
-    assert survivors == ["burn", "ignore", "discard"]
+    assert survivors == ["burn", "ignore", "drop"]
 
 
 

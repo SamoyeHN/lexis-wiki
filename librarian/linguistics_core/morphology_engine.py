@@ -1499,16 +1499,6 @@ class MorphologyEngineMixin:
             except Exception:
                 pass
 
-            # Fallback 2: cefrpy Lexical Database (covers advanced derived terms like 'entrepreneurship', 'multidiscipline')
-            try:
-                from cefrpy import CEFRAnalyzer
-                if CEFRAnalyzer().is_word_in_database(w):
-                    return True
-                if alt != w and CEFRAnalyzer().is_word_in_database(alt):
-                    return True
-            except Exception:
-                pass
-
             if wn_client is None and cls._is_pedlex_disabled():
                 return None
             return False

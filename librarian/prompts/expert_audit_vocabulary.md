@@ -3,7 +3,7 @@ You are a Lead ESL Vocabulary Assessment Auditor specializing in single-fit vali
 
 ### USER ###
 Audit all {total_items} vocabulary quiz items below (calibrated to **CEFR {cefr_level}**).
-The upstream neuro-symbolic pipeline (OALD 10, BBI, and `cefrpy`) has already screened CEFR bounds, word forms, and basic valency. Focus your judgment on what code cannot verify reliably: **blind solvability, true double-key ambiguity, English naturalness, and concrete item defects**.
+The upstream neuro-symbolic pipeline (OALD 10, BBI, and Longman S1–S3/W1–W3 via `pedlex.db`) has already screened CEFR bounds, word forms, and basic valency. Focus your judgment on what code cannot verify reliably: **blind solvability, true double-key ambiguity, English naturalness, and concrete item defects**.
 
 ### UNIT VOCABULARY LIST (Target Word Pool)
 {unit_vocabulary_list}

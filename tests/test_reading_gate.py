@@ -111,7 +111,7 @@ class TestReadingGateCEFRAdaptation(unittest.TestCase):
                         "A small stamp",
                         "A smart telephone",
                         "A computer device",
-                        "A voice recorder"
+                        "A voice message"
                     ],
                     "correct_answer_index": 0,
                     "category": "Detail/Recall",

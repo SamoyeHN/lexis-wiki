@@ -119,16 +119,7 @@ class QuizReadingEvaluatorMixin:
                     from librarian.linguistics import LinguisticEngine
                     return str(LinguisticEngine.get_word_cefr(w) or "A1").upper()
                 except Exception:
-                    pass
-                try:
-                    from cefrpy import CEFRAnalyzer
-                    analyzer = CEFRAnalyzer()
-                    res = analyzer.get_word_cefr(w)
-                    if res and isinstance(res, tuple) and len(res) > 0:
-                        return str(res[0]).upper()
-                except Exception:
-                    pass
-                return "A1"
+                    return "A1"
 
             b2_violations = []
             for opt in clean_opts:

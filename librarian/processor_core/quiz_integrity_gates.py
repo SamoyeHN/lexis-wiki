@@ -760,7 +760,7 @@ class QuizIntegrityGatesMixin:
         1. Structural Option Bounds: Exactly 4 distinct, non-empty options.
         2. Answer Index Integrity: Bound [0, 3] check.
         3. Option Complexity & Length Bounds based on CEFR.
-        4. CEFR Vocabulary Difficulty Ceiling (cefrpy) for Foundational CEFR (A1, A2).
+        4. CEFR Vocabulary Difficulty Ceiling (OALD 10 + Longman via `pedlex.db`) for Foundational CEFR (A1, A2).
         5. Timestamp Format & Grounding: Valid [MM:SS] or [HH:MM:SS] and physically anchored in transcript.
         Returns:
             (flagged_indices, defect_messages)
@@ -902,7 +902,7 @@ class QuizIntegrityGatesMixin:
         1. Dialogue Script Integrity: At least 4 speaker turns in script.
         2. Structural Option Bounds: Exactly 4 distinct, non-empty options.
         3. Option Complexity & Length Bounds based on CEFR.
-        4. CEFR Vocabulary Difficulty Ceiling (cefrpy) for Foundational CEFR (A1, A2).
+        4. CEFR Vocabulary Difficulty Ceiling (OALD 10 + Longman via `pedlex.db`) for Foundational CEFR (A1, A2).
         5. Answer Index Integrity: Bound [0, 3] check (plus blueprint prescribed index check if supplied).
         6. Category Integrity: Detail, Main Idea, or Inference (plus blueprint skill check if supplied).
         7. Forbidden Verbatim Turn-Copy Gate: Flags options that copy a dialogue turn verbatim (>= 6 words).
@@ -1081,7 +1081,7 @@ class QuizIntegrityGatesMixin:
            - {target_language} prompt sentence must contain valid {target_language} characters.
            - Options must be 100% English sentences, strictly free of {target_language} characters.
         2. Option Complexity & Length Bounds based on CEFR.
-        3. CEFR Vocabulary Difficulty Ceiling (cefrpy) for Foundational CEFR (A1, A2).
+        3. CEFR Vocabulary Difficulty Ceiling (OALD 10 + Longman via `pedlex.db`) for Foundational CEFR (A1, A2).
         4. Target Vocabulary Presence Gate:
            - The declared target_word (from design_audit or unit wordlist) must physically appear
              verbatim or with inflection in correct_english_answer / idiomatic_translation.

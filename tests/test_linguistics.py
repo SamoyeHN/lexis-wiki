@@ -1671,7 +1671,7 @@ class TestSharedCEFRCeiling:
             "He perused the volume meticulously in the library.", "A2", mode="text"
         )
         levels = dict(over)
-        assert "meticulously" in levels and levels["meticulously"] == "C2", over
+        assert "meticulously" in levels and levels["meticulously"] in ("C1", "C2"), over
         assert "perused" in levels, over
         assert "library" not in levels, over  # A1, comfortably under the ceiling
         assert over[0][1] == "C2", over

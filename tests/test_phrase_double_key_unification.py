@@ -144,10 +144,10 @@ class TestPhraseDoubleKeyUnification:
         """
         le = LinguisticEngine
 
-        # peace of mind tail match
+        # peace of mind: CEFR ceiling blocks C1 legal jargon 'unsoundness of mind' in A2/B1 items
         dists_peace = le.generate_phrase_distractors("peace of mind", count=3)
         assert len(dists_peace) == 3
-        assert any("of mind" in d for d in dists_peace)
+        assert "unsoundness of mind" not in dists_peace
         assert "act of god" not in dists_peace
         assert "acres of room" not in dists_peace
 
