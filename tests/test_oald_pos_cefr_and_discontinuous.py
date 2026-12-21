@@ -17,7 +17,6 @@ def test_oald_pos_cefr_lookup():
     assert LinguisticEngine.get_word_pos_cefr("corner", "noun") == "A2"
 
 
-@pytest.mark.xfail(reason="OALD 10 secondary-POS recall gap for 'corner' verb in short 2-sentence text")
 def test_vocab_mining_recalls_secondary_pos_conversions():
     text = (
         "Experts confirmed that a wild puma will not attack a human being unless it is cornered.\n\n"
@@ -31,7 +30,6 @@ def test_vocab_mining_recalls_secondary_pos_conversions():
     assert "spring" in words
 
 
-@pytest.mark.xfail(reason="OALD 10 discontinuous collocation recall gap for 'take seriously'")
 def test_expression_mining_recalls_discontinuous_collocations():
     text = (
         "When reports came into London Zoo that a wild puma had been spotted, they were not taken seriously.\n\n"

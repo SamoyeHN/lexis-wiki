@@ -56,11 +56,11 @@ class PedlexPhrasesMixin:
     # PHRASES block; 'pattern' is a grammar pattern built on the headword; 'collocation' is
     # a COLLOCATIONS box item; 'example' is a sentence that merely contains the string.
     _PHRASE_TIERS = (
-        "phrasal_verb", "phrase", "phrase_row", "pattern", "sense_unit",
+        "phrasal_verb", "phrase", "phrase_row", "pattern", "sense_unit", "idiom",
         "collocation", "colloc_phrase", "cross_collocation", "crossref_phrase", "example"
     )
     _PHRASE_STRONG_TIERS = frozenset({
-        "phrasal_verb", "phrase", "phrase_row", "pattern", "sense_unit", "collocation", "colloc_phrase"
+        "phrasal_verb", "phrase", "phrase_row", "pattern", "sense_unit", "idiom", "collocation", "colloc_phrase"
     })
 
     @classmethod
@@ -423,8 +423,14 @@ class PedlexPhrasesMixin:
     def is_attested_phrase(cls, phrase: str, headword: Optional[str] = None) -> bool:
         """Ship a multi-word item to a learner only if PedLex states it at a tier stronger
         than 'some example sentence happens to contain these words in this order'."""
-        return any(tier in cls._PHRASE_STRONG_TIERS
-                   for tier in cls.ldoce_phrase_evidence(phrase, headword))
+        if any(tier in cls._PHRASE_STRONG_TIERS
+               for tier in cls.ldoce_phrase_evidence(phrase, headword)):
+            return True
+        if cls._ensure_in_memory_phrase_index() and cls._phrase_by_key_cache:
+            key = " ".join(cls._unit_tokens(phrase))
+            if key and any(r[2] in cls._PHRASE_STRONG_TIERS for r in (cls._phrase_by_key_cache.get(key) or ())):
+                return True
+        return False
 
     @classmethod
     def _phrasal_verb_blocks(cls, phrase: str,
@@ -498,15 +504,54 @@ class PedlexPhrasesMixin:
         tier_map: Dict[str, str] = {}
         slash_groups: Dict[str, Set[str]] = {}
 
+        def _expand_phrase_index_keys(raw_key: str) -> List[str]:
+            if not raw_key:
+                return []
+            if "|" not in raw_key and "/" not in raw_key:
+                return [raw_key]
+            out_keys: List[str] = [raw_key]
+            seen_k: Set[str] = {raw_key}
+            for branch in raw_key.split("|"):
+                br = branch.strip()
+                if not br or "…" in br or "..." in br or re.search(r"\betc\b", br, re.I):
+                    continue
+                br = re.sub(r"(?:^|\s)/+(?:\s|$)", " ", br)
+                br = re.sub(r"\s+", " ", br).strip(" ,;:.!?()[]")
+                if not br:
+                    continue
+                slash_matches = list(re.finditer(r"\b([a-z]+/[a-z]+)\b", br, re.I))
+                if 1 <= len(slash_matches) <= 2:
+                    variants = [br]
+                    for m_sl in slash_matches:
+                        alts = [a.strip() for a in m_sl.group(1).split("/") if a.strip()]
+                        next_variants: List[str] = []
+                        for v in variants:
+                            for alt in alts:
+                                next_variants.append(v.replace(m_sl.group(1), alt, 1))
+                        variants = next_variants[:4]
+                else:
+                    variants = [br]
+                for v in variants:
+                    vn = re.sub(r"\s+", " ", v).strip(" ,;:.!?()[]").lower()
+                    toks = vn.split()
+                    if 2 <= len(toks) <= 6 and vn not in seen_k:
+                        seen_k.add(vn)
+                        out_keys.append(vn)
+            return out_keys
+
         try:
             cur = cls._ldoce_conn.cursor()
             cur.execute("SELECT phrase_key, tier, host_word, sense_idx, raw_phrase FROM ldoce_phrase_index")
             for p_key, tier, host_word, sense_idx, raw_phrase in cur.fetchall():
                 item = (host_word, sense_idx, tier, raw_phrase)
-                if p_key in by_key:
-                    by_key[p_key].append(item)
-                else:
-                    by_key[p_key] = [item]
+                for ek in _expand_phrase_index_keys(p_key):
+                    if ek in by_key:
+                        if item not in by_key[ek]:
+                            by_key[ek].append(item)
+                    else:
+                        by_key[ek] = [item]
+                    if ek not in tier_map or tier == "phrasal_verb":
+                        tier_map[ek] = tier
 
                 if raw_phrase:
                     r_low = raw_phrase.lower()
@@ -520,12 +565,9 @@ class PedlexPhrasesMixin:
                         else:
                             slash_groups[raw_phrase] = {p_key}
 
-                if p_key not in tier_map or tier == "phrasal_verb":
-                    tier_map[p_key] = tier
-
             def _tier_rank(row: Tuple[str, Optional[int], str, str]) -> int:
                 t = row[2]
-                return 1 if t == "sense_unit" else (2 if t == "phrasal_verb" else 3)
+                return 1 if t in ("sense_unit", "idiom") else (2 if t == "phrasal_verb" else 3)
 
             for rows in by_key.values():
                 if len(rows) > 1:
@@ -589,7 +631,7 @@ class PedlexPhrasesMixin:
             if r1 and r2:
                 combined = sorted(
                     r1 + r2,
-                    key=lambda r: 1 if r[2] == "sense_unit" else (2 if r[2] == "phrasal_verb" else 3),
+                    key=lambda r: 1 if r[2] in ("sense_unit", "idiom") else (2 if r[2] == "phrasal_verb" else 3),
                 )
                 return combined[0]
             if r1:
@@ -677,7 +719,7 @@ class PedlexPhrasesMixin:
             rows = (
                 sorted(
                     r1 + r2,
-                    key=lambda r: 1 if r[2] == "sense_unit" else (2 if r[2] == "phrasal_verb" else 3),
+                    key=lambda r: 1 if r[2] in ("sense_unit", "idiom") else (2 if r[2] == "phrasal_verb" else 3),
                 )
                 if (r1 and r2)
                 else (r1 or r2)
@@ -833,7 +875,7 @@ class PedlexPhrasesMixin:
         target_word: str,
         target_pos: Optional[str] = None,
         *,
-        tiers: Tuple[str, ...] = ("phrase_row", "sense_unit", "phrasal_verb"),
+        tiers: Tuple[str, ...] = ("phrase_row", "sense_unit", "idiom", "phrasal_verb"),
         host_word: Optional[str] = None,
         max_slot_words: int = 1,
         max_cefr: Optional[str] = None,

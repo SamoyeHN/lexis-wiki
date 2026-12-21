@@ -74,7 +74,6 @@ def test_expression_mining_blocks_literal_as_good_as_and_be_used_to_purpose():
     assert "be used to" not in phrases
 
 
-@pytest.mark.xfail(reason="OALD 10 discontinuous idiom recall gap for 'at large'")
 def test_expression_mining_recalls_at_large_and_ranks_idioms_above_a1_prep_phrases():
     text = (
         "A puma at large\n\n"

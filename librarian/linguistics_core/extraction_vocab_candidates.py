@@ -424,17 +424,29 @@ class ExtractionVocabCandidatesMixin:
                 l_entry = cls.get_ldoce_entry(lemma) or {}
                 if "number" in str(l_entry.get("pos") or "").lower():
                     continue
-                if (
-                    token.pos_ == "ADJ"
-                    and surf_low.endswith("ed")
-                    and l_entry.get("word")
-                    and str(l_entry.get("word")).lower() != lemma
-                    and cls.get_oald_pos_cefr_info(lemma, "adjective") is None
-                    and cls.get_oald_pos_cefr_info(str(l_entry.get("word")).lower(), "verb") is not None
-                ):
-                    lemma = str(l_entry.get("word")).lower()
-                    w_cefr = cls.get_word_cefr(lemma) or "B1"
-                    is_awl = w_cefr in ("B2", "C1", "C2")
+                _resolved_verb_from_ed_alias = False
+                if token.pos_ == "ADJ" and surf_low.endswith("ed"):
+                    _resolved_base = str(
+                        l_entry.get("alias_of")
+                        or l_entry.get("payload_headword")
+                        or l_entry.get("word")
+                        or ""
+                    ).strip().lower()
+                    _all_poses_low = [str(p).lower() for p in (l_entry.get("all_poses") or [])]
+                    if (
+                        _resolved_base
+                        and _resolved_base != lemma
+                        and cls.get_oald_pos_cefr_info(lemma, "adjective") is None
+                        and (
+                            cls.get_oald_pos_cefr_info(_resolved_base, "verb") is not None
+                            or "verb" in _all_poses_low
+                        )
+                    ):
+                        lemma = _resolved_base
+                        l_entry = cls.get_ldoce_entry(lemma) or l_entry
+                        w_cefr = cls.get_word_cefr(lemma) or "B1"
+                        is_awl = w_cefr in ("B2", "C1", "C2")
+                        _resolved_verb_from_ed_alias = True
                 # Comparative/Superlative Adjective De-inflection Fallback:
                 # If a token is an inflected comparative (-er) or superlative (-est) adjective (e.g. 'plumper' -> 'plump', 'warmer' -> 'warm'),
                 # resolve to the attested base adjective lemma in PedLex and prevent spurious agent/instrument noun entries
@@ -552,7 +564,7 @@ class ExtractionVocabCandidatesMixin:
                             core_lv = 2
                             break
 
-                ctx_pos = cls.determine_contextual_pos(lemma, sent_clean) or VALID_POS_MAP[token.pos_]
+                ctx_pos = "verb" if _resolved_verb_from_ed_alias else (cls.determine_contextual_pos(lemma, sent_clean) or VALID_POS_MAP[token.pos_])
                 lookup_pos = ctx_pos
                 if (
                     ctx_pos == "adjective"

@@ -169,6 +169,16 @@ class ExtractionExpressionsSkeletonsMixin:
                             )
                         ):
                             continue
+                        # Skip literal negated/quantified equative comparatives ('not as good as', 'twice as fast as')
+                        if (
+                            n_len == 3
+                            and span_t[0].lower_ == "as"
+                            and span_t[2].lower_ == "as"
+                            and span_t[1].pos_ in ("ADJ", "ADV")
+                            and start_i > 0
+                            and w_toks[start_i - 1].lower_ in ("not", "n't", "never", "twice", "half", "just", "nearly", "almost")
+                        ):
+                            continue
                         # Must not start or end with a determiner/pronoun unless start is 'a'/'an'/'the' in a noun idiom
                         if span_t[-1].pos_ in ("DET", "PRON", "AUX", "CCONJ", "SCONJ"):
                             continue
@@ -215,7 +225,7 @@ class ExtractionExpressionsSkeletonsMixin:
                             rows = by_key.get(l_key)
                             if not rows:
                                 continue
-                            su_rows = [r for r in rows if r[2] == "sense_unit"]
+                            su_rows = [r for r in rows if r[2] in ("sense_unit", "idiom")]
                             if not su_rows:
                                 continue
                             # Avoid matching bare 'turn a blind eye to' when 'turn a blind eye' is the core idiom
@@ -302,6 +312,51 @@ class ExtractionExpressionsSkeletonsMixin:
                             covered_indices.update(extra_cov_indices)
                             break
 
+                        # OALD 10 VERB + NOUN + bound PREP collocation (e.g. 'catch sight of'):
+                        if (
+                            n_len == 3
+                            and span_t[0].pos_ == "VERB"
+                            and span_t[1].pos_ == "NOUN"
+                            and span_t[2].pos_ == "ADP"
+                            and b_key not in existing_phrases_in_sent
+                            and cls.is_pedagogical_expression(b_key)
+                        ):
+                            n_lem_col = span_t[1].lemma_.lower()
+                            n_surf_col = span_t[1].text.lower()
+                            p_surf_col = span_t[2].text.lower()
+                            n_ent_col = cls.get_ldoce_entry(n_lem_col) or {}
+                            matched_pat_col = None
+                            for s_col in (n_ent_col.get("senses") or []):
+                                if not isinstance(s_col, dict):
+                                    continue
+                                v_objs = [str(v).strip().lower() for v in ((s_col.get("collocations") or {}).get("verb_obj") or [])]
+                                if lem0 not in v_objs:
+                                    continue
+                                pat_pref = f"{n_surf_col} {p_surf_col} "
+                                pat_hit = next(
+                                    (str(p) for p in (s_col.get("patterns") or []) if str(p).strip().lower().startswith(pat_pref)),
+                                    None,
+                                )
+                                if pat_hit:
+                                    matched_pat_col = pat_hit
+                                    break
+                            if matched_pat_col:
+                                m_low = matched_pat_col.lower()
+                                slot_col = "[sth/sb]" if ("somebody/something" in m_low or "something/somebody" in m_low) else ("[sb]" if "somebody" in m_low else "[sth]")
+                                raw_candidates.append({
+                                    "sid": sid,
+                                    "quote": sent_clean,
+                                    "phrase": b_key,
+                                    "type": "collocation",
+                                    "pattern_formula": f"{b_key} {slot_col}",
+                                    "pobj": None,
+                                    "pobj_proper": False,
+                                    "score": 90,
+                                    "attested_override": True,
+                                })
+                                existing_phrases_in_sent.add(b_key)
+                                covered_indices.update(span_indices)
+
                 # 3. Dependency-Tree Discontinuous Collocation Scan (O(1) lookup via by_key):
                 # Recovers discontinuous collocations across intervened objects/passive subjects:
                 #   Path A: VERB --advmod--> ADV ('they were not taken seriously' -> 'take [sb/sth] seriously')
@@ -336,7 +391,7 @@ class ExtractionExpressionsSkeletonsMixin:
                             cand_a = f"{v_lem} {adv_w}"
                             rows_a = by_key.get(cand_a) or []
                             if (
-                                any(r[2] == "sense_unit" for r in rows_a)
+                                any(r[2] in ("sense_unit", "idiom") for r in rows_a)
                                 and cand_a not in existing_phrases_in_sent
                                 and cls.is_pedagogical_expression(cand_a)
                             ):
@@ -350,6 +405,7 @@ class ExtractionExpressionsSkeletonsMixin:
                                     "pobj": None,
                                     "pobj_proper": False,
                                     "score": 91,
+                                    "attested_override": True,
                                 })
                                 existing_phrases_in_sent.add(cand_a)
                         # Path B: VERB --prep--> PREP --pobj--> NOUN
@@ -370,8 +426,20 @@ class ExtractionExpressionsSkeletonsMixin:
                             )
                             for ck in cand_keys:
                                 rows_b = by_key.get(ck) or []
-                                is_su_b = any(r[2] == "sense_unit" for r in rows_b)
-                                if not (is_su_b or (v_lem not in _GENERIC_LOC_VERBS and cls.is_attested_phrase(ck))):
+                                is_su_b = any(r[2] in ("sense_unit", "idiom") for r in rows_b)
+                                is_light_verb_prep_idiom = False
+                                if (
+                                    not is_su_b
+                                    and has_obj_or_pass
+                                    and v_lem in {"put", "place", "leave", "keep", "bring", "set", "hold"}
+                                    and not any(gc.dep_ == "det" and gc.text.lower() != "the" for gc in pobj_tok.children)
+                                ):
+                                    prep_idiom = f"{prep_w} {n_w}"
+                                    if prep_idiom not in _TRANSPARENT_A1_PREP_PHRASES and any(
+                                        r[2] in ("sense_unit", "idiom") for r in (by_key.get(prep_idiom) or [])
+                                    ):
+                                        is_light_verb_prep_idiom = True
+                                if not (is_su_b or is_light_verb_prep_idiom or (v_lem not in _GENERIC_LOC_VERBS and cls.is_attested_phrase(ck))):
                                     continue
                                 if ck in existing_phrases_in_sent or not cls.is_pedagogical_expression(ck):
                                     continue
@@ -389,11 +457,12 @@ class ExtractionExpressionsSkeletonsMixin:
                                     "sid": sid,
                                     "quote": sent_clean,
                                     "phrase": ck,
-                                    "type": cls.classify_expression_type(ck, sent_clean) or "idiom",
+                                    "type": "idiom" if is_light_verb_prep_idiom else (cls.classify_expression_type(ck, sent_clean) or "idiom"),
                                     "pattern_formula": form_b,
                                     "pobj": None,
                                     "pobj_proper": False,
                                     "score": 92,
+                                    "attested_override": True,
                                 })
                                 existing_phrases_in_sent.add(ck)
                                 break
@@ -405,7 +474,7 @@ class ExtractionExpressionsSkeletonsMixin:
                             cand_c = f"{v_lem} {comp_w}"
                             rows_c = by_key.get(cand_c) or []
                             if (
-                                any(r[2] == "sense_unit" for r in rows_c)
+                                any(r[2] in ("sense_unit", "idiom") for r in rows_c)
                                 and cand_c not in existing_phrases_in_sent
                                 and cls.is_pedagogical_expression(cand_c)
                             ):
@@ -419,6 +488,7 @@ class ExtractionExpressionsSkeletonsMixin:
                                     "pobj": None,
                                     "pobj_proper": False,
                                     "score": 90,
+                                    "attested_override": True,
                                 })
                                 existing_phrases_in_sent.add(cand_c)
 
@@ -479,6 +549,11 @@ class ExtractionExpressionsSkeletonsMixin:
                     if pobj_word and not cls.ldoce_phrase_object_fit(phrase, pobj_word):
                         continue
                     verified_candidates.append(item)
+                continue
+
+            # Dictionary-grounded composition overrides (e.g. 'catch sight of', 'put [sb/sth] at risk')
+            if item.get("attested_override"):
+                verified_candidates.append(item)
                 continue
 
             # Anything else the dictionary states as a unit (e.g. 'account for', 'participate in')
