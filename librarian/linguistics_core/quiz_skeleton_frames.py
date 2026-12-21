@@ -648,21 +648,24 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
         return frame
 
     _NOUN_COLLOC_FANOUT_CACHE: Optional[Dict[Tuple[str, str], int]] = None
+    _ADJ_COLLOC_FANOUT_CACHE: Optional[Dict[Tuple[str, str], int]] = None
 
     @classmethod
-    def _get_noun_colloc_fanout(cls) -> Dict[Tuple[str, str], int]:
-        """Lazily compute how many distinct single-word nouns share each (bucket, cue) in pedlex.db."""
-        if cls._NOUN_COLLOC_FANOUT_CACHE is not None:
-            return cls._NOUN_COLLOC_FANOUT_CACHE
+    def _ensure_colloc_fanout_caches(cls) -> Tuple[Dict[Tuple[str, str], int], Dict[Tuple[str, str], int]]:
+        """Lazily scan `ldoce` once to count distinct noun/adj headwords sharing each (bucket, cue)."""
+        if cls._NOUN_COLLOC_FANOUT_CACHE is not None and cls._ADJ_COLLOC_FANOUT_CACHE is not None:
+            return cls._NOUN_COLLOC_FANOUT_CACHE, cls._ADJ_COLLOC_FANOUT_CACHE
         if hasattr(cls, "_is_ldoce_disabled") and cls._is_ldoce_disabled():
-            return {}
+            return {}, {}
         if getattr(cls, "_ldoce_conn", None) is None and hasattr(cls, "get_ldoce_entry"):
             cls.get_ldoce_entry("the")
         conn = getattr(cls, "_ldoce_conn", None)
         if conn is None:
-            return {}
-        buckets = ("verb_obj", "subj_verb", "adjective", "noun_mod", "noun_after")
-        counts: Counter = Counter()
+            return {}, {}
+        noun_buckets = ("verb_obj", "subj_verb", "adjective", "noun_mod", "noun_after")
+        adj_buckets = ("with_nouns", "adverb")
+        noun_counts: Counter = Counter()
+        adj_counts: Counter = Counter()
         try:
             for w, dj in conn.execute("SELECT word, data_json FROM ldoce"):
                 if not dj or not w or " " in w:
@@ -671,26 +674,46 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                     data = json.loads(dj)
                 except Exception:
                     continue
-                seen_pairs: Set[Tuple[str, str]] = set()
+                seen_noun: Set[Tuple[str, str]] = set()
+                seen_adj: Set[Tuple[str, str]] = set()
                 for s in (data.get("senses") or []):
                     if not isinstance(s, dict):
-                        continue
-                    if str(s.get("pos") or "").strip().lower() not in ("noun", "n"):
                         continue
                     colls = s.get("collocations")
                     if not isinstance(colls, dict):
                         continue
-                    for bk in buckets:
-                        for raw_it in (colls.get(bk) or []):
-                            cue = re.sub(r"\s+", " ", str(raw_it or "").strip().lower())
-                            if cue:
-                                seen_pairs.add((bk, cue))
-                for pair in seen_pairs:
-                    counts[pair] += 1
+                    sp = str(s.get("pos") or "").strip().lower()
+                    if sp in ("noun", "n"):
+                        for bk in noun_buckets:
+                            for raw_it in (colls.get(bk) or []):
+                                cue = re.sub(r"\s+", " ", str(raw_it or "").strip().lower())
+                                if cue:
+                                    seen_noun.add((bk, cue))
+                    elif sp in ("adjective", "adj"):
+                        for bk in adj_buckets:
+                            for raw_it in (colls.get(bk) or []):
+                                cue = re.sub(r"\s+", " ", str(raw_it or "").strip().lower())
+                                if cue:
+                                    seen_adj.add((bk, cue))
+                for pair in seen_noun:
+                    noun_counts[pair] += 1
+                for pair in seen_adj:
+                    adj_counts[pair] += 1
         except Exception:
-            return {}
-        cls._NOUN_COLLOC_FANOUT_CACHE = dict(counts)
-        return cls._NOUN_COLLOC_FANOUT_CACHE
+            return {}, {}
+        cls._NOUN_COLLOC_FANOUT_CACHE = dict(noun_counts)
+        cls._ADJ_COLLOC_FANOUT_CACHE = dict(adj_counts)
+        return cls._NOUN_COLLOC_FANOUT_CACHE, cls._ADJ_COLLOC_FANOUT_CACHE
+
+    @classmethod
+    def _get_noun_colloc_fanout(cls) -> Dict[Tuple[str, str], int]:
+        """Return distinct single-word noun fan-out counts per (bucket, cue) in pedlex.db."""
+        return cls._ensure_colloc_fanout_caches()[0]
+
+    @classmethod
+    def _get_adj_colloc_fanout(cls) -> Dict[Tuple[str, str], int]:
+        """Return distinct single-word adjective fan-out counts per (bucket, cue) in pedlex.db."""
+        return cls._ensure_colloc_fanout_caches()[1]
 
     @classmethod
     def _project_sense_minimal_slot(
@@ -1039,11 +1062,13 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                     + (left_prep_cands if allow_left_prep_fallback else [])
                 )
 
-            # 2C-3: Adjective `with_nouns` (OALD Layout B: 'Unparalleled is used with these nouns: opportunity, record, success')
+            # 2C-3: Adjective `with_nouns` (IDF-sorted ascending) + 2C-4: specific linking verbs / low-fanout adverbs
             if canonical_pos == "adj":
+                adj_fanout = cls._get_adj_colloc_fanout()
                 _adj_gram_low = str(locked_sense.get("grammar") or "").lower()
                 _is_pred_only = "not before noun" in _adj_gram_low or "usually after verb" in _adj_gram_low
                 if not _is_pred_only:
+                    wn_scored: List[Tuple[int, str]] = []
                     for n_raw in (col_dict.get("with_nouns") or []):
                         n_str = re.sub(r"\s+", " ", str(n_raw or "")).strip().lower()
                         if not n_str or "/" in n_str or "-" in n_str or len(n_str.split()) != 1:
@@ -1055,12 +1080,35 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                             and cls._is_primarily_uncountable_noun(n_str)
                         )
                         if n_is_unc:
-                            synth_cands.append(f"{ft_low} {n_str}")
+                            n_phrase = f"{ft_low} {n_str}"
                         elif has_mixed_vc_initials:
-                            synth_cands.append(f"a(n) {ft_low} {n_str}")
+                            n_phrase = f"a(n) {ft_low} {n_str}"
                         else:
                             art_adj = "an" if ft_low[:1] in "aeiou" else "a"
-                            synth_cands.append(f"{art_adj} {ft_low} {n_str}")
+                            n_phrase = f"{art_adj} {ft_low} {n_str}"
+                        wn_scored.append((adj_fanout.get(("with_nouns", n_str), 999), n_phrase))
+                    wn_scored.sort(key=lambda x: x[0])
+                    synth_cands.extend(p for _, p in wn_scored)
+
+                # 2C-4: Specific linking verbs & ultra-specific collocation adverbs (fan-out <= 5)
+                if not is_attributive_only_adj:
+                    _specific_link_verbs = {"remain", "stay", "fall", "grow", "prove", "turn", "keep"}
+                    for v_raw in (col_dict.get("verbs") or []):
+                        v_str = re.sub(r"\s+", " ", str(v_raw or "")).strip().lower()
+                        if v_str in _specific_link_verbs and _is_accessible_colloc_word(v_str):
+                            synth_cands.append(f"{v_str} {ft_low}")
+                adv_scored: List[Tuple[int, str]] = []
+                for adv_raw in (col_dict.get("adverb") or []):
+                    adv_str = re.sub(r"\s+", " ", str(adv_raw or "")).strip().lower()
+                    if not adv_str or "/" in adv_str or "-" in adv_str or len(adv_str.split()) != 1:
+                        continue
+                    if not _is_accessible_colloc_word(adv_str):
+                        continue
+                    adv_fo = adj_fanout.get(("adverb", adv_str), 999)
+                    if adv_fo <= 5:
+                        adv_scored.append((adv_fo, f"{adv_str} {ft_low}"))
+                adv_scored.sort(key=lambda x: x[0])
+                synth_cands.extend(p for _, p in adv_scored)
 
             if synth_cands:
                 if allow_shared_col:
