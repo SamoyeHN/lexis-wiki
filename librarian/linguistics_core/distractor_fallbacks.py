@@ -19,14 +19,23 @@ class DistractorFallbacksMixin:
     # 4. WordNet Distractor Assembly & Zero-Double-Key Guarantee
     # -------------------------------------------------------------------------
     @classmethod
-    def get_synonyms(cls, word: str) -> Set[str]:
-        """Returns all synonymous lemma strings for the word across all synsets."""
+    def get_synonyms(cls, word: str, pos: Optional[str] = None) -> Set[str]:
+        """Returns synonymous lemma strings for the word, optionally filtered by POS."""
         wn = cls.get_wordnet()
         w_low = (word or "").strip().lower()
         w_ortho = set(cls.orthographic_variants(w_low)) if hasattr(cls, "orthographic_variants") else {w_low}
+        wn_pos_map = {
+            "n": ("n",), "noun": ("n",),
+            "v": ("v",), "verb": ("v",),
+            "a": ("a", "s"), "adj": ("a", "s"), "adjective": ("a", "s"),
+            "r": ("r",), "adv": ("r",), "adverb": ("r",),
+        }
+        wn_pos_set = wn_pos_map.get(str(pos or "").strip().lower()) if pos else None
         synonyms = set()
         for q_w in w_ortho:
             for syn in wn.synsets(q_w):
+                if wn_pos_set and syn.pos not in wn_pos_set:
+                    continue
                 for w in syn.words():
                     lemma = w.lemma().replace("_", " ").lower()
                     if lemma not in w_ortho:

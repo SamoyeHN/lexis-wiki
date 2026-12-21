@@ -68,12 +68,12 @@ _HYBRID_SENSITIVE_MECHANISM_FRAGMENTS = (
     "valency_clash",
 )
 
-_HYBRID_PREPS = ("to", "into", "upon", "against", "with", "from", "for", "of", "in", "on", "at")
+_HYBRID_PREPS = ("to", "into", "upon", "against", "with", "from", "for", "of", "in", "on", "at", "over")
 
 _ADJ_TO_INF_RE = re.compile(r"_{2,}\s+to\s+\[verb\]", re.IGNORECASE)
 
 _POST_BLANK_PREP_ONLY_RE = re.compile(
-    r"_{2,}\s+(to|into|upon|against|with|from|for|of|in|on|at)\b(?!\s+(?:\[verb\]|do\b))",
+    r"_{2,}\s+(to|into|upon|against|with|from|for|of|in|on|at|over)\b(?!\s+(?:\[verb\]|do\b))",
     re.IGNORECASE,
 )
 
@@ -131,24 +131,23 @@ _SYSTEM_PROMPT = (
     "zero-double-key noun, adjective, adverb, and verb distractors calibrated strictly to CEFR bands, syntax, and sentence context."
 )
 
-_USER_PROMPT_TEMPLATE = """For each test item below (`id`, `word`, `pos`, `cefr`, `allowed_distractor_cefr`, plus `countability` for nouns, `position` for adjectives, or `transitivity` for verbs, `sense_gloss`, `slot_sentence`), propose EXACTLY 8 single-word distractors of the SAME `pos` from the SAME thematic/discourse domain (ordered from best to weakest) that grammatically fit `____` in `slot_sentence` while producing a clearly FALSE or opposite meaning.
+_USER_PROMPT_TEMPLATE = """Passage Level: CEFR {passage_level} | Allowed Distractor Band: {batch_band}
 
-Hard rules for EVERY distractor:
-1. Single-word English word matching `pos` in standard British/LDOCE spelling (STRICTLY ONE word only — NEVER 2-word phrases like "honest effort", phrasal verbs, or obscure jargon; avoid hyphens UNLESS `syntax_note` explicitly requests hyphenated compounds).
-2. CEFR CALIBRATION: Must stay strictly within `allowed_distractor_cefr`.
-3. POS-SPECIFIC GRAMMAR & COLLOCATION:
-   - If `pos` is `"noun"`: strictly match `countability` (`"uncountable"` vs `"countable"` vs `"collective"`). For `"collective"`, propose ONLY same-domain group/organization/collective nouns (e.g. `board`, `committee`, `crew`, `audience`, `crowd`, `council`, `management`, `faculty`), NEVER individual persons like `enemy`/`stranger`/`client`. Fit the syntax around `____` naturally; never use generic out-of-domain fillers like "guidance" or "software".
-   - If `pos` is `"adj"`: if `position` is `"attributive"`, every candidate MUST stand pre-nominally before a noun (never predicative-only words like afraid/asleep/alive) and collocate naturally with the following noun; if `"predicative"`, it must fit naturally in predicate position.
-   - If `pos` is `"adv"`: match the exact adverbial class (manner vs degree vs frequency vs stance) and position of `____`; avoid repeating the exact same distractors across multiple degree-adverb items in the same quiz, and respect adjective gradability (never pair `very`/`extremely` with extreme adjectives like `impossible`).
-   - If `pos` is `"verb"`: ALWAYS output the single-word BASE/INFINITIVE form (`VB`, NEVER `-ed`/`-ing`/`-s` inflections unless part of the base verb), strictly matching `transitivity` (`"transitive"` verbs must take a direct object / passive voice with that patient; `"intransitive"` verbs must work without an object), collocating naturally with the subject/object in `slot_sentence`.
-   - If `pos` is `"prep"` or `"conj"`: propose single-word prepositions or clausal complement traps (mixing semantic opposites and NP-vs-clause complement contrasts), avoiding repeating the same generic fillers (`although`/`unless`/`since`) across unrelated items.
-4. ZERO DOUBLE-KEY SLOT TEST & FLEXIBLE `role` LABELING:
-   - Label EVERY candidate with `"role"`: `"opposite"`, `"orthogonal"`, or `"valency_trap"`. Do NOT force fixed counts per role.
-   - For pure semantic slots (no `syntax_note` preposition/construction): use `"opposite"` ONLY when a genuine, natural polar opposite fits `slot_sentence` (never force awkward opposites like `anomaly`/`outlier`/`randomness` for neutral objective nouns such as `benchmark`, `infrastructure`, `jargon`); use plausible same-domain `"orthogonal"` peers freely (and never cluster synonymous antonyms like `common`/`typical`/`average`).
-   - **Plausibility requirement for `"orthogonal"`**: Every `"orthogonal"` candidate MUST fit the same realistic discourse scenario and collocation frame (a plausible trap a learner might consider before checking meaning, e.g. `observe animals` → `chase`/`capture`/`feed`, `spot a dolphin` → `reach`/`feed`, `search for a hiker` → `route`/`warning`) while still being clearly false/mutually exclusive in context. NEVER emit trivially absurd or out-of-domain giveaways (like `dance`, `taste`, `push`, `flat`, `yes`) that can be eliminated at a glance.
-   - For hard syntax/valency slots (`syntax_note` specifies `prep` / `gerund` / `to_inf`): naturally mix syntax-fitting `"opposite"`, `"valency_trap"` (near-synonyms that do NOT take that preposition/construction), and `"orthogonal"` without forcing fixed counts per role.
-   - Mentally plug each candidate into `____` in `slot_sentence`; if it creates an ALSO-PLAUSIBLE, synonymous, or TRUE reading in context, REJECT IT.
-   - NO same-syntax synonyms, NO hypernyms, NO hyponyms.
+For each item (`id`, `word`, `pos`, grammar attribute, `sense_gloss`, `slot_sentence`), propose EXACTLY {cand_count} single-word British English distractors of the same `pos` and thematic domain, ordered from best to weakest.
+
+Core Rules:
+1. Form & Level: One single word only (no phrases, phrasal verbs, or hyphens unless `syntax_note` asks for hyphenated compounds), strictly within the Allowed Distractor Band above.
+2. Grammar Match:
+   - `noun`: match `countability` (`countable` / `uncountable` / `collective` = group/organization noun, never an individual).
+   - `adj`: match `position` (`attributive` must work before a noun; `predicative` must work after a linking verb).
+   - `adv`: match adverbial class, slot position, and gradability (no ordinary degree adverbs with extreme adjectives).
+   - `verb`: output BASE form (`VB`) only, matching `transitivity`.
+   - `prep`/`conj`: vary genuine logical or NP-vs-clause complement contrasts; avoid repeating generic defaults.
+3. Zero Double-Key & Roles (label each `"opposite"`, `"orthogonal"`, or `"valency_trap"`; no fixed quotas):
+   - Every distractor must fit the same realistic scenario while making `slot_sentence` clearly false or ungrammatical — NO same-syntax synonyms, broader umbrella terms (hypernyms), narrower subtypes (hyponyms), or out-of-domain giveaways.
+   - `"opposite"`: use only when a natural polar opposite fits the slot; never force awkward opposites for neutral concepts.
+   - `"orthogonal"`: plausible same-domain peers with a clearly different core meaning (e.g. `observe animals` -> `feed`; NEVER near-synonyms).
+   - `"valency_trap"`: ONLY when `____` is directly followed by a required preposition, `to [verb]`, or `V-ing` — a near-synonym that clashes with that pattern (e.g. `communicate with` -> `mention`).
 
 Items: {items_json}
 
@@ -472,7 +471,15 @@ class LexicalDistractorProposer:
 
             syntax_mode: Optional[str] = None
             syntax_prep: Optional[str] = None
-            if pos == "adj":
+            if pos == "noun":
+                if frame and _VERB_TO_INF_RE.search(frame):
+                    syntax_mode = "noun_to_inf"
+                else:
+                    m_prep = _POST_BLANK_PREP_ONLY_RE.search(frame) if frame else None
+                    if m_prep and m_prep.group(1).lower() != "of":
+                        syntax_mode = "prep"
+                        syntax_prep = m_prep.group(1).lower()
+            elif pos == "adj":
                 if frame and _ADJ_TO_INF_RE.search(frame):
                     continue
                 m_prep = _POST_BLANK_PREP_ONLY_RE.search(frame) if frame else None
@@ -637,15 +644,19 @@ class LexicalDistractorProposer:
             eligible.append(entry)
         return eligible
 
-    def _call_llm(self, eligible: List[Dict[str, Any]]) -> Any:
+    def _call_llm(self, eligible: List[Dict[str, Any]], passage_level: Optional[str] = None) -> Any:
+        eff_p_lvl = str(passage_level or "").strip().upper()
+        if eff_p_lvl not in _CEFR_RANK:
+            valid_lvls = [str(e.get("cefr") or "").strip().upper() for e in eligible if str(e.get("cefr") or "").strip().upper() in _CEFR_RANK]
+            eff_p_lvl = min(valid_lvls, key=lambda c: _CEFR_RANK[c]) if valid_lvls else "B2"
+        batch_band = ALLOWED_BAND_MAP.get(eff_p_lvl, ALLOWED_BAND_MAP["B2"])
+
         payload_items = []
         for e in eligible:
             item_d: Dict[str, Any] = {
                 "id": e["id"],
                 "word": e["base_w"],
                 "pos": e["pos"],
-                "cefr": e["cefr"],
-                "allowed_distractor_cefr": e["allowed_distractor_cefr"],
                 "sense_gloss": e["sense_gloss"],
                 "slot_sentence": e["slot_sentence"],
             }
@@ -655,17 +666,8 @@ class LexicalDistractorProposer:
                 item_d["position"] = e["position"]
             elif e["pos"] == "verb":
                 item_d["transitivity"] = e["transitivity"]
-            s_mode = e.get("syntax_mode")
-            s_prep = e.get("syntax_prep")
-            if s_mode == "gerund":
-                item_d["syntax_note"] = "Slot takes V-ing; mix same-domain semantic opposites and V_INF_ONLY syntactic traps."
-            elif s_mode == "to_inf":
-                item_d["syntax_note"] = "Slot takes to-infinitive; mix same-domain semantic opposites and V_GERUND_ONLY syntactic traps."
-            elif s_mode == "prep" and s_prep:
-                item_d["syntax_note"] = (
-                    f'Slot is followed by "{s_prep}"; mix syntax-fitting "opposite", '
-                    f'"valency_trap" (near-synonyms that do NOT take "{s_prep}"), and "orthogonal" naturally (no fixed counts).'
-                )
+            elif e["pos"] in ("prep", "conj"):
+                item_d["syntax_note"] = "Prepositions/conjunctions only (no conjunctive adverbs)."
             if re.search(
                 r"\b(?:cannot|can't|couldn't|could\s+not|not|never)\s+_{2,}",
                 str(e.get("slot_sentence") or ""),
@@ -693,9 +695,18 @@ class LexicalDistractorProposer:
             + ",\n".join("  " + json.dumps(it, ensure_ascii=False) for it in payload_items)
             + "\n]"
         )
+        cand_count = 10 if (eff_p_lvl in ("A1", "A2") or any(e.get("allowed_distractor_cefr") == "A1-B1" for e in eligible)) else 8
         messages = [
             {"role": "system", "content": _SYSTEM_PROMPT},
-            {"role": "user", "content": _USER_PROMPT_TEMPLATE.format(items_json=items_json)},
+            {
+                "role": "user",
+                "content": _USER_PROMPT_TEMPLATE.format(
+                    passage_level=eff_p_lvl,
+                    batch_band=batch_band,
+                    items_json=items_json,
+                    cand_count=cand_count,
+                ),
+            },
         ]
         if self.llm_client is not None:
             resp = self.llm_client(messages)
@@ -741,7 +752,10 @@ class LexicalDistractorProposer:
             if slot_tokens & extreme_adjs:
                 scalar_advs = {str(x).strip().lower() for x in (grad.get("scalar_degree_adverbs") or [])}
 
-        target_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(base_w) or ())}
+        try:
+            target_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(base_w, pos=pos) or ())}
+        except TypeError:
+            target_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(base_w) or ())}
         target_1hop_syns: Set[str] = set(target_syns)
         if (
             pos in ("noun", "verb", "adj", "adv")
@@ -923,6 +937,16 @@ class LexicalDistractorProposer:
                 is_verified_valency_trap = not self._word_takes_prep(lookup_w, pos, syntax_prep)
             elif syntax_mode in ("gerund", "to_inf"):
                 is_verified_valency_trap = lookup_w in cxn_trap_set
+            elif syntax_mode == "noun_to_inf":
+                _dk_fr = str(entry.get("frame") or "")
+                _dk_q = (
+                    re.sub(r"\[verb\]", "do", _dk_fr.replace("____", base_w), flags=re.I)
+                    if _dk_fr and "____" in _dk_fr
+                    else None
+                ) or quote
+                is_verified_valency_trap = not self.engine.double_key_collision(
+                    base_w, lookup_w, "to_inf", "to_inf", pos="noun", quote=_dk_q
+                )[0]
             # A candidate labeled 'valency_trap' is semantically near-synonymous by the LLM's own declaration;
             # if PedLex shows it actually takes the slot's preposition/construction (e.g. 'associate' on
             # 'interlink ... with'), it is a guaranteed double-key and must be dropped unconditionally.
@@ -932,7 +956,10 @@ class LexicalDistractorProposer:
                 rejected_dk.add(surf_low)
                 continue
 
-            cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w) or ())}
+            try:
+                cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w, pos=pos) or ())}
+            except TypeError:
+                cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w) or ())}
             if (lookup_w in target_syns or base_w in cand_syns) and not is_verified_valency_trap:
                 continue
             oald_peer_syns: Set[str] = set()
@@ -952,16 +979,19 @@ class LexicalDistractorProposer:
             sib_syns = cand_syns | oald_peer_syns
             if lookup_w in survivor_syns or bool(sib_syns & seen_norms):
                 continue
-            # 1-hop synonym overlap gate: block 2nd-degree near-synonyms (e.g. perspective <-> opinion via view)
+            # 1-hop synonym overlap gate: block 2nd-degree near-synonyms (e.g. perspective <-> opinion via view).
+            # For polysemous core words (POS-filtered len >= 15), require >= 2 shared bridges to avoid single secondary-sense false kills.
             if (
                 pos in ("noun", "verb", "adj", "adv")
                 and not is_verified_valency_trap
                 and raw_role != "opposite"
                 and lookup_w not in target_ants
                 and w_clean not in target_ants
-                and bool((target_1hop_syns - {base_w, lookup_w}) & (sib_syns - {base_w, lookup_w}))
             ):
-                continue
+                _ov_1hop = (target_1hop_syns - {base_w, lookup_w}) & (sib_syns - {base_w, lookup_w})
+                _min_ov = 2 if len(target_1hop_syns) >= 15 else 1
+                if len(_ov_1hop) >= _min_ov:
+                    continue
 
             dk_anchor = anchor
             dk_anchor_type = anchor_type
@@ -1010,7 +1040,7 @@ class LexicalDistractorProposer:
 
         # Unified 1+2 Assembly
         # Branch A: Hard syntax/valency slots -> 1 opposite + 2 verified valency_trap (backfill orthogonal -> opposite)
-        if syntax_mode in ("prep", "gerund", "to_inf") and survivors:
+        if syntax_mode in ("prep", "gerund", "to_inf", "noun_to_inf") and survivors:
             traps = [s for _, s, r in survivor_records if r == "valency_trap"]
             opps = [s for _, s, r in survivor_records if r == "opposite"]
             orthos = [s for _, s, r in survivor_records if r not in ("valency_trap", "opposite")]
@@ -1193,7 +1223,7 @@ class LexicalDistractorProposer:
             return 0
 
         try:
-            resp = self._call_llm(eligible)
+            resp = self._call_llm(eligible, passage_level=passage_level)
         except Exception as exc:
             fb_words = [str(e.get("target_word") or "") for e in eligible]
             stats["status"] = "llm_error"

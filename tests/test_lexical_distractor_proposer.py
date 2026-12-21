@@ -813,7 +813,7 @@ def test_gate3_runs_after_proposer_so_rescued_items_survive_and_unrescued_drop()
         }
 
     # Proposer rescues item 1 ('shelter') with valid noun siblings, while item 2 ('refuge') returns empty and remains fallback-heavy.
-    def _fake_propose(self, eligible):
+    def _fake_propose(self, eligible, **_kwargs):
         out = []
         for e in eligible:
             if e["base_w"] == "shelter":
@@ -1657,3 +1657,92 @@ def test_unverified_valency_trap_rejected_on_prep_slot():
     assert "disconnected" in opts, opts
     assert "detached" in opts, opts
     assert "related" in opts, opts  # PedLex attests 'relate ... to' (not 'with')
+
+
+def test_get_synonyms_pos_filtering_prevents_cross_pos_pollution():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    noun_syns = LE.get_synonyms("control", pos="noun")
+    all_syns = LE.get_synonyms("control")
+    assert len(noun_syns) < len(all_syns)
+    assert "determine" not in noun_syns
+    assert "lead" not in noun_syns
+
+
+def test_noun_to_inf_and_prep_slots_emit_syntax_note_and_a2_requests_10_candidates():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    captured = []
+
+    def _capture_llm(messages):
+        captured.append(messages[1]["content"])
+        return {"items": []}
+
+    sks = [
+        {
+            "target_word": "control",
+            "base_headword": "control",
+            "part_of_speech": "noun",
+            "definition": "the ability to make somebody/something do what you want",
+            "cloze_slot_frame": "... ____ over [someone/something]",
+            "prescribed_options": ["control", "screen", "information", "equipment"],
+            "correct_answer_index": 0,
+            "distractor_mechanisms": {},
+        },
+        {
+            "target_word": "freedom",
+            "base_headword": "freedom",
+            "part_of_speech": "noun",
+            "definition": "the power or right to do or say what you want without anyone stopping you",
+            "cloze_slot_frame": "... ____ to [verb]",
+            "prescribed_options": ["freedom", "support", "check", "circle"],
+            "correct_answer_index": 0,
+            "distractor_mechanisms": {},
+        },
+    ]
+    proposer = LexicalDistractorProposer(LE, llm_client=_capture_llm)
+    eligible = proposer._collect_eligible(sks, passage_level="A2")
+    by_w = {e["base_w"]: e for e in eligible}
+    assert by_w["control"]["syntax_mode"] == "prep"
+    assert by_w["control"]["syntax_prep"] == "over"
+    assert by_w["freedom"]["syntax_mode"] == "noun_to_inf"
+    proposer._call_llm(eligible, passage_level="A2")
+    assert captured
+    prompt = captured[0]
+    assert "Passage Level: CEFR A2 | Allowed Distractor Band: A1-B1" in prompt
+    assert "EXACTLY 10 single-word British English distractors" in prompt
+    items_block = prompt.split("Items: ", 1)[1].split("\n\nReturn", 1)[0].strip()
+    payload = json.loads(items_block)
+    assert all("cefr" not in it and "allowed_distractor_cefr" not in it for it in payload)
+    assert all("syntax_note" not in it for it in payload)
+
+
+def test_polysemous_1hop_dual_bridge_allows_voice_vs_song():
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    sk_voice = {
+        "target_word": "voices",
+        "base_headword": "voice",
+        "part_of_speech": "noun",
+        "definition": "the sound or sounds produced through the mouth by a person speaking or singing",
+        "cloze_slot_frame": "... a babble of ____",
+        "prescribed_options": ["voices", "shouts", "laughs", "rocks"],
+        "correct_answer_index": 0,
+        "distractor_mechanisms": {},
+    }
+    proposer = LexicalDistractorProposer(LE)
+    eligible = proposer._collect_eligible([sk_voice], passage_level="A2")
+    survivors = proposer._filter_candidates(
+        raw_siblings=[
+            {"word": "song", "role": "orthogonal"},
+            {"word": "shout", "role": "orthogonal"},
+            {"word": "laugh", "role": "orthogonal"},
+        ],
+        entry=eligible[0],
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="A2",
+    )
+    assert "songs" in {s.lower() for s in survivors}, survivors
+
