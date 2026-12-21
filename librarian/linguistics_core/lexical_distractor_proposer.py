@@ -499,11 +499,19 @@ class LexicalDistractorProposer:
                 and anc_str_low.endswith(" of")
                 and bool(re.search(r"\bof\s+_{2,}\b", frame, re.I))
             )
-            if anc_type in _PROTECTED_ANCHOR_TYPES and not is_appositive_of_noun:
+            is_sparse_discourse_adv = (
+                pos == "adv"
+                and anc_type == "discourse"
+                and len(sk.get("prescribed_options") or []) < 4
+            )
+            if anc_type in _PROTECTED_ANCHOR_TYPES and not is_appositive_of_noun and not is_sparse_discourse_adv:
                 continue
             if pos == "adj" and anc_type == "gradability":
                 continue
-            if pos == "adv" and anc_type in ("gradability", "negative_inversion", "discourse"):
+            if pos == "adv" and (
+                anc_type in ("gradability", "negative_inversion")
+                or (anc_type == "discourse" and not is_sparse_discourse_adv)
+            ):
                 continue
             if pos == "verb" and anc_type in ("v_obj_pp", "v_obj_to_inf"):
                 continue
