@@ -3,8 +3,10 @@ Syntactic slot-frame projection, OALD pattern normalization, and psych-verb help
 supporting the 5-stage assembly pipeline in `quiz_skeleton_assembly.py`.
 """
 
+import json
 import logging
 import re
+from collections import Counter
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .quiz_skeleton_assembly import QuizSkeletonAssemblyMixin
@@ -645,6 +647,51 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
             frame = f"... {frame}"
         return frame
 
+    _NOUN_COLLOC_FANOUT_CACHE: Optional[Dict[Tuple[str, str], int]] = None
+
+    @classmethod
+    def _get_noun_colloc_fanout(cls) -> Dict[Tuple[str, str], int]:
+        """Lazily compute how many distinct single-word nouns share each (bucket, cue) in pedlex.db."""
+        if cls._NOUN_COLLOC_FANOUT_CACHE is not None:
+            return cls._NOUN_COLLOC_FANOUT_CACHE
+        if hasattr(cls, "_is_ldoce_disabled") and cls._is_ldoce_disabled():
+            return {}
+        if getattr(cls, "_ldoce_conn", None) is None and hasattr(cls, "get_ldoce_entry"):
+            cls.get_ldoce_entry("the")
+        conn = getattr(cls, "_ldoce_conn", None)
+        if conn is None:
+            return {}
+        buckets = ("verb_obj", "subj_verb", "adjective", "noun_mod", "noun_after")
+        counts: Counter = Counter()
+        try:
+            for w, dj in conn.execute("SELECT word, data_json FROM ldoce"):
+                if not dj or not w or " " in w:
+                    continue
+                try:
+                    data = json.loads(dj)
+                except Exception:
+                    continue
+                seen_pairs: Set[Tuple[str, str]] = set()
+                for s in (data.get("senses") or []):
+                    if not isinstance(s, dict):
+                        continue
+                    if str(s.get("pos") or "").strip().lower() not in ("noun", "n"):
+                        continue
+                    colls = s.get("collocations")
+                    if not isinstance(colls, dict):
+                        continue
+                    for bk in buckets:
+                        for raw_it in (colls.get(bk) or []):
+                            cue = re.sub(r"\s+", " ", str(raw_it or "").strip().lower())
+                            if cue:
+                                seen_pairs.add((bk, cue))
+                for pair in seen_pairs:
+                    counts[pair] += 1
+        except Exception:
+            return {}
+        cls._NOUN_COLLOC_FANOUT_CACHE = dict(counts)
+        return cls._NOUN_COLLOC_FANOUT_CACHE
+
     @classmethod
     def _project_sense_minimal_slot(
         cls,
@@ -660,6 +707,7 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
         is_attributive_only_adj: bool = False,
         best_pattern: Optional[str] = None,
         only_example_fragments: bool = False,
+        allow_left_prep_fallback: bool = True,
     ) -> Optional[str]:
         """Rescue missing/downgraded slot frames using OALD sense-locked minimal collocations.
 
@@ -754,6 +802,28 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                 return None
             if not cls.validate_cloze_slot_frame_roundtrip(frame, final_target, canonical_pos)[0]:
                 return None
+            # Reject pre-nominal compound modifier slots for nouns (e.g. 'a ____ conversation' where adjectives collide).
+            # Exempt verbs attested in this sense's own `subj_verb` collocations (e.g. 'the telephone rings' where spaCy mis-tags 'rings' as NNS).
+            if canonical_pos == "noun" and hasattr(cls, "get_spacy"):
+                _sv_heads = {
+                    str(sv).strip().lower().split()[0]
+                    for sv in ((locked_sense.get("collocations") or {}).get("subj_verb") or ())
+                    if str(sv).strip()
+                }
+                try:
+                    _probe = re.sub(r"^\.\.\.\s*", "", frame).replace("____", final_target)
+                    _probe = re.sub(r"\ba\(n\)\b", "a", _probe, flags=re.IGNORECASE)
+                    _doc = cls.get_spacy()(_probe)
+                    if any(
+                        tok.text.lower() in (ft_low, bw_low)
+                        and tok.dep_ == "compound"
+                        and tok.head.lemma_.lower() not in _sv_heads
+                        and (not hasattr(cls, "_surface_lemma") or (cls._surface_lemma(tok.head.text.lower()) or "") not in _sv_heads)
+                        for tok in _doc
+                    ):
+                        return None
+                except Exception:
+                    pass
             # Score double-key collisions against distractors using nearest content neighbor
             content_toks = [t for t in re.findall(r"[a-z]{3,}", non_blank) if t not in _stop]
             col_cnt = 0
@@ -884,7 +954,9 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                 return True
 
             synth_cands: List[str] = []
-            # 2C-1: Preposition collocations (e.g. `myth about`, `on a/the carpet`, `unique` + `to`)
+            right_prep_cands: List[str] = []
+            left_prep_cands: List[str] = []
+            # 2C-1: Preposition collocations — for nouns, split right-valency (N + prep) from left-prep (prep + N) fallback
             for p_raw in (col_dict.get("preposition") or []):
                 p_str = re.sub(r"\s+", " ", str(p_raw or "")).strip().lower()
                 if not p_str or "..." in p_str or "…" in p_str:
@@ -896,15 +968,48 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                         if p_str.startswith(bw_low + " "):
                             prep_tail = p_str[len(bw_low) :].strip()
                             det_p = "" if (is_plural_noun or is_pure_uncountable) else ("a(n) " if has_mixed_vc_initials else "a ")
-                            synth_cands.append(f"{det_p}{ft_low} {prep_tail} [something]")
+                            right_prep_cands.append(f"{det_p}{ft_low} {prep_tail} [something]")
                         else:
-                            synth_cands.append(p_str.replace(bw_low, ft_low, 1))
+                            left_prep_cands.append(p_str.replace(bw_low, ft_low, 1))
                 elif canonical_pos == "adj" and not is_attributive_only_adj:
                     if re.fullmatch(r"(?:to|with|from|for|in|on|at|about|of|by)", p_str):
                         synth_cands.append(f"is {ft_low} {p_str} [something]")
 
-            # 2C-2: Noun `verb_obj` & `adjective` (e.g. `belong to` + `tribe`, `ancient` + `myth`)
+            # 2C-2 (Noun): right-valency > noun_after / subj_verb > IDF-sorted verb_obj / noun_mod / adjective > left-prep fallback
             if canonical_pos == "noun":
+                fanout = cls._get_noun_colloc_fanout()
+                noun_after_scored: List[Tuple[int, str]] = []
+                for n_raw in (col_dict.get("noun_after") or []):
+                    n_str = re.sub(r"\s+", " ", str(n_raw or "")).strip().lower()
+                    if not n_str or "/" in n_str or "-" in n_str or len(n_str.split()) != 1:
+                        continue
+                    if not _is_accessible_colloc_word(n_str):
+                        continue
+                    noun_after_scored.append((fanout.get(("noun_after", n_str), 999), f"{n_str} {ft_low}"))
+                noun_after_scored.sort(key=lambda x: x[0])
+
+                _subj_light_verbs = {
+                    "be", "have", "get", "go", "come", "seem", "become", "exist", "occur", "happen", "appear",
+                }
+                subj_verb_scored: List[Tuple[int, str]] = []
+                for sv_raw in (col_dict.get("subj_verb") or []):
+                    sv_str = re.sub(r"\s+", " ", str(sv_raw or "")).strip().lower()
+                    if not sv_str or "/" in sv_str or re.search(r"\b(?:somebody|someone|something|sb|sth)\b", sv_str):
+                        continue
+                    sv_parts = sv_str.split()
+                    if not (1 <= len(sv_parts) <= 2) or sv_parts[0] in _subj_light_verbs or not _is_accessible_colloc_word(sv_str):
+                        continue
+                    v0 = sv_parts[0]
+                    if not is_plural_noun and hasattr(cls, "_inflect_verb"):
+                        v0_inf = cls._inflect_verb(v0, "VBZ") or v0
+                    else:
+                        v0_inf = v0
+                    sv_phrase = " ".join([v0_inf] + sv_parts[1:])
+                    det_sv = "" if (is_plural_noun or is_pure_uncountable) else "the "
+                    subj_verb_scored.append((fanout.get(("subj_verb", sv_str), 999), f"{det_sv}{ft_low} {sv_phrase}"))
+                subj_verb_scored.sort(key=lambda x: x[0])
+
+                idf_scored: List[Tuple[int, int, str]] = []
                 _light_verbs = {"be", "have", "get", "do", "make", "take", "give"}
                 for v_raw in (col_dict.get("verb_obj") or col_dict.get("verbs") or []):
                     v_str = re.sub(r"\s+", " ", str(v_raw or "")).strip().lower()
@@ -913,7 +1018,7 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                     if len(v_str.split()) > 2 or v_str in _light_verbs or not _is_accessible_colloc_word(v_str):
                         continue
                     det_v = "" if (is_plural_noun or is_pure_uncountable) else ("a(n) " if has_mixed_vc_initials else "a ")
-                    synth_cands.append(f"{v_str} {det_v}{ft_low}")
+                    idf_scored.append((fanout.get(("verb_obj", v_str), 999), 0, f"{v_str} {det_v}{ft_low}"))
                 for a_raw in (col_dict.get("adjective") or []):
                     a_str = re.sub(r"\s+", " ", str(a_raw or "")).strip().lower()
                     if not a_str or "/" in a_str or "-" in a_str or len(a_str.split()) != 1:
@@ -921,10 +1026,20 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                     if not _is_accessible_colloc_word(a_str):
                         continue
                     if is_plural_noun or is_pure_uncountable:
-                        synth_cands.append(f"{a_str} {ft_low}")
+                        a_phrase = f"{a_str} {ft_low}"
                     else:
                         art_a = "an" if a_str[0] in "aeiou" else "a"
-                        synth_cands.append(f"{art_a} {a_str} {ft_low}")
+                        a_phrase = f"{art_a} {a_str} {ft_low}"
+                    idf_scored.append((fanout.get(("adjective", a_str), 999), 2, a_phrase))
+                idf_scored.sort(key=lambda x: (x[0], x[1]))
+
+                synth_cands = (
+                    right_prep_cands
+                    + [p for _, p in noun_after_scored]
+                    + [p for _, p in subj_verb_scored]
+                    + [p for _, _, p in idf_scored]
+                    + (left_prep_cands if allow_left_prep_fallback else [])
+                )
 
             # 2C-3: Adjective `with_nouns` (OALD Layout B: 'Unparalleled is used with these nouns: opportunity, record, success')
             if canonical_pos == "adj":
@@ -948,23 +1063,6 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                         else:
                             art_adj = "an" if ft_low[:1] in "aeiou" else "a"
                             synth_cands.append(f"{art_adj} {ft_low} {n_str}")
-
-            # 2C-4: Noun `noun_after` & `noun_mod` (OALD Layout B: 'Infrastructure is used after/before these nouns: ...')
-            if canonical_pos == "noun":
-                for n_raw in (col_dict.get("noun_after") or []):
-                    n_str = re.sub(r"\s+", " ", str(n_raw or "")).strip().lower()
-                    if not n_str or "/" in n_str or "-" in n_str or len(n_str.split()) != 1:
-                        continue
-                    if not _is_accessible_colloc_word(n_str):
-                        continue
-                    synth_cands.append(f"{n_str} {ft_low}")
-                for n_raw in (col_dict.get("noun_mod") or []):
-                    n_str = re.sub(r"\s+", " ", str(n_raw or "")).strip().lower()
-                    if not n_str or "/" in n_str or "-" in n_str or len(n_str.split()) != 1:
-                        continue
-                    if not _is_accessible_colloc_word(n_str):
-                        continue
-                    synth_cands.append(f"{ft_low} {n_str}")
 
             if synth_cands:
                 if allow_shared_col:

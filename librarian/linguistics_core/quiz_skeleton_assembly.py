@@ -1192,6 +1192,15 @@ class QuizSkeletonAssemblyMixin:
                 re.IGNORECASE,
             )
         )
+        _is_left_prep_noun_frame = bool(
+            canonical_pos == "noun"
+            and re.match(
+                r"^\.\.\.\s*(?:over|by|on|in|at|through|via|under|with|for|from|to)\s+"
+                r"(?:a|an|a\(n\)|the|his|her|their|its|our|my|your)?\s*_{2,}\s*$",
+                _cur_frame_str,
+                re.IGNORECASE,
+            )
+        )
         _eligible_for_tier2_frag = (
             not _is_cxn_family
             and not is_quantifier_frame
@@ -1200,9 +1209,10 @@ class QuizSkeletonAssemblyMixin:
             and canonical_pos in ("adj", "noun", "verb", "adv")
             and (
                 anchor_type not in _tier1_valency_anchors
+                or _is_left_prep_noun_frame
                 or (not _cur_frame_str and not best_pattern and anchor_type not in ("partitive", "discourse"))
             )
-            and (not _cur_frame_str or _is_bare_det_frame or _is_open_verb_placeholder)
+            and (not _cur_frame_str or _is_bare_det_frame or _is_open_verb_placeholder or _is_left_prep_noun_frame)
             and not (canonical_pos == "verb" and cls.is_npi_polarity_sense(locked_sense))
         )
         _tier2_frag_frame = None
@@ -1219,6 +1229,7 @@ class QuizSkeletonAssemblyMixin:
                 is_attributive_only_adj=is_attributive_only_adj,
                 best_pattern=best_pattern,
                 only_example_fragments=False,
+                allow_left_prep_fallback=not _is_left_prep_noun_frame,
             )
             if _tier2_frag_frame and (
                 not has_uncountable_contrast_foil
