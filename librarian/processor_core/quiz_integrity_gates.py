@@ -966,6 +966,23 @@ class QuizIntegrityGatesMixin:
                 if norm_t:
                     normalized_turns.append(norm_t)
 
+        # 1.1 Spoken dialogue CEFR gate (Longman S1–S3 / OPAL S calibration via mode="spoken")
+        spoken_body = all_turn_text if script_items is not None and isinstance(script_items, list) else (
+            "\n".join(re.sub(r"^[^:]{1,25}:\s*", "", ln).strip() for ln in (script_text or "").splitlines())
+        )
+        if len(re.findall(r"[A-Za-z]+", spoken_body)) >= 30:
+            script_cefr = LinguisticEngine.calculate_text_cefr(
+                spoken_body, default=cefr_upper, mode="spoken"
+            )
+            _order = LinguisticEngine.CEFR_ORDER
+            _rank_to_label = {v: k for k, v in _order.items()}
+            _max_rank = min(6, _order.get(cefr_upper, 4) + 1)
+            if _order.get(script_cefr, 3) > _max_rank:
+                _max_label = _rank_to_label.get(_max_rank, "C2")
+                defect_messages.append(
+                    f"Listening Script Gate: Dialogue spoken CEFR ({script_cefr}) exceeds target CEFR {cefr_upper} ceiling (max {_max_label})."
+                )
+
         combined_allow = clean_script_words | headword_whitelist | meta_whitelist
 
         # 2. Inspect questions

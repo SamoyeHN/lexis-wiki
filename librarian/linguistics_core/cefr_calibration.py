@@ -1056,6 +1056,10 @@ class CefrCalibrationMixin:
                         continue
 
                     lem, score = cls._fast_cefr_lemma_and_score(w, analyzer)
+                    if mode == "spoken":
+                        sp_c = cls._pure_pedlex_word_cefr(lem if lem not in cls._CEFR_FUNCTION_WORDS else w, mode="spoken")
+                        if sp_c in _CEFR_TO_FLOAT:
+                            score = _CEFR_TO_FLOAT[sp_c]
                     if lem in cls._CEFR_FUNCTION_WORDS or lem in cls._CEFR_NOISE_ABBREVS or score is None:
                         continue
                     type_scores.setdefault(lem, []).append(score)

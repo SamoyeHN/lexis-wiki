@@ -426,6 +426,52 @@ class TestAssessmentGatesCEFR(unittest.TestCase):
             flags,
         )
 
+    def test_listening_spoken_cefr_gate_passes_natural_a2_dialogue(self):
+        quiz = {
+            "script": [
+                {"speaker": "Maya", "text": "Hey, do you want to grab a coffee after work today?"},
+                {"speaker": "Ben", "text": "Yeah, that sounds great. Where should we go for a drink?"},
+                {"speaker": "Maya", "text": "How about that little cafe on the corner? They make really good tea too."},
+                {"speaker": "Ben", "text": "Sure, I can meet you there in ten minutes. See you soon!"},
+            ],
+            "questions": [
+                {
+                    "question": "Where do the speakers decide to meet?",
+                    "options": ["At a cafe", "At a bank", "At a park", "At a shop"],
+                    "correct_answer_index": 0,
+                    "category": "Detail",
+                }
+            ],
+        }
+        _, defects = WikiProcessor.audit_listening_integrity(quiz, cefr_level="A2")
+        self.assertFalse(
+            any("Dialogue spoken CEFR" in d for d in defects),
+            defects,
+        )
+
+    def test_listening_spoken_cefr_gate_flags_c1_academic_monologue_at_a2(self):
+        quiz = {
+            "script": [
+                {"speaker": "Dr. A", "text": "The unprecedented proliferation of algorithmic governance exacerbates systemic inequalities across marginalized jurisdictions."},
+                {"speaker": "Dr. B", "text": "Indeed, such epistemological hegemony undermines democratic accountability and precipitates irrevocable institutional erosion."},
+                {"speaker": "Dr. A", "text": "Consequently, empirical scrutiny reveals a conspicuous discrepancy between rhetorical commitments and tangible socioeconomic outcomes."},
+                {"speaker": "Dr. B", "text": "We must therefore advocate comprehensive regulatory recalibration grounded in verifiable longitudinal evidence."},
+            ],
+            "questions": [
+                {
+                    "question": "What do the speakers discuss?",
+                    "options": ["A new policy", "A trip plan", "A dinner time", "A bus stop"],
+                    "correct_answer_index": 0,
+                    "category": "Main Idea",
+                }
+            ],
+        }
+        _, defects = WikiProcessor.audit_listening_integrity(quiz, cefr_level="A2")
+        self.assertTrue(
+            any("Dialogue spoken CEFR" in d and "exceeds target CEFR A2 ceiling" in d for d in defects),
+            defects,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
