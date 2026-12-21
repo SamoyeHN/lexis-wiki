@@ -870,7 +870,7 @@ class GrammarExtractor:
                 flags=re.IGNORECASE
             )
             res = re.sub(
-                r"^\[(?:Having \+ V-ed|Being \+ V-ed|V-ing|V-ed) Phrase\],\s*\[Subject\] \+ \[VP\]",
+                r"^\[(?:Having \+ V-ed|Being \+ V-ed|V-ing|V-ed) Phrase\],\s*\[Subject\] \+ (?:\[VP\]|\[V2\] and \[V3\])",
                 "[Participial Phrase], [Subject] + [VP]",
                 res,
                 flags=re.IGNORECASE

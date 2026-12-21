@@ -549,6 +549,10 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
                     "DEP": "conj",
                     "POS": "VERB"
                 }},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "cc_and", "RIGHT_ATTRS": {
+                    "DEP": "cc",
+                    "LOWER": "and"
+                }},
             ]
         ]
     },

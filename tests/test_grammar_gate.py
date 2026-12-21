@@ -738,6 +738,24 @@ class TestD1SkeletonAlignmentGate(unittest.TestCase):
         self.assertIn("deviates from the pre-extracted skeleton", FATAL_QA_FLAGS)
         self.assertIn("duplicates the source quote", FATAL_QA_FLAGS)
 
+    def test_parataxis_requires_and_and_dedups_fronted_participle_family(self):
+        from librarian.linguistics import LinguisticEngine as LE
+
+        passage = (
+            "Gesticulating wildly, the man acted as if he found my offer outrageous, "
+            "but he eventually reduced the price to $10. "
+            "Shrugging my shoulders, I began to walk away, ran after the bus, and dropped my keys."
+        )
+        items = LE.extract_deterministic_grammar(passage, target_count=5)
+        for it in items:
+            if "Gesticulating wildly" in it["quote"]:
+                self.assertNotIn("and [V3]", it["pattern_formula"], it)
+        fronted = [
+            it for it in items
+            if it["pattern_formula"].startswith("[V-ing Phrase],")
+        ]
+        self.assertLessEqual(len(fronted), 1, fronted)
+
 
 if __name__ == "__main__":
     unittest.main()
