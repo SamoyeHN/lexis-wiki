@@ -162,3 +162,28 @@ class TestPhraseDoubleKeyUnification:
         assert len(dists_shut_it) == 3
         assert all(len(d.split()) == 3 and d.split()[1] == "it" for d in dists_shut_it)
 
+    def test_oald_comma_etc_and_multi_slash_idiom_expansion(self):
+        """
+        Verifies OALD 10 comma-enumeration (`a, b, etc.`) and multi-slash (`a/b/c`)
+        idiom variants expand into `_PHRASE_INDEX_CACHE` and extract cleanly.
+        """
+        le = LinguisticEngine
+        assert le._ensure_in_memory_phrase_index()
+        pidx = le._PHRASE_INDEX_CACHE
+        for ph in (
+            "go to great lengths",
+            "go to any lengths",
+            "disappear into thin air",
+            "vanish into thin air",
+            "a blow-by-blow account",
+            "a blow-by-blow description",
+        ):
+            assert pidx.get(ph) == "idiom", f"Missing expanded idiom key: {ph} -> {pidx.get(ph)}"
+
+        exprs = le.extract_deterministic_expressions(
+            "The man went to great lengths to prove that the diamonds were real.",
+            target_count=5,
+            enable_llm_disambiguation=False,
+        )
+        assert any(e["word"] == "go to great lengths" for e in exprs), exprs
+

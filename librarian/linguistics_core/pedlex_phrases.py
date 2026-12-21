@@ -504,33 +504,62 @@ class PedlexPhrasesMixin:
         tier_map: Dict[str, str] = {}
         slash_groups: Dict[str, Set[str]] = {}
 
+        _comma_etc_re = re.compile(
+            r"\b([a-z][a-z'-]*(?:,\s*[a-z][a-z'-]*)*,\s*etc\.?)(?=\s|$|[.,;:!?])",
+            re.IGNORECASE,
+        )
+
         def _expand_phrase_index_keys(raw_key: str) -> List[str]:
             if not raw_key:
                 return []
-            if "|" not in raw_key and "/" not in raw_key:
+            if "|" not in raw_key and "/" not in raw_key and "etc" not in raw_key.lower():
                 return [raw_key]
             out_keys: List[str] = [raw_key]
             seen_k: Set[str] = {raw_key}
             for branch in raw_key.split("|"):
                 br = branch.strip()
-                if not br or "…" in br or "..." in br or re.search(r"\betc\b", br, re.I):
+                if not br or "…" in br or "..." in br:
                     continue
                 br = re.sub(r"(?:^|\s)/+(?:\s|$)", " ", br)
                 br = re.sub(r"\s+", " ", br).strip(" ,;:.!?()[]")
                 if not br:
                     continue
-                slash_matches = list(re.finditer(r"\b([a-z]+/[a-z]+)\b", br, re.I))
-                if 1 <= len(slash_matches) <= 2:
-                    variants = [br]
-                    for m_sl in slash_matches:
-                        alts = [a.strip() for a in m_sl.group(1).split("/") if a.strip()]
-                        next_variants: List[str] = []
-                        for v in variants:
-                            for alt in alts:
-                                next_variants.append(v.replace(m_sl.group(1), alt, 1))
-                        variants = next_variants[:4]
+                # Step 1: Expand comma-enumeration lists ending in `etc.` (e.g. 'go to any, some, great, etc. lengths')
+                etc_matches = list(_comma_etc_re.finditer(br))
+                if len(etc_matches) == 1:
+                    m_etc = etc_matches[0]
+                    raw_items = [
+                        it.strip(" ,.") for it in m_etc.group(1).split(",")
+                        if it.strip(" ,.") and it.strip(" ,.").lower() != "etc"
+                    ]
+                    if raw_items:
+                        seed_variants = [
+                            br[:m_etc.start()] + it + br[m_etc.end():]
+                            for it in raw_items[:6]
+                        ]
+                    else:
+                        seed_variants = [br]
                 else:
-                    variants = [br]
+                    seed_variants = [br]
+
+                # Step 2: Expand slash / multi-slash alternatives (e.g. 'a/b/c')
+                variants: List[str] = []
+                for sv in seed_variants:
+                    if re.search(r"\betc\b", sv, re.I):
+                        continue
+                    slash_matches = list(re.finditer(r"\b([a-z]+(?:/[a-z]+)+)\b", sv, re.I))
+                    if 1 <= len(slash_matches) <= 2:
+                        cur_vars = [sv]
+                        for m_sl in slash_matches:
+                            alts = [a.strip() for a in m_sl.group(1).split("/") if a.strip()][:4]
+                            next_vars: List[str] = []
+                            for v in cur_vars:
+                                for alt in alts:
+                                    next_vars.append(v.replace(m_sl.group(1), alt, 1))
+                            cur_vars = next_vars[:6]
+                        variants.extend(cur_vars)
+                    else:
+                        variants.append(sv)
                 for v in variants:
                     vn = re.sub(r"\s+", " ", v).strip(" ,;:.!?()[]").lower()
                     toks = vn.split()
