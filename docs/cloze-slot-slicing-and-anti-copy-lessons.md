@@ -307,7 +307,7 @@ Single-word slots (`noun`, `verb`, `adj`, `adv`) are projected strictly from OAL
 
 ---
 
-### 6.5 Empirical Noun & Adjective Collocation Anti-Double-Key Rankings & IDF Priority (2026-12-21, `d1bbe4d` / `8bed130` / `2df55fc`)
+### 6.5 Empirical Four-POS Collocation Anti-Double-Key Rankings & IDF Priority (2026-12-21, `d1bbe4d` / `8bed130` / `2df55fc`)
 
 **Metric — Global Cue Fan-Out (Inverse Specificity / IDF)**: Measured across all single-word entries in `pedlex.db` (`ldoce`), *fan-out* is the number of distinct headwords sharing a `(bucket, cue)` pair. Lower fan-out = higher selectional exclusivity = lower double-key risk.
 
@@ -334,9 +334,27 @@ Single-word slots (`noun`, `verb`, `adj`, `adv`) are projected strictly from OAL
 | **4** | **Specific linking `verbs` & ultra-specific `adverb`** | `1,412` / `1,400` | `33.33` / `14.29` | `71.7%` / `69.7%` | Strict filtering required: whitelist linking verbs (`remain`/`stay`/`fall`/`grow`/`prove`/`turn`/`keep`) and cap adverbs at `fan-out <= 5` (auto-drops `very`/`extremely`/`fairly`/`quite`/`be`/`seem`). |
 | **5** | **Free LLM + `Sense Guard`** (`None`) | Remainder | — | — | Used when no specific OALD minimal pair exists (`unsustainable`, `smart`, `excess`). |
 
+#### Verb Collocation Anti-Double-Key Ranking
+
+| Rank | Collocation Type | Headword / Pattern Coverage | Mean Fan-Out | Unique (`≤3` Verbs) | Empirical Notes & Examples |
+| :---: | :--- | ---: | ---: | ---: | :--- |
+| **1** | **Hard valency `patterns`** (`V + (sth) + prep` / `to [verb]` / `that` / `doing`) | `2,533` / `584` / `500` / `414` | — | **Highest** | `communicate with [sb]`, `avoid [doing sth]`, `warn [sb] against [sth]`, `be interlinked with`; enables verified `valency_trap` distractors. |
+| **2** | **`phrases` / `example_fragments`** | `677` + `frags` | **`1.00`** | **`100.0%`** | `to avoid conflict`, `to recycle waste`. |
+| **3** | **OALD `obj_nouns` & `subj_nouns`** | `446` / `131` | **`1.38` / `1.20`** | **`95.6%` / `99.5%`** | Curated Layout B selectional arguments: `reshape politics`, `activate the alarm`, `amputate the limb`, `amend the bill`, `fear abates`. Uncountable → zero article; countable singular → `the`. |
+| **4** | **Ultra-specific `adverb`** (`fan-out <= 3`) | `1,422` | `6.44` | `63.4%` | Strictly capped at `fan-out <= 3` to auto-drop generic adverbs (`clearly`/`effectively`/`completely`/`really`). |
+| **5** | **Barred `verb_obj`** | `742` | `6.22` | `73.6%` | **Excluded from Tier 2C**: OALD verb `verb_obj` stores modals/catenatives (`can`/`must`/`want to`/`be likely to`), carrying zero semantic exclusivity. |
+| **6** | **Bare transitive/intransitive shell** (`None` / `[something]`) | `10,513` | — | — | `modernize`, `abrogate`, `reap` → handed to Free LLM + `Sense Guard`. |
+
+#### Adverb Collocation Anti-Double-Key Ranking
+
+| Rank | Collocation Type | Headword Coverage | Empirical Notes & Examples |
+| :---: | :--- | ---: | :--- |
+| **1** | **Merged IDF-sorted `verbs` (`VBD`) & `adjective`** | `214` / `162` | Verbs cast in narrative past `VBD` (excluding light verbs `be`/`have`/`get`/`say`/`make`, etc.) and adjectives merged and sorted by ascending fan-out: `assisted ably`, `gazed absently`, `agonizingly slow`, `admittedly imperfect`, `predominantly conservative`. |
+| **2** | **Free LLM + `Sense Guard`** (`None`) | Remainder | `closely` and unindexed adverbs. |
+
 #### Four Shipped Production Invariants
 
 1. **Left-Preposition Demotion (`quiz_skeleton_assembly.py`)**: Pure left-side `prep + (the) ____` noun frames (`... over the ____`) are demoted below Tier 2 and kept only when Tier 2 yields no stronger slot; right-valency frames (`control over`, `freedom to [verb]`) stay locked in Tier 1.
 2. **Head-Noun Slot Invariant (`dep_ == "compound"` guard)**: Nouns must occupy head-noun positions, rejecting pre-nominal compound modifier frames (`a(n) ____ conversation` where adjectives collide) while exempting verbs attested in the sense's own `subj_verb` collocations.
 3. **Narrative Past Tense (`VBD`) for `subj_verb` + Lemma-Aware Evidence Gate**: `subj_verb` inflects to past tense (`... the ____ rang`) for stronger situational context, number-neutrality, and zero `NNS` mis-tagging; `allow_shared_col` matches evidence via `lemma_of` (`rang` ↔ `ring`).
-4. **Single-Scan Global IDF Cache (`_ensure_colloc_fanout_caches`)**: Lazily scans `ldoce` once to cache noun and adjective cue fan-out, sorting `noun_after`, `subj_verb`, `verb_obj`, `adjective`, `with_nouns`, and `adverb` by inverse specificity with zero hardcoded word lists.
+4. **Single-Scan Global IDF Cache (`_ensure_colloc_fanout_caches`)**: Lazily scans `ldoce` once to cache fan-out counts across all four open-class POS (`noun`, `adj`, `verb`, `adv`), sorting `noun_after`, `subj_verb`, `verb_obj`, `adjective`, `with_nouns`, `obj_nouns`, `subj_nouns`, `verbs`, and `adverb` by inverse specificity with zero hardcoded word lists.
