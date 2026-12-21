@@ -177,6 +177,7 @@ class LexicalDistractorProposer:
         """Initialize with a LinguisticEngine-compatible symbolic engine and optional LLM callable."""
         self.engine = engine
         self.llm_client = llm_client
+        self.last_stats: Dict[str, Any] = {}
 
     def _infer_countability(self, base_w: str, is_plural: bool, frame: str, definition: str) -> str:
         if is_plural:
@@ -1116,10 +1117,26 @@ class LexicalDistractorProposer:
         enabled: Optional[bool] = None,
     ) -> int:
         """Populate top noun, adj, adv & pure-semantic verb distractors via one batched LLM proposal."""
-        if not skeletons or enabled is False:
+        stats: Dict[str, Any] = {
+            "status": "ok",
+            "eligible_count": 0,
+            "updated_count": 0,
+            "full_llm_count": 0,
+            "partial_fallback_words": [],
+            "fallback_words": [],
+            "error": None,
+        }
+        self.last_stats = stats
+
+        if not skeletons:
+            stats["status"] = "no_eligible"
+            return 0
+        if enabled is False:
+            stats["status"] = "disabled"
             return 0
         if enabled is None:
             if os.environ.get("PYTEST_CURRENT_TEST"):
+                stats["status"] = "disabled"
                 return 0
             if not bool(
                 config.get(
@@ -1127,19 +1144,48 @@ class LexicalDistractorProposer:
                     config.get("enable_llm_noun_distractors", True),
                 )
             ):
+                stats["status"] = "disabled"
+                logger.info("LexicalDistractorProposer disabled by config (using symbolic distractors).")
                 return 0
 
         eligible = self._collect_eligible(skeletons, passage_level)
+        stats["eligible_count"] = len(eligible)
         if not eligible:
+            stats["status"] = "no_eligible"
             return 0
 
         try:
             resp = self._call_llm(eligible)
         except Exception as exc:
-            logger.warning("Batched distractor proposer skipped (fallback to symbolic): %s", exc)
+            fb_words = [str(e.get("target_word") or "") for e in eligible]
+            stats["status"] = "llm_error"
+            stats["error"] = str(exc)
+            stats["fallback_words"] = fb_words
+            for e in eligible:
+                skeletons[e["sk_idx"]]["distractor_proposer_status"] = "symbolic_fallback"
+            logger.warning(
+                "LexicalDistractorProposer degraded to symbolic fallback (llm_error: %s) for %d/%d items: %s",
+                exc,
+                len(fb_words),
+                len(eligible),
+                fb_words,
+            )
             return 0
 
         if not isinstance(resp, dict):
+            fb_words = [str(e.get("target_word") or "") for e in eligible]
+            stats["status"] = "invalid_response"
+            stats["error"] = f"expected dict, got {type(resp).__name__}"
+            stats["fallback_words"] = fb_words
+            for e in eligible:
+                skeletons[e["sk_idx"]]["distractor_proposer_status"] = "symbolic_fallback"
+            logger.warning(
+                "LexicalDistractorProposer degraded to symbolic fallback (invalid_response: %s) for %d/%d items: %s",
+                stats["error"],
+                len(fb_words),
+                len(eligible),
+                fb_words,
+            )
             return 0
 
         by_id: Dict[int, List[Any]] = {}
@@ -1161,16 +1207,21 @@ class LexicalDistractorProposer:
 
         updated = 0
         for entry in eligible:
+            sk = skeletons[entry["sk_idx"]]
+            tw = str(entry.get("target_word") or "")
             raw_siblings = by_id.get(entry["id"]) or []
             if not raw_siblings:
+                stats["fallback_words"].append(tw)
+                sk["distractor_proposer_status"] = "symbolic_fallback"
                 continue
             survivors = self._filter_candidates(
                 raw_siblings, entry, banned, batch_used, passage_level
             )
             if not survivors:
+                stats["fallback_words"].append(tw)
+                sk["distractor_proposer_status"] = "symbolic_fallback"
                 continue
-            sk = skeletons[entry["sk_idx"]]
-            self._apply_survivors(
+            _final_dists, new_mechs = self._apply_survivors(
                 sk,
                 entry["target_word"],
                 entry["pos"],
@@ -1178,6 +1229,25 @@ class LexicalDistractorProposer:
                 batch_used,
                 rejected_dk=entry.get("_rejected_dk"),
             )
+            llm_cnt = sum(1 for m in new_mechs.values() if str(m).startswith("llm_"))
+            if llm_cnt >= 3:
+                stats["full_llm_count"] += 1
+                sk["distractor_proposer_status"] = "llm_full"
+            else:
+                stats["partial_fallback_words"].append(tw)
+                sk["distractor_proposer_status"] = "llm_partial"
             updated += 1
+
+        stats["updated_count"] = updated
+        if stats["fallback_words"] or stats["partial_fallback_words"]:
+            stats["status"] = "degraded"
+            logger.warning(
+                "LexicalDistractorProposer degraded: updated %d/%d items (full_llm=%d, partial=%s, fallback=%s)",
+                updated,
+                len(eligible),
+                stats["full_llm_count"],
+                stats["partial_fallback_words"],
+                stats["fallback_words"],
+            )
 
         return updated

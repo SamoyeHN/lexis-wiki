@@ -1515,3 +1515,94 @@ def test_oxbridge_failure_blocks_refusal_using_frame_not_passage_quote():
     assert sks[0].get("cloze_slot_frame") == "... ____ to [verb]", sks[0].get("cloze_slot_frame")
     assert "refusal" not in opts, opts
     assert "readiness" not in opts, opts
+
+
+def test_proposer_observability_llm_error_invalid_and_partial_degradation(caplog):
+    import logging
+
+    def _make_sk(word: str, defn: str, quote: str) -> dict:
+        return {
+            "target_word": word,
+            "base_headword": word,
+            "part_of_speech": "noun",
+            "definition": defn,
+            "candidate_quote": quote,
+            "cloze_slot_frame": f"... the ____ of the project",
+            "prescribed_options": [word, "alpha", "beta", "gamma"],
+            "correct_answer_index": 0,
+            "distractor_mechanisms": {"alpha": "symbolic", "beta": "symbolic", "gamma": "symbolic"},
+            "micro_task": f"- Prescribed Options: [{word}, alpha, beta, gamma]",
+        }
+
+    engine = _StubEngine()
+    for w in ("budget", "cost", "profit", "risk", "delay", "shortage", "failure", "growth", "safety"):
+        engine.ldoce_entries[w] = {"pos": "noun", "pos_all": "noun"}
+
+    # 1. llm_error
+    def _boom(_eligible):
+        raise TimeoutError("simulated timeout")
+
+    sk1 = _make_sk("budget", "a financial plan", "The budget was approved.")
+    p_err = LexicalDistractorProposer(engine, llm_client=_boom)
+    with caplog.at_level(logging.WARNING):
+        assert p_err.propose_for_skeletons([sk1], passage_level="B1", enabled=True) == 0
+    assert p_err.last_stats["status"] == "llm_error"
+    assert p_err.last_stats["fallback_words"] == ["budget"]
+    assert "simulated timeout" in p_err.last_stats["error"]
+    assert sk1["distractor_proposer_status"] == "symbolic_fallback"
+    assert any("llm_error" in r.message for r in caplog.records)
+
+    # 2. invalid_response
+    caplog.clear()
+    sk2 = _make_sk("budget", "a financial plan", "The budget was approved.")
+    p_inv = LexicalDistractorProposer(engine, llm_client=lambda _e: [])
+    with caplog.at_level(logging.WARNING):
+        assert p_inv.propose_for_skeletons([sk2], passage_level="B1", enabled=True) == 0
+    assert p_inv.last_stats["status"] == "invalid_response"
+    assert p_inv.last_stats["fallback_words"] == ["budget"]
+    assert sk2["distractor_proposer_status"] == "symbolic_fallback"
+    assert any("invalid_response" in r.message for r in caplog.records)
+
+    # 3. degraded: 1 llm_full (3 survivors), 1 llm_partial (1 survivor), 1 symbolic_fallback (0 survivors)
+    caplog.clear()
+    sk_full = _make_sk("budget", "a financial plan", "The budget was approved.")
+    sk_part = _make_sk("growth", "an increase in size", "The growth was steady.")
+    sk_none = _make_sk("safety", "being protected from danger", "The safety was assured.")
+
+    def _mixed(_eligible):
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "siblings": [
+                        {"word": "cost", "role": "opposite"},
+                        {"word": "profit", "role": "opposite"},
+                        {"word": "risk", "role": "orthogonal"},
+                    ],
+                },
+                {
+                    "id": 2,
+                    "siblings": [
+                        {"word": "delay", "role": "orthogonal"},
+                    ],
+                },
+                {
+                    "id": 3,
+                    "siblings": [],
+                },
+            ]
+        }
+
+    p_mix = LexicalDistractorProposer(engine, llm_client=_mixed)
+    with caplog.at_level(logging.WARNING):
+        updated = p_mix.propose_for_skeletons([sk_full, sk_part, sk_none], passage_level="B1", enabled=True)
+    assert updated == 2
+    assert p_mix.last_stats["status"] == "degraded"
+    assert p_mix.last_stats["eligible_count"] == 3
+    assert p_mix.last_stats["full_llm_count"] == 1
+    assert p_mix.last_stats["partial_fallback_words"] == ["growth"]
+    assert p_mix.last_stats["fallback_words"] == ["safety"]
+    assert sk_full["distractor_proposer_status"] == "llm_full"
+    assert sk_part["distractor_proposer_status"] == "llm_partial"
+    assert sk_none["distractor_proposer_status"] == "symbolic_fallback"
+    assert any("degraded" in r.message for r in caplog.records)
