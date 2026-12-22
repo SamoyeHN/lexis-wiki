@@ -47,3 +47,12 @@ def test_spoken_mode_text_cefr_calibration():
     )
     lvl = LE.calculate_text_cefr(dialogue, mode="spoken")
     assert lvl in ("A1", "A2"), f"Expected A1/A2 for everyday S1 dialogue, got {lvl}"
+
+
+def test_compositional_cefr_for_attested_hyphenated_compounds():
+    for w in ("brand-new", "low-cost", "high-end", "well-behaved", "award-winning"):
+        lvl = LE.get_word_cefr(w)
+        assert lvl == "B1", f"{w} expected B1, got {lvl}"
+    assert LE.get_word_cefr("worn-out") == "C1"  # explicit OALD 10 tag preserved
+    assert LE.is_cefr_compliant_distractor("brand-new", "old-fashioned", passage_level="B2")
+    assert LE.is_cefr_compliant_distractor("low-cost", "high-tech", passage_level="B2")

@@ -579,6 +579,27 @@ class CefrCalibrationMixin:
                 lem_lvl = cls._pure_pedlex_word_cefr(s_lem, pos=p_norm or None, mode=mode, _depth=_depth + 1)
                 if lem_lvl:
                     return lem_lvl
+        # L3.5: Compositional CEFR for attested hyphenated compounds lacking explicit OALD tags
+        # (e.g. 'brand-new' -> max(B1, A1) = B1, 'low-cost' -> max(A2, A1) = B1 floor).
+        if "-" in clean and ent and ent.get("senses"):
+            _h_parts = [pt for pt in clean.split("-") if pt]
+            if len(_h_parts) >= 2 and all(pt.isalpha() for pt in _h_parts):
+                _part_ranks: List[int] = []
+                for _pt in _h_parts:
+                    _pl = cls._pure_pedlex_word_cefr(_pt, mode=mode, _depth=_depth + 1)
+                    if _pl in ("C1", "C2") and hasattr(cls, "_surface_lemma"):
+                        _pt_lem = cls._surface_lemma(_pt)
+                        if _pt_lem and _pt_lem != _pt:
+                            _pl_lem = cls._pure_pedlex_word_cefr(_pt_lem, mode=mode, _depth=_depth + 1)
+                            if _pl_lem in cls.CEFR_ORDER and cls.CEFR_ORDER[_pl_lem] < cls.CEFR_ORDER[_pl]:
+                                _pl = _pl_lem
+                    if _pl not in cls.CEFR_ORDER:
+                        _part_ranks = []
+                        break
+                    _part_ranks.append(cls.CEFR_ORDER[_pl])
+                if _part_ranks:
+                    _rev_cefr = {1: "A1", 2: "A2", 3: "B1", 4: "B2", 5: "C1", 6: "C2"}
+                    return _rev_cefr.get(max(3, max(_part_ranks)), "B1")
         if ent and ent.get("senses"):
             ex_cnt = sum(len(s.get("examples") or []) for s in ent.get("senses") if isinstance(s, dict))
             return "C1" if ex_cnt >= 2 else "C2"
@@ -1529,8 +1550,11 @@ class CefrCalibrationMixin:
                 # B2 intermediate-upper gate:
                 # Untagged PedLex entries (core=0, no freq_tags, not AWL) must have >= 2 authentic LDOCE examples
                 # to block obscure/literary intruders (e.g. 'clamorous' exs=0, 'circuitous' exs=1).
-                if not (c_core >= 1 or c_freq or c_awl or is_paronym_peer) and c_exs < 2:
-                    return False
+                # Attested hyphenated peers targeting hyphenated compounds require >= 1 example.
+                is_hyphen_peer = "-" in t_clean and "-" in c_clean
+                if not (c_core >= 1 or c_freq or c_awl or is_paronym_peer):
+                    if c_exs < (1 if is_hyphen_peer else 2):
+                        return False
             elif effective_base_rank >= 5:
                 # C1/C2 advanced gate:
                 # Zero-example dead entries (exs=0 without core/freq/awl) are barred even at C1/C2.
