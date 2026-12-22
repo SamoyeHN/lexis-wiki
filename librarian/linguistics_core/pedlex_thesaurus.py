@@ -1284,10 +1284,34 @@ class PedlexThesaurusMixin:
         w_lemma = cls.lemma_of(w_clean) if " " not in w_clean else w_clean
         w_ortho_set: Set[str] = set(cls.orthographic_variants(w_clean)) | set(cls.orthographic_variants(w_lemma))
 
-        def _clean_term(raw_t: str) -> str:
+        _EXPLICIT_POS_MAP = {
+            "verb": "verb",
+            "noun": "noun",
+            "adj": "adjective",
+            "adjective": "adjective",
+            "adv": "adverb",
+            "adverb": "adverb",
+        }
+        _PLACEHOLDER_ONLY = {"sb", "sth", "somebody", "something", "someone"}
+        _PLACEHOLDER_TOK_RE = re.compile(r"\b(?:sb|sth)\b")
+        _TRAIL_POS_RE = re.compile(r"\s+(verb|noun|adjective|adj\.?|adverb|adv\.?)$")
+        _TRAIL_NUM_RE = re.compile(r"\s+\d+$")
+
+        def _extract_explicit_pos_and_clean(raw_t: str) -> Tuple[str, str]:
             t = re.sub(r"\[.*?\]|\(.*?\)", "", str(raw_t or "")).strip().lower()
             t = re.sub(r"^to\s+", "", t).strip()
-            return t
+            exp_pos = ""
+            m_pos = _TRAIL_POS_RE.search(t)
+            if m_pos:
+                exp_pos = _EXPLICIT_POS_MAP.get(m_pos.group(1).rstrip("."), "")
+                t = t[: m_pos.start()].strip()
+            t = _TRAIL_NUM_RE.sub("", t).strip()
+            if not t or t in _PLACEHOLDER_ONLY or _PLACEHOLDER_TOK_RE.search(t):
+                return ("", "")
+            return (t, exp_pos)
+
+        def _clean_term(raw_t: str) -> str:
+            return _extract_explicit_pos_and_clean(raw_t)[0]
 
         def _add_syn(raw_t: str) -> None:
             raw_s = str(raw_t or "")
@@ -1304,16 +1328,18 @@ class PedlexThesaurusMixin:
         def _add_ant(raw_t: str) -> None:
             raw_s = str(raw_t or "")
             if "/" in raw_s and any(" " in seg.strip() for seg in raw_s.split("/")):
-                t = _clean_term(raw_s)
-                if t and t not in w_ortho_set and "/" not in t and t not in seen_ant:
-                    seen_ant.add(t)
-                    antonyms.append(t)
+                t, exp_p = _extract_explicit_pos_and_clean(raw_s)
+                if t and "/" not in t and t not in w_ortho_set and t not in seen_ant:
+                    if not (exp_p and norm_pos and exp_p != norm_pos):
+                        seen_ant.add(t)
+                        antonyms.append(t)
                 return
             for part in re.split(r"[,;/]", raw_s):
-                t = _clean_term(part)
+                t, exp_p = _extract_explicit_pos_and_clean(part)
                 if t and t not in w_ortho_set and t not in seen_ant:
-                    seen_ant.add(t)
-                    antonyms.append(t)
+                    if not (exp_p and norm_pos and exp_p != norm_pos):
+                        seen_ant.add(t)
+                        antonyms.append(t)
 
         # 1. PedLex native entry (senses, thesaurus, language_activator)
         entry = cls.get_ldoce_entry(w_clean) or (cls.get_ldoce_entry(w_lemma) if w_lemma != w_clean else None)
@@ -1667,6 +1693,46 @@ class PedlexThesaurusMixin:
                                 _add_ant(_hopp)
                 except Exception:
                     continue
+
+        # 0-token `-ly` adverb -> base adjective antonym bridge (e.g. rapidly -> rapid -> slow -> slowly)
+        if norm_pos == "adverb" and not antonyms and w_clean.endswith("ly") and len(w_clean) >= 5 and " " not in w_clean:
+            _adj_stems: List[str] = [w_clean[:-2], w_clean[:-1] + "e"]
+            if w_clean.endswith("ily"):
+                _adj_stems.insert(0, w_clean[:-3] + "y")
+            elif w_clean.endswith("ally"):
+                _adj_stems.extend([w_clean[:-4] + "al", w_clean[:-4]])
+            _base_adj = None
+            for _st in _adj_stems:
+                if not _st or len(_st) < 3:
+                    continue
+                _st_ent = cls.get_ldoce_entry(_st)
+                if _st_ent:
+                    _st_poses = {str(p).lower() for p in (_st_ent.get("all_poses") or _st_ent.get("pos_all") or [])}
+                    if _st_ent.get("pos"):
+                        _st_poses.add(str(_st_ent["pos"]).lower())
+                    if "adjective" in _st_poses or "adj" in _st_poses:
+                        _base_adj = _st
+                        break
+            if _base_adj:
+                _, _adj_ants = cls.get_pedlex_and_oxford_synonyms_antonyms(_base_adj, pos="a")
+                for _aa in _adj_ants[:8]:
+                    if not _aa or " " in _aa or not _aa.isalpha():
+                        continue
+                    if _aa.endswith("y") and len(_aa) > 3:
+                        _adv_c = _aa[:-1] + "ily"
+                    elif _aa.endswith("ic"):
+                        _adv_c = _aa + "ally"
+                    elif _aa.endswith("le") and len(_aa) > 3:
+                        _adv_c = _aa[:-1] + "y"
+                    else:
+                        _adv_c = _aa + "ly"
+                    _adv_ent = cls.get_ldoce_entry(_adv_c)
+                    if _adv_ent:
+                        _adv_poses = {str(p).lower() for p in (_adv_ent.get("all_poses") or _adv_ent.get("pos_all") or [])}
+                        if _adv_ent.get("pos"):
+                            _adv_poses.add(str(_adv_ent["pos"]).lower())
+                        if "adverb" in _adv_poses or "adv" in _adv_poses:
+                            _add_ant(_adv_c)
 
         # Antonyms take precedence: never classify an attested antonym as a synonym
         synonyms -= seen_ant

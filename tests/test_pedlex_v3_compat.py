@@ -354,3 +354,30 @@ class TestPedlexV3Compat(unittest.TestCase):
         )
         self.assertIn("creative", ants_pedestrian)
         self.assertIn("imaginative", ants_pedestrian)
+
+    def test_antonym_noise_cleanup_and_ly_adverb_bridge(self) -> None:
+        _, ants_allow = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms("allow", pos="v")
+        self.assertIn("ban", ants_allow)
+        self.assertNotIn("ban verb", ants_allow)
+
+        _, ants_adv = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms("advantage", pos="n")
+        self.assertNotIn("weakness 1", ants_adv)
+
+        _, ants_shortage = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms("shortage", pos="n")
+        self.assertNotIn("excess adj.", ants_shortage)
+
+        _, ants_approve = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms("approve", pos="v")
+        self.assertNotIn("sth", ants_approve)
+        self.assertNotIn("against sb", ants_approve)
+
+        _, ants_rapidly = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms("rapidly", pos="r")
+        self.assertIn("slowly", ants_rapidly)
+
+        _, ants_perm = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms("permanently", pos="r")
+        self.assertIn("temporarily", ants_perm)
+
+        _, ants_grad = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms("gradually", pos="r")
+        self.assertIn("suddenly", ants_grad)
+
+        _, ants_delib = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms("deliberately", pos="r")
+        self.assertIn("accidentally", ants_delib)
