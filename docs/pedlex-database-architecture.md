@@ -130,6 +130,36 @@ CREATE INDEX idx_collocation_peers_word_pos_score
     ON pedlex_collocation_peers(word, pos, score DESC);
 ```
 
+### 2.8 Table: `pedlex_spelling_variants` (Bidirectional OALD 10 US↔UK Variants)
+Contains **1,856** bidirectional US↔UK pairs extracted from OALD 10 `div.top-container .v-g` (`British English` forward + `US English` reverse) via `scripts/pedlex_v3/oald_parser.py` and `scripts/enrich_pedlex_v3_metadata.py`, partitioned into **`1,161` `spelling`** pairs (e.g., `color→colour`, `center→centre`, `defense→defence`, `gray→grey`, `favor→favour`, `analyze→analyse`, `tire→tyre`, `airplane→aeroplane`, `jewelry→jewellery`) and **`695` `lexical`** pairs (e.g., `counter→worktop`, `custom→custom-made`, `bartender→barman`, `bellboy↔bellhop`):
+
+```sql
+CREATE TABLE pedlex_spelling_variants (
+    us_word TEXT NOT NULL,
+    uk_word TEXT NOT NULL,
+    is_also INTEGER NOT NULL DEFAULT 0,
+    variant_type TEXT NOT NULL DEFAULT 'spelling', -- 'spelling' | 'lexical'
+    PRIMARY KEY (us_word, uk_word)
+);
+CREATE INDEX idx_spelling_uk ON pedlex_spelling_variants(uk_word);
+```
+Queried at runtime via `PedlexCoreMixin.get_uk_spelling()` and `LexicalDistractorProposer._normalize_uk_spelling()` (`variant_type = 'spelling'`, preferring `is_also = 0`).
+
+### 2.9 Table: `pedlex_verb_forms` (OALD 10 5-Form Verb Conjugation Table)
+Contains **6,136** verbs (including **288** irregular verbs) extracted from `[unbox="verbforms"] table.verb_forms_table`, preserving UK-first ordering plus US variants (`travelled`/`traveled`, `cancelled`/`canceled`, `burnt`/`burned`, `ringed`/`rang`/`rung`):
+
+```sql
+CREATE TABLE pedlex_verb_forms (
+    word TEXT PRIMARY KEY,
+    third_sg TEXT,
+    past TEXT,
+    past_participle TEXT,
+    ing_form TEXT,
+    forms_json TEXT NOT NULL
+);
+```
+Queried at runtime via `PedlexCoreMixin.get_pedlex_verb_forms()`, wired into `MorphologyEngineMixin._inflect_verb()` (UK-first generation) and `inflected_forms()` (both UK and US form recognition).
+
 ---
 
 ## 3. Data JSON Payload Structure (`ldoce.data_json`)
@@ -148,10 +178,13 @@ Every record's `data_json` contains a structured dictionary with the following c
 | `runon_gram` | `str` | Run-on grammatical constraint for `kind='derived'` entries. |
 | `derived_forms` | `list[dict]` | Explicit morphological run-on derivatives (`word`, `pos`, `grammar`, `examples`). |
 | `verb_table` | `dict` | Inflectional paradigm (`past`, `past_participle`, `present_participle`, `third_person`). |
+| `verb_forms` | `dict[str, list[str]]` | OALD 10 5-form conjugation lists (`root`, `thirdps`, `past`, `pastpart`, `prespart`, UK-first with US variants). |
+| `which_word` | `list[dict]` | OALD 10 `Which Word?` usage-contrast boxes (210 entries, English-only `title` & `body`). |
+| `homophones` | `list[str]` | OALD 10 homophone word lists (210 entries, e.g., `break→["brake"]`, `air→["heir"]`). |
 | `pronunciations` | `dict` | BrE / AmE IPA transcriptions and audio reference metadata. |
 | `cxn_specs` | `list[dict]` | Entry-level constructional frame specs (`family_id`, `subcat_group`, `cloze_frame`). |
 | `homographs` | `list[dict]` | Information on distinct homograph numbers (e.g., *lead¹* vs *lead²*). |
-| `senses` | `list[dict]` | Itemized sense definitions, frequency markers, `licensed_poses`, `grammar`, `register_tags`, `domain_tags`, `attitude_tags`, `syntax_codes`, `selectional_restrictions`, `synonyms`, `antonyms`, `patterns`, `pattern_bundles`, `collocations`, `cxn_specs`, `crossref_target`, `resolved_from`, and `examples`. |
+| `senses` | `list[dict]` | Itemized sense definitions, frequency markers, `licensed_poses`, `grammar`, `register_tags`, `domain_tags`, `attitude_tags`, `syntax_codes`, `selectional_restrictions`, `synonym` (4,763 senses), `opposite` (1,894 senses), `topics` (26,607 senses / 77 slugs, 2,731 multi-topic), `see_also` (5,205 senses), `compare` (3,393 senses), `wordfinder` (1,566 senses), `patterns`, `pattern_bundles`, `collocations`, `cxn_specs`, `crossref_target`, `resolved_from`, and `examples`. |
 | `crossrefs` | `list[dict]` | Entry-level and sense-level cross-reference pointers (`raw`, `phrase`, `target_word`, `target_homograph`, `target_sense_num`, `target_sense_idx`, `sense_idx`). |
 | `grammar_boxes` | `list[dict]` | Pedagogical diagnostic alerts (`Don't say: ✗ ...`, `forbidden_frames`, `comparison_peers`, `sense_indices`, `homograph_num`, `pos`, `scope`). |
 | `language_activator` | `list[dict]` | Semantic concept networks, fine-grained synonym distinctions, and cluster nodes. |
