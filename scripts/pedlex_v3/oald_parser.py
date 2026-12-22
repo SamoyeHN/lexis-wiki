@@ -363,6 +363,53 @@ def _parse_sense_node(
             if shcut_el is not None:
                 signpost = clean_oald_text(shcut_el)
 
+    # Sense-level topics (supports multiple topics per sense)
+    topics: List[Dict[str, str]] = []
+    seen_topics: Set[Tuple[str, str]] = set()
+    for t_a in sense_el.select(".topic-g a.Ref[href]"):
+        if exclude_nested_blocks and t_a.find_parent(class_=["idioms", "pv-g", "idm-g", "unbox"]):
+            continue
+        href = str(t_a.get("href") or "").removeprefix("entry://")
+        m_top = _TOPIC_KEY_RE.match(href)
+        if m_top:
+            slug, t_cefr = m_top.group(1).lower(), m_top.group(2).upper()
+            tk = (slug, t_cefr)
+            if tk not in seen_topics:
+                seen_topics.add(tk)
+                topics.append({"slug": slug, "cefr": t_cefr})
+
+    # Sense-level cross-references: see_also (`xt="see"`), compare (`xt="cp"`),
+    # synonym (`xt="syn"`), and opposite (`xt="opp"`) — strictly isolated to this sense.
+    see_also: List[str] = []
+    compare: List[str] = []
+    syn_list: List[str] = []
+    opp_list: List[str] = []
+    _xr_buckets = {"see": see_also, "cp": compare, "syn": syn_list, "opp": opp_list}
+    for xr_el in sense_el.select(".xrefs"):
+        if exclude_nested_blocks and xr_el.find_parent(class_=["idioms", "pv-g", "idm-g", "unbox"]):
+            continue
+        xt = str(xr_el.get("xt") or "").strip().lower()
+        bucket = _xr_buckets.get(xt)
+        if bucket is None:
+            continue
+        for x_sp in xr_el.select("span.xh, span.xref"):
+            xw = clean_oald_text(x_sp)
+            if xw and xw.lower() != headword.lower() and xw not in bucket:
+                bucket.append(xw)
+
+    synonym_val: Any = syn_list[0] if len(syn_list) == 1 else (syn_list if syn_list else "")
+    opposite_val: Any = opp_list[0] if len(opp_list) == 1 else (opp_list if opp_list else "")
+
+    # Sense-level Wordfinder associative word clusters
+    wordfinder: List[str] = []
+    for wf_box in sense_el.select('[unbox="wordfinder"]'):
+        if exclude_nested_blocks and wf_box.find_parent(class_=["idioms", "pv-g", "idm-g"]):
+            continue
+        for x_sp in wf_box.select("li.li span.xref"):
+            xw = clean_oald_text(x_sp)
+            if xw and xw not in wordfinder:
+                wordfinder.append(xw)
+
     return {
         "pos": pos,
         "sensenum": str(sensenum),
@@ -377,15 +424,123 @@ def _parse_sense_node(
         "units": [],
         "signpost": signpost,
         "variety": "",
-        "synonym": "",
-        "opposite": "",
+        "synonym": synonym_val,
+        "opposite": opposite_val,
         "examples": examples,
         "example_fragments": example_fragments,
         "collocations": collocations,
+        "topics": topics,
+        "see_also": see_also,
+        "compare": compare,
+        "wordfinder": wordfinder,
         "is_shared_snippet": False,
         "shared_sense_indices": [],
         "synonym_groups": [],
     }
+
+
+def _parse_spelling_variants(entry_el: Tag, headword: str) -> List[Dict[str, Any]]:
+    """Extract bidirectional US/UK spelling pairs from `div.top-container .v-g`."""
+    hw = headword.strip().lower()
+    if not hw or " " in hw or not hw.replace("-", "").isalpha():
+        return []
+    pairs: List[Dict[str, Any]] = []
+    seen: Set[Tuple[str, str]] = set()
+    for top in entry_el.select("div.top-container"):
+        for vg in top.select(".v-g"):
+            if vg.find_parent(class_=["idioms", "pv-g", "idm-g", "unbox"]):
+                continue
+            lbl_el = vg.select_one("span.labels")
+            v_el = vg.select_one("span.v")
+            if lbl_el is None or v_el is None:
+                continue
+            lbl = clean_oald_text(lbl_el)
+            v_word = clean_oald_text(v_el).lower()
+            if not v_word or " " in v_word or not v_word.replace("-", "").isalpha() or v_word == hw:
+                continue
+            lbl_low = lbl.lower()
+            is_also = "also" in lbl_low
+            has_br = "british" in lbl_low
+            has_us = ("us english" in lbl_low) or ("north american" in lbl_low)
+            if has_br and not has_us:
+                pair = (hw, v_word)
+            elif has_us and not has_br:
+                pair = (v_word, hw)
+            else:
+                continue
+            if pair not in seen:
+                seen.add(pair)
+                pairs.append({"us": pair[0], "uk": pair[1], "also": is_also})
+    return pairs
+
+
+def _parse_verb_forms(entry_el: Tag) -> Dict[str, List[str]]:
+    """Extract 5-form verb conjugation table from `[unbox='verbforms']`."""
+    forms: Dict[str, List[str]] = {}
+    _ALLOWED_FORMS = ("root", "thirdps", "past", "pastpart", "prespart")
+    for vf_box in entry_el.select('[unbox="verbforms"]'):
+        for tr in vf_box.select("table.verb_forms_table tr.verb_form"):
+            fkey = str(tr.get("form") or "").strip().lower()
+            if fkey not in _ALLOWED_FORMS:
+                continue
+            td = tr.select_one("td.verb_form")
+            if td is None:
+                continue
+            td_clone = BeautifulSoup(str(td), "html.parser")
+            for bad in td_clone.select(".vf_prefix, .labels, chn, labelx, unboxx"):
+                bad.decompose()
+            raw_txt = td_clone.get_text(" ", strip=True)
+            # Strip leftover parenthetical regional labels such as "(US English )"
+            raw_txt = re.sub(r"\([^)]*\)", "", raw_txt)
+            raw_txt = re.sub(r"\s+", " ", raw_txt).strip().lower()
+            if not raw_txt or any(ch in raw_txt for ch in "/;"):
+                continue
+            bucket = forms.setdefault(fkey, [])
+            if raw_txt not in bucket:
+                bucket.append(raw_txt)
+    return forms
+
+
+def _parse_which_word_boxes(entry_el: Tag) -> List[Dict[str, str]]:
+    """Extract OALD `unbox='which_word'` usage-contrast boxes (English-only)."""
+    out: List[Dict[str, str]] = []
+    seen_titles: Set[str] = set()
+    for ww_box in entry_el.select('[unbox="which_word"]'):
+        title_el = ww_box.select_one("span.box_title span.closed") or ww_box.select_one("span.box_title")
+        title = clean_oald_text(title_el)
+        if not title or title.lower() in seen_titles:
+            continue
+        body_el = ww_box.select_one("span.body") or ww_box
+        clone = BeautifulSoup(str(body_el), "html.parser")
+        for bad in clone.select(_DECOMPOSE_SELECTORS):
+            bad.decompose()
+        for li in clone.select("li"):
+            li.insert(0, "\n• ")
+        body_txt = re.sub(r"[ \t]+", " ", clone.get_text(" ", strip=False))
+        body_txt = re.sub(r"\n\s*\n+", "\n", body_txt).strip()
+        # Strip any residual CJK characters defensively
+        body_txt = re.sub(r"[\u4e00-\u9fff]+", "", body_txt)
+        body_txt = re.sub(r"\s+", " ", body_txt).strip()
+        if body_txt:
+            seen_titles.add(title.lower())
+            out.append({"title": title, "body": body_txt})
+    return out
+
+
+def _parse_homophones(entry_el: Tag, headword: str) -> List[str]:
+    """Extract homophone pairs from `[unbox='homophone'] span.box_title > span.closed`."""
+    hw = headword.strip().lower()
+    out: List[str] = []
+    for h_box in entry_el.select('[unbox="homophone"]'):
+        closed = h_box.select_one("span.box_title span.closed")
+        if closed is None:
+            continue
+        raw = clean_oald_text(closed)
+        for part in raw.split("|"):
+            pw = part.strip().lower()
+            if pw and pw != hw and pw not in out:
+                out.append(pw)
+    return out
 
 
 def _parse_oald_grammar_box(gbox: Tag) -> Optional[Dict[str, Any]]:
@@ -457,8 +612,29 @@ def parse_oald_html_entry(word: str, html: str) -> Dict[str, Any]:
     phrasal_verbs: List[Dict[str, Any]] = []
     idioms: List[Dict[str, Any]] = []
     oald_grammar_boxes: List[Dict[str, Any]] = []
+    spelling_variants: List[Dict[str, Any]] = []
+    verb_forms: Dict[str, List[str]] = {}
+    which_word_boxes: List[Dict[str, str]] = []
+    homophones: List[str] = []
 
     for entry in entries:
+        for sv in _parse_spelling_variants(entry, word):
+            if not any(x["us"] == sv["us"] and x["uk"] == sv["uk"] for x in spelling_variants):
+                spelling_variants.append(sv)
+        if not verb_forms:
+            verb_forms = _parse_verb_forms(entry)
+        else:
+            for fk, fvals in _parse_verb_forms(entry).items():
+                dest = verb_forms.setdefault(fk, [])
+                for fv in fvals:
+                    if fv not in dest:
+                        dest.append(fv)
+        for ww in _parse_which_word_boxes(entry):
+            if not any(x["title"].lower() == ww["title"].lower() for x in which_word_boxes):
+                which_word_boxes.append(ww)
+        for hm in _parse_homophones(entry, word):
+            if hm not in homophones:
+                homophones.append(hm)
         raw_pos = clean_oald_text(entry.select_one("span.pos")).lower()
         pos = POS_NORM.get(raw_pos, raw_pos or ("phrase" if " " in word else "noun"))
         if pos and pos not in all_poses:
@@ -570,6 +746,10 @@ def parse_oald_html_entry(word: str, html: str) -> Dict[str, Any]:
         "senses": senses,
         "phrasal_verbs": phrasal_verbs,
         "idioms": idioms,
+        "spelling_variants": spelling_variants,
+        "verb_forms": verb_forms,
+        "which_word": which_word_boxes,
+        "homophones": homophones,
     }
 
 

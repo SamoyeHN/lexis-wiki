@@ -700,10 +700,11 @@ class DistractorPhrasesMixin:
                 w1_entry = cls.get_ldoce_entry(words[1])
                 for s in (w1_entry or {}).get("senses", []):
                     opp_w = s.get("opposite")
-                    if opp_w and isinstance(opp_w, str):
-                        clean_opp = opp_w.strip().lower()
-                        if clean_opp in phrase_index or cls.get_ldoce_entry(clean_opp):
-                            opp_nouns.add(clean_opp)
+                    for one_opp in ([opp_w] if isinstance(opp_w, str) else (opp_w or [])):
+                        if isinstance(one_opp, str) and one_opp.strip():
+                            clean_opp = one_opp.strip().lower()
+                            if clean_opp in phrase_index or cls.get_ldoce_entry(clean_opp):
+                                opp_nouns.add(clean_opp)
                 for opp in opp_nouns:
                     opp_entry = cls.get_ldoce_entry(opp)
                     for s in (opp_entry or {}).get("senses", []):
