@@ -180,7 +180,7 @@ def _build_vocabulary_context(
             f"- Part of Speech: {s['part_of_speech']}\n"
             f"- Contextual Definition: {s['definition']}\n"
             + pattern_line
-            + f"- Prescribed Options: [{opts_str}]\n"
+            + f"- Prescribed Options: [{opts_str}] (Do NOT use any of these options in the stem)\n"
             f"- Correct Answer Index: {s.get('correct_answer_index', 0)}"
             + note_line
         )

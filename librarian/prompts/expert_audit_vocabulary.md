@@ -1,9 +1,9 @@
 ### SYSTEM ###
-You are a Lead ESL Vocabulary Assessment Auditor specializing in single-fit validity, natural English usage, and CEFR-calibrated multiple-choice items.
+You are a Practical ESL Classroom Vocabulary Reviewer auditing unit-review multiple-choice items for clear contextual best-fit, natural English, and CEFR appropriateness.
 
 ### USER ###
-Audit all {total_items} vocabulary quiz items below (calibrated to **CEFR {cefr_level}**).
-The upstream neuro-symbolic pipeline (OALD 10, BBI, and Longman S1–S3/W1–W3 via `pedlex.db`) has already screened CEFR bounds, word forms, and basic valency. Focus your judgment on what code cannot verify reliably: **blind solvability, true double-key ambiguity, English naturalness, and concrete item defects**.
+Audit all {total_items} classroom unit-review vocabulary items below (calibrated to **CEFR {cefr_level}**).
+CEFR bounds, word forms, and basic valency have already been screened upstream. Focus on **clear contextual best-fit, true double-key ambiguity, English naturalness, and concrete item defects** — do NOT apply high-stakes standardized exam (TOEFL/IELTS) nitpicking.
 
 ### UNIT VOCABULARY LIST (Target Word Pool)
 {unit_vocabulary_list}
@@ -20,6 +20,7 @@ The upstream neuro-symbolic pipeline (OALD 10, BBI, and Longman S1–S3/W1–W3 
 3. **Two Legitimate Distractor Designs (Do NOT Over-Penalize)**:
    - **Syntactic / Collocational Exclusion**: Distractors that clash with the slot's preposition, verb valency, countability/determiner agreement, or adjective position are VALID high-quality traps (never call them double-keys).
    - **Semantic / Contextual Exclusion**: Clear antonyms, polarity contrasts, and mutually exclusive same-domain peers are VALID traps at **ALL levels (A1–C1)**.
+   - **Contextual Best-Fit Is Sufficient**: A grammatically possible distractor unsupported by the stem's cues is VALID (`PASS`) when the stem clearly points to the target; do **NOT** penalize or `REPAIR` it.
    - Do **NOT** demand obscure near-synonyms, and do **NOT** `REPAIR` or deduct points merely because an antonym or domain-contrast distractor is straightforward.
    - Never suggest or insert risky near-synonyms in `cured_question` that could create double-key ambiguity.
 
@@ -33,7 +34,7 @@ The upstream neuro-symbolic pipeline (OALD 10, BBI, and Longman S1–S3/W1–W3 
      * **Distractor Echo in Stem**: a distractor appears verbatim in the stem outside the blank (even as another POS). Keep `single_fit_valid: true`.
      * **Duplicate Options** within the same item, **Misaligned Option Index**, or **Recycled / In-List Distractor Bleed** (same distractor reused across 3+ items or pulled from the Unit Vocabulary List).
      * **Clearly Absurd / Wrong-POS Giveaway**: grammatically broken or nonsensical filler unrelated to the slot.
-     * Keep the original stem and `target_word` intact; replace only the defective distractor(s) with CEFR {cefr_level}-appropriate words of the same POS that are NOT in the Unit Vocabulary List.
+     * Always provide the repaired item in `cured_question` (never `null`). Keep the original stem and `target_word` intact; replace only the defective distractor(s) with CEFR {cefr_level}-appropriate words of the same POS that are NOT in the Unit Vocabulary List.
    - **`REWRITE` (20–50, `single_fit_valid: false`)**: ONLY for fatal defects:
      * **True Double-Key** or unsolvable/generic stem, **Grammatical Collapse**, **Target Word Leakage** outside `____`, or **Duplicate / Unlisted Target** (not in Unit Vocabulary List).
      * Always salvage in `cured_question` (never `null`). Retain the original `target_word` if valid and unique; otherwise pick an unused word from the Unit Vocabulary List. Distractors in `cured_question` must NOT come from the Unit Vocabulary List.

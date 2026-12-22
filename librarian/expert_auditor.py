@@ -337,24 +337,34 @@ class ExpertAuditor:
                 for qa in a_qs:
                     if not isinstance(qa, dict):
                         continue
-                    if (
-                        qa.get("single_fit_valid") is False
-                        and str(qa.get("triage_action") or "").strip().upper() == "PASS"
-                        and not qa.get("cured_question")
-                    ):
+                    triage = str(qa.get("triage_action") or "").strip().upper()
+                    has_cure = isinstance(qa.get("cured_question"), dict) and bool(qa.get("cured_question"))
+                    if qa.get("single_fit_valid") is False and triage == "PASS" and not has_cure:
                         return (
                             f"contradictory triage on Item #{qa.get('item_index')} "
                             f"(single_fit_valid=False with triage_action=PASS and cured_question=None)"
+                        )
+                    if triage in ("REPAIR", "REWRITE") and not has_cure:
+                        return (
+                            f"missing cured_question on Item #{qa.get('item_index')} "
+                            f"(triage_action={triage})"
                         )
                 return None
 
             report_dict = None
             best_defect = "empty"
             for _attempt in range(2):
+                attempt_user_content = user_content
+                if _attempt == 1 and best_defect:
+                    attempt_user_content = (
+                        f"{user_content}\n\n"
+                        f"[PROTOCOL CORRECTION]: Previous audit failed validation ({best_defect}). "
+                        f"Every REPAIR or REWRITE item MUST include a complete non-null cured_question object."
+                    )
                 report_obj = llm.chat(
                     [
                         {"role": "system", "content": system_content},
-                        {"role": "user", "content": user_content}
+                        {"role": "user", "content": attempt_user_content}
                     ],
                     schema=schema_cls,
                     task_name=audit_task_name,

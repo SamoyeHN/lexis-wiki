@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 from librarian.expert_auditor import ExpertAuditor
@@ -1233,6 +1234,82 @@ class TestIntegrityGate(unittest.TestCase):
             report = ExpertAuditor.audit_quiz("Sample stem ____", quiz_data, quiz_type="vocabulary")
             self.assertIsNotNone(report)
             self.assertIsNone(report["questions"][0]["cured_question"])
+
+    def test_expert_audit_vocabulary_prompt_requires_cured_question_for_repair(self):
+        prompt_path = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)),
+            "librarian",
+            "prompts",
+            "expert_audit_vocabulary.md",
+        )
+        with open(prompt_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        repair_section = content.split("**`REPAIR`", 1)[1].split("**`REWRITE`", 1)[0]
+        self.assertIn("`cured_question` (never `null`)", repair_section)
+
+    def test_audit_quiz_retries_when_repair_missing_cured_question(self):
+        quiz_data = {
+            "title": "Retry Test",
+            "questions": [
+                {
+                    "target_word": "harbour",
+                    "question": "Ships entered the ____ during the storm.",
+                    "options": ["harbour", "ocean", "island", "beach"],
+                    "correct_answer_index": 0,
+                }
+            ],
+        }
+        attempt_1 = {
+            "summary_verdict": "Needs repair",
+            "questions": [
+                {
+                    "item_index": 1,
+                    "blind_solved_index": 0,
+                    "confidence": "Definite",
+                    "single_fit_valid": True,
+                    "diagnostic_feedback": "Weak distractor.",
+                    "distractors": [],
+                    "pedagogical_score": 72,
+                    "triage_action": "REPAIR",
+                    "cured_question": None,
+                }
+            ],
+        }
+        cured = {
+            "target_word": "harbour",
+            "question": "Ships entered the ____ during the storm.",
+            "options": ["harbour", "cliff", "desert", "valley"],
+            "correct_answer_index": 0,
+            "definition": "a sheltered area of water for ships",
+            "explanation": "Only 'harbour' fits.",
+        }
+        attempt_2 = {
+            "summary_verdict": "Repaired",
+            "questions": [
+                {
+                    "item_index": 1,
+                    "blind_solved_index": 0,
+                    "confidence": "Definite",
+                    "single_fit_valid": True,
+                    "diagnostic_feedback": "Weak distractor replaced.",
+                    "distractors": [],
+                    "pedagogical_score": 72,
+                    "triage_action": "REPAIR",
+                    "cured_question": cured,
+                }
+            ],
+        }
+        with patch("librarian.expert_auditor.LLMClient") as mock_llm:
+            mock_inst = MagicMock()
+            mock_inst.chat.side_effect = [attempt_1, attempt_2]
+            mock_llm.return_value = mock_inst
+
+            report = ExpertAuditor.audit_quiz("Sample passage.", quiz_data, quiz_type="vocabulary")
+            self.assertEqual(mock_inst.chat.call_count, 2)
+            second_call_messages = mock_inst.chat.call_args_list[1][0][0]
+            self.assertIn("[PROTOCOL CORRECTION]", second_call_messages[1]["content"])
+            self.assertIsNotNone(report)
+            self.assertEqual(report["questions"][0]["cured_question"], cured)
 
 
 if __name__ == "__main__":
