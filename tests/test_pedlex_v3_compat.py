@@ -341,3 +341,16 @@ class TestPedlexV3Compat(unittest.TestCase):
 
         enr_effect = LinguisticEngine.get_vocab_card_enrichment("effect", "noun")
         self.assertIn("affect / effect", enr_effect["which_word_note"])
+
+    def test_oxford_thesaurus_1hop_bidirectional_antonym_rescue(self) -> None:
+        _, ants_enormous = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms(
+            "enormous", pos="a", definition="extremely large"
+        )
+        self.assertIn("small", ants_enormous)
+        self.assertIn("tiny", ants_enormous)
+
+        _, ants_pedestrian = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms(
+            "pedestrian", pos="a", definition="without any imagination or excitement; dull"
+        )
+        self.assertIn("creative", ants_pedestrian)
+        self.assertIn("imaginative", ants_pedestrian)

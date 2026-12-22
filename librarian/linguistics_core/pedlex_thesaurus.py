@@ -1629,6 +1629,45 @@ class PedlexThesaurusMixin:
                         for opp2 in (ox2.get("opposites") or []):
                             _add_ant(opp2)
 
+        # 1-hop bidirectional Oxford Thesaurus synonym -> opposite rescue:
+        # When direct antonyms are sparse (<2), borrow `opposites` from a synonym's
+        # `oxford_thesaurus` group ONLY when that group explicitly lists the target word
+        # back inside its `siblings` (prevents cross-sense drift).
+        if len(antonyms) < 2 and synonyms and cls._ensure_ldoce_conn() and cls._ldoce_table_exists("oxford_thesaurus"):
+            _conn_hop = cls._ldoce_conn
+            _target_pos_code = cls._pos_code(norm_pos) if norm_pos else ""
+            for _sw in sorted(synonyms)[:12]:
+                if " " in _sw:
+                    continue
+                try:
+                    _hrow = _conn_hop.execute(
+                        "SELECT data_json FROM oxford_thesaurus WHERE word = ?",
+                        (_sw,),
+                    ).fetchone()
+                    if not _hrow or not _hrow[0]:
+                        continue
+                    _hod = json.loads(_hrow[0])
+                    _h_senses = _hod if isinstance(_hod, list) else (_hod.get("senses") or [])
+                    for _hsn in _h_senses:
+                        if not isinstance(_hsn, dict):
+                            continue
+                        if _target_pos_code and _hsn.get("pos"):
+                            if cls._pos_code(_hsn.get("pos")) != _target_pos_code:
+                                continue
+                        _hsibs = {
+                            _clean_term(x)
+                            for x in (_hsn.get("siblings") or _hsn.get("synonyms") or [])
+                            if _clean_term(x)
+                        }
+                        if not (_hsibs & w_ortho_set):
+                            continue
+                        for _hopp in (_hsn.get("opposites") or _hsn.get("antonyms") or []):
+                            _ct_hopp = _clean_term(_hopp)
+                            if _ct_hopp and not (any_sense_matched_def and _ct_hopp in unmatched_opps):
+                                _add_ant(_hopp)
+                except Exception:
+                    continue
+
         # Antonyms take precedence: never classify an attested antonym as a synonym
         synonyms -= seen_ant
         cls._pedlex_ox_syn_ant_cache[cache_key] = (frozenset(synonyms), tuple(antonyms))
