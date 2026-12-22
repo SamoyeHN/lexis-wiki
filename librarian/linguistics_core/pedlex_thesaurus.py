@@ -1424,7 +1424,16 @@ class PedlexThesaurusMixin:
                                 sense_compare_raw.append(str(cmp_it))
             # Second pass for any remaining opposites on the entry ONLY when no specific sense matched def_low
             if not any_sense_matched_def:
-                for s in ped_senses:
+                _FALLBACK_DEF_STOP = {
+                    "longer", "more", "less", "very", "used", "being", "having",
+                    "about", "into", "from", "with", "that", "this", "some", "many", "most",
+                }
+                for _s_idx, s in enumerate(ped_senses):
+                    if def_low and len(ped_senses) > 1 and _s_idx > 0:
+                        _fb_def = re.sub(r"^\[.*?\]\s*", "", str(s.get("definition", "")).strip().lower())
+                        _fb_toks = set(re.findall(r"[a-z]{3,}", _fb_def)) - _FALLBACK_DEF_STOP
+                        if not (_fb_toks & (def_tokens | quote_tokens)):
+                            continue
                     raw_opps = s.get("opposite") or []
                     for opp in ([raw_opps] if isinstance(raw_opps, str) else raw_opps):
                         _add_ant(opp)

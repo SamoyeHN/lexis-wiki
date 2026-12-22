@@ -3288,9 +3288,10 @@ class TestMultiwordExpressionTypes:
         assert LinguisticEngine.classify_expression_type("regardless of") == "set phrase"
 
     def test_frame_collocations(self):
-        for phrase in ("keep silent", "make possible", "take into account", "lone ranger",
+        for phrase in ("keep silent", "make possible", "lone ranger",
                        "fly carpets", "feel surprised"):
             assert LinguisticEngine.classify_expression_type(phrase) == "collocation", phrase
+        assert LinguisticEngine.classify_expression_type("take into account") == "idiom"
 
     def test_a_unit_inside_a_longer_declared_phrase_is_not_that_phrase(self):
         """'worry about' is not the idiom 'nothing to worry about', and 'hat off' is only a

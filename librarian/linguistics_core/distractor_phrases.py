@@ -674,7 +674,11 @@ class DistractorPhrasesMixin:
                 if qs != head_n:
                     art = "an" if qs[0] in "aeiou" else "a"
                     cand_frame = f"{art} {qs} of"
-                    if ships(cand_frame) and cand_frame not in quant_cands:
+                    if (
+                        cand_frame not in exclude
+                        and cand_frame not in quant_cands
+                        and not cls.double_key_collision(phrase_clean, cand_frame, pos="phrase", quote=quote)[0]
+                    ):
                         quant_cands.append(cand_frame)
             if len(quant_cands) >= count:
                 return quant_cands[:count]

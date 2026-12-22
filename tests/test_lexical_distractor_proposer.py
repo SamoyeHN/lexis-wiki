@@ -1802,3 +1802,39 @@ def test_proposer_salvages_complete_items_from_truncated_json():
         "acceptable", "reasonable", "polite"
     ]
 
+
+def test_closed_compound_adj_allows_attested_hyphenated_opposite():
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    proposer = LexicalDistractorProposer(LE)
+    entry = {
+        "target_word": "handmade",
+        "base_w": "handmade",
+        "pos": "adj",
+        "is_hyphen_target": False,
+        "is_plural": False,
+        "anchor": "furniture",
+        "anchor_type": "collocation",
+        "sense_gloss": "made by a person using their hands rather than by machines",
+        "slot_sentence": "They sell ____ furniture.",
+        "quote": "They sell handmade furniture.",
+        "cefr": "C1",
+    }
+    survivors = proposer._filter_candidates(
+        [
+            {"word": "machine-made", "role": "opposite"},
+            {"word": "ready-made", "role": "opposite"},
+            {"word": "fake-hyphen-adj", "role": "opposite"},
+            {"word": "well-known", "role": "orthogonal"},
+        ],
+        entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="C1",
+    )
+    assert "machine-made" in survivors, survivors
+    assert "ready-made" in survivors, survivors
+    assert "fake-hyphen-adj" not in survivors, survivors
+    assert "well-known" not in survivors, survivors
+

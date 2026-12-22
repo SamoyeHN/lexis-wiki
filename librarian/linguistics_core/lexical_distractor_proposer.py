@@ -136,7 +136,7 @@ _USER_PROMPT_TEMPLATE = """Passage Level: CEFR {passage_level} | Allowed Distrac
 For each item (`id`, `word`, `pos`, grammar attribute, `sense_gloss`, `slot_sentence`), propose EXACTLY {cand_count} single-word British English distractors of the same `pos` and thematic domain, ordered from best to weakest.
 
 Core Rules:
-1. Form & Level: One single word only (no phrases, phrasal verbs, or hyphens unless `syntax_note` asks for hyphenated compounds), strictly within the Allowed Distractor Band above.
+1. Form & Level: One single word only (no phrases or phrasal verbs; hyphenated compounds are allowed only when `syntax_note` asks or as an `"opposite"` adjective), strictly within the Allowed Distractor Band above.
 2. Grammar Match:
    - `noun`: match `countability` (`countable` / `uncountable` / `collective` = group/organization noun, never an individual).
    - `adj`: match `position` (`attributive` must work before a noun; `predicative` must work after a linking verb).
@@ -903,12 +903,21 @@ class LexicalDistractorProposer:
                 if not lookup_w:
                     continue
             else:
-                if not re.fullmatch(r"[a-z]+", w_raw):
-                    continue
-                w_clean = self._normalize_uk_spelling(w_raw, pos=pos)
-                if not self._is_ldoce_pos(w_clean, pos):
-                    continue
-                lookup_w = w_clean
+                if (
+                    pos == "adj"
+                    and raw_role == "opposite"
+                    and re.fullmatch(r"[a-z]+-[a-z]+(?:-[a-z]+)*", w_raw)
+                    and self._is_ldoce_pos(w_raw, pos)
+                ):
+                    w_clean = w_raw
+                    lookup_w = w_raw
+                else:
+                    if not re.fullmatch(r"[a-z]+", w_raw):
+                        continue
+                    w_clean = self._normalize_uk_spelling(w_raw, pos=pos)
+                    if not self._is_ldoce_pos(w_clean, pos):
+                        continue
+                    lookup_w = w_clean
 
             if (
                 w_clean in seen_norms
