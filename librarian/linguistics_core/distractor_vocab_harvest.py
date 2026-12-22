@@ -687,6 +687,7 @@ class DistractorVocabHarvestMixin:
                     target_synsets=target_synsets,
                     anchor=context_anchor,
                     signpost=wsd_ctx.get("pedlex_signpost"),
+                    sense_topics=wsd_ctx.get("sense_topics"),
                 )
                 _sense_ant_set = {
                     str(a).strip().lower() for a in (wsd_ctx.get("sense_antonyms") or ()) if a

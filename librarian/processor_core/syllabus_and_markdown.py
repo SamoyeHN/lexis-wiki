@@ -810,6 +810,12 @@ class SyllabusAndMarkdownMixin:
                             body_entries.append(("thesaurus_note", enrichment["thesaurus_note"]))
                         if enrichment.get("word_family") and "word_family" not in existing_keys:
                             body_entries.append(("word_family", enrichment["word_family"]))
+                        if enrichment.get("which_word_note") and "which_word" not in existing_keys:
+                            body_entries.append(("which_word", enrichment["which_word_note"]))
+                        if enrichment.get("homophones") and "homophones" not in existing_keys:
+                            body_entries.append(("homophones", enrichment["homophones"]))
+                        if enrichment.get("wordfinder") and "wordfinder" not in existing_keys:
+                            body_entries.append(("wordfinder", enrichment["wordfinder"]))
 
                     # Remove part_of_speech and word_cefr_level from bullet entries (moved to header line)
                     body_entries = [
@@ -852,6 +858,9 @@ class SyllabusAndMarkdownMixin:
                         "grammar_usage",
                         "thesaurus_note",
                         "word_family",
+                        "which_word",
+                        "homophones",
+                        "wordfinder",
                     ],
                     "expressions": [
                         "part_of_speech",
@@ -881,6 +890,9 @@ class SyllabusAndMarkdownMixin:
                     "grammar_usage": "Grammar & Usage",
                     "thesaurus_note": "Thesaurus Note",
                     "word_family": "Word Family",
+                    "which_word": "Which Word?",
+                    "homophones": "Homophones",
+                    "wordfinder": "Wordfinder",
                 }
 
                 # Pre-fetch sentence pool for deterministic quote snapping if source content is available

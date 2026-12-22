@@ -308,3 +308,36 @@ class TestPedlexV3Compat(unittest.TestCase):
         self.assertEqual(LinguisticEngine._inflect_verb("cancel", "VBG"), "cancelling")
         self.assertIn("traveled", LinguisticEngine.inflected_forms("travel", "verb"))
         self.assertIn("canceled", LinguisticEngine.inflected_forms("cancel", "verb"))
+
+    def test_sense_topics_and_wiki_card_enrichment_wiring(self) -> None:
+        # Track A: sense-level topics isolate bank (money vs geography)
+        money_peers = set(
+            LinguisticEngine.get_oxford_topic_peers(
+                "bank", "noun", max_cefr="B2", limit=10, sense_topics=[{"slug": "money", "cefr": "A1"}]
+            )
+        )
+        geo_peers = set(
+            LinguisticEngine.get_oxford_topic_peers(
+                "bank", "noun", max_cefr="B2", limit=10, sense_topics=[{"slug": "geography", "cefr": "B1"}]
+            )
+        )
+        self.assertTrue(money_peers and geo_peers)
+        self.assertFalse(money_peers & geo_peers, f"Overlap between money and geo: {money_peers & geo_peers}")
+
+        # Track B: wordfinder is strictly sense-isolated; homophones & which_word populated cleanly
+        enr_bank_fin = LinguisticEngine.get_vocab_card_enrichment(
+            "bank", "noun", definition="an organization that provides various financial services"
+        )
+        self.assertIn("[[afford]]", enr_bank_fin["wordfinder"])
+        self.assertIn("[[capital]]", enr_bank_fin["wordfinder"])
+
+        enr_bank_geo = LinguisticEngine.get_vocab_card_enrichment(
+            "bank", "noun", definition="the side of a river, canal, etc. and the land near it"
+        )
+        self.assertEqual(enr_bank_geo["wordfinder"], "")
+
+        enr_break = LinguisticEngine.get_vocab_card_enrichment("break", "verb")
+        self.assertEqual(enr_break["homophones"], "[[brake]]")
+
+        enr_effect = LinguisticEngine.get_vocab_card_enrichment("effect", "noun")
+        self.assertIn("affect / effect", enr_effect["which_word_note"])

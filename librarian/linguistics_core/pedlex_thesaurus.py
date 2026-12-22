@@ -639,6 +639,7 @@ class PedlexThesaurusMixin:
         target_synsets: Optional[List[Any]] = None,
         anchor: Optional[str] = None,
         signpost: Optional[str] = None,
+        sense_topics: Optional[List[Any]] = None,
     ) -> List[str]:
         """
         Retrieves same-POS, CEFR-bounded thematic co-hyponym peers from `pedlex_oxford_topics`.
@@ -677,20 +678,27 @@ class PedlexThesaurusMixin:
             return []
 
         try:
-            # 1. Retrieve all candidate topics for this word and POS
-            cur = conn.execute(
-                "SELECT DISTINCT topic_slug FROM pedlex_oxford_topics WHERE word = ? AND pos = ?",
-                (w_clean, norm_pos),
-            )
-            cand_slugs = [r[0] for r in cur.fetchall() if r and r[0]]
+            # 1. Prefer sense-level `locked_sense["topics"]` when available (zero cross-sense bleed)
+            cand_slugs: List[str] = []
+            if sense_topics:
+                for st in sense_topics:
+                    sl = str(st.get("slug") if isinstance(st, dict) else st or "").strip().lower()
+                    if sl and sl not in cand_slugs:
+                        cand_slugs.append(sl)
             if not cand_slugs:
-                lem = cls.lemma_of(w_clean)
-                if lem and lem != w_clean:
-                    cur = conn.execute(
-                        "SELECT DISTINCT topic_slug FROM pedlex_oxford_topics WHERE word = ? AND pos = ?",
-                        (lem, norm_pos),
-                    )
-                    cand_slugs = [r[0] for r in cur.fetchall() if r and r[0]]
+                cur = conn.execute(
+                    "SELECT DISTINCT topic_slug FROM pedlex_oxford_topics WHERE word = ? AND pos = ?",
+                    (w_clean, norm_pos),
+                )
+                cand_slugs = [r[0] for r in cur.fetchall() if r and r[0]]
+                if not cand_slugs:
+                    lem = cls.lemma_of(w_clean)
+                    if lem and lem != w_clean:
+                        cur = conn.execute(
+                            "SELECT DISTINCT topic_slug FROM pedlex_oxford_topics WHERE word = ? AND pos = ?",
+                            (lem, norm_pos),
+                        )
+                        cand_slugs = [r[0] for r in cur.fetchall() if r and r[0]]
             if not cand_slugs:
                 return []
 

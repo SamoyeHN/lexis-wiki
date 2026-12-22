@@ -422,11 +422,12 @@ class DistractorVocabWsdMixin:
         pedlex_units: Set[str] = set()
         pedlex_signpost = ""
         pedlex_matched_gram = ""
-        if wn_pos == "n" and definition:
+        sense_topics: List[Dict[str, str]] = []
+        if definition:
             _ld_ent = cls.get_ldoce_entry(clean_target) or {}
             _ld_senses = [
                 sn for sn in (_ld_ent.get("senses") or [])
-                if not sn.get("pos") or cls._pos_code(sn.get("pos")) == "n"
+                if not sn.get("pos") or cls._pos_code(sn.get("pos")) == wn_pos
             ] or (_ld_ent.get("senses") or [])
             _matched_sn = None
             for _sn in _ld_senses:
@@ -434,14 +435,16 @@ class DistractorVocabWsdMixin:
                 if _sn_def and (_sn_def == def_lower_stripped or _sn_def in def_lower_stripped or def_lower_stripped in _sn_def):
                     _matched_sn = _sn
                     break
-            if _matched_sn is None and _ld_senses:
+            if _matched_sn is None and _ld_senses and wn_pos == "n":
                 _matched_sn = _ld_senses[0]
             if _matched_sn:
-                for _u in (_matched_sn.get("units") or []):
-                    if _u and isinstance(_u, str):
-                        pedlex_units.add(_u.strip().lower())
-                pedlex_signpost = str(_matched_sn.get("signpost") or "").strip().lower()
-                pedlex_matched_gram = str(_matched_sn.get("grammar") or "").strip().lower()
+                sense_topics = list(_matched_sn.get("topics") or [])
+                if wn_pos == "n":
+                    for _u in (_matched_sn.get("units") or []):
+                        if _u and isinstance(_u, str):
+                            pedlex_units.add(_u.strip().lower())
+                    pedlex_signpost = str(_matched_sn.get("signpost") or "").strip().lower()
+                    pedlex_matched_gram = str(_matched_sn.get("grammar") or "").strip().lower()
 
         t_ent_reg = cls.get_ldoce_entry(clean_target) or {}
         t_regs_all = " ".join(str(s.get("register") or "") for s in (t_ent_reg.get("senses") or [])).lower()
@@ -524,6 +527,7 @@ class DistractorVocabWsdMixin:
             "target_is_informal": target_is_informal,
             "pedlex_signpost": pedlex_signpost,
             "pedlex_units": pedlex_units,
+            "sense_topics": sense_topics,
             "sense_antonyms": sense_antonyms,
             "has_auditory_context": False,
             "_wordnet_wsd_loaded": False,

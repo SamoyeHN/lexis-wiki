@@ -135,6 +135,9 @@ class VocabCardEnrichmentMixin:
             "grammar_box_note": "",
             "thesaurus_note": "",
             "word_family": "",
+            "which_word_note": "",
+            "homophones": "",
+            "wordfinder": "",
         }
         raw_w = str(word or "").strip()
         if " " in raw_w:
@@ -850,6 +853,39 @@ class VocabCardEnrichmentMixin:
                     wf_groups.append(f"{k}: {', '.join(vals)}")
             if wf_groups and has_other_form:
                 out["word_family"] = " | ".join(wf_groups)
+
+        # 7. OALD 10 Which Word? contrast box (entry-level, English-only, <=240 chars)
+        ww_raw = entry.get("which_word")
+        if isinstance(ww_raw, list) and ww_raw and isinstance(ww_raw[0], dict):
+            ww_title = str(ww_raw[0].get("title") or "").strip()
+            ww_body = str(ww_raw[0].get("body") or "").strip()
+            if ww_title and ww_body:
+                if ww_body.lower().startswith(ww_title.lower()):
+                    ww_body = ww_body[len(ww_title):].lstrip(" •:.-")
+                if len(ww_body) > 240:
+                    cut = ww_body[:240]
+                    sp_idx = max(cut.rfind(". "), cut.rfind("; "), cut.rfind(" "))
+                    ww_body = (cut[:sp_idx].rstrip(" ,;:") + "…") if sp_idx > 120 else (cut.rstrip() + "…")
+                out["which_word_note"] = f"**{ww_title}**: {ww_body}"
+
+        # 8. OALD 10 Homophones (entry-level, compact wikilinks)
+        hm_raw = entry.get("homophones")
+        if isinstance(hm_raw, list) and hm_raw:
+            hm_clean = [str(h).strip() for h in hm_raw if str(h).strip() and str(h).strip().lower() != w_clean][:4]
+            if hm_clean:
+                out["homophones"] = ", ".join(f"[[{h}]]" for h in hm_clean)
+
+        # 9. OALD 10 Wordfinder associative scene words (strictly sense-isolated)
+        if locked_sense:
+            wf_scene = locked_sense.get("wordfinder")
+            if isinstance(wf_scene, list) and wf_scene:
+                wf_clean = [
+                    str(x).strip()
+                    for x in wf_scene
+                    if str(x).strip() and str(x).strip().lower() != w_clean
+                ][:8]
+                if wf_clean:
+                    out["wordfinder"] = ", ".join(f"[[{x}]]" for x in wf_clean)
 
         return out
 
