@@ -487,15 +487,23 @@ def _parse_verb_forms(entry_el: Tag) -> Dict[str, List[str]]:
             if td is None:
                 continue
             td_clone = BeautifulSoup(str(td), "html.parser")
+            pref_el = td_clone.select_one(".vf_prefix")
+            pref_txt = pref_el.get_text(" ", strip=True).lower() if pref_el else ""
             for bad in td_clone.select(".vf_prefix, .labels, chn, labelx, unboxx"):
                 bad.decompose()
             raw_txt = td_clone.get_text(" ", strip=True)
             # Strip leftover parenthetical regional labels such as "(US English )"
-            raw_txt = re.sub(r"\([^)]*\)", "", raw_txt)
+            raw_txt = re.sub(r"\([^)]*\)", "", raw_txt).replace("\u2019", "'")
             raw_txt = re.sub(r"\s+", " ", raw_txt).strip().lower()
             if not raw_txt or any(ch in raw_txt for ch in "/;"):
                 continue
-            bucket = forms.setdefault(fkey, [])
+            target_key = fkey
+            if fkey in ("past", "pastpart") and (
+                "-ing" in pref_txt
+                or (raw_txt.endswith("ing") and raw_txt != (forms.get("root") or [""])[0])
+            ):
+                target_key = "prespart"
+            bucket = forms.setdefault(target_key, [])
             if raw_txt not in bucket:
                 bucket.append(raw_txt)
     return forms

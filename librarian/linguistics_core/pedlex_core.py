@@ -999,3 +999,60 @@ class PedlexCoreMixin:
 
         return data
 
+    _SPELLING_US_TO_UK_CACHE: Optional[Dict[str, Tuple[str, int]]] = None
+    _VERB_FORMS_CACHE: Dict[str, Optional[Dict[str, List[str]]]] = {}
+
+    @classmethod
+    def get_uk_spelling(cls, word: str, *, include_also: bool = False) -> Optional[str]:
+        """Return the UK spelling for a US word from `pedlex_spelling_variants` (`variant_type='spelling'`)."""
+        w = (word or "").strip().lower()
+        if not w or cls._is_ldoce_disabled():
+            return None
+        cache = cls._SPELLING_US_TO_UK_CACHE
+        if cache is None:
+            cache = {}
+            if cls._ensure_ldoce_conn() and cls._ldoce_table_exists("pedlex_spelling_variants"):
+                try:
+                    cols = {r[1] for r in cls._ldoce_conn.execute("PRAGMA table_info(pedlex_spelling_variants)")}
+                    where_sql = "WHERE variant_type = 'spelling'" if "variant_type" in cols else ""
+                    rows = cls._ldoce_conn.execute(
+                        f"SELECT us_word, uk_word, is_also FROM pedlex_spelling_variants {where_sql} ORDER BY is_also ASC, uk_word ASC"
+                    ).fetchall()
+                    for us_w, uk_w, is_also in rows:
+                        if us_w and uk_w and us_w not in cache:
+                            cache[str(us_w).lower()] = (str(uk_w).lower(), int(is_also or 0))
+                except Exception:
+                    cache = {}
+            cls._SPELLING_US_TO_UK_CACHE = cache
+        hit = cache.get(w)
+        if not hit:
+            return None
+        uk_w, is_also = hit
+        if is_also and not include_also:
+            return None
+        return uk_w
+
+    @classmethod
+    def get_pedlex_verb_forms(cls, word: str) -> Optional[Dict[str, List[str]]]:
+        """Return the OALD 10 5-form conjugation dict from `pedlex_verb_forms` (cached)."""
+        w = (word or "").strip().lower()
+        if not w or " " in w or cls._is_ldoce_disabled():
+            return None
+        if w in cls._VERB_FORMS_CACHE:
+            return cls._VERB_FORMS_CACHE[w]
+        out: Optional[Dict[str, List[str]]] = None
+        if cls._ensure_ldoce_conn() and cls._ldoce_table_exists("pedlex_verb_forms"):
+            try:
+                row = cls._ldoce_conn.execute(
+                    "SELECT forms_json FROM pedlex_verb_forms WHERE word = ?",
+                    (w,),
+                ).fetchone()
+                if row and row[0]:
+                    parsed = json.loads(row[0])
+                    if isinstance(parsed, dict) and parsed:
+                        out = parsed
+            except Exception:
+                out = None
+        cls._VERB_FORMS_CACHE[w] = out
+        return out
+

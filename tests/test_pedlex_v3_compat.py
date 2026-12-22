@@ -288,3 +288,23 @@ class TestPedlexV3Compat(unittest.TestCase):
         )
         words = {str(it.get("word") or "").lower() for it in items}
         self.assertNotIn("lot", words)
+
+    def test_spelling_variants_and_verb_forms_wiring(self) -> None:
+        # 1. Spelling variants distinguish spelling vs lexical pairs
+        self.assertEqual(LinguisticEngine.get_uk_spelling("color"), "colour")
+        self.assertEqual(LinguisticEngine.get_uk_spelling("favor"), "favour")
+        self.assertEqual(LinguisticEngine.get_uk_spelling("analyze"), "analyse")
+        self.assertIsNone(LinguisticEngine.get_uk_spelling("counter"))
+        self.assertIsNone(LinguisticEngine.get_uk_spelling("custom"))
+
+        # 2. Cleaned verb forms route misplaced -ing back to prespart
+        comprise_vf = LinguisticEngine.get_pedlex_verb_forms("comprise")
+        self.assertIsNotNone(comprise_vf)
+        self.assertEqual(comprise_vf["prespart"], ["comprising"])
+        self.assertNotIn("comprising", comprise_vf.get("past") or [])
+
+        # 3. _inflect_verb & inflected_forms use OALD 10 pedlex_verb_forms (UK-first + US recognition)
+        self.assertEqual(LinguisticEngine._inflect_verb("travel", "VBD"), "travelled")
+        self.assertEqual(LinguisticEngine._inflect_verb("cancel", "VBG"), "cancelling")
+        self.assertIn("traveled", LinguisticEngine.inflected_forms("travel", "verb"))
+        self.assertIn("canceled", LinguisticEngine.inflected_forms("cancel", "verb"))

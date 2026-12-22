@@ -968,6 +968,15 @@ class MorphologyEngineMixin:
         if irregular:
             idx = {"VBD": 0, "VBN": 1, "VBG": 2, "VBZ": 3}.get(tag)
             return irregular[idx] if idx is not None else None
+        # Consult authoritative OALD 10 `pedlex_verb_forms` table when available
+        if hasattr(cls, "get_pedlex_verb_forms"):
+            _pvf = cls.get_pedlex_verb_forms(w)
+            if _pvf:
+                _pvf_key = {"VBD": "past", "VBN": "pastpart", "VBG": "prespart", "VBZ": "thirdps"}.get(tag)
+                if _pvf_key:
+                    for _cand_f in _pvf.get(_pvf_key) or []:
+                        if _cand_f and " " not in _cand_f:
+                            return _cand_f
         # Consult authoritative PedLex verb_table if available (using raw row / cache to avoid derived-entry recursion)
         try:
             _vt_entry = cls._ldoce_cache.get(w)
@@ -1112,6 +1121,13 @@ class MorphologyEngineMixin:
             forms.update(_irregular_adj_forms[w])
 
         p = (pos or "").strip().lower()
+        if p in ("", "v", "verb") and hasattr(cls, "get_pedlex_verb_forms"):
+            _pvf_all = cls.get_pedlex_verb_forms(w)
+            if _pvf_all:
+                for _fvals in _pvf_all.values():
+                    for _fv in _fvals or []:
+                        if _fv and " " not in _fv:
+                            forms.add(_fv)
         _pure_adjectives = {
             "good", "bad", "happy", "sad", "big", "small", "old", "young", "new",
             "high", "low", "long", "short", "large", "great", "little", "different",
