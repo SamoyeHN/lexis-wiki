@@ -45,3 +45,32 @@ def test_pos_isolation_for_control():
     verb_words = {it["word"].lower() for it in LE.get_ldoce_thesaurus("control", pos="verb")}
     assert "manipulate" in verb_words or "administer" in verb_words
     assert "authority" not in verb_words
+
+
+def test_sense_compare_positive_contrasts():
+    _, pure_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("pure", pos="a")
+    assert "applied" in pure_ants
+
+    _, gross_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("gross", pos="a")
+    assert "net" in gross_ants
+
+    _, horiz_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("horizontal", pos="a")
+    assert "vertical" in horiz_ants
+
+    _, dig_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("digestion", pos="n")
+    assert "indigestion" in dig_ants
+
+    _, hdr_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("header", pos="n")
+    assert "footer" in hdr_ants
+
+    _, h_adv_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("horizontally", pos="r")
+    assert "vertically" in h_adv_ants
+
+
+def test_sense_compare_blocks_synonym_collision_and_cross_pos():
+    _, mark_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("mark", pos="v")
+    assert "grade" not in mark_ants
+
+    _, steer_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("steer", pos="v")
+    assert "bullock" not in steer_ants
+    assert "ox" not in steer_ants

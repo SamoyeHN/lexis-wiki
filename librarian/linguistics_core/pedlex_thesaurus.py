@@ -1376,6 +1376,8 @@ class PedlexThesaurusMixin:
                 for s in ped_senses
             )
             unmatched_opps: Set[str] = set()
+            sense_compare_raw: List[str] = []
+            _target_pcode_cmp = cls._pos_code(norm_pos) if norm_pos else ""
             for s in ped_senses:
                 s_def = re.sub(r"^\[.*?\]\s*", "", str(s.get("definition", "")).strip().lower())
                 norm_s_def = _norm_d(s.get("definition", ""))
@@ -1413,12 +1415,25 @@ class PedlexThesaurusMixin:
                         ct_opp = _clean_term(opp)
                         if ct_opp:
                             unmatched_opps.add(ct_opp)
+                if is_matched_sense or not def_low:
+                    s_pos_cmp = cls._pos_code(s.get("pos")) if s.get("pos") else ""
+                    if not (_target_pcode_cmp and s_pos_cmp and s_pos_cmp != _target_pcode_cmp):
+                        raw_cmps = s.get("compare") or []
+                        for cmp_it in ([raw_cmps] if isinstance(raw_cmps, str) else raw_cmps):
+                            if cmp_it:
+                                sense_compare_raw.append(str(cmp_it))
             # Second pass for any remaining opposites on the entry ONLY when no specific sense matched def_low
             if not any_sense_matched_def:
                 for s in ped_senses:
                     raw_opps = s.get("opposite") or []
                     for opp in ([raw_opps] if isinstance(raw_opps, str) else raw_opps):
                         _add_ant(opp)
+                    s_pos_cmp = cls._pos_code(s.get("pos")) if s.get("pos") else ""
+                    if not (_target_pcode_cmp and s_pos_cmp and s_pos_cmp != _target_pcode_cmp):
+                        raw_cmps = s.get("compare") or []
+                        for cmp_it in ([raw_cmps] if isinstance(raw_cmps, str) else raw_cmps):
+                            if cmp_it:
+                                sense_compare_raw.append(str(cmp_it))
 
             thes_sections: Dict[Any, List[Dict[str, Any]]] = {}
             for th in entry.get("thesaurus", []):
@@ -1693,6 +1708,99 @@ class PedlexThesaurusMixin:
                                 _add_ant(_hopp)
                 except Exception:
                     continue
+
+        # Sense-level OALD 10 `compare` contrast candidates (same-POS + bidirectional 1-hop synonym gate)
+        if entry and sense_compare_raw:
+            _cmp_target_pcode = cls._pos_code(norm_pos) if norm_pos else ""
+            _has_ox_table = bool(cls._ensure_ldoce_conn() and cls._ldoce_table_exists("oxford_thesaurus"))
+            _conn_cmp = cls._ldoce_conn if _has_ox_table else None
+            for _raw_cmp in sense_compare_raw:
+                _cmp_parts = (
+                    [_raw_cmp]
+                    if ("/" in _raw_cmp and any(" " in seg.strip() for seg in _raw_cmp.split("/")))
+                    else re.split(r"[,;/]", _raw_cmp)
+                )
+                for _cpart in _cmp_parts:
+                    _ct, _exp_p = _extract_explicit_pos_and_clean(_cpart)
+                    if (
+                        not _ct
+                        or " " in _ct
+                        or len(_ct) < 2
+                        or _ct in w_ortho_set
+                        or _ct in seen_ant
+                        or (_exp_p and norm_pos and _exp_p != norm_pos)
+                    ):
+                        continue
+                    # Gate 1: Same-POS in pedlex.db
+                    _cmp_ent = cls.get_ldoce_entry(_ct)
+                    if not _cmp_ent:
+                        continue
+                    if norm_pos in {"verb", "noun", "adjective", "adverb"} and _cmp_target_pcode:
+                        _cmp_pcodes = {
+                            cls._pos_code(p)
+                            for p in (
+                                list(_cmp_ent.get("all_poses") or [])
+                                + list(_cmp_ent.get("pos_all") or [])
+                                + ([_cmp_ent.get("pos")] if _cmp_ent.get("pos") else [])
+                            )
+                            if p
+                        }
+                        if _cmp_target_pcode not in _cmp_pcodes:
+                            continue
+                    # Gate 2: Bidirectional 1-hop synonym collision gate
+                    # (a) Forward: reject if already known as a synonym/sibling of target
+                    if _ct in synonyms:
+                        continue
+                    # (b) Reverse OALD: reject if candidate's sense synonyms or bare gloss link back to target
+                    _rev_collision = False
+                    for _cs in (_cmp_ent.get("senses") or []):
+                        if not isinstance(_cs, dict):
+                            continue
+                        _cs_pcode = cls._pos_code(_cs.get("pos")) if _cs.get("pos") else ""
+                        if _cmp_target_pcode and _cs_pcode and _cs_pcode != _cmp_target_pcode:
+                            continue
+                        _cs_syns = _cs.get("synonym") or []
+                        for _csyn in ([_cs_syns] if isinstance(_cs_syns, str) else _cs_syns):
+                            if _clean_term(_csyn) in w_ortho_set:
+                                _rev_collision = True
+                                break
+                        if _rev_collision:
+                            break
+                        _cs_def = re.sub(r"^\[.*?\]\s*", "", str(_cs.get("definition") or "")).strip().lower()
+                        if _cs_def and len(_cs_def.split()) <= 2 and re.match(r"^[a-z-]+$", _cs_def) and _cs_def in w_ortho_set:
+                            _rev_collision = True
+                            break
+                    if _rev_collision:
+                        continue
+                    # (c) Reverse Oxford Thesaurus: reject if candidate's sibling/synonym group lists target back
+                    if _has_ox_table and _conn_cmp is not None:
+                        try:
+                            _crow = _conn_cmp.execute(
+                                "SELECT data_json FROM oxford_thesaurus WHERE word = ?",
+                                (_ct,),
+                            ).fetchone()
+                            if _crow and _crow[0]:
+                                _cod = json.loads(_crow[0])
+                                _c_senses = _cod if isinstance(_cod, list) else (_cod.get("senses") or [])
+                                for _csn in _c_senses:
+                                    if not isinstance(_csn, dict):
+                                        continue
+                                    if _cmp_target_pcode and _csn.get("pos"):
+                                        if cls._pos_code(_csn.get("pos")) != _cmp_target_pcode:
+                                            continue
+                                    _csibs = {
+                                        _clean_term(x)
+                                        for x in (_csn.get("siblings") or _csn.get("synonyms") or [])
+                                        if _clean_term(x)
+                                    }
+                                    if _csibs & w_ortho_set:
+                                        _rev_collision = True
+                                        break
+                        except Exception:
+                            pass
+                    if _rev_collision:
+                        continue
+                    _add_ant(_ct)
 
         # 0-token `-ly` adverb -> base adjective antonym bridge (e.g. rapidly -> rapid -> slow -> slowly)
         if norm_pos == "adverb" and not antonyms and w_clean.endswith("ly") and len(w_clean) >= 5 and " " not in w_clean:
