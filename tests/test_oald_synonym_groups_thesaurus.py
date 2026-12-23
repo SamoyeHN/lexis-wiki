@@ -113,3 +113,15 @@ def test_ote_sense_disambiguation_handsome():
     )
     assert "meagre" in h3_ants or "meager" in h3_ants, h3_ants
     assert "ugly" not in h3_ants, h3_ants
+
+
+def test_ldoce_warm_has_rescued_friendly_synonym_group():
+    entry = LE.get_ldoce_entry("warm") or {}
+    groups = {
+        g.get("group_headword")
+        for s in (entry.get("senses") or [])
+        if s.get("pos") == "adjective"
+        for g in (s.get("synonym_groups") or [])
+        if isinstance(g, dict)
+    }
+    assert {"hot", "friendly", "dark"} <= groups, groups
