@@ -60,18 +60,29 @@ CREATE TABLE ldoce_sense_cue_index (
 > **Active Role in Sub-Millisecond WSD & Reversing Lookup**:
 > Allows instant retrieval of sense candidates matching contextual tokens from the passage. Queries `SELECT host_word, sense_idx, weight FROM ldoce_sense_cue_index WHERE cue_word = ? AND host_word = ?` in sub-millisecond offline lookup without parsing full entries.
 
-### 2.4 Table: `oxford_thesaurus` (Sense-Grouped Synonym & Antonym Companion Table)
-Stores fine-grained sense-grouped synonyms and antonyms (17,975 rows) used alongside `ldoce.thesaurus` and `ldoce.language_activator` for distractor generation and double-key collision screening:
+### 2.4 Table: `oxford_thesaurus` (Official HK OUP OLECT Sense-Grouped Synonyms & Opposite Groups)
+Stores canonical sense-grouped synonym clusters and `OPP` opposite links (`8,223` headwords / `12,680` records, **99.80% POS agreement** against `ldoce`) parsed strictly from main `<div class="t-entry" data-hkoup-script-source="sc">` blocks in the official HK OUP **`Oxford-Learner-s-Thesaurus-English-Chinese-edition.mdx`** (`scripts/pedlex_v3/synonyms_linker.py`).
+
+> [!IMPORTANT]
+> The community repack `Oxford Synonyms Learner's Dictionary 2nd.mdx` is **retired and deleted**: its `div.ref` lookup stubs copied derivative `<dr-g>` POS tags onto headwords (**4,671** corrupted POS tags, e.g. `arrogant → adverb`, `absurd → noun`). Always use the official HK OUP OLECT MDX for both rebuilding `oxford_thesaurus` and dictionary lookup.
 
 ```sql
 CREATE TABLE oxford_thesaurus (
+    word TEXT PRIMARY KEY,       -- Normalized headword key (zero non-ASCII / collocation junk keys)
+    data_json TEXT               -- JSON list of per-group dicts: pos, group_headword, siblings,
+                                 --   opposites, group_opposites, opp_groups, group_def, word_def,
+                                 --   register, examples, shared_patterns
+);
+```
+
+### 2.4b Table: `pedlex_ote_thesaurus` (Oxford Thesaurus of English Sense-Level Antonyms)
+Stores sense-disambiguated synonyms and concise `antonyms` parsed from **`Oxford-Thesaurus-of-English.mdx`** (`scripts/pedlex_v3/ote_parser.py`): **`16,202`** headwords, **`19,341`** POS blocks, **`40,343`** senses (**`14,660`** antonym senses across **`8,269`** headwords). Only the first register-neutral `.synGroup` (up to 12 terms) is ingested to avoid informal/rare/literary drift.
+
+```sql
+CREATE TABLE pedlex_ote_thesaurus (
     word TEXT PRIMARY KEY,       -- Normalized headword key
-    pos TEXT,                    -- Primary part of speech
-    pos_all TEXT,                -- Comma-separated parts of speech
-    sense_count INTEGER,         -- Number of distinct synonym/antonym sense clusters
-    synonym_count INTEGER,       -- Total synonym count across senses
-    antonym_count INTEGER,       -- Total antonym count across senses
-    data_json TEXT               -- JSON payload containing per-sense 'definition', 'synonyms', and 'antonyms'
+    data_json TEXT               -- JSON list of {"pos": ..., "senses": [{sense_num, example,
+                                 --   core_synonyms, synonyms, antonyms}]}
 );
 ```
 
@@ -758,9 +769,10 @@ PedLex v3 (`schema_version=3`, `224.9 MB`, promoted to production `librarian/dat
 | `ldoce` | **286,226** | OALD 10 primary entries + `@@@LINK=` redirects + supplemental LDOCE 6 merges (`freq_tags`: `3,357`, `grammar_boxes`: `592` for Wiki cards & Error Traps only — retired from quiz example selection, `spoken_s1_s3`: `2,719`, calibrated `is_awl`: `1,669` = LDOCE AWL $\cup$ `OPAL W` B1+; legacy `thesaurus`/`language_activator`/`collocations`/`cross_collocations`: `0` rows) and OALD `synonym_groups` (`10,664` matched senses across `30,615` records) |
 | `ldoce_sense_cue_index` | **1,367,006** | Inverted cue-to-sense WSD index built from OALD definitions, examples, patterns, and sense-locked collocations |
 | `ldoce_phrase_index` | **41,516** | Multi-word phrasal verbs (`pv-g`), idioms (`idm-g`), and sense-pattern phrase index |
-| `oxford_thesaurus` | **10,505** | Cleaned ASCII Oxford Synonyms 2nd (`1,590` rows with `opposites`, sense-scoped via `group_headword`) |
+| `oxford_thesaurus` | **8,223** (`12,680` records) | Canonical HK OUP OLECT (`Oxford-Learner-s-Thesaurus-English-Chinese-edition.mdx`), 99.80% POS agreement vs `ldoce`, with `opposites`, `group_opposites`, `opp_groups` |
+| `pedlex_ote_thesaurus` | **16,202** (`14,660` ant senses) | Oxford Thesaurus of English (`Oxford-Thesaurus-of-English.mdx`), sense-level `antonyms` across `8,269` headwords & register-neutral `core_synonyms` |
 | `pedlex_oxford_topics` | **29,917** | Oxford Topics semantic-field peer index |
-| `pedlex_oald_pos_cefr` | **64,779** | Sense/POS-level CEFR calibration table |
+| `pedlex_oald_pos_cefr` | **64,779** | Sense/POS-level CEFR calibration table (`57,067` rows backfilled with OALD 10 `fkcefr` tags) |
 | `pedlex_collocation_peers` | **162,582** | Distributional collocation bipartite graph peers |
 | `pedlex_bbi_valency` | **12,372** | BBI 3rd Edition grammatical valency & collocations |
 | `pedlex_error_traps` | **10,702** | Minimal-pair lexical/syntactic error traps (`GRAMBOX_BADEXA`, valency, `<gram>`, L1 traps) |

@@ -14,8 +14,9 @@ from mdict_utils.reader import MDX
 from .oald_parser import POS_NORM
 
 SYNONYMS_MDX_PATH = Path(
-    "/mnt/d/English/Dictionary/mdx/Oxford/Oxford Synonyms Learner's Dictionary 2nd/"
-    "Oxford Synonyms Learner's Dictionary 2nd.mdx"
+    "/mnt/d/English/Dictionary/mdx/Oxford/Oxford English-Chinese Dictionaries/"
+    "Oxford-Learner-s-Thesaurus-English-Chinese-edition/"
+    "Oxford-Learner-s-Thesaurus-English-Chinese-edition.mdx"
 )
 
 _STOP = {
@@ -29,7 +30,7 @@ def _clean_syn_text(el: Optional[Tag]) -> str:
     if el is None:
         return ""
     clone = BeautifulSoup(str(el), "html.parser")
-    for bad in clone.select("chn, chnsep, span.chn, br"):
+    for bad in clone.select("chn, chnsep, span.chn, .t-chn, .t-chnsep, br"):
         bad.decompose()
     raw = clone.get_text("")
     raw = re.sub(r"[\u2009\u00a0\u202f\u200b\ufeff]", " ", raw)
@@ -63,16 +64,24 @@ _OPP_TRAILING_POS_RE = re.compile(
 
 
 def _in_derivative(el: Tag) -> bool:
-    return el.find_parent("dr-g-blk") is not None or el.find_parent("dr-g") is not None
+    if el.find_parent("dr-g-blk") is not None or el.find_parent("dr-g") is not None:
+        return True
+    return el.find_parent(class_="t-dr-g-blk") is not None or el.find_parent(class_="t-dr-g") is not None
 
 
 def _extract_direct_pos_list(container: Tag) -> List[str]:
-    """Extract normalized POS labels from `container`, excluding `<dr-g-blk>` derivatives."""
+    """Extract normalized POS labels from `container`, excluding derivative blocks."""
     out: List[str] = []
     if container.name == "entry":
         nodes = container.select(":scope > p-blk > p")
+    elif container.name == "div" and "t-entry" in (container.get("class") or []):
+        nodes = container.select(":scope > .t-p-blk .t-p")
     else:
-        nodes = [p for p in container.select("p-blk > p") if not _in_derivative(p)]
+        nodes = [
+            p
+            for p in container.select("p-blk > p, .t-p-blk .t-p")
+            if not _in_derivative(p)
+        ]
     for node in nodes:
         raw = _clean_syn_text(node).lower()
         if not raw:
@@ -97,7 +106,7 @@ def _extract_opposites_and_groups(
     opposites: List[str] = []
     opp_groups: List[str] = []
     excl = exclude_word.lower().strip()
-    for blk in container.select('xr-blk[xth="opp"]'):
+    for blk in container.select('xr-blk[xth="opp"], .t-xr-blk[xth="opp"]'):
         if _in_derivative(blk):
             continue
         raw_opp = _clean_syn_text(blk)
@@ -124,9 +133,10 @@ def _extract_opposites_and_groups(
 
 
 def _first_non_deriv_text(container: Tag, selector: str) -> str:
-    direct = container.select_one(f":scope > {selector}")
-    if direct is not None:
-        return _clean_syn_text(direct)
+    if "," not in selector:
+        direct = container.select_one(f":scope > {selector}")
+        if direct is not None:
+            return _clean_syn_text(direct)
     for node in container.select(selector):
         if not _in_derivative(node):
             return _clean_syn_text(node)
@@ -134,28 +144,33 @@ def _first_non_deriv_text(container: Tag, selector: str) -> str:
 
 
 def _parse_entry_records(html: str) -> List[Dict[str, Any]]:
-    """Parse canonical `<entry>` blocks in Oxford Synonyms 2nd into per-`<sh-g>` records."""
+    """Parse canonical OLECT `div.t-entry` (or legacy `<entry>`) blocks into per-`sh-g` records."""
     soup = BeautifulSoup(html, "html.parser")
-    entries = soup.select("entry")
+    entries = soup.select('div.t-entry[data-hkoup-script-source="sc"]')
+    is_olect = bool(entries)
+    if not entries:
+        entries = soup.select("entry")
     if not entries:
         return []
 
     records: List[Dict[str, Any]] = []
     for ent in entries:
-        group_hw = _clean_syn_text(ent.select_one(":scope > h")).lower()
+        group_hw = _clean_syn_text(
+            ent.select_one(":scope > .t-h" if is_olect else ":scope > h")
+        ).lower()
         entry_pos_list = _extract_direct_pos_list(ent)
-        syn_g = ent.select_one("syn-g")
+        syn_g = ent.select_one(".t-syn-g" if is_olect else "syn-g")
 
         siblings: List[str] = []
         if syn_g:
-            for a in syn_g.select("syn > a"):
+            for a in syn_g.select(".t-syn a" if is_olect else "syn > a"):
                 sib = _clean_syn_text(a).lower()
                 if sib and sib not in siblings:
                     siblings.append(sib)
 
-        group_def = _clean_syn_text(syn_g.select_one("d")) if syn_g else ""
+        group_def = _clean_syn_text(syn_g.select_one(".t-d" if is_olect else "d")) if syn_g else ""
         shared_patterns: List[str] = []
-        for cl_x in ent.select("cl-g > x-blk > x"):
+        for cl_x in ent.select(".t-cl-g .t-x-blk .t-x" if is_olect else "cl-g > x-blk > x"):
             pt = _clean_syn_text(cl_x)
             if pt and pt not in shared_patterns:
                 shared_patterns.append(pt)
@@ -163,7 +178,7 @@ def _parse_entry_records(html: str) -> List[Dict[str, Any]]:
 
         group_opps: List[str] = []
         group_opp_groups: List[str] = []
-        sh_blocks = ent.select("sh-g")
+        sh_blocks = ent.select(".t-sh-g" if is_olect else "sh-g")
         for sh_g in sh_blocks:
             sh_opps, sh_opp_groups = _extract_opposites_and_groups(sh_g)
             for o in sh_opps:
@@ -174,7 +189,7 @@ def _parse_entry_records(html: str) -> List[Dict[str, Any]]:
                     group_opp_groups.append(g)
 
         for sh_g in sh_blocks:
-            wl = _clean_syn_text(sh_g.select_one("sh")).lower()
+            wl = _clean_syn_text(sh_g.select_one(".t-sh" if is_olect else "sh")).lower()
             if not wl or not wl.isascii():
                 continue
 
@@ -193,13 +208,13 @@ def _parse_entry_records(html: str) -> List[Dict[str, Any]]:
             if pos == "phrase" and " " not in wl and not wl.endswith("-"):
                 pos = "verb"
 
-            word_def = _first_non_deriv_text(sh_g, "d")
+            word_def = _first_non_deriv_text(sh_g, ".t-d" if is_olect else "d")
             if not word_def and not group_def:
                 continue
-            reg = _first_non_deriv_text(sh_g, "r-blk").strip("() ")
+            reg = _first_non_deriv_text(sh_g, ".t-r-blk" if is_olect else "r-blk").strip("() ")
 
             examples: List[str] = []
-            for x in sh_g.select("x-blk > x"):
+            for x in sh_g.select(".t-x-blk .t-x" if is_olect else "x-blk > x"):
                 if _in_derivative(x):
                     continue
                 xt = _clean_syn_text(x)
@@ -266,7 +281,7 @@ def link_oxford_synonyms(
 
     for _kb, vb in mdx.items():
         v = vb.decode("utf-8", errors="ignore")
-        if not v or v.startswith("@@@LINK=") or "<entry" not in v:
+        if not v or v.startswith("@@@LINK=") or ("t-entry" not in v and "<entry" not in v):
             continue
         for rec in _parse_entry_records(v):
             wl = rec["word"]
