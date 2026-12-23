@@ -1204,8 +1204,8 @@ def test_filter_candidates_deduplicates_oald_synonym_group_siblings():
 
 
 def test_role_based_unified_one_plus_two_pure_semantic_and_antonym_recalibration():
-    """Pure semantic slots cap 'opposite' to 1 and promote 2 'orthogonal' peers;
-    symbolic get_antonyms overrides a mis-tagged 'orthogonal' back into 'opposite'."""
+    """Pure semantic slots preserve LLM best-to-weakest ranking without capping 'opposite'
+    (allowing strongly polar words to take 3 opposites instead of padding with same-polarity peers)."""
     from collections import Counter
 
     stub = _StubEngine()
@@ -1243,7 +1243,7 @@ def test_role_based_unified_one_plus_two_pure_semantic_and_antonym_recalibration
         batch_used=Counter(),
         passage_level="B1",
     )
-    assert survivors == ["release", "drop", "avoid"], survivors
+    assert survivors == ["release", "drop", "lose"], survivors
 
 
 def test_prep_mode_allows_near_synonym_valency_traps_and_preserves_symbolic_traps():

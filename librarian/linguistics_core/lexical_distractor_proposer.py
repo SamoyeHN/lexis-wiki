@@ -1126,30 +1126,7 @@ class LexicalDistractorProposer:
                 blended.append(opps.pop(0))
             return blended[:3]
 
-        # Branch B: Pure semantic slots -> preserve LLM best-to-weakest ranking while capping 'opposite' at <= 2
-        if any(r == "opposite" for _, _, r in survivor_records) and any(
-            r != "opposite" for _, _, r in survivor_records
-        ):
-            blended_sem: List[str] = []
-            opp_cnt = 0
-            deferred_opps: List[str] = []
-            for _lk, s_word, r_role in survivor_records:
-                if r_role == "opposite":
-                    if opp_cnt < 2:
-                        blended_sem.append(s_word)
-                        opp_cnt += 1
-                    else:
-                        deferred_opps.append(s_word)
-                else:
-                    blended_sem.append(s_word)
-                if len(blended_sem) >= 3:
-                    break
-            for s_word in deferred_opps:
-                if len(blended_sem) >= 3:
-                    break
-                blended_sem.append(s_word)
-            return blended_sem[:3]
-
+        # Branch B: Pure semantic slots -> preserve LLM best-to-weakest ranking
         return survivors[:3]
 
     @staticmethod
