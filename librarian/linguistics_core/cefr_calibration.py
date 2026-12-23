@@ -543,7 +543,14 @@ class CefrCalibrationMixin:
             wm = cls._oald_word_min_cefr[clean]
             if not p_norm and cls.CEFR_ORDER.get(wm, 0) >= 5 and ("W1" in ftags or "S1" in ftags):
                 return "B2"
-            return wm
+            if not (
+                clean.endswith("ly")
+                and len(clean) >= 5
+                and "-" not in clean
+                and cls.CEFR_ORDER.get(wm, 0) >= 5
+                and not (ent and str(ent.get("cefr") or "").strip())
+            ):
+                return wm
         if ent:
             ec = str(ent.get("cefr") or "").strip().upper()
             if ec in cls.CEFR_ORDER:
@@ -564,7 +571,14 @@ class CefrCalibrationMixin:
         if tw:
             if ("W2" in ftags or "S2" in ftags) and cls.CEFR_ORDER.get(tw, 0) >= 5:
                 return "B1"
-            return tw
+            if not (
+                clean.endswith("ly")
+                and len(clean) >= 5
+                and "-" not in clean
+                and cls.CEFR_ORDER.get(tw, 0) >= 5
+                and not (ent and str(ent.get("cefr") or "").strip())
+            ):
+                return tw
 
         # L3: Longman W1-W3 / S1-S3 / OPAL (do NOT cap beyond-Oxford-5000 is_awl-only words to B2)
         if "W2" in ftags or "S2" in ftags:
@@ -579,9 +593,56 @@ class CefrCalibrationMixin:
                 lem_lvl = cls._pure_pedlex_word_cefr(s_lem, pos=p_norm or None, mode=mode, _depth=_depth + 1)
                 if lem_lvl:
                     return lem_lvl
-        # L3.5: Compositional CEFR for attested hyphenated compounds lacking explicit OALD tags
-        # (e.g. 'brand-new' -> max(B1, A1) = B1, 'low-cost' -> max(A2, A1) = B1 floor).
-        if "-" in clean and ent and ent.get("senses"):
+        if ent and ent.get("senses"):
+            _deriv_lvl = cls._infer_derivational_cefr(clean, ent, mode=mode, _depth=_depth)
+            if _deriv_lvl:
+                return _deriv_lvl
+            ex_cnt = sum(len(s.get("examples") or []) for s in ent.get("senses") if isinstance(s, dict))
+            return "C1" if ex_cnt >= 2 else "C2"
+        if ent is None:
+            wn = cls.get_wordnet() if hasattr(cls, "get_wordnet") else None
+            if wn is not None and wn.lemmas(clean):
+                return "C2"
+        return None
+
+    @classmethod
+    def _infer_derivational_cefr(
+        cls,
+        clean: str,
+        ent: Dict[str, Any],
+        *,
+        mode: str = "written",
+        _depth: int = 0,
+    ) -> Optional[str]:
+        """
+        Unified transparent derivational CEFR fallback (Nation Word-Family +1 rule):
+        1. Hyphenated compounds -> max(B1, max(part_ranks)) with surface-lemma fallback for C1/C2 parts.
+        2. Six high-transparency suffixes (`-ly`, `-ness`, `-less`/`-ful`, `-able`, `-er`/`-or`, `-ed`/`-ing`)
+           with strict target-POS and base-POS checks (excludes opaque `-ment`/`-tion`/`-ity`).
+        3. Twelve high-transparency prefixes (`un-`, `dis-`, `non-`, `mis-`, `re-`, `over-`, `under-`,
+           `anti-`, `pre-`, `post-`, `semi-`, `multi-`) requiring shared POS (excludes `co-`/`in-`/`im-`).
+        Suffix/prefix derivatives map base rank (A1..B2) -> min(C1, max(B1, base_rank + 1)).
+        """
+        _REV_CEFR = {1: "A1", 2: "A2", 3: "B1", 4: "B2", 5: "C1", 6: "C2"}
+        _POS_NORM = {"n": "noun", "v": "verb", "adj": "adjective", "adv": "adverb"}
+
+        def _ent_pos_codes(e: Dict[str, Any]) -> Set[str]:
+            out: Set[str] = set()
+            for p in (
+                list(e.get("all_poses") or [])
+                + list(e.get("pos_all") or [])
+                + ([e.get("pos")] if e.get("pos") else [])
+            ):
+                if not p:
+                    continue
+                pn = str(p).strip().lower()
+                pn = _POS_NORM.get(pn, pn)
+                if pn in ("noun", "verb", "adjective", "adverb"):
+                    out.add(pn)
+            return out
+
+        # 1. Hyphenated compounds
+        if "-" in clean:
             _h_parts = [pt for pt in clean.split("-") if pt]
             if len(_h_parts) >= 2 and all(pt.isalpha() for pt in _h_parts):
                 _part_ranks: List[int] = []
@@ -598,15 +659,117 @@ class CefrCalibrationMixin:
                         break
                     _part_ranks.append(cls.CEFR_ORDER[_pl])
                 if _part_ranks:
-                    _rev_cefr = {1: "A1", 2: "A2", 3: "B1", 4: "B2", 5: "C1", 6: "C2"}
-                    return _rev_cefr.get(max(3, max(_part_ranks)), "B1")
-        if ent and ent.get("senses"):
-            ex_cnt = sum(len(s.get("examples") or []) for s in ent.get("senses") if isinstance(s, dict))
-            return "C1" if ex_cnt >= 2 else "C2"
-        if ent is None:
-            wn = cls.get_wordnet() if hasattr(cls, "get_wordnet") else None
-            if wn is not None and wn.lemmas(clean):
-                return "C2"
+                    return _REV_CEFR.get(max(3, max(_part_ranks)), "B1")
+            return None
+
+        target_poses = _ent_pos_codes(ent)
+        if not target_poses:
+            return None
+
+        # 2. High-transparency suffixes: (target_pos, base_pos, min_len, cond, stems_fn)
+        _SUFFIX_RULES = (
+            (
+                "adverb",
+                "adjective",
+                5,
+                lambda w: w.endswith("ly"),
+                lambda w: (
+                    ([w[:-3] + "y"] if w.endswith("ily") else [])
+                    + ([w[:-4] + "al", w[:-4]] if w.endswith("ally") else [])
+                    + [w[:-2], w[:-1] + "e", w[:-2] + "e"]
+                ),
+            ),
+            (
+                "noun",
+                "adjective",
+                7,
+                lambda w: w.endswith("ness"),
+                lambda w: ([w[:-5] + "y"] if w.endswith("iness") else []) + [w[:-4]],
+            ),
+            (
+                "adjective",
+                "noun",
+                6,
+                lambda w: w.endswith("less") or w.endswith("ful"),
+                lambda w: (
+                    ([w[:-5] + "y"] if w.endswith("iless") else ([w[:-4] + "y"] if w.endswith("iful") else []))
+                    + ([w[:-4]] if w.endswith("less") else [w[:-3]])
+                ),
+            ),
+            (
+                "adjective",
+                "verb",
+                7,
+                lambda w: w.endswith("able"),
+                lambda w: ([w[:-5] + "y"] if w.endswith("iable") else []) + [w[:-4], w[:-4] + "e"],
+            ),
+            (
+                "noun",
+                "verb",
+                5,
+                lambda w: w.endswith("er") or w.endswith("or"),
+                lambda w: (
+                    ([w[:-3] + "y"] if w.endswith("ier") else [])
+                    + [w[:-2], w[:-1]]
+                    + ([w[:-3]] if len(w) >= 6 and w[-3] == w[-4] else [])
+                ),
+            ),
+            (
+                "adjective",
+                "verb",
+                5,
+                lambda w: w.endswith("ed") or w.endswith("ing"),
+                lambda w: (
+                    (
+                        ([w[:-3] + "y"] if w.endswith("ied") else [])
+                        + [w[:-2], w[:-1]]
+                        + ([w[:-3]] if len(w) >= 6 and w[-3] == w[-4] else [])
+                    )
+                    if w.endswith("ed")
+                    else (
+                        [w[:-3], w[:-3] + "e"]
+                        + ([w[:-4]] if len(w) >= 7 and w[-4] == w[-5] else [])
+                    )
+                ),
+            ),
+        )
+        for _tgt_p, _base_p, _min_len, _cond, _stems_fn in _SUFFIX_RULES:
+            if _tgt_p in target_poses and len(clean) >= _min_len and _cond(clean):
+                for _st in _stems_fn(clean):
+                    if not _st or len(_st) < 3:
+                        continue
+                    _st_ent = cls.get_ldoce_entry(_st)
+                    if not _st_ent or _base_p not in _ent_pos_codes(_st_ent):
+                        continue
+                    _base_lvl = cls._pure_pedlex_word_cefr(_st, pos=_base_p, mode=mode, _depth=_depth + 1)
+                    if _base_lvl in cls.CEFR_ORDER:
+                        _b_rank = cls.CEFR_ORDER[_base_lvl]
+                        if _b_rank <= 4:
+                            return _REV_CEFR[min(5, max(3, _b_rank + 1))]
+                    break
+
+        # 3. High-transparency prefixes (same-POS required)
+        _TRANSPARENT_PREFIXES = (
+            "un", "dis", "non", "mis", "re", "over",
+            "under", "anti", "pre", "post", "semi", "multi",
+        )
+        for _pre in _TRANSPARENT_PREFIXES:
+            if clean.startswith(_pre) and len(clean) - len(_pre) >= 4:
+                _p_base = clean[len(_pre):]
+                _pb_ent = cls.get_ldoce_entry(_p_base)
+                if not _pb_ent:
+                    continue
+                _shared = target_poses & _ent_pos_codes(_pb_ent)
+                if not _shared:
+                    continue
+                _sp = next(iter(sorted(_shared)))
+                _base_lvl = cls._pure_pedlex_word_cefr(_p_base, pos=_sp, mode=mode, _depth=_depth + 1)
+                if _base_lvl in cls.CEFR_ORDER:
+                    _b_rank = cls.CEFR_ORDER[_base_lvl]
+                    if _b_rank <= 4:
+                        return _REV_CEFR[min(5, max(3, _b_rank + 1))]
+                break
+
         return None
 
     @classmethod

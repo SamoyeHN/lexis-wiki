@@ -56,3 +56,35 @@ def test_compositional_cefr_for_attested_hyphenated_compounds():
     assert LE.get_word_cefr("worn-out") == "C1"  # explicit OALD 10 tag preserved
     assert LE.is_cefr_compliant_distractor("brand-new", "old-fashioned", passage_level="B2")
     assert LE.is_cefr_compliant_distractor("low-cost", "high-tech", passage_level="B2")
+
+
+def test_compositional_cefr_for_attested_ly_adverbs():
+    assert LE.get_word_cefr("poorly") == "B1"
+    assert LE.get_word_cefr("weakly") == "B1"
+    assert LE.is_cefr_compliant_distractor("poorly", "successfully", passage_level="B1")
+    assert LE.get_word_cefr("quickly") == "A1"  # explicit OALD 10 tag preserved
+
+
+def test_unified_transparent_derivational_cefr():
+    # -ness (noun <- adj, Nation +1: B2 -> C1)
+    assert LE.get_word_cefr("bitterness") == "C1"
+    assert LE.get_word_cefr("awkwardness") == "C1"
+    # -less (adj <- noun: aim B1 -> aimless B2)
+    assert LE.get_word_cefr("aimless") == "B2"
+    # -able (adj <- verb: achieve A2 -> B1, adjust B2 -> C1)
+    assert LE.get_word_cefr("achievable") == "B1"
+    assert LE.get_word_cefr("adjustable") == "C1"
+    # -er (noun <- verb: admire B1 -> B2, advertise A2 -> B1)
+    assert LE.get_word_cefr("admirer") == "B2"
+    assert LE.get_word_cefr("advertiser") == "B1"
+    # -ed (adj <- verb: lemma/explicit preserved)
+    assert LE.get_word_cefr("accepted") in ("A2", "B1")
+    assert LE.get_word_cefr("adopted") in ("B1", "B2")
+    # transparent prefixes (same-POS required: social/antisocial both adj; freeze verb vs antifreeze noun)
+    assert LE.get_word_cefr("antisocial") == "B1"
+    assert LE.get_word_cefr("antifreeze") == "C1"
+    # negative guards: explicit / opaque high-level words preserved
+    assert LE.get_word_cefr("unparalleled") == "C1"
+    assert LE.get_word_cefr("conceivability") == "C1"
+    assert LE.get_word_cefr("quickly") == "A1"
+    assert LE.get_word_cefr("worn-out") == "C1"
