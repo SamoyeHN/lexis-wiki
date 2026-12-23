@@ -219,14 +219,13 @@ class ExpertAuditor:
                     )
                 else:
                     cure_hint = (
-                        "Do NOT mark these items as PASS; provide a clean `cured_question` that resolves the exact defect below while staying within the target CEFR vocabulary ceiling. "
-                        "Use `REPAIR` (`single_fit_valid = true`, preserving your true `blind_solved_index` — do NOT fabricate `-1` or `Invalid Double-Key`) for surface craft defects like echoed or recycled distractors; "
-                        "use `REWRITE` (`single_fit_valid = false`) only for fatal structural defects, target-word leakage, or unlisted/duplicate targets:"
+                        "Do NOT mark these items as PASS; provide a non-null `cured_question` fixing each defect within the target CEFR ceiling "
+                        "(Use `REPAIR` with `single_fit_valid = true`, true `blind_solved_index` — do NOT fabricate `-1` — for surface/echo defects; "
+                        "`REWRITE` with `single_fit_valid = false` only for fatal defects):"
                     )
                 formatted_content = (
                     f"{formatted_content}\n\n"
                     "### PRE-AUDIT LEVEL-1 DETERMINISTIC DEFECTS (MUST CURE):\n"
-                    "The following items ALREADY failed deterministic Level-1 structural/leakage gates. "
                     f"{cure_hint}\n"
                     f"{l1_lines}"
                 )

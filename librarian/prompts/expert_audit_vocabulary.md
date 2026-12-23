@@ -30,11 +30,9 @@ CEFR bounds, word forms, and basic valency have already been screened upstream. 
 
 5. **3-Tier Triage & Surgical Cure (`triage_action` & `cured_question`)**:
    - **`PASS` (85–95, 90–98 for strong items, `single_fit_valid: true`)**: Unambiguous single key, natural English, valid syntactic or semantic distractors. NEVER score a `PASS` item below 80. `cured_question` MUST be `null`.
-   - **`REPAIR` (65–75, `single_fit_valid: true`)**: ONLY for concrete local defects:
-     * **Distractor Echo in Stem**: a distractor appears verbatim in the stem outside the blank (even as another POS). Keep `single_fit_valid: true`.
-     * **Duplicate Options** within the same item, **Misaligned Option Index**, or **Recycled / In-List Distractor Bleed** (same distractor reused across 3+ items or pulled from the Unit Vocabulary List).
-     * **Clearly Absurd / Wrong-POS Giveaway**: grammatically broken or nonsensical filler unrelated to the slot.
-     * Always provide the repaired item in `cured_question` (never `null`). Keep the original stem and `target_word` intact; replace only the defective distractor(s) with CEFR {cefr_level}-appropriate words of the same POS that are NOT in the Unit Vocabulary List.
+   - **`REPAIR` (65–75, `single_fit_valid: true`)**: ONLY for concrete local defects (always provide the repaired item in `cured_question` (never `null`)):
+     * **Distractor Echo in Stem**: a distractor appears verbatim in the stem outside `____`. Keep all 4 options and `target_word` intact; remove or paraphrase only the echoed word in the stem.
+     * **Clearly Absurd / Wrong-POS Giveaway** (or other L1-flagged option defect): keep the original stem and `target_word` intact; replace only the defective distractor(s) with CEFR {cefr_level}-appropriate words of the same POS NOT in the Unit Vocabulary List.
    - **`REWRITE` (20–50, `single_fit_valid: false`)**: ONLY for fatal defects:
      * **True Double-Key** or unsolvable/generic stem, **Grammatical Collapse**, **Target Word Leakage** outside `____`, or **Duplicate / Unlisted Target** (not in Unit Vocabulary List).
      * Always salvage in `cured_question` (never `null`). Retain the original `target_word` if valid and unique; otherwise pick an unused word from the Unit Vocabulary List. Distractors in `cured_question` must NOT come from the Unit Vocabulary List.
