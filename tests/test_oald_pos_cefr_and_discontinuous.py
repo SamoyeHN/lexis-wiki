@@ -128,11 +128,11 @@ def test_oald_ssot_word_cefr_prevents_cefrpy_downgrades():
         ("escalate", "verb"),
         ("unparalleled", "adjective"),
         ("detrimental", "adjective"),
-        ("infrastructure", "noun"),
         ("devastating", "adjective"),
         ("interlink", "verb"),
     ):
         assert LinguisticEngine.get_word_pos_cefr(word, pos) == "C1", (word, pos)
+    assert LinguisticEngine.get_word_pos_cefr("infrastructure", "noun") == "B2"  # official OALD 10 fkcefr="b2"
     assert LinguisticEngine.get_word_cefr("unparalleled") == "C1"
     assert LinguisticEngine.get_word_cefr("detrimental") == "C1"
     assert LinguisticEngine.get_word_cefr("happy") == "A1"

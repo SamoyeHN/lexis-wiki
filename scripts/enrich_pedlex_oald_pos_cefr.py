@@ -37,6 +37,7 @@ _ENTRY_SPLIT_RE = re.compile(r'(?=<div[^>]*class="entry"|<entry\b)')
 _POS_RE = re.compile(r'<span[^>]*class="pos"[^>]*>([^<]+)</span>', re.I)
 _SENSE_ATTR_RE = re.compile(r'<li\b([^>]*class="sense"[^>]*)>', re.I)
 _CEFR_ATTR_RE = re.compile(r'\bcefr="([a-c][12])"', re.I)
+_FKCEFR_ATTR_RE = re.compile(r'\bfkcefr="([a-c][12])"', re.I)
 
 
 def _normalize_pos(raw_pos: str) -> str:
@@ -100,7 +101,7 @@ def main() -> None:
                 continue
             cefrs: List[str] = []
             for attrs in sense_attrs:
-                mc = _CEFR_ATTR_RE.search(attrs)
+                mc = _CEFR_ATTR_RE.search(attrs) or _FKCEFR_ATTR_RE.search(attrs)
                 if mc:
                     c = mc.group(1).upper()
                     if c in CEFR_RANK:

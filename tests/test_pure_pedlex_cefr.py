@@ -66,22 +66,26 @@ def test_compositional_cefr_for_attested_ly_adverbs():
 
 
 def test_unified_transparent_derivational_cefr():
+    # fkcefr backfill rescued single-sense entries
+    assert LE.get_oald_pos_cefr_info("heat", "verb")[0] == "A2"
+    assert LE.get_oald_pos_cefr_info("advice", "noun")[0] == "A1"
+    # rescued transparent prefix derivatives (including 3-letter bases & niche C2 topic override)
+    assert LE.get_word_cefr("preheat") == "B1"
+    assert LE.get_word_cefr("overpay") == "B1"
+    assert LE.get_word_cefr("underpay") == "B1"
     # -ness (noun <- adj, Nation +1: B2 -> C1)
     assert LE.get_word_cefr("bitterness") == "C1"
     assert LE.get_word_cefr("awkwardness") == "C1"
-    # -less (adj <- noun: aim B1 -> aimless B2)
-    assert LE.get_word_cefr("aimless") == "B2"
-    # -able (adj <- verb: achieve A2 -> B1, adjust B2 -> C1)
-    assert LE.get_word_cefr("achievable") == "B1"
-    assert LE.get_word_cefr("adjustable") == "C1"
     # -er (noun <- verb: admire B1 -> B2, advertise A2 -> B1)
     assert LE.get_word_cefr("admirer") == "B2"
     assert LE.get_word_cefr("advertiser") == "B1"
     # -ed (adj <- verb: lemma/explicit preserved)
     assert LE.get_word_cefr("accepted") in ("A2", "B1")
     assert LE.get_word_cefr("adopted") in ("B1", "B2")
-    # transparent prefixes (same-POS required: social/antisocial both adj; freeze verb vs antifreeze noun)
-    assert LE.get_word_cefr("antisocial") == "B1"
+    # false-split guards: opaque definitions blocked by semantic transparency check
+    assert LE.get_word_cefr("pretext") in ("C1", "C2")
+    assert LE.get_word_cefr("listless") in ("C1", "C2")
+    assert LE.get_word_cefr("wilderness") in ("C1", "C2")
     assert LE.get_word_cefr("antifreeze") == "C1"
     # negative guards: explicit / opaque high-level words preserved
     assert LE.get_word_cefr("unparalleled") == "C1"

@@ -534,23 +534,28 @@ class CefrCalibrationMixin:
             if "S3" in ftags or "S" in opal:
                 return "B2"
 
+        def _maybe_deriv_lower(c_lvl: str) -> str:
+            if (
+                ent
+                and ent.get("senses")
+                and cls.CEFR_ORDER.get(c_lvl, 0) >= 5
+                and not str(ent.get("cefr") or "").strip()
+            ):
+                _d_lvl = cls._infer_derivational_cefr(clean, ent, mode=mode, _depth=_depth)
+                if _d_lvl in cls.CEFR_ORDER and cls.CEFR_ORDER[_d_lvl] < cls.CEFR_ORDER[c_lvl]:
+                    return _d_lvl
+            return c_lvl
+
         # L1: OALD 10 pedlex_oald_pos_cefr (union with Topics)
         if p_norm in ("noun", "verb", "adjective", "adverb"):
             info = cls._oald_pos_cefr_map.get((clean, p_norm))
             if info and info[0] in cls.CEFR_ORDER:
-                return info[0]
+                return _maybe_deriv_lower(info[0])
         if clean in cls._oald_word_min_cefr:
             wm = cls._oald_word_min_cefr[clean]
             if not p_norm and cls.CEFR_ORDER.get(wm, 0) >= 5 and ("W1" in ftags or "S1" in ftags):
                 return "B2"
-            if not (
-                clean.endswith("ly")
-                and len(clean) >= 5
-                and "-" not in clean
-                and cls.CEFR_ORDER.get(wm, 0) >= 5
-                and not (ent and str(ent.get("cefr") or "").strip())
-            ):
-                return wm
+            return _maybe_deriv_lower(wm)
         if ent:
             ec = str(ent.get("cefr") or "").strip().upper()
             if ec in cls.CEFR_ORDER:
@@ -566,19 +571,12 @@ class CefrCalibrationMixin:
             if tp:
                 if ("W2" in ftags or "S2" in ftags) and cls.CEFR_ORDER.get(tp, 0) >= 5:
                     return "B1"
-                return tp
+                return _maybe_deriv_lower(tp)
         tw = cls._oald_topic_word_cefr.get(clean)
         if tw:
             if ("W2" in ftags or "S2" in ftags) and cls.CEFR_ORDER.get(tw, 0) >= 5:
                 return "B1"
-            if not (
-                clean.endswith("ly")
-                and len(clean) >= 5
-                and "-" not in clean
-                and cls.CEFR_ORDER.get(tw, 0) >= 5
-                and not (ent and str(ent.get("cefr") or "").strip())
-            ):
-                return tw
+            return _maybe_deriv_lower(tw)
 
         # L3: Longman W1-W3 / S1-S3 / OPAL (do NOT cap beyond-Oxford-5000 is_awl-only words to B2)
         if "W2" in ftags or "S2" in ftags:
@@ -666,6 +664,22 @@ class CefrCalibrationMixin:
         if not target_poses:
             return None
 
+        _def_blob = " ".join(
+            str(s.get("definition") or "")
+            for s in (ent.get("senses") or [])
+            if isinstance(s, dict)
+        ).lower()
+
+        def _def_supports_base(base_w: str) -> bool:
+            if not _def_blob:
+                return True
+            if re.search(rf"\b{re.escape(base_w)}", _def_blob):
+                return True
+            if len(base_w) >= 5 and base_w[-1] in ("e", "y"):
+                if re.search(rf"\b{re.escape(base_w[:-1])}", _def_blob):
+                    return True
+            return False
+
         # 2. High-transparency suffixes: (target_pos, base_pos, min_len, cond, stems_fn)
         _SUFFIX_RULES = (
             (
@@ -741,6 +755,8 @@ class CefrCalibrationMixin:
                     _st_ent = cls.get_ldoce_entry(_st)
                     if not _st_ent or _base_p not in _ent_pos_codes(_st_ent):
                         continue
+                    if _tgt_p != "adverb" and not _def_supports_base(_st):
+                        continue
                     _base_lvl = cls._pure_pedlex_word_cefr(_st, pos=_base_p, mode=mode, _depth=_depth + 1)
                     if _base_lvl in cls.CEFR_ORDER:
                         _b_rank = cls.CEFR_ORDER[_base_lvl]
@@ -748,19 +764,21 @@ class CefrCalibrationMixin:
                             return _REV_CEFR[min(5, max(3, _b_rank + 1))]
                     break
 
-        # 3. High-transparency prefixes (same-POS required)
+        # 3. High-transparency prefixes (same-POS + definition semantic transparency required)
         _TRANSPARENT_PREFIXES = (
             "un", "dis", "non", "mis", "re", "over",
             "under", "anti", "pre", "post", "semi", "multi",
         )
         for _pre in _TRANSPARENT_PREFIXES:
-            if clean.startswith(_pre) and len(clean) - len(_pre) >= 4:
+            if clean.startswith(_pre) and len(clean) - len(_pre) >= 3:
                 _p_base = clean[len(_pre):]
                 _pb_ent = cls.get_ldoce_entry(_p_base)
                 if not _pb_ent:
                     continue
                 _shared = target_poses & _ent_pos_codes(_pb_ent)
                 if not _shared:
+                    continue
+                if not _def_supports_base(_p_base):
                     continue
                 _sp = next(iter(sorted(_shared)))
                 _base_lvl = cls._pure_pedlex_word_cefr(_p_base, pos=_sp, mode=mode, _depth=_depth + 1)

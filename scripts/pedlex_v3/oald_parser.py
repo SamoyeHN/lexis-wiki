@@ -258,7 +258,7 @@ def _parse_sense_node(
     exclude_nested_blocks: bool = True,
 ) -> Dict[str, Any]:
     """Parse a single OALD `li.sense` element."""
-    cefr_raw = str(sense_el.get("cefr") or "").strip().upper()
+    cefr_raw = str(sense_el.get("cefr") or sense_el.get("fkcefr") or "").strip().upper()
     cefr = cefr_raw if cefr_raw in {"A1", "A2", "B1", "B2", "C1", "C2"} else None
 
     opal = list(entry_opal)
