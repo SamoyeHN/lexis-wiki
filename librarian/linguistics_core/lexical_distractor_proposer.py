@@ -1129,6 +1129,36 @@ class LexicalDistractorProposer:
         # Branch B: Pure semantic slots -> preserve LLM best-to-weakest ranking
         return survivors[:3]
 
+    def _collect_symbolic_antonym_seeds(
+        self,
+        entry: Dict[str, Any],
+        banned: Set[str],
+        batch_used: Counter,
+        passage_level: Optional[str],
+    ) -> List[str]:
+        """Pre-screen verified, mutually non-synonymous symbolic antonyms for pure-semantic open-class slots."""
+        if entry.get("syntax_mode") or entry.get("is_hyphen_target"):
+            return []
+        if entry.get("pos") not in ("adj", "noun", "verb", "adv"):
+            return []
+        if not hasattr(self.engine, "get_pedlex_and_oxford_synonyms_antonyms"):
+            return []
+        if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
+            return []
+        try:
+            _, ped_ants = self.engine.get_pedlex_and_oxford_synonyms_antonyms(
+                entry["base_w"],
+                pos=entry["pos"],
+                definition=entry.get("sense_gloss") or entry.get("definition"),
+                quote=entry.get("quote") or "",
+            )
+        except Exception:
+            return []
+        if not ped_ants:
+            return []
+        raw_ants = [{"word": a, "role": "opposite"} for a in ped_ants if a]
+        return self._filter_candidates(raw_ants, entry, banned, batch_used, passage_level)[:3]
+
     @staticmethod
     def _apply_survivors(
         sk: Dict[str, Any],
@@ -1137,6 +1167,7 @@ class LexicalDistractorProposer:
         survivors: List[str],
         batch_used: Counter,
         rejected_dk: Optional[Set[str]] = None,
+        symbolic_antonym_words: Optional[Set[str]] = None,
     ) -> Tuple[List[str], Dict[str, str]]:
         tw_low = tw.lower()
         old_dists = [
@@ -1174,8 +1205,13 @@ class LexicalDistractorProposer:
             "conj": "llm_func_taxonomy",
         }.get(pos, "llm_noun_taxonomy")
         surv_lows = {s.lower() for s in survivors}
+        sym_lows = {s.lower() for s in (symbolic_antonym_words or ())}
         new_mechs = {
-            d: (mech_tag if d.lower() in surv_lows else old_mechs.get(d, "symbolic_fallback"))
+            d: (
+                "symbolic_antonym"
+                if d.lower() in sym_lows
+                else (mech_tag if d.lower() in surv_lows else old_mechs.get(d, "symbolic_fallback"))
+            )
             for d in final_dists
         }
 
@@ -1222,6 +1258,7 @@ class LexicalDistractorProposer:
             "eligible_count": 0,
             "updated_count": 0,
             "full_llm_count": 0,
+            "symbolic_fastpath_count": 0,
             "partial_fallback_words": [],
             "fallback_words": [],
             "error": None,
@@ -1254,10 +1291,48 @@ class LexicalDistractorProposer:
             stats["status"] = "no_eligible"
             return 0
 
+        banned = {str(w).strip().lower() for w in (batch_target_words or set()) if w}
+        batch_used: Counter = Counter()
+        for sk in skeletons:
+            tw_low = str(sk.get("target_word") or "").strip().lower()
+            for opt in sk.get("prescribed_options") or []:
+                ol = str(opt).strip().lower()
+                if ol and ol != tw_low:
+                    batch_used[ol] += 1
+
+        # Symbolic-Antonym-First Fast-Path + Hybrid Pre-Screen (Branch B pure-semantic slots)
+        updated = 0
+        llm_needed: List[Dict[str, Any]] = []
+        for entry in eligible:
+            sym_seeds = self._collect_symbolic_antonym_seeds(
+                entry, banned, batch_used, passage_level
+            )
+            entry["_sym_ant_seeds"] = sym_seeds
+            if len(sym_seeds) >= 3:
+                sk = skeletons[entry["sk_idx"]]
+                self._apply_survivors(
+                    sk,
+                    entry["target_word"],
+                    entry["pos"],
+                    sym_seeds[:3],
+                    batch_used,
+                    rejected_dk=entry.get("_rejected_dk"),
+                    symbolic_antonym_words={s.lower() for s in sym_seeds[:3]},
+                )
+                sk["distractor_proposer_status"] = "symbolic_antonym_fastpath"
+                stats["symbolic_fastpath_count"] += 1
+                updated += 1
+            else:
+                llm_needed.append(entry)
+
+        if not llm_needed:
+            stats["updated_count"] = updated
+            return updated
+
         by_id: Dict[int, List[Any]] = {}
         chunk_errors: List[str] = []
         chunk_size = max(1, int(getattr(self, "MAX_BATCH_SIZE", 5)))
-        chunks = [eligible[i : i + chunk_size] for i in range(0, len(eligible), chunk_size)]
+        chunks = [llm_needed[i : i + chunk_size] for i in range(0, len(llm_needed), chunk_size)]
         saw_dict = False
         for chunk in chunks:
             try:
@@ -1277,14 +1352,31 @@ class LexicalDistractorProposer:
                         continue
 
         if not saw_dict:
-            fb_words = [str(e.get("target_word") or "") for e in eligible]
+            fb_words = [str(e.get("target_word") or "") for e in llm_needed]
             err_msg = chunk_errors[0] if chunk_errors else "unknown error"
             is_invalid = err_msg.startswith("expected dict, got ")
             stats["status"] = "invalid_response" if is_invalid else "llm_error"
             stats["error"] = err_msg
-            stats["fallback_words"] = fb_words
-            for e in eligible:
-                skeletons[e["sk_idx"]]["distractor_proposer_status"] = "symbolic_fallback"
+            for e in llm_needed:
+                sk = skeletons[e["sk_idx"]]
+                sym_seeds = e.get("_sym_ant_seeds") or []
+                if sym_seeds:
+                    self._apply_survivors(
+                        sk,
+                        e["target_word"],
+                        e["pos"],
+                        sym_seeds,
+                        batch_used,
+                        rejected_dk=e.get("_rejected_dk"),
+                        symbolic_antonym_words={s.lower() for s in sym_seeds},
+                    )
+                    stats["partial_fallback_words"].append(str(e.get("target_word") or ""))
+                    sk["distractor_proposer_status"] = "llm_partial"
+                    updated += 1
+                else:
+                    stats["fallback_words"].append(str(e.get("target_word") or ""))
+                    sk["distractor_proposer_status"] = "symbolic_fallback"
+            stats["updated_count"] = updated
             logger.warning(
                 "LexicalDistractorProposer degraded to symbolic fallback (%s: %s) for %d/%d items: %s",
                 stats["status"],
@@ -1293,7 +1385,7 @@ class LexicalDistractorProposer:
                 len(eligible),
                 fb_words,
             )
-            return 0
+            return updated
         if chunk_errors:
             logger.warning(
                 "LexicalDistractorProposer had %d/%d failing chunk(s): %s",
@@ -1302,26 +1394,22 @@ class LexicalDistractorProposer:
                 chunk_errors[0],
             )
 
-        banned = {str(w).strip().lower() for w in (batch_target_words or set()) if w}
-        batch_used: Counter = Counter()
-        for sk in skeletons:
-            tw_low = str(sk.get("target_word") or "").strip().lower()
-            for opt in sk.get("prescribed_options") or []:
-                ol = str(opt).strip().lower()
-                if ol and ol != tw_low:
-                    batch_used[ol] += 1
-
-        updated = 0
-        for entry in eligible:
+        for entry in llm_needed:
             sk = skeletons[entry["sk_idx"]]
             tw = str(entry.get("target_word") or "")
+            sym_seeds = entry.get("_sym_ant_seeds") or []
             raw_siblings = by_id.get(entry["id"]) or []
-            if not raw_siblings:
+            if not raw_siblings and not sym_seeds:
                 stats["fallback_words"].append(tw)
                 sk["distractor_proposer_status"] = "symbolic_fallback"
                 continue
+            combined_raw: List[Any] = (
+                [{"word": a, "role": "opposite"} for a in sym_seeds] + list(raw_siblings)
+                if sym_seeds
+                else raw_siblings
+            )
             survivors = self._filter_candidates(
-                raw_siblings, entry, banned, batch_used, passage_level
+                combined_raw, entry, banned, batch_used, passage_level
             )
             if not survivors:
                 stats["fallback_words"].append(tw)
@@ -1334,9 +1422,12 @@ class LexicalDistractorProposer:
                 survivors,
                 batch_used,
                 rejected_dk=entry.get("_rejected_dk"),
+                symbolic_antonym_words={s.lower() for s in sym_seeds} if sym_seeds else None,
             )
-            llm_cnt = sum(1 for m in new_mechs.values() if str(m).startswith("llm_"))
-            if llm_cnt >= 3:
+            clean_cnt = sum(
+                1 for m in new_mechs.values() if str(m).startswith("llm_") or m == "symbolic_antonym"
+            )
+            if clean_cnt >= 3:
                 stats["full_llm_count"] += 1
                 sk["distractor_proposer_status"] = "llm_full"
             else:
@@ -1348,10 +1439,11 @@ class LexicalDistractorProposer:
         if stats["fallback_words"] or stats["partial_fallback_words"]:
             stats["status"] = "degraded"
             logger.warning(
-                "LexicalDistractorProposer degraded: updated %d/%d items (full_llm=%d, partial=%s, fallback=%s)",
+                "LexicalDistractorProposer degraded: updated %d/%d items (full_llm=%d, fastpath=%d, partial=%s, fallback=%s)",
                 updated,
                 len(eligible),
                 stats["full_llm_count"],
+                stats["symbolic_fastpath_count"],
                 stats["partial_fallback_words"],
                 stats["fallback_words"],
             )

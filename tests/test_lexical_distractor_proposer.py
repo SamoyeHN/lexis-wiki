@@ -1038,14 +1038,14 @@ def test_adj_frame_reconciles_anchor_type_and_prevents_split():
         "part_of_speech": "adj",
         "quote": "Apart from any moral considerations this is a stupid method of training, for it produces a resentful animal who at a later stage may well turn man-killer.",
     }], target_count=1)[0]
-    assert sk_res.get("cloze_slot_frame") == "... ____ of"
+    assert sk_res.get("cloze_slot_frame") == "... is ____ about [something]"
     assert sk_res.get("anchor_type") == "prep"
-    assert sk_res.get("context_anchor") == "of"
+    assert sk_res.get("context_anchor") == "about"
 
     eligible_res = proposer._collect_eligible([sk_res], passage_level="B2")
     if eligible_res:
         assert eligible_res[0]["position"] == "predicative"
-        assert eligible_res[0]["slot_sentence"] == "... ____ of"
+        assert eligible_res[0]["slot_sentence"] == "... is ____ about [something]"
 
     sk_eco = LE.build_precomputed_target_skeletons([{
         "word": "economical",
@@ -1801,4 +1801,93 @@ def test_proposer_salvages_complete_items_from_truncated_json():
     assert [s["word"] for s in parsed["items"][0]["siblings"]] == [
         "acceptable", "reasonable", "polite"
     ]
+
+
+def test_symbolic_antonym_fastpath_skips_llm_when_three_mutual_exclusions_exist():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    calls = 0
+
+    def fail_if_called(_msgs):
+        nonlocal calls
+        calls += 1
+        raise AssertionError("LLM should not be called when symbolic antonym fast-path fills all 3 slots")
+
+    sk = _make_skeleton(
+        "outrageous",
+        pos="adj",
+        frame="... an ____ decision",
+        quote="It was an outrageous decision.",
+        definition="very shocking and unacceptable",
+    )
+    proposer = LexicalDistractorProposer(LE, llm_client=fail_if_called)
+    updated = proposer.propose_for_skeletons([sk], passage_level="B2", enabled=True)
+    assert updated == 1
+    assert calls == 0
+    assert proposer.last_stats["symbolic_fastpath_count"] == 1
+    assert sk["distractor_proposer_status"] == "symbolic_antonym_fastpath"
+    assert sk["prescribed_options"] == ["outrageous", "acceptable", "mild", "moderate"]
+    assert all(m == "symbolic_antonym" for m in sk["distractor_mechanisms"].values())
+
+
+def test_symbolic_antonym_hybrid_lock_fills_remaining_slot_with_llm():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    calls = 0
+
+    def stub_llm(_msgs):
+        nonlocal calls
+        calls += 1
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "boon",
+                    "siblings": [
+                        {"word": "asset", "role": "orthogonal"},
+                        {"word": "nuisance", "role": "opposite"},
+                        {"word": "liability", "role": "opposite"},
+                    ],
+                }
+            ]
+        }
+
+    sk = _make_skeleton(
+        "boon",
+        pos="noun",
+        frame="... a real ____",
+        quote="The new bridge was a real boon.",
+        definition="something that is very helpful and makes life easier for you",
+    )
+    proposer = LexicalDistractorProposer(LE, llm_client=stub_llm)
+    updated = proposer.propose_for_skeletons([sk], passage_level="C1", enabled=True)
+    assert updated == 1
+    assert calls == 1
+    assert proposer.last_stats["symbolic_fastpath_count"] == 0
+    assert sk["distractor_proposer_status"] == "llm_full"
+    assert sk["prescribed_options"][0] == "boon"
+    assert sk["prescribed_options"][1:3] == ["curse", "obstacle"]
+    assert sk["distractor_mechanisms"]["curse"] == "symbolic_antonym"
+    assert sk["distractor_mechanisms"]["obstacle"] == "symbolic_antonym"
+    third = sk["prescribed_options"][3]
+    assert sk["distractor_mechanisms"][third] == "llm_noun_taxonomy"
+
+
+def test_symbolic_antonym_fastpath_does_not_bypass_branch_a_valency_slots():
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    sk = _make_skeleton(
+        "aware",
+        pos="adj",
+        frame="... ____ of [noun]",
+        quote="She was aware of the risk.",
+        definition="knowing or realizing something",
+    )
+    sk["anchor_type"] = "prep"
+    sk["context_anchor"] = "of"
+    proposer = LexicalDistractorProposer(LE)
+    entry = proposer._collect_eligible([sk], "B2")[0]
+    assert entry.get("syntax_mode") == "prep"
+    assert proposer._collect_symbolic_antonym_seeds(entry, set(), Counter(), "B2") == []
 

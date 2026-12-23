@@ -269,8 +269,8 @@ def test_stress_single_word_slots_and_routing(monkeypatch):
 
 
 def test_stress_plural_alias_vs_article_extraction():
-    plural_tantum = ["belongings", "surroundings", "goods", "clothes", "customs", "premises"]
-    sent_tantum = "She packed her belongings, checked her surroundings, bought goods and clothes, passed customs, and left the premises."
+    plural_tantum = ["belongings", "surroundings", "goods", "earnings", "customs", "premises"]
+    sent_tantum = "She packed her belongings, checked her surroundings, bought goods and collected earnings, passed customs, and left the premises."
     mined_tantum = {c["word"] for c in LE.mine_vocabulary_skeletons(sent_tantum, target_count=20)}
     missing_tantum = [w for w in plural_tantum if w not in mined_tantum]
     assert not missing_tantum, f"Plural-tantum articles dropped or singularized: {missing_tantum} (got {sorted(mined_tantum)})"

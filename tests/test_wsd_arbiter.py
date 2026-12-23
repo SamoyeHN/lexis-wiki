@@ -364,7 +364,7 @@ def test_lexical_distractor_proposer_enforces_hyphen_symmetry_for_hyphenated_tar
 
     def fake_llm(messages):
         captured_prompts.append(messages[1]["content"])
-        return '{"items": [{"id": 1, "word": "stand-by", "siblings": [{"word": "network"}, {"word": "set-up"}, {"word": "add-on"}, {"word": "follow-up"}, {"word": "profile"}]}]}'
+        return '{"items": [{"id": 1, "word": "stand-by", "siblings": [{"word": "network"}, {"word": "check-in"}, {"word": "add-on"}, {"word": "follow-up"}, {"word": "profile"}]}]}'
 
     proposer = LexicalDistractorProposer(LinguisticEngine, llm_client=fake_llm)
     eligible = proposer._collect_eligible([sk_hyphen], "C1")
