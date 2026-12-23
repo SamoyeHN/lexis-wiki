@@ -141,6 +141,7 @@ def populate_pedlex_v3(
     thesaurus_rows: List[Tuple[str, str]],
     error_trap_rows: List[Tuple[Any, ...]],
     extra_meta: Dict[str, Any],
+    ote_rows: Optional[List[Tuple[str, str]]] = None,
 ) -> Dict[str, int]:
     """Populate all tables & derived indexes in `pedlex_v3.db`."""
     counts: Dict[str, int] = {}
@@ -166,9 +167,13 @@ def populate_pedlex_v3(
     conn.executemany("INSERT OR IGNORE INTO ldoce VALUES (?,?,?,?,?,?)", entry_rows)
     counts["ldoce"] = len(entry_rows)
 
-    # 2. `oxford_thesaurus` & `pedlex_oxford_topics` & `pedlex_error_traps`
+    # 2. `oxford_thesaurus`, `pedlex_ote_thesaurus`, `pedlex_oxford_topics` & `pedlex_error_traps`
     conn.executemany("INSERT OR IGNORE INTO oxford_thesaurus VALUES (?,?)", thesaurus_rows)
     counts["oxford_thesaurus"] = len(thesaurus_rows)
+
+    if ote_rows is not None:
+        conn.executemany("INSERT OR IGNORE INTO pedlex_ote_thesaurus VALUES (?,?)", ote_rows)
+        counts["pedlex_ote_thesaurus"] = len(ote_rows)
 
     conn.executemany("INSERT OR IGNORE INTO pedlex_oxford_topics VALUES (?,?,?,?)", topic_rows)
     counts["pedlex_oxford_topics"] = len(topic_rows)

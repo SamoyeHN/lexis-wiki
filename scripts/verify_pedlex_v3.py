@@ -95,6 +95,25 @@ def main() -> None:
     ).fetchall()
     print("  error_traps:", trap_counts)
 
+    tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    if "oxford_thesaurus" in tables:
+        ox_tot = cur.execute("SELECT COUNT(*) FROM oxford_thesaurus").fetchone()[0]
+        ox_bad = cur.execute(
+            "SELECT COUNT(*) FROM oxford_thesaurus WHERE word LIKE '% / %' OR word GLOB '*[^ -~]*'"
+        ).fetchone()[0]
+        print(f"  oxford_thesaurus: rows={ox_tot}, junk_or_non_ascii={ox_bad}")
+    if "pedlex_ote_thesaurus" in tables:
+        ote_tot = cur.execute("SELECT COUNT(*) FROM pedlex_ote_thesaurus").fetchone()[0]
+        ote_ant_hw = 0
+        for (dj,) in cur.execute("SELECT data_json FROM pedlex_ote_thesaurus"):
+            if any(
+                s.get("antonyms")
+                for pb in json.loads(dj)
+                for s in (pb.get("senses") or [])
+            ):
+                ote_ant_hw += 1
+        print(f"  pedlex_ote_thesaurus: rows={ote_tot}, headwords_with_antonyms={ote_ant_hw}")
+
     # 2. Golden 12 audit
     print("\n=== GOLDEN 12 AUDIT ===")
     for target in GOLDEN_CHECKLIST:

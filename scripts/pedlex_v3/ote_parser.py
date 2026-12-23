@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from bs4 import BeautifulSoup, Tag
 from mdict_utils.reader import MDX
@@ -112,15 +113,21 @@ def parse_ote_entry(word: str, html: str) -> List[Dict[str, Any]]:
     return [{"pos": p, "senses": s_list} for p, s_list in by_pos.items() if s_list]
 
 
-def parse_ote_mdx(mdx_path: Path = OTE_MDX_PATH) -> Dict[str, List[Dict[str, Any]]]:
+def parse_ote_mdx(
+    mdx_path: Path = OTE_MDX_PATH,
+    only_words: Optional[Set[str]] = None,
+) -> Dict[str, List[Dict[str, Any]]]:
     """Parse the full OTE MDX archive, merging homographs by `(word, pos)`."""
     mdx = MDX(str(mdx_path))
+    wanted = {w.lower() for w in only_words} if only_words else None
     merged: Dict[str, Dict[str, List[Dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
     seen_sigs: Dict[Tuple[str, str], Set[Tuple[str, Tuple[str, ...], Tuple[str, ...]]]] = defaultdict(set)
 
     for kb, vb in mdx.items():
         kl = kb.decode("utf-8", errors="ignore").strip().lower()
         if not kl or not kl.isascii():
+            continue
+        if wanted is not None and kl not in wanted:
             continue
         v = vb.decode("utf-8", errors="ignore")
         if not v or v.startswith("@@@LINK="):
@@ -144,3 +151,10 @@ def parse_ote_mdx(mdx_path: Path = OTE_MDX_PATH) -> Dict[str, List[Dict[str, Any
     for w, pos_map in sorted(merged.items()):
         out[w] = [{"pos": p, "senses": s_list} for p, s_list in pos_map.items() if s_list]
     return out
+
+
+def build_ote_rows(
+    parsed: Dict[str, List[Dict[str, Any]]],
+) -> List[Tuple[str, str]]:
+    """Format parsed OTE entries for the `pedlex_ote_thesaurus` SQLite table."""
+    return [(w, json.dumps(blocks, ensure_ascii=False)) for w, blocks in sorted(parsed.items())]

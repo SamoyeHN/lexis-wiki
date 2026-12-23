@@ -28,6 +28,7 @@ from scripts.pedlex_v3.ldoce_supplement import (
     merge_ldoce_supplements,
 )
 from scripts.pedlex_v3.oald_parser import OALD_MDX_PATH, load_oald_mdx
+from scripts.pedlex_v3.ote_parser import OTE_MDX_PATH, build_ote_rows, parse_ote_mdx
 from scripts.pedlex_v3.synonyms_linker import (
     SYNONYMS_MDX_PATH,
     build_thesaurus_rows,
@@ -78,19 +79,25 @@ def main() -> None:
     print(f"      -> entries={len(entries)}, aliases={len(aliases)}, topics={len(topic_rows)} ({time.time()-t0:.1f}s)")
 
     t1 = time.time()
-    print(f"[2/5] Linking Oxford Synonyms 2nd ({SYNONYMS_MDX_PATH.name})...")
+    print(f"[2/6] Linking Official OLECT ({SYNONYMS_MDX_PATH.name})...")
     syn_records, syn_stats = link_oxford_synonyms(entries, SYNONYMS_MDX_PATH, only_words=only_words)
     thesaurus_rows = build_thesaurus_rows(syn_records)
     print(f"      -> {syn_stats}, thesaurus_rows={len(thesaurus_rows)} ({time.time()-t1:.1f}s)")
 
+    t1b = time.time()
+    print(f"[3/6] Parsing OTE ({OTE_MDX_PATH.name})...")
+    ote_parsed = parse_ote_mdx(OTE_MDX_PATH, only_words=only_words)
+    ote_rows = build_ote_rows(ote_parsed)
+    print(f"      -> ote_rows={len(ote_rows)} ({time.time()-t1b:.1f}s)")
+
     t2 = time.time()
-    print("[3/5] Merging LDOCE 6 minimal supplements (freq_tags, grammar_boxes, error_traps)...")
+    print("[4/6] Merging LDOCE 6 minimal supplements (freq_tags, grammar_boxes, error_traps)...")
     supp_stats = merge_ldoce_supplements(entries, v2_db=V2_DB_PATH, only_words=only_words)
     error_trap_rows = collect_error_traps(entries, v2_db=V2_DB_PATH, v2_bak=V2_BAK_PATH, only_words=only_words)
     print(f"      -> {supp_stats}, error_trap_rows={len(error_trap_rows)} ({time.time()-t2:.1f}s)")
 
     t3 = time.time()
-    print(f"[4/5] Writing SQLite database -> {out_path}...")
+    print(f"[5/6] Writing SQLite database -> {out_path}...")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = out_path.with_suffix(".db.tmp")
     if tmp_path.exists():
@@ -109,11 +116,12 @@ def main() -> None:
             thesaurus_rows=thesaurus_rows,
             error_trap_rows=error_trap_rows,
             extra_meta={"syn_stats": syn_stats, "supp_stats": supp_stats, "smoke": bool(args.smoke)},
+            ote_rows=ote_rows,
         )
         static_counts = copy_static_tables(V2_DB_PATH, conn, only_words=only_words)
         counts.update(static_counts)
         conn.commit()
-        print("[5/5] Running ANALYZE & VACUUM...")
+        print("[6/6] Running ANALYZE & VACUUM...")
         conn.execute("ANALYZE")
         conn.execute("VACUUM")
         conn.commit()
