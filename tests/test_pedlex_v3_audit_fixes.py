@@ -243,6 +243,49 @@ def test_oxford_synonyms_2nd_fallback_opposites_and_clean_keys():
     assert ants & {"modern", "recent"}, f"Expected Oxford opposites 'modern'/'recent' in get_antonyms('ancient'), got {ants}"
 
 
+def test_oxford_thesaurus_canonical_entry_pos_integrity():
+    import json
+    import sqlite3
+    from pathlib import Path
+
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        return
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        junk = conn.execute(
+            "SELECT COUNT(*) FROM oxford_thesaurus WHERE word LIKE '% / %' OR word GLOB '*[^ -~]*'"
+        ).fetchone()[0]
+        assert junk == 0, f"Expected 0 junk/non-ASCII keys in oxford_thesaurus, found {junk}"
+
+        def _pos_set(w: str):
+            row = conn.execute("SELECT data_json FROM oxford_thesaurus WHERE word = ?", (w,)).fetchone()
+            return {r.get("pos") for r in json.loads(row[0])} if row else set()
+
+        for adj in ("arrogant", "absurd", "able", "active", "abrupt", "accurate"):
+            ps = _pos_set(adj)
+            assert "adjective" in ps and "adverb" not in ps and "noun" not in ps, (adj, ps)
+
+        for vb in ("erupt", "raise"):
+            ps = _pos_set(vb)
+            assert "verb" in ps and "phrase" not in ps, (vb, ps)
+
+        for adj in ("original", "preliminary"):
+            ps = _pos_set(adj)
+            assert "adjective" in ps and "determiner" not in ps, (adj, ps)
+
+        arr_row = json.loads(
+            conn.execute("SELECT data_json FROM oxford_thesaurus WHERE word = 'arrogant'").fetchone()[0]
+        )[0]
+        assert "modest" in (arr_row.get("opp_groups") or []), arr_row
+        assert "modest" in (arr_row.get("group_opposites") or []), arr_row
+    finally:
+        conn.close()
+
+    syns, _ants = LinguisticEngine.get_pedlex_and_oxford_synonyms_antonyms("arrogant", pos="a")
+    assert syns & {"proud", "pompous", "vain"}, f"Expected synonyms for arrogant(a), got {syns}"
+
+
 def test_oxford_opposites_sense_scoped_isolation_warm():
     # Prime POS-grouped cache first to guard against cache-shape collision with raw rows
     LinguisticEngine.get_oxford_thesaurus_entries("warm")

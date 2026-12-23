@@ -48,6 +48,10 @@ def create_schema(conn: sqlite3.Connection) -> None:
             word TEXT PRIMARY KEY,
             data_json TEXT
         );
+        CREATE TABLE pedlex_ote_thesaurus (
+            word TEXT PRIMARY KEY,
+            data_json TEXT
+        );
         CREATE TABLE ldoce_sense_cue_index (
             host_word TEXT NOT NULL,
             cue_word TEXT NOT NULL,

@@ -50,98 +50,180 @@ def _content_tokens(norm_text: str) -> Set[str]:
     return {w for w in norm_text.split() if len(w) >= 2 and w not in _STOP}
 
 
-def _infer_pos_from_sh(sh_g: Optional[Tag], fallback_pos: str) -> str:
-    if sh_g is not None:
-        gr_txt = " ".join(_clean_syn_text(g).lower() for g in sh_g.select("gr"))
-        if "transitive" in gr_txt or "intransitive" in gr_txt:
-            return "verb"
-        if "countable" in gr_txt or "uncountable" in gr_txt:
-            return "noun"
-        if "before noun" in gr_txt or "comparative" in gr_txt:
-            return "adjective"
-    return fallback_pos
+_SYN_POS_NORM: Dict[str, str] = {
+    **POS_NORM,
+    "linking verb": "verb",
+    "phrasal verb": "phrase",
+}
+
+_OPP_TRAILING_POS_RE = re.compile(
+    r"\s+(?:adj\.|adv\.|noun|verb|n\.|v\.)$",
+    re.IGNORECASE,
+)
 
 
-def _parse_synonym_record(word: str, html: str) -> Optional[Dict[str, Any]]:
-    if not word or not word.isascii():
-        return None
-    soup = BeautifulSoup(html, "html.parser")
-    ref = soup.select_one("div.ref")
-    syn_g = soup.select_one("syn-g")
+def _in_derivative(el: Tag) -> bool:
+    return el.find_parent("dr-g-blk") is not None or el.find_parent("dr-g") is not None
 
-    # On main-headword <entry> records, multiple <sh-g> blocks exist; pick the one matching `word`.
-    sh_candidates = soup.select("sh-g")
-    sh_g: Optional[Tag] = None
-    wl = word.lower()
-    for cand in sh_candidates:
-        sh_txt = _clean_syn_text(cand.select_one("sh")).lower()
-        if sh_txt == wl:
-            sh_g = cand
-            break
-    if sh_g is None and sh_candidates:
-        sh_g = sh_candidates[0]
 
-    if not ref and not syn_g and not sh_g:
-        return None
+def _extract_direct_pos_list(container: Tag) -> List[str]:
+    """Extract normalized POS labels from `container`, excluding `<dr-g-blk>` derivatives."""
+    out: List[str] = []
+    if container.name == "entry":
+        nodes = container.select(":scope > p-blk > p")
+    else:
+        nodes = [p for p in container.select("p-blk > p") if not _in_derivative(p)]
+    for node in nodes:
+        raw = _clean_syn_text(node).lower()
+        if not raw:
+            continue
+        norm = _SYN_POS_NORM.get(raw, raw)
+        if norm and norm not in out:
+            out.append(norm)
+    return out
 
-    group_hw = (
-        _clean_syn_text(ref.select_one("a.m"))
-        if ref and ref.select_one("a.m")
-        else _clean_syn_text(soup.select_one("entry > h"))
-    )
-    pos_node = (ref.select_one("p-blk > p") if ref else None) or soup.select_one("entry > p-blk > p")
-    raw_pos = _clean_syn_text(pos_node).lower()
-    base_pos = POS_NORM.get(raw_pos, raw_pos or "noun")
-    pos = _infer_pos_from_sh(sh_g, base_pos)
 
-    siblings: List[str] = []
-    if syn_g:
-        for a in syn_g.select("syn > a"):
-            sib = _clean_syn_text(a).lower()
-            if sib and sib not in siblings:
-                siblings.append(sib)
+def _clean_opp_token(raw: str) -> str:
+    tok = re.sub(r"\s+\d+$", "", raw.strip()).strip()
+    tok = _OPP_TRAILING_POS_RE.sub("", tok).strip()
+    return tok.lower()
 
-    group_def = _clean_syn_text(syn_g.select_one("d")) if syn_g else ""
-    word_def = _clean_syn_text(sh_g.select_one("d")) if sh_g else ""
-    reg = _clean_syn_text(sh_g.select_one("r-blk")).strip("() ") if sh_g else ""
 
-    examples: List[str] = []
-    if sh_g:
-        for x in sh_g.select("x-blk > x"):
-            xt = _clean_syn_text(x)
-            if xt and xt not in examples:
-                examples.append(xt)
-
-    shared_patterns: List[str] = []
-    for cl_x in soup.select("cl-g > x-blk > x"):
-        pt = _clean_syn_text(cl_x)
-        if pt and pt not in shared_patterns:
-            shared_patterns.append(pt)
-
+def _extract_opposites_and_groups(
+    container: Tag,
+    exclude_word: str = "",
+) -> Tuple[List[str], List[str]]:
+    """Extract exact opposites and target opposite-group headwords, skipping derivatives."""
     opposites: List[str] = []
-    for blk in soup.select('xr-blk[xth="opp"]'):
+    opp_groups: List[str] = []
+    excl = exclude_word.lower().strip()
+    for blk in container.select('xr-blk[xth="opp"]'):
+        if _in_derivative(blk):
+            continue
         raw_opp = _clean_syn_text(blk)
         raw_opp = re.sub(r"^\s*OPP\b\s*", "", raw_opp, flags=re.IGNORECASE).strip()
-        for part in re.split(r"[→,;/]+", raw_opp):
-            tok = re.sub(r"\s+\d+$", "", part.strip()).strip().lower()
-            if tok and tok.isascii() and tok != wl and tok not in opposites:
+        if not raw_opp:
+            continue
+        if "→" in raw_opp:
+            left_raw, right_raw = raw_opp.split("→", 1)
+            right_parts = [p.strip() for p in re.split(r"[→,;/]+", right_raw) if p.strip()]
+            for rp in right_parts:
+                gtok = _clean_opp_token(rp)
+                if gtok and gtok.isascii():
+                    if gtok not in opp_groups:
+                        opp_groups.append(gtok)
+                    if gtok != excl and gtok not in opposites:
+                        opposites.append(gtok)
+        else:
+            left_raw = raw_opp
+        for part in re.split(r"[,;/]+", left_raw):
+            tok = _clean_opp_token(part)
+            if tok and tok.isascii() and tok != excl and tok not in opposites:
                 opposites.append(tok)
+    return opposites, opp_groups
 
-    if not word_def and not group_def:
-        return None
 
-    return {
-        "word": wl,
-        "pos": pos,
-        "group_headword": group_hw.lower() if group_hw else wl,
-        "siblings": siblings,
-        "opposites": opposites,
-        "group_def": group_def,
-        "word_def": word_def,
-        "register": reg,
-        "examples": examples,
-        "shared_patterns": shared_patterns[:12],
-    }
+def _first_non_deriv_text(container: Tag, selector: str) -> str:
+    direct = container.select_one(f":scope > {selector}")
+    if direct is not None:
+        return _clean_syn_text(direct)
+    for node in container.select(selector):
+        if not _in_derivative(node):
+            return _clean_syn_text(node)
+    return ""
+
+
+def _parse_entry_records(html: str) -> List[Dict[str, Any]]:
+    """Parse canonical `<entry>` blocks in Oxford Synonyms 2nd into per-`<sh-g>` records."""
+    soup = BeautifulSoup(html, "html.parser")
+    entries = soup.select("entry")
+    if not entries:
+        return []
+
+    records: List[Dict[str, Any]] = []
+    for ent in entries:
+        group_hw = _clean_syn_text(ent.select_one(":scope > h")).lower()
+        entry_pos_list = _extract_direct_pos_list(ent)
+        syn_g = ent.select_one("syn-g")
+
+        siblings: List[str] = []
+        if syn_g:
+            for a in syn_g.select("syn > a"):
+                sib = _clean_syn_text(a).lower()
+                if sib and sib not in siblings:
+                    siblings.append(sib)
+
+        group_def = _clean_syn_text(syn_g.select_one("d")) if syn_g else ""
+        shared_patterns: List[str] = []
+        for cl_x in ent.select("cl-g > x-blk > x"):
+            pt = _clean_syn_text(cl_x)
+            if pt and pt not in shared_patterns:
+                shared_patterns.append(pt)
+        shared_patterns = shared_patterns[:12]
+
+        group_opps: List[str] = []
+        group_opp_groups: List[str] = []
+        sh_blocks = ent.select("sh-g")
+        for sh_g in sh_blocks:
+            sh_opps, sh_opp_groups = _extract_opposites_and_groups(sh_g)
+            for o in sh_opps:
+                if o not in group_opps:
+                    group_opps.append(o)
+            for g in sh_opp_groups:
+                if g not in group_opp_groups:
+                    group_opp_groups.append(g)
+
+        for sh_g in sh_blocks:
+            wl = _clean_syn_text(sh_g.select_one("sh")).lower()
+            if not wl or not wl.isascii():
+                continue
+
+            own_pos_list = _extract_direct_pos_list(sh_g)
+            pos_candidates = own_pos_list or entry_pos_list
+            if (
+                len(pos_candidates) > 1
+                and pos_candidates[0] == "determiner"
+                and wl != group_hw
+                and "adjective" in pos_candidates
+            ):
+                pos = "adjective"
+            else:
+                pos = pos_candidates[0] if pos_candidates else "noun"
+
+            if pos == "phrase" and " " not in wl and not wl.endswith("-"):
+                pos = "verb"
+
+            word_def = _first_non_deriv_text(sh_g, "d")
+            if not word_def and not group_def:
+                continue
+            reg = _first_non_deriv_text(sh_g, "r-blk").strip("() ")
+
+            examples: List[str] = []
+            for x in sh_g.select("x-blk > x"):
+                if _in_derivative(x):
+                    continue
+                xt = _clean_syn_text(x)
+                if xt and xt not in examples:
+                    examples.append(xt)
+
+            own_opps, own_opp_groups = _extract_opposites_and_groups(sh_g, exclude_word=wl)
+            records.append(
+                {
+                    "word": wl,
+                    "pos": pos,
+                    "group_headword": group_hw or wl,
+                    "siblings": siblings,
+                    "opposites": own_opps,
+                    "group_opposites": [o for o in group_opps if o != wl],
+                    "opp_groups": own_opp_groups or group_opp_groups,
+                    "group_def": group_def,
+                    "word_def": word_def,
+                    "register": reg,
+                    "examples": examples,
+                    "shared_patterns": shared_patterns,
+                }
+            )
+    return records
 
 
 def _match_score(syn_def: str, oald_def: str) -> float:
@@ -175,48 +257,26 @@ def link_oxford_synonyms(
     mdx_path: Path = SYNONYMS_MDX_PATH,
     only_words: Optional[Set[str]] = None,
 ) -> Tuple[Dict[str, List[Dict[str, Any]]], Dict[str, int]]:
-    """Parse Oxford Synonyms 2nd (`defaultdict(list)`) and link into OALD senses."""
+    """Parse canonical `<entry>` blocks from Oxford Synonyms 2nd and link into OALD senses."""
     mdx = MDX(str(mdx_path))
     wanted = {w.lower() for w in only_words} if only_words else None
 
     records_by_word: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
-    links: Dict[str, str] = {}
-    raw_by_key: Dict[str, List[str]] = defaultdict(list)
+    seen_by_word: Dict[str, Set[Tuple[str, str, str]]] = defaultdict(set)
 
-    for kb, vb in mdx.items():
-        k = kb.decode("utf-8", errors="ignore").strip()
-        if not k:
-            continue
-        kl = k.lower()
+    for _kb, vb in mdx.items():
         v = vb.decode("utf-8", errors="ignore")
-        if v.startswith("@@@LINK="):
-            if wanted is None or kl in wanted:
-                links[kl] = v.split("=", 1)[1].strip().lower()
+        if not v or v.startswith("@@@LINK=") or "<entry" not in v:
             continue
-        if wanted is None or kl in wanted:
-            raw_by_key[kl].append(v)
-
-    if wanted is not None:
-        missing = {t for t in links.values() if t not in raw_by_key}
-        if missing:
-            mdx2 = MDX(str(mdx_path))
-            for kb, vb in mdx2.items():
-                kl = kb.decode("utf-8", errors="ignore").strip().lower()
-                if kl in missing:
-                    v = vb.decode("utf-8", errors="ignore")
-                    if not v.startswith("@@@LINK="):
-                        raw_by_key[kl].append(v)
-
-    for kl, html_list in raw_by_key.items():
-        for html in html_list:
-            rec = _parse_synonym_record(kl, html)
-            if rec:
-                records_by_word[kl].append(rec)
-
-    if wanted is not None:
-        for kl, target in links.items():
-            if kl not in records_by_word and target in records_by_word:
-                records_by_word[kl] = list(records_by_word[target])
+        for rec in _parse_entry_records(v):
+            wl = rec["word"]
+            if wanted is not None and wl not in wanted:
+                continue
+            dedup_key = (rec["pos"], rec["group_headword"], rec["word_def"])
+            if dedup_key in seen_by_word[wl]:
+                continue
+            seen_by_word[wl].add(dedup_key)
+            records_by_word[wl].append(rec)
 
     stats = {"total_records": 0, "matched_senses": 0, "unmatched_records": 0}
     for kl, recs in records_by_word.items():

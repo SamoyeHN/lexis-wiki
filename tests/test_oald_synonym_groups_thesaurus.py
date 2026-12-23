@@ -74,3 +74,42 @@ def test_sense_compare_blocks_synonym_collision_and_cross_pos():
     _, steer_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("steer", pos="v")
     assert "bullock" not in steer_ants
     assert "ox" not in steer_ants
+
+
+def test_ote_and_opp_groups_polar_antonyms_and_pos_gate():
+    _, arr_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("arrogant", pos="a")
+    arr_set = set(arr_ants)
+    assert {"humble", "modest"} <= arr_set, arr_ants
+    assert arr_set & {"unassuming", "unpretentious", "self-effacing"}, arr_ants
+
+    _, boon_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("boon", pos="n")
+    assert {"curse", "disadvantage"} <= set(boon_ants), boon_ants
+
+    _, det_ants = LE.get_pedlex_and_oxford_synonyms_antonyms("detrimental", pos="a")
+    assert {"beneficial", "benign"} <= set(det_ants), det_ants
+
+    _, out1_ants = LE.get_pedlex_and_oxford_synonyms_antonyms(
+        "outrageous", pos="a", definition="very shocking and unacceptable"
+    )
+    assert set(out1_ants) & {"acceptable", "mild", "moderate"}, out1_ants
+
+    _, vuln_ants = LE.get_pedlex_and_oxford_synonyms_antonyms(
+        "vulnerable", pos="a", definition="weak and easily hurt physically or emotionally"
+    )
+    vuln_set = set(vuln_ants)
+    assert vuln_set & {"invulnerable", "resilient"}, vuln_ants
+    assert "above" not in vuln_set, vuln_ants
+
+
+def test_ote_sense_disambiguation_handsome():
+    _, h1_ants = LE.get_pedlex_and_oxford_synonyms_antonyms(
+        "handsome", pos="a", definition="attractive"
+    )
+    assert "ugly" in h1_ants, h1_ants
+    assert "meagre" not in h1_ants, h1_ants
+
+    _, h3_ants = LE.get_pedlex_and_oxford_synonyms_antonyms(
+        "handsome", pos="a", definition="large in amount"
+    )
+    assert "meagre" in h3_ants or "meager" in h3_ants, h3_ants
+    assert "ugly" not in h3_ants, h3_ants

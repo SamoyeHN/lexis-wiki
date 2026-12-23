@@ -463,6 +463,47 @@ class PedlexThesaurusMixin:
         return parsed
 
     @classmethod
+    def _get_ote_thesaurus_entries(cls, word: str) -> List[Dict[str, Any]]:
+        """Cached lookup in `pedlex_ote_thesaurus` (Oxford Thesaurus of English)."""
+        w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word or "")).strip().lower()
+        if not w_clean or cls._is_ldoce_disabled():
+            return []
+        cache = getattr(cls, "_ote_thesaurus_cache", None)
+        if cache is None:
+            cache = {}
+            cls._ote_thesaurus_cache = cache
+        if w_clean in cache:
+            return cache[w_clean]
+        if not cls._ensure_ldoce_conn() or cls._ldoce_conn is None:
+            return []
+        if not cls._ldoce_table_exists("pedlex_ote_thesaurus"):
+            return []
+        by_pos_merged: Dict[str, List[Dict[str, Any]]] = {}
+        try:
+            for q_var in sorted(set(cls.orthographic_variants(w_clean))):
+                row = cls._ldoce_conn.execute(
+                    "SELECT data_json FROM pedlex_ote_thesaurus WHERE word = ?",
+                    (q_var,),
+                ).fetchone()
+                if not row or not row[0]:
+                    continue
+                parsed = json.loads(row[0])
+                if not isinstance(parsed, list):
+                    continue
+                for pb in parsed:
+                    if not isinstance(pb, dict):
+                        continue
+                    p = str(pb.get("pos") or "other").strip().lower()
+                    for s_blk in (pb.get("senses") or []):
+                        if isinstance(s_blk, dict):
+                            by_pos_merged.setdefault(p, []).append(s_blk)
+        except Exception:
+            pass
+        out = [{"pos": p, "senses": blks} for p, blks in by_pos_merged.items()]
+        cache[w_clean] = out
+        return out
+
+    @classmethod
     def get_oxford_opposites(
         cls,
         word: str,
@@ -1678,6 +1719,169 @@ class PedlexThesaurusMixin:
                     if rank2 == 0 or (has_sig2 and sc2 >= 20) or not has_sig2:
                         for opp2 in (ox2.get("opposites") or []):
                             _add_ant(opp2)
+
+        def _shares_target_pos(cand: str) -> bool:
+            if norm_pos not in {"verb", "noun", "adjective", "adverb"}:
+                return True
+            t_code = cls._pos_code(norm_pos)
+            if not t_code:
+                return True
+            c_ent = cls.get_ldoce_entry(cand)
+            if not c_ent:
+                return False
+            if norm_pos == "adjective" and str(c_ent.get("pos") or "").strip().lower() in {
+                "preposition",
+                "conjunction",
+                "pronoun",
+                "determiner",
+            }:
+                return False
+            c_pcodes = {
+                cls._pos_code(p)
+                for p in (
+                    list(c_ent.get("all_poses") or [])
+                    + list(c_ent.get("pos_all") or [])
+                    + ([c_ent.get("pos")] if c_ent.get("pos") else [])
+                )
+                if p
+            }
+            return t_code in c_pcodes
+
+        # A. OTE (Oxford Thesaurus of English) sense-matched antonyms (+ core_synonyms when ox2 absent)
+        ox2_locked_sibs: Set[str] = set()
+        if ox2_candidates and (
+            ox2_candidates[0][0] >= 20
+            or (
+                ox2_candidates[0][0] > 0
+                and bool(def_lemmas or quote_tokens)
+                and bool(ox2_candidates[0][2].get("opposites"))
+            )
+        ):
+            _top_ox2 = ox2_candidates[0][2]
+            ox2_locked_sibs = {
+                _clean_term(x)
+                for x in ([_top_ox2.get("group_headword")] + list(_top_ox2.get("siblings") or []))
+                if _clean_term(x)
+            } - w_ortho_set
+        ote_entries = list(cls._get_ote_thesaurus_entries(w_clean))
+        if w_lemma != w_clean and not ote_entries:
+            ote_entries = list(cls._get_ote_thesaurus_entries(w_lemma))
+        for ote in ote_entries:
+            ote_pos = str(ote.get("pos") or "").strip().lower()
+            if norm_pos and ote_pos and norm_pos in {"verb", "noun", "adjective", "adverb"}:
+                if ote_pos != norm_pos:
+                    continue
+            ote_senses = ote.get("senses") or []
+            scored_ote: List[Tuple[int, int, Dict[str, Any], List[str]]] = []
+            for o_idx, o_blk in enumerate(ote_senses):
+                o_core = [_clean_term(x) for x in (o_blk.get("core_synonyms") or []) if _clean_term(x)]
+                o_syns = [_clean_term(x) for x in (o_blk.get("synonyms") or []) if _clean_term(x)]
+                o_ants = {_clean_term(x) for x in (o_blk.get("antonyms") or []) if _clean_term(x)}
+                o_ex = str(o_blk.get("example") or "").lower()
+                o_score = 0
+                if len(ote_senses) == 1:
+                    o_score += 10
+                else:
+                    o_syn_set = set(o_core) | set(o_syns)
+                    o_ex_toks = set(re.findall(r"[a-z]{3,}", o_ex))
+                    o_score += (
+                        len(def_lemmas & o_syn_set) * 4
+                        + len(matched_sense_syns & o_syn_set) * 3
+                        + len((def_lemmas | quote_tokens) & o_ex_toks) * 2
+                    )
+                    if any_sense_matched_def and unmatched_opps and (o_ants & unmatched_opps):
+                        o_score -= 10
+                    if o_idx == 0:
+                        o_score += 1
+                scored_ote.append((o_score, o_idx, o_blk, o_core))
+            scored_ote.sort(key=lambda item: (-item[0], item[1]))
+            has_sense_query = bool(def_lemmas or quote_tokens)
+            has_ote_ctx = (
+                bool(def_lemmas or quote_tokens or matched_sense_syns)
+                and bool(scored_ote)
+                and scored_ote[0][0] >= 2
+            )
+            if len(ote_senses) > 1 and has_sense_query and not has_ote_ctx and antonyms:
+                continue
+            for o_rank, (o_sc, _o_i, o_blk, o_core) in enumerate(scored_ote):
+                if ox2_locked_sibs and len(ote_senses) > 1:
+                    o_blk_syns = {
+                        _clean_term(x)
+                        for x in ((o_blk.get("core_synonyms") or []) + (o_blk.get("synonyms") or []))
+                        if _clean_term(x)
+                    }
+                    if not (o_blk_syns & ox2_locked_sibs):
+                        continue
+                o_blk_ants = {_clean_term(x) for x in (o_blk.get("antonyms") or []) if _clean_term(x)}
+                if any_sense_matched_def and unmatched_opps and (o_blk_ants & unmatched_opps):
+                    continue
+                if has_ote_ctx:
+                    allow_sense = o_sc >= 2 and (o_rank == 0 or o_sc >= 4)
+                elif has_sense_query and len(ote_senses) > 1:
+                    allow_sense = o_rank == 0
+                else:
+                    allow_sense = o_rank == 0 or len(scored_ote) <= 2
+                if o_rank == 0 and allow_sense and not ox2_candidates:
+                    for cs_ote in o_core:
+                        _add_syn(cs_ote)
+                if allow_sense:
+                    for ant_ote in (o_blk.get("antonyms") or []):
+                        ant_clean = _clean_term(ant_ote)
+                        if (
+                            not ant_clean
+                            or " " in ant_clean
+                            or ant_clean in synonyms
+                            or ant_clean in w_ortho_set
+                            or (any_sense_matched_def and ant_clean in unmatched_opps)
+                        ):
+                            continue
+                        if not _shares_target_pos(ant_clean):
+                            continue
+                        _add_ant(ant_clean)
+
+        # B. Oxford Synonyms 2nd `group_opposites` & `opp_groups` expansion when antonyms < 3
+        if len(antonyms) < 3 and ox2_candidates:
+            top_ox2 = ox2_candidates[0][2]
+            for g_opp in (top_ox2.get("group_opposites") or []):
+                g_clean = _clean_term(g_opp)
+                if (
+                    not g_clean
+                    or " " in g_clean
+                    or g_clean in synonyms
+                    or g_clean in w_ortho_set
+                    or (any_sense_matched_def and g_clean in unmatched_opps)
+                ):
+                    continue
+                if not _shares_target_pos(g_clean):
+                    continue
+                _add_ant(g_clean)
+            if len(antonyms) < 3:
+                for og_hw in (top_ox2.get("opp_groups") or [])[:2]:
+                    og_key = str(og_hw or "").strip().lower()
+                    if not og_key:
+                        continue
+                    for og_row in cls._get_oxford_thesaurus_rows(og_key):
+                        if not isinstance(og_row, dict):
+                            continue
+                        if str(og_row.get("group_headword") or "").strip().lower() != og_key:
+                            continue
+                        og_pos = str(og_row.get("pos") or "").strip().lower()
+                        if norm_pos and og_pos and norm_pos in {"verb", "noun", "adjective", "adverb"}:
+                            if og_pos != norm_pos:
+                                continue
+                        for og_sib in (og_row.get("siblings") or []):
+                            s_clean = _clean_term(og_sib)
+                            if (
+                                not s_clean
+                                or " " in s_clean
+                                or s_clean in synonyms
+                                or s_clean in w_ortho_set
+                                or (any_sense_matched_def and s_clean in unmatched_opps)
+                            ):
+                                continue
+                            if not _shares_target_pos(s_clean):
+                                continue
+                            _add_ant(s_clean)
 
         # 1-hop bidirectional Oxford Thesaurus synonym -> opposite rescue:
         # When direct antonyms are sparse (<2), borrow `opposites` from a synonym's
