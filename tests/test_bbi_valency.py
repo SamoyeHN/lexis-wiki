@@ -300,3 +300,85 @@ def test_bbi_hot_path_sense_alignment_and_vocab_card_usage_note():
     if card and not LinguisticEngine.get_ldoce_grammar_alert("able", pos="adjective"):
         assert "passive" in (card.get("bbi_usage_note") or "").lower()
         assert "Usage:" in (card.get("pattern_note") or "")
+
+
+def test_branch_a_symbolic_prep_trap_and_word_takes_prep_alignment():
+    from collections import Counter
+    from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    proposer = LexicalDistractorProposer(LinguisticEngine)
+
+    # _word_takes_prep aligned with ValencyProfile ('attraction for' is attested)
+    assert proposer._word_takes_prep("attraction", "noun", "for") is True
+
+    # talent + for (B1) yields verified non-'for' synonym valency traps
+    talent_entry = {
+        "pos": "noun",
+        "base_w": "talent",
+        "target_word": "talent",
+        "is_plural": False,
+        "countability": "countable",
+        "anchor": "for",
+        "anchor_type": "prep",
+        "quote": "She has a natural talent for painting.",
+        "frame": "... ____ for [doing something]",
+        "sense_gloss": "a natural ability to do something well",
+        "cefr": "B1",
+        "syntax_mode": "prep",
+        "syntax_prep": "for",
+    }
+    t_seeds, t_mechs = proposer._collect_symbolic_branch_a_seeds(talent_entry, set(), Counter(), "B1")
+    assert len(t_seeds) >= 1
+    assert "ability" in {s.lower() for s in t_seeds}
+    for sw in t_seeds:
+        if t_mechs.get(sw.lower()) == "symbolic_prep_trap":
+            assert proposer._word_takes_prep(sw.lower(), "noun", "for") is False
+
+    # sympathy + for (B2) must NOT co-select same-family 'humanity' and 'inhumanity'
+    sympathy_entry = {
+        "pos": "noun",
+        "base_w": "sympathy",
+        "target_word": "sympathy",
+        "is_plural": False,
+        "countability": "uncountable",
+        "anchor": "for",
+        "anchor_type": "prep",
+        "quote": "We felt great sympathy for the victims.",
+        "frame": "... ____ for [somebody]",
+        "sense_gloss": "the feeling of being sorry for somebody; showing that you understand and care about their problems",
+        "cefr": "B2",
+        "syntax_mode": "prep",
+        "syntax_prep": "for",
+    }
+    s_seeds, _ = proposer._collect_symbolic_branch_a_seeds(sympathy_entry, set(), Counter(), "B2")
+    s_low = {s.lower() for s in s_seeds}
+    assert not ({"humanity", "inhumanity"} <= s_low)
+
+    # passion + for (B1) with liking sense excludes 'talent', 'attraction', and unrelated 'pain'
+    passion_entry = {
+        "pos": "noun",
+        "base_w": "passion",
+        "target_word": "passion",
+        "is_plural": False,
+        "countability": "uncountable",
+        "anchor": "for",
+        "anchor_type": "prep",
+        "quote": "She has a deep passion for acting.",
+        "frame": "... ____ for [doing something]",
+        "sense_gloss": "a very strong feeling of liking something",
+        "cefr": "B1",
+        "syntax_mode": "prep",
+        "syntax_prep": "for",
+    }
+    p_seeds, p_mechs = proposer._collect_symbolic_branch_a_seeds(passion_entry, set(), Counter(), "B1")
+    p_low = {s.lower() for s in p_seeds}
+    assert "talent" not in p_low
+    assert "attraction" not in p_low
+    assert "pain" not in p_low
+    for sw in p_seeds:
+        if p_mechs.get(sw.lower()) == "symbolic_prep_trap":
+            assert proposer._word_takes_prep(sw.lower(), "noun", "for") is False

@@ -361,9 +361,20 @@ class LexicalDistractorProposer:
         )
 
     def _word_takes_prep(self, w_clean: str, pos: str, prep: str) -> bool:
-        """Check symbolically whether `w_clean` governs `prep` in BBI or LDOCE patterns."""
+        """Check symbolically whether `w_clean` governs `prep` via ValencyProfile, BBI, or LDOCE."""
         if not prep:
             return False
+        prep_low = prep.lower()
+        if (
+            hasattr(self.engine, "get_valency_profile")
+            and not (hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled())
+        ):
+            try:
+                vp = self.engine.get_valency_profile(w_clean, pos=pos)
+                if vp and prep_low in vp.post_head_preps(mode="recall"):
+                    return True
+            except Exception:
+                pass
         prep_pat = re.compile(rf"\b{re.escape(prep)}\b", re.IGNORECASE)
         if hasattr(self.engine, "get_bbi_valency"):
             try:
@@ -891,6 +902,7 @@ class LexicalDistractorProposer:
             raw_w = sib.get("word", "") if isinstance(sib, dict) else str(sib)
             raw_role = str(sib.get("role") or "").strip().lower() if isinstance(sib, dict) else ""
             is_sym_vi_trap = bool(isinstance(sib, dict) and sib.get("_symbolic_vi_trap"))
+            is_sym_prep_trap = bool(isinstance(sib, dict) and sib.get("_symbolic_prep_trap"))
             if raw_role not in ("opposite", "orthogonal", "valency_trap"):
                 raw_role = ""
             w_raw = str(raw_w).strip().lower()
@@ -926,6 +938,12 @@ class LexicalDistractorProposer:
             if (
                 self.engine.are_same_word_family(base_w, lookup_w)
                 or self.engine.shares_derivational_root(base_w, lookup_w)
+            ):
+                continue
+            if any(
+                self.engine.are_same_word_family(lookup_w, prev_w)
+                or self.engine.shares_derivational_root(lookup_w, prev_w)
+                for prev_w in seen_norms
             ):
                 continue
 
@@ -990,7 +1008,7 @@ class LexicalDistractorProposer:
             elif not self.engine.is_cefr_compliant_distractor(surface, base_w, passage_level=eff_passage):
                 continue
 
-            is_verified_valency_trap = is_sym_vi_trap
+            is_verified_valency_trap = is_sym_vi_trap or is_sym_prep_trap
             if not is_verified_valency_trap and syntax_mode == "prep" and syntax_prep:
                 is_verified_valency_trap = not self._word_takes_prep(lookup_w, pos, syntax_prep)
             elif not is_verified_valency_trap and syntax_mode in ("gerund", "to_inf"):
@@ -1058,7 +1076,7 @@ class LexicalDistractorProposer:
                 except Exception:
                     pass
             sib_syns = cand_syns | oald_peer_syns
-            if lookup_w in survivor_syns or bool(sib_syns & seen_norms):
+            if not is_sym_prep_trap and (lookup_w in survivor_syns or bool(sib_syns & seen_norms)):
                 continue
             # 1-hop synonym overlap gate: block 2nd-degree near-synonyms (e.g. perspective <-> opinion via view).
             # For polysemous core words (POS-filtered len >= 15), require >= 2 shared bridges to avoid single secondary-sense false kills.
@@ -1085,7 +1103,7 @@ class LexicalDistractorProposer:
                 if frame_str and "____" in frame_str
                 else None
             ) or quote
-            if not is_sym_vi_trap:
+            if not is_sym_vi_trap and not is_sym_prep_trap:
                 dk_def = entry.get("sense_gloss") or entry.get("definition")
                 collides, _ = self.engine.double_key_collision(
                     base_w,
@@ -1128,7 +1146,7 @@ class LexicalDistractorProposer:
             traps = [s for _, s, r in survivor_records if r == "valency_trap"]
             opps = [s for _, s, r in survivor_records if r == "opposite"]
             orthos = [s for _, s, r in survivor_records if r not in ("valency_trap", "opposite")]
-            if not traps:
+            if len(traps) < 2:
                 used_surf_lows = {s.lower() for s in survivors}
                 for sym_t in entry.get("symbolic_valency_traps") or ():
                     st_low = sym_t.lower()
@@ -1157,6 +1175,107 @@ class LexicalDistractorProposer:
 
         # Branch B: Pure semantic slots -> preserve LLM best-to-weakest ranking
         return survivors[:3]
+
+    def _collect_symbolic_branch_a_seeds(
+        self,
+        entry: Dict[str, Any],
+        banned: Set[str],
+        batch_used: Counter,
+        passage_level: Optional[str],
+    ) -> Tuple[List[str], Dict[str, str]]:
+        """Pre-screen Branch A (`syntax_mode == 'prep'`) symbolic pool: `symbolic_prep_trap` + `symbolic_antonym`."""
+        if entry.get("syntax_mode") != "prep" or entry.get("is_hyphen_target"):
+            return [], {}
+        syntax_prep = str(entry.get("syntax_prep") or "").strip().lower()
+        pos = entry.get("pos")
+        if not syntax_prep or pos not in ("noun", "adj", "verb"):
+            return [], {}
+        if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
+            return [], {}
+        if not hasattr(self.engine, "get_pedlex_and_oxford_synonyms_antonyms"):
+            return [], {}
+
+        base_w = entry["base_w"]
+        sense_def = entry.get("sense_gloss") or entry.get("definition")
+        quote = entry.get("quote") or ""
+        try:
+            ped_syns, ped_ants = self.engine.get_pedlex_and_oxford_synonyms_antonyms(
+                base_w, pos=pos, definition=sense_def, quote=quote
+            )
+        except Exception:
+            return [], {}
+
+        def _has_other_prep(cand: str) -> bool:
+            if not hasattr(self.engine, "get_valency_profile"):
+                return False
+            try:
+                vp = self.engine.get_valency_profile(cand, pos=pos)
+                return bool(vp and (vp.post_head_preps(mode="recall") - {syntax_prep}))
+            except Exception:
+                return False
+
+        raw_mech_by_word: Dict[str, str] = {}
+        prep_trap_cands: List[str] = []
+        seen_pt: Set[str] = set()
+        for s in sorted({str(x).strip().lower() for x in (ped_syns or ()) if x}):
+            if not s.isalpha() or s == base_w or " " in s:
+                continue
+            if self._word_takes_prep(s, pos, syntax_prep):
+                continue
+            prep_trap_cands.append(s)
+            seen_pt.add(s)
+
+        if len(prep_trap_cands) < 2 and hasattr(self.engine, "_get_ote_thesaurus_entries"):
+            try:
+                _ote_pos_target = {"adj": "adjective", "adv": "adverb"}.get(pos, pos)
+                for _ote_blk in (self.engine._get_ote_thesaurus_entries(base_w) or ()):
+                    if not isinstance(_ote_blk, dict):
+                        continue
+                    _bp = str(_ote_blk.get("pos") or "").strip().lower()
+                    if _bp and _bp != _ote_pos_target:
+                        continue
+                    _senses = _ote_blk.get("senses") or []
+                    if not _senses or not isinstance(_senses[0], dict):
+                        continue
+                    _s0 = _senses[0]
+                    for _sw in list(_s0.get("core_synonyms") or []) + list((_s0.get("synonyms") or [])[:10]):
+                        _sw_c = str(_sw).strip().lower()
+                        if not _sw_c.isalpha() or _sw_c == base_w or " " in _sw_c or _sw_c in seen_pt:
+                            continue
+                        if self._word_takes_prep(_sw_c, pos, syntax_prep):
+                            continue
+                        prep_trap_cands.append(_sw_c)
+                        seen_pt.add(_sw_c)
+            except Exception:
+                pass
+
+        # Prefer candidates that govern at least one OTHER preposition (stronger valency trap)
+        prep_trap_cands.sort(key=lambda w: (0 if _has_other_prep(w) else 1, w))
+
+        raw_pool: List[Dict[str, Any]] = []
+        for s in prep_trap_cands:
+            raw_pool.append({"word": s, "role": "valency_trap", "_symbolic_prep_trap": True})
+            raw_mech_by_word[s] = "symbolic_prep_trap"
+
+        for a in sorted({str(x).strip().lower() for x in (ped_ants or ()) if x}):
+            if not a.isalpha() or a == base_w or " " in a or a in raw_mech_by_word:
+                continue
+            raw_pool.append({"word": a, "role": "opposite"})
+            raw_mech_by_word[a] = "symbolic_antonym"
+
+        if not raw_pool:
+            return [], {}
+        joint_surv = self._filter_candidates(raw_pool, entry, banned, batch_used, passage_level)[:3]
+        seed_mech_map: Dict[str, str] = {}
+        for sw in joint_surv:
+            sl = sw.lower()
+            s_lem = (self.engine.lemma_of(sl) or sl).strip().lower()
+            seed_mech_map[sl] = (
+                raw_mech_by_word.get(sl)
+                or raw_mech_by_word.get(s_lem)
+                or "symbolic_prep_trap"
+            )
+        return joint_surv, seed_mech_map
 
     def _collect_symbolic_branch_b_seeds(
         self,
@@ -1433,13 +1552,18 @@ class LexicalDistractorProposer:
                 if ol and ol != tw_low:
                     batch_used[ol] += 1
 
-        # Unified Branch B 3-source symbolic pre-screen (synform <=1, vi_trap <=2, antonyms)
+        # Unified symbolic pre-screen: Branch A (`prep_trap` + `antonym`) vs Branch B (`synform` <=1, `vi_trap` <=2, `antonym`)
         updated = 0
         llm_needed: List[Dict[str, Any]] = []
         for entry in eligible:
-            sym_seeds, sym_mech_map = self._collect_symbolic_branch_b_seeds(
-                entry, banned, batch_used, passage_level
-            )
+            if entry.get("syntax_mode") == "prep":
+                sym_seeds, sym_mech_map = self._collect_symbolic_branch_a_seeds(
+                    entry, banned, batch_used, passage_level
+                )
+            else:
+                sym_seeds, sym_mech_map = self._collect_symbolic_branch_b_seeds(
+                    entry, banned, batch_used, passage_level
+                )
             entry["_sym_seeds"] = sym_seeds
             entry["_sym_mech_map"] = sym_mech_map
             if len(sym_seeds) >= 3:
@@ -1550,6 +1674,8 @@ class LexicalDistractorProposer:
                     s_lem = (self.engine.lemma_of(sl) or sl).strip().lower()
                     cand_w = s_lem if self._verb_transitivity_flags(s_lem) == (False, True) else sl
                     seed_dicts.append({"word": cand_w, "role": "valency_trap", "_symbolic_vi_trap": True})
+                elif mech == "symbolic_prep_trap":
+                    seed_dicts.append({"word": sl, "role": "valency_trap", "_symbolic_prep_trap": True})
                 elif mech == "symbolic_synform":
                     seed_dicts.append({"word": sl, "role": "orthogonal"})
                 else:
@@ -1577,7 +1703,7 @@ class LexicalDistractorProposer:
                 1
                 for m in new_mechs.values()
                 if str(m).startswith("llm_")
-                or m in ("symbolic_antonym", "symbolic_synform", "symbolic_vi_trap")
+                or m in ("symbolic_antonym", "symbolic_synform", "symbolic_vi_trap", "symbolic_prep_trap")
             )
             if clean_cnt >= 3:
                 stats["full_llm_count"] += 1
