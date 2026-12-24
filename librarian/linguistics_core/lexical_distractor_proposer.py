@@ -839,12 +839,14 @@ class LexicalDistractorProposer:
             and not (hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled())
         ):
             try:
-                _, _ped_ants = self.engine.get_pedlex_and_oxford_synonyms_antonyms(
+                _ped_syns, _ped_ants = self.engine.get_pedlex_and_oxford_synonyms_antonyms(
                     base_w,
                     pos=pos,
                     definition=entry.get("sense_gloss") or entry.get("definition"),
                     quote=quote,
                 )
+                target_syns.update(str(s).strip().lower() for s in (_ped_syns or ()) if s)
+                target_1hop_syns.update(str(s).strip().lower() for s in (_ped_syns or ()) if s)
                 target_ants.update(str(a).strip().lower() for a in (_ped_ants or ()) if a)
             except Exception:
                 pass
