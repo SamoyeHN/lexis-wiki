@@ -639,3 +639,34 @@ def test_branch_a_adj_to_blocks_synonym_valency_trap_leaks():
     assert "destructive" not in surv_set
     assert "pernicious" not in surv_set
     assert {"beneficial", "indifferent"} <= surv_set
+
+
+def test_branch_a_verb_prep_blocks_empty_valency_and_adv_prep_traps():
+    from collections import Counter
+    from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    proposer = LexicalDistractorProposer(LinguisticEngine)
+    emerge_entry = {
+        "pos": "verb",
+        "base_w": "emerge",
+        "target_word": "emerge",
+        "is_plural": False,
+        "countability": None,
+        "anchor": "from",
+        "anchor_type": "prep",
+        "quote": "New evidence may emerge from the ongoing investigation.",
+        "frame": "... ____ from [something]",
+        "sense_gloss": "to become known",
+        "cefr": "C1",
+        "syntax_mode": "prep",
+        "syntax_prep": "from",
+    }
+    seeds, _ = proposer._collect_symbolic_branch_a_seeds(emerge_entry, set(), Counter(), "C1")
+    seed_set = {s.lower() for s in seeds}
+    assert "transpire" not in seed_set
+    assert "appear" not in seed_set
+    assert seed_set & {"disappear", "vanish"}

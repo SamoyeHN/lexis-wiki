@@ -1119,8 +1119,10 @@ class LexicalDistractorProposer:
                         not self._is_noun_artifact(base_w)
                         and self._has_competing_valency(lookup_w, pos, syntax_prep)
                     )
-                elif pos in ("noun", "adj") and syntax_prep:
-                    allow_syn_bypass = self._has_competing_valency(lookup_w, pos, syntax_prep)
+                elif pos in ("noun", "adj", "verb") and syntax_prep:
+                    allow_syn_bypass = self._has_competing_valency(lookup_w, pos, syntax_prep) and not (
+                        pos == "verb" and self._verb_has_adv_prep(lookup_w)
+                    )
                 else:
                     allow_syn_bypass = True
             else:
@@ -1333,7 +1335,9 @@ class LexicalDistractorProposer:
                 return False
             if pos == "adj" and syntax_prep == "to":
                 return False
-            if pos == "adj" and not self._has_competing_valency(cand, pos, syntax_prep):
+            if pos in ("adj", "verb") and not self._has_competing_valency(cand, pos, syntax_prep):
+                return False
+            if pos == "verb" and self._verb_has_adv_prep(cand):
                 return False
             if target_is_adv_prep:
                 can_t_c, can_i_c = self._verb_transitivity_flags(cand)
