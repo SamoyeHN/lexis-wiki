@@ -1548,6 +1548,7 @@ class CefrCalibrationMixin:
         candidate: str,
         target_word: str,
         passage_level: Optional[str] = None,
+        pos: Optional[str] = None,
     ) -> bool:
         """
         Enforces the SLA Lexical Accessibility Matrix & Dual-Track Distractor Ceiling Principle:
@@ -1599,7 +1600,11 @@ class CefrCalibrationMixin:
         if not analyzer:
             return in_pedlex or is_acad
 
-        t_lvl_str = cls._lexicon_profile(t_clean)[2] or "B2"
+        t_lvl_str = (
+            (cls.get_word_pos_cefr(t_clean, pos) if pos else None)
+            or cls._lexicon_profile(t_clean)[2]
+            or "B2"
+        )
         t_rank = cls.CEFR_ORDER.get(t_lvl_str, 4)
 
         # Dual-Track Ceiling Resolution:

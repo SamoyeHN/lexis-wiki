@@ -957,6 +957,12 @@ class LexicalDistractorProposer:
                     continue
                 if is_plural and not self.engine.can_pluralize_noun_distractor(lookup_w):
                     continue
+                if (
+                    not is_plural
+                    and hasattr(self.engine, "is_morphological_plural_noun")
+                    and self.engine.is_morphological_plural_noun(lookup_w)
+                ):
+                    continue
                 surface = self.engine.pluralize_noun(w_clean) if is_plural else w_clean
             elif pos == "adj":
                 if entry.get("position") == "attributive" and lookup_w in pred_only:
@@ -1005,8 +1011,17 @@ class LexicalDistractorProposer:
             if pos in ("prep", "conj"):
                 if not self._is_prep_conj_cefr_ok(surface, base_w, eff_passage):
                     continue
-            elif not self.engine.is_cefr_compliant_distractor(surface, base_w, passage_level=eff_passage):
-                continue
+            else:
+                try:
+                    _cefr_ok = self.engine.is_cefr_compliant_distractor(
+                        surface, base_w, passage_level=eff_passage, pos=pos
+                    )
+                except TypeError:
+                    _cefr_ok = self.engine.is_cefr_compliant_distractor(
+                        surface, base_w, passage_level=eff_passage
+                    )
+                if not _cefr_ok:
+                    continue
 
             is_verified_valency_trap = is_sym_vi_trap or is_sym_prep_trap
             if not is_verified_valency_trap and syntax_mode == "prep" and syntax_prep:

@@ -404,3 +404,49 @@ def test_noun_of_bundle_deprioritized_below_stronger_construction():
     )
     assert best_of_q is not None
     assert str(best_of_q.get("prep") or "").lower() == "of"
+
+
+def test_pos_aware_target_cefr_for_learned_and_singular_slot_plural_guard():
+    from collections import Counter
+    from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    # Independent high-level adjective 'learned' must NOT collapse to verb 'learn' (A1)
+    assert LinguisticEngine.get_word_pos_cefr("learned", "adj") == "C1"
+    assert LinguisticEngine.is_cefr_compliant_distractor(
+        "strict", "learned", passage_level="B1", pos="adj"
+    ) is True
+
+    # Plural noun 'results' must be rejected from singular slot `... a(n) ____ against [something]`
+    proposer = LexicalDistractorProposer(LinguisticEngine)
+    triumph_entry = {
+        "pos": "noun",
+        "base_w": "triumph",
+        "target_word": "triumph",
+        "is_plural": False,
+        "countability": "countable",
+        "anchor": "against",
+        "anchor_type": "prep",
+        "quote": "The team celebrated a triumph against the disease.",
+        "frame": "... a(n) ____ against [something]",
+        "sense_gloss": "a great success, achievement or victory",
+        "cefr": "B2",
+        "syntax_mode": "prep",
+        "syntax_prep": "against",
+    }
+    surv = proposer._filter_candidates(
+        [
+            {"word": "battle", "role": "opposite"},
+            {"word": "results", "role": "valency_trap", "_symbolic_prep_trap": True},
+            {"word": "achievement", "role": "valency_trap", "_symbolic_prep_trap": True},
+        ],
+        triumph_entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B2",
+    )
+    assert "results" not in {s.lower() for s in surv}
+    assert "achievement" in {s.lower() for s in surv}
