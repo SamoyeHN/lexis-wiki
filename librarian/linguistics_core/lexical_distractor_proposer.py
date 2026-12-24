@@ -360,6 +360,33 @@ class LexicalDistractorProposer:
             ("preposition", "prep", "conjunction", "conj"),
         )
 
+    def _is_noun_artifact(self, word: str) -> bool:
+        """Return True when WordNet's primary noun sense is a physical/functional artifact."""
+        wn = self.engine.get_wordnet() if hasattr(self.engine, "get_wordnet") else None
+        if not wn:
+            return False
+        try:
+            syns = wn.synsets(word, pos="n")
+            return bool(syns and syns[0].lexfile() == "noun.artifact")
+        except Exception:
+            return False
+
+    def _has_competing_valency(self, word: str, pos: str, syntax_prep: str) -> bool:
+        """Return True when `word` attests a positive competing prep or `to_inf` complement."""
+        if (
+            not hasattr(self.engine, "get_valency_profile")
+            or (hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled())
+        ):
+            return True
+        try:
+            vp = self.engine.get_valency_profile(word, pos=pos)
+            if not vp:
+                return False
+            other_preps = vp.post_head_preps(mode="strict") - {syntax_prep}
+            return bool(other_preps or ("to_inf" in vp.comp_patterns))
+        except Exception:
+            return False
+
     def _word_takes_prep(self, w_clean: str, pos: str, prep: str) -> bool:
         """Check symbolically whether `w_clean` governs `prep` via ValencyProfile, BBI, or LDOCE."""
         if not prep:
@@ -1051,7 +1078,22 @@ class LexicalDistractorProposer:
                 cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w, pos=pos) or ())}
             except TypeError:
                 cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w) or ())}
-            allow_syn_bypass = is_verified_valency_trap and not (pos == "noun" and syntax_prep == "for")
+            if is_sym_vi_trap:
+                allow_syn_bypass = True
+            elif is_verified_valency_trap:
+                if pos == "noun" and syntax_prep == "of":
+                    allow_syn_bypass = False
+                elif pos == "noun" and syntax_prep == "for":
+                    allow_syn_bypass = (
+                        not self._is_noun_artifact(base_w)
+                        and self._has_competing_valency(lookup_w, pos, syntax_prep)
+                    )
+                elif pos == "noun" and syntax_prep:
+                    allow_syn_bypass = self._has_competing_valency(lookup_w, pos, syntax_prep)
+                else:
+                    allow_syn_bypass = True
+            else:
+                allow_syn_bypass = False
             if (lookup_w in target_syns or base_w in cand_syns) and not allow_syn_bypass:
                 continue
             oald_peer_syns: Set[str] = set()
@@ -1231,12 +1273,16 @@ class LexicalDistractorProposer:
                 return False
 
         raw_mech_by_word: Dict[str, str] = {}
+        direct_syns: Set[str] = set()
         prep_trap_cands: List[str] = []
         seen_pt: Set[str] = set()
         for s in sorted({str(x).strip().lower() for x in (ped_syns or ()) if x}):
             if not s.isalpha() or s == base_w or " " in s:
                 continue
+            direct_syns.add(s)
             if self._word_takes_prep(s, pos, syntax_prep):
+                continue
+            if pos == "noun" and syntax_prep == "for" and not self._has_competing_valency(s, pos, syntax_prep):
                 continue
             prep_trap_cands.append(s)
             seen_pt.add(s)
@@ -1260,13 +1306,16 @@ class LexicalDistractorProposer:
                             continue
                         if self._word_takes_prep(_sw_c, pos, syntax_prep):
                             continue
+                        if pos == "noun" and syntax_prep == "for" and not self._has_competing_valency(_sw_c, pos, syntax_prep):
+                            continue
                         prep_trap_cands.append(_sw_c)
                         seen_pt.add(_sw_c)
             except Exception:
                 pass
 
-        # Prefer candidates that govern at least one OTHER preposition (stronger valency trap)
-        prep_trap_cands.sort(key=lambda w: (0 if _has_other_prep(w) else 1, w))
+        # Prefer candidates that govern at least one OTHER preposition, and prefer non-direct-synonym
+        # peripheral traps ahead of direct core synonyms to minimize L2 double-key disputes.
+        prep_trap_cands.sort(key=lambda w: (0 if _has_other_prep(w) else 1, 1 if w in direct_syns else 0, w))
 
         raw_pool: List[Dict[str, Any]] = []
         for s in prep_trap_cands:

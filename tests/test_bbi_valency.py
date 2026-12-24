@@ -334,6 +334,25 @@ def test_branch_a_symbolic_prep_trap_and_word_takes_prep_alignment():
     f_seeds, _ = proposer._collect_symbolic_branch_a_seeds(facility_entry, set(), Counter(), "B1")
     assert "feature" not in {s.lower() for s in f_seeds}
 
+    # talent + for (non-artifact) recovers 'ability' because 'ability' has positive competing valency (at/in, to_inf)
+    talent_entry = {
+        "pos": "noun",
+        "base_w": "talent",
+        "target_word": "talent",
+        "is_plural": False,
+        "countability": "countable",
+        "anchor": "for",
+        "anchor_type": "prep",
+        "quote": "She has a natural talent for painting.",
+        "frame": "... ____ for [doing something]",
+        "sense_gloss": "a natural ability to do something well",
+        "cefr": "B1",
+        "syntax_mode": "prep",
+        "syntax_prep": "for",
+    }
+    t_seeds, _ = proposer._collect_symbolic_branch_a_seeds(talent_entry, set(), Counter(), "B1")
+    assert "ability" in {s.lower() for s in t_seeds}
+
     # insight + into (B2) yields verified non-'into' synonym valency traps
     insight_entry = {
         "pos": "noun",
