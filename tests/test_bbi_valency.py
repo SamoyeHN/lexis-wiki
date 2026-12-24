@@ -382,3 +382,25 @@ def test_branch_a_symbolic_prep_trap_and_word_takes_prep_alignment():
     for sw in p_seeds:
         if p_mechs.get(sw.lower()) == "symbolic_prep_trap":
             assert proposer._word_takes_prep(sw.lower(), "noun", "for") is False
+
+
+def test_noun_of_bundle_deprioritized_below_stronger_construction():
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    entry = LinguisticEngine.get_ldoce_entry("reminder") or {}
+    s0 = (entry.get("senses") or [{}])[0]
+    assert s0
+
+    # Without an 'of' quote, prefer stronger `reminder that…` over generic `reminder of something`
+    best_no_q = LinguisticEngine.pick_atomic_pattern_bundle(s0, "reminder", quote="")
+    assert best_no_q is not None
+    assert "that" in str(best_no_q.get("pattern") or "").lower()
+
+    # With a quote explicitly attesting `reminder of`, respect the quote and select `reminder of something`
+    best_of_q = LinguisticEngine.pick_atomic_pattern_bundle(
+        s0, "reminder", quote="It is a constant reminder of his kindness."
+    )
+    assert best_of_q is not None
+    assert str(best_of_q.get("prep") or "").lower() == "of"

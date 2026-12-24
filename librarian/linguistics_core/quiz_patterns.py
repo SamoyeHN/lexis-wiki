@@ -590,6 +590,7 @@ class QuizPatternsMixin(QuizExampleSelectorMixin):
         pref_pat_norm = re.sub(r"[\*\s]+", " ", str(preferred_pattern or "")).strip().lower()
         is_verb_sense = "verb" in str(sense.get("pos") or "").lower()
         is_adj_sense = "adj" in str(sense.get("pos") or "").lower()
+        is_noun_sense = "noun" in str(sense.get("pos") or "").lower()
         quote_has_dobj_v = False
         quote_verb_preps: Set[str] = set()
         quote_adj_is_attributive = "only before noun" in str(sense.get("grammar") or "").lower()
@@ -752,6 +753,20 @@ class QuizPatternsMixin(QuizExampleSelectorMixin):
                 lead_p = prep or "of"
                 if re.search(rf"\b{re.escape(tw_l)}\w*\b(?:\s+[a-z]+){{0,2}}\s+{re.escape(lead_p)}\s+[a-z]{{2,}}ing\b", q_l):
                     score += 65
+
+            # Generic post-nominal `noun + of` (e.g. `reminder of something`) is the weakest genitive frame
+            # and prone to semantic double-keys (`reminder of` vs `memory of`). When the same noun sense
+            # also offers a stronger construction (`reminder that...`, `to [verb]`, or a non-`of` prep),
+            # gently deprioritize bare `of` unless `quote` or `preferred_anchor` explicitly attests `of`.
+            if (
+                is_noun_sense
+                and b_prep_dir == "post"
+                and cand_preps == ["of"]
+                and not b.get("gerund_valency")
+                and not quote_adj_preps
+                and not (preferred_anchor and preferred_anchor.lower() == "of")
+            ):
+                score -= 25
 
             # Quote / preferred_anchor alignment: if curriculum quote or anchor uses one of the bundle's prepositions
             if preferred_anchor and any(cp.lower() == preferred_anchor.lower() for cp in cand_preps):
