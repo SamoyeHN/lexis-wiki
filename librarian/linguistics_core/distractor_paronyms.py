@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import sqlite3
+from collections import defaultdict
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 
 class DistractorParonymsMixin:
+    _ipa_synform_index: Optional[
+        Tuple[
+            Dict[Tuple[str, str], List[Tuple[str, str]]],
+            Dict[str, Tuple[str, str]],
+            Dict[str, List[str]],
+            Dict[str, Set[str]],
+        ]
+    ] = None
+    _IPA_VOWEL_RE = re.compile(r"[ˈˌː.aeiouæɑɒɔəɜɪʊʌ\s/\(\)\[\]\-]")
+    _IPA_CLEAN_RE = re.compile(r"[ˈˌː.\s/\(\)\[\]\-]")
 
     # -------------------------------------------------------------------------
     # Orthographic / Paronym Distractor Tier (with Cognate Near-Synonym Guard)
@@ -759,6 +771,121 @@ class DistractorParonymsMixin:
         if return_scores:
             return selected
         return [w for w, _ in selected]
+
+    @classmethod
+    def _ensure_ipa_synform_index(cls):
+        """Lazily build in-memory IPA consonant-skeleton & homophone index from `pedlex.db`."""
+        if cls._ipa_synform_index is not None:
+            return cls._ipa_synform_index
+        ipa_idx: Dict[Tuple[str, str], List[Tuple[str, str]]] = defaultdict(list)
+        word_ipa: Dict[str, Tuple[str, str]] = {}
+        word_hm: Dict[str, List[str]] = {}
+        word_poses: Dict[str, Set[str]] = {}
+        if not cls._ensure_ldoce_conn() or cls._ldoce_conn is None:
+            return None
+        try:
+            for w, dj in cls._ldoce_conn.execute(
+                "SELECT word, data_json FROM ldoce WHERE kind='article'"
+            ):
+                if not w or not w.isascii() or not w.isalpha() or len(w) < 3:
+                    continue
+                d = json.loads(dj)
+                prons = d.get("pronunciations") or []
+                p0 = str(prons[0] or "") if prons else ""
+                ic = cls._IPA_CLEAN_RE.sub("", p0)
+                sk = cls._IPA_VOWEL_RE.sub("", p0)
+                poses = {
+                    cls._pos_code(p)
+                    for p in (d.get("all_poses") or ([d.get("pos")] if d.get("pos") else []))
+                    if p
+                }
+                wl = w.lower()
+                word_ipa[wl] = (ic, sk)
+                word_hm[wl] = [str(x).strip().lower() for x in (d.get("homophones") or []) if x]
+                word_poses[wl] = poses
+                if len(sk) >= 3:
+                    for pc in poses & {"n", "v", "adj", "adv"}:
+                        ipa_idx[(pc, sk)].append((wl, ic))
+        except Exception:
+            return None
+        cls._ipa_synform_index = (dict(ipa_idx), word_ipa, word_hm, word_poses)
+        return cls._ipa_synform_index
+
+    @classmethod
+    def get_platinum_synform_candidates(
+        cls,
+        target_word: str,
+        pos: str = "n",
+        passage_level: Optional[str] = None,
+        limit: int = 2,
+    ) -> List[str]:
+        """Return strictly gated same-POS OALD homophones and IPA_d0/d1 synforms (no raw spelling Ortho_60+)."""
+        w = (target_word or "").strip().lower()
+        if not w or not w.isascii() or not w.isalpha() or len(w) < 3:
+            return []
+        pc = cls._pos_code(pos)
+        if pc not in {"n", "v", "adj", "adv"}:
+            return []
+        if hasattr(cls, "_is_ldoce_disabled") and cls._is_ldoce_disabled():
+            return []
+        idx = cls._ensure_ipa_synform_index()
+        if not idx:
+            return []
+        ipa_idx, word_ipa, word_hm, word_poses = idx
+
+        out: List[str] = []
+        seen: Set[str] = {w}
+
+        # Tier 1: Same-POS non-inflected OALD homophones
+        for h in word_hm.get(w, ()):
+            if (
+                not h
+                or not h.isascii()
+                or not h.isalpha()
+                or h in seen
+                or pc not in word_poses.get(h, set())
+                or cls.lemma_of(h) != h
+            ):
+                continue
+            if cls.are_same_word_family(w, h):
+                continue
+            if not cls.is_safe_orthographic_paronym(w, h, pos=pos):
+                continue
+            if not cls.is_cefr_compliant_distractor(h, w, passage_level=passage_level):
+                continue
+            out.append(h)
+            seen.add(h)
+            if len(out) >= limit:
+                return out
+
+        # Tier 2: Real OALD IPA consonant-skeleton match (len >= 3, IPA edit dist <= 1, no prefix-drop substring)
+        ic_w, sk_w = word_ipa.get(w, ("", ""))
+        if len(sk_w) >= 3 and ic_w:
+            ipa_scored: List[Tuple[int, str]] = []
+            for cw, ic_c in ipa_idx.get((pc, sk_w), ()):
+                if cw in seen or not ic_c:
+                    continue
+                if w.endswith(cw) or cw.endswith(w):
+                    continue
+                idist = cls._edit_distance_bounded(ic_w, ic_c)
+                if idist > 1:
+                    continue
+                if cls.are_same_word_family(w, cw):
+                    continue
+                if not cls.is_safe_orthographic_paronym(w, cw, pos=pos):
+                    continue
+                if not cls.is_cefr_compliant_distractor(cw, w, passage_level=passage_level):
+                    continue
+                ipa_scored.append((idist, cw))
+            ipa_scored.sort(key=lambda item: (item[0], item[1]))
+            for _d, cw in ipa_scored:
+                if cw not in seen:
+                    out.append(cw)
+                    seen.add(cw)
+                    if len(out) >= limit:
+                        return out
+
+        return out
 
     # -------------------------------------------------------------------------
     # Double-Key Clearance (Frame-Aware Distractor Audit)

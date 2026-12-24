@@ -1891,3 +1891,99 @@ def test_symbolic_antonym_fastpath_does_not_bypass_branch_a_valency_slots():
     assert entry.get("syntax_mode") == "prep"
     assert proposer._collect_symbolic_antonym_seeds(entry, set(), Counter(), "B2") == []
 
+
+def test_platinum_synform_candidates_recall_and_negative_bounds():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    assert "adopt" in LE.get_platinum_synform_candidates("adapt", pos="verb", passage_level="B2", limit=3)
+    assert "principle" in LE.get_platinum_synform_candidates("principal", pos="noun", passage_level="B2", limit=3)
+    assert "discrete" in LE.get_platinum_synform_candidates("discreet", pos="adj", passage_level="C1", limit=3)
+    assert "edition" in LE.get_platinum_synform_candidates("addition", pos="noun", passage_level="B1", limit=3)
+
+    # Negative bounds: never pull noisy raw-spelling paronyms or trivial prefix-drop substrings
+    boon_syn = LE.get_platinum_synform_candidates("boon", pos="noun", passage_level="C1", limit=3)
+    assert "goon" not in boon_syn and "noon" not in boon_syn, boon_syn
+
+    out_syn = LE.get_platinum_synform_candidates("outrageous", pos="adj", passage_level="B2", limit=3)
+    assert "courageous" not in out_syn, out_syn
+
+    addr_syn = LE.get_platinum_synform_candidates("address", pos="verb", passage_level="B2", limit=3)
+    assert "dress" not in addr_syn, addr_syn
+
+
+def test_branch_b_synform_and_antonym_hybrid_lock_adapt():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    calls = 0
+
+    def stub_llm(_msgs):
+        nonlocal calls
+        calls += 1
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "adapt",
+                    "siblings": [
+                        {"word": "ignore", "role": "orthogonal"},
+                        {"word": "reject", "role": "opposite"},
+                        {"word": "abandon", "role": "opposite"},
+                    ],
+                }
+            ]
+        }
+
+    sk = _make_skeleton(
+        "adapt",
+        pos="verb",
+        frame="... to ____ your approach",
+        quote="You need to adapt your approach to local customs.",
+        definition="to change your behaviour in order to deal more successfully with a new situation",
+    )
+    proposer = LexicalDistractorProposer(LE, llm_client=stub_llm)
+    updated = proposer.propose_for_skeletons([sk], passage_level="B2", enabled=True)
+    assert updated == 1
+    assert "adopt" in sk["prescribed_options"]
+    assert sk["distractor_mechanisms"]["adopt"] == "symbolic_synform"
+    assert sk["prescribed_options"][0] == "adapt"
+    assert len(sk["prescribed_options"]) == 4
+
+
+def test_branch_b_transitive_verb_vi_only_valency_trap():
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    proposer = LexicalDistractorProposer(LE)
+
+    # Active direct-object past-tense slot -> inflected pure vi-only valency traps
+    sk_active = _make_skeleton(
+        "advanced",
+        pos="verb",
+        frame="... ____ the plan",
+        quote="The team advanced the plan ahead of schedule.",
+        definition="to help something to succeed",
+    )
+    sk_active["base_headword"] = "advance"
+    entry_active = proposer._collect_eligible([sk_active], "B2")[0]
+    seeds, mech_map = proposer._collect_symbolic_branch_b_seeds(
+        entry_active, set(), Counter(), "B2"
+    )
+    vi_hits = [s for s in seeds if mech_map.get(s.lower()) == "symbolic_vi_trap"]
+    assert vi_hits, (seeds, mech_map)
+    assert any(h.endswith("ed") for h in vi_hits), vi_hits
+
+    # Passive frame -> must NOT emit vi-only valency traps
+    sk_passive = _make_skeleton(
+        "advanced",
+        pos="verb",
+        frame="... was ____ yesterday",
+        quote="The plan was advanced yesterday.",
+        definition="to help something to succeed",
+    )
+    sk_passive["base_headword"] = "advance"
+    entry_passive = proposer._collect_eligible([sk_passive], "B2")[0]
+    _, passive_mechs = proposer._collect_symbolic_branch_b_seeds(
+        entry_passive, set(), Counter(), "B2"
+    )
+    assert "symbolic_vi_trap" not in passive_mechs.values(), passive_mechs
+
