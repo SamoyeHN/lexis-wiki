@@ -1216,6 +1216,27 @@ class ExtractionExpressionsSkeletonsMixin:
                     rc_norm = re.sub(r"\s+", " ", re.sub(r"\[.*?\]|\(.*?\)", "", str(rc.get("phrase") or "")).strip().lower())
                     if rc_norm in prior_expr_set:
                         rc["score"] = rc.get("score", 0) - 25.0
+            _PHRASE_CEFR_SCORE_DELTA = {
+                "A1": -30.0,
+                "A2": -10.0,
+            }
+            _PREP_FUNC_HEADS = frozenset({
+                "in", "on", "at", "for", "by", "of", "to", "from", "with", "as",
+                "such", "into", "over", "under", "about", "after", "before",
+            })
+            for rc in raw_candidates:
+                rc_ph = str(rc.get("phrase") or "").strip().lower()
+                rc_cefr = cls.get_phrase_cefr(rc_ph)
+                rc_head = rc_ph.split()[0] if rc_ph else ""
+                if (
+                    rc_cefr in _PHRASE_CEFR_SCORE_DELTA
+                    and rc.get("type") != "idiom"
+                    and (rc_head in _PREP_FUNC_HEADS or rc.get("type") == "phrasal verb")
+                ):
+                    delta = _PHRASE_CEFR_SCORE_DELTA[rc_cefr]
+                    if rc_cefr == "A2" and rc.get("type") == "phrasal verb":
+                        delta += 5.0
+                    rc["score"] = rc.get("score", 0) + delta
             # Sort raw_candidates by score descending
             raw_candidates.sort(key=lambda x: x["score"], reverse=True)
 

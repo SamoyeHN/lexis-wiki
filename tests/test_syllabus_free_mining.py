@@ -113,3 +113,19 @@ def test_expression_mining_excludes_be_adj_and_be_adv_fragments():
     phrases = {x["phrase"].lower() for x in exprs}
     for bad in ("be wrong", "be along", "it is possible", "have taken", "our own", "have to offer"):
         assert bad not in phrases
+
+
+def test_expression_mining_demotes_a1_prep_and_connector_phrases_below_b2_c1():
+    text = (
+        "For example, many tools such as hammers are kept in the air at the same time.\n\n"
+        "Scientists must depend upon precise instruments, and by means of careful observation their ideas live on.\n\n"
+        "This situation clearly calls for patience."
+    )
+    exprs = LinguisticEngine.mine_expression_skeletons(text, target_count=5)
+    phrases = [x["phrase"].lower() for x in exprs]
+    assert "by means of" in phrases or "live on" in phrases or "call for" in phrases
+    for low_val in ("for example", "such as", "in the air", "at the same time"):
+        if low_val in phrases:
+            for hi_val in ("by means of", "live on", "call for"):
+                if hi_val in phrases:
+                    assert phrases.index(hi_val) < phrases.index(low_val)
