@@ -1034,6 +1034,29 @@ class LexicalDistractorProposer:
                                 oald_peer_syns.add(_tw_s)
                 except Exception:
                     pass
+            if (
+                pos in ("noun", "verb", "adj", "adv")
+                and hasattr(self.engine, "_get_ote_thesaurus_entries")
+                and not (hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled())
+            ):
+                try:
+                    _ote_pos_target = {"adj": "adjective", "adv": "adverb"}.get(pos, pos)
+                    for _ote_blk in (self.engine._get_ote_thesaurus_entries(lookup_w) or ()):
+                        if not isinstance(_ote_blk, dict):
+                            continue
+                        _bp = str(_ote_blk.get("pos") or "").strip().lower()
+                        if _bp and _bp != _ote_pos_target:
+                            continue
+                        _senses = _ote_blk.get("senses") or []
+                        if not _senses or not isinstance(_senses[0], dict):
+                            continue
+                        _s0 = _senses[0]
+                        for _sw in list(_s0.get("core_synonyms") or []) + list((_s0.get("synonyms") or [])[:8]):
+                            _sw_c = str(_sw).strip().lower()
+                            if _sw_c and " " not in _sw_c:
+                                oald_peer_syns.add(_sw_c)
+                except Exception:
+                    pass
             sib_syns = cand_syns | oald_peer_syns
             if lookup_w in survivor_syns or bool(sib_syns & seen_norms):
                 continue

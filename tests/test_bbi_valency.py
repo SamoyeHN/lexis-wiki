@@ -226,3 +226,30 @@ def test_bbi_mdx_sense_blocks_usage_notes_and_fixed_headwords():
         ).fetchone()
         assert able_row is not None
         assert "passive" in (able_row[0] or "").lower()
+
+
+def test_bbi_sense_blocks_alignment_and_usage_note_api():
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    LinguisticEngine._bbi_meta_cache.clear()
+
+    bank_blocks = LinguisticEngine.get_bbi_sense_blocks(
+        "account", "noun", definition="an arrangement with a bank to keep your money"
+    )
+    assert bank_blocks
+    bank_vcol = {v for b in bank_blocks for v in (b.get("verb_collocs") or [])}
+    assert "audit" in bank_vcol or "close" in bank_vcol
+    assert "render" not in bank_vcol
+
+    report_blocks = LinguisticEngine.get_bbi_sense_blocks(
+        "account", "noun", definition="a written or spoken description or report"
+    )
+    assert report_blocks
+    report_vcol = {v for b in report_blocks for v in (b.get("verb_collocs") or [])}
+    assert "give" in report_vcol
+    assert "render" in report_vcol
+    assert "audit" not in report_vcol
+
+    assert "passive" in LinguisticEngine.get_bbi_usage_note("able", "adjective").lower()

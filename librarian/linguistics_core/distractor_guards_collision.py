@@ -106,7 +106,8 @@ class DistractorGuardsCollisionMixin:
                              anchor: Optional[str] = None,
                              anchor_type: Optional[str] = None,
                              pos: Optional[str] = None,
-                             quote: Optional[str] = None) -> Tuple[bool, str]:
+                             quote: Optional[str] = None,
+                             definition: Optional[str] = None) -> Tuple[bool, str]:
         """Deterministic double-key detector. Returns (is_double_key, kind).
 
         kind is one of:
@@ -957,9 +958,14 @@ class DistractorGuardsCollisionMixin:
                             continue
                         if d in v_item.get("collocation", "").lower():
                             return True, "double_key_collocation"
-                a_bbi = cls.get_bbi_valency(a_clean, "noun")
-                if a_bbi and (d in a_bbi["verb_collocs"] or d_lem in a_bbi["verb_collocs"]):
-                    return True, "double_key_collocation"
+                if definition:
+                    a_sbs = cls.get_bbi_sense_blocks(a_clean, "noun", definition=definition)
+                    if any(d in (sb.get("verb_collocs") or ()) or d_lem in (sb.get("verb_collocs") or ()) for sb in a_sbs):
+                        return True, "double_key_collocation"
+                else:
+                    a_bbi = cls.get_bbi_valency(a_clean, "noun")
+                    if a_bbi and (d in a_bbi["verb_collocs"] or d_lem in a_bbi["verb_collocs"]):
+                        return True, "double_key_collocation"
             elif pos_low_anc.startswith(("a", "j")) and not pos_low_anc.startswith("adv") and anchor_type == "modified_noun":
                 a_entry = cls.get_pedlex_collocations(a_clean, pos="noun")
                 if d in [adj.split()[0].lower() for adj in a_entry.get("adj", [])] and d not in antonyms:
@@ -973,9 +979,14 @@ class DistractorGuardsCollisionMixin:
                             return True, "double_key_collocation"
                 if d not in antonyms and cls.lookup_ldoce_phrase(f"{d} {a_clean}"):
                     return True, "double_key_collocation"
-                a_bbi = cls.get_bbi_valency(a_clean, "noun")
-                if a_bbi and d in a_bbi["adj_collocs"] and d not in antonyms:
-                    return True, "double_key_collocation"
+                if definition:
+                    a_sbs = cls.get_bbi_sense_blocks(a_clean, "noun", definition=definition)
+                    if d not in antonyms and any(d in (sb.get("adj_collocs") or ()) for sb in a_sbs):
+                        return True, "double_key_collocation"
+                else:
+                    a_bbi = cls.get_bbi_valency(a_clean, "noun")
+                    if a_bbi and d in a_bbi["adj_collocs"] and d not in antonyms:
+                        return True, "double_key_collocation"
             elif pos_low_anc.startswith("n") and anchor_type in ("verb", "verb_subject"):
                 d_entry = cls.get_pedlex_collocations(d, pos="noun")
                 if a_clean in [v.split()[0].lower() for v in d_entry.get("verb_before", [])] and d not in antonyms:
@@ -987,9 +998,14 @@ class DistractorGuardsCollisionMixin:
                             continue
                         if a_clean in v_item.get("collocation", "").lower() and d not in antonyms:
                             return True, "double_key_collocation"
-                d_bbi = cls.get_bbi_valency(d_lem, "noun")
-                if d_bbi and a_clean in d_bbi["verb_collocs"] and d not in antonyms:
-                    return True, "double_key_collocation"
+                if definition:
+                    d_sbs = cls.get_bbi_sense_blocks(d_lem, "noun", definition=definition)
+                    if d not in antonyms and any(a_clean in (sb.get("verb_collocs") or ()) for sb in d_sbs):
+                        return True, "double_key_collocation"
+                else:
+                    d_bbi = cls.get_bbi_valency(d_lem, "noun")
+                    if d_bbi and a_clean in d_bbi["verb_collocs"] and d not in antonyms:
+                        return True, "double_key_collocation"
 
         if (
             not is_phrase_pair

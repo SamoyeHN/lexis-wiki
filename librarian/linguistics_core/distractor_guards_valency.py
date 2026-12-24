@@ -38,6 +38,104 @@ class DistractorGuardsValencyMixin:
     })
 
     _bbi_valency_cache: Dict[Tuple[str, str], Optional[Dict[str, Any]]] = {}
+    _bbi_meta_cache: Dict[Tuple[str, str], Optional[Tuple[List[Dict[str, Any]], str]]] = {}
+
+    @classmethod
+    def _get_bbi_meta(cls, word: str, pos: str) -> Optional[Tuple[List[Dict[str, Any]], str]]:
+        """Return `(sense_blocks, usage_note)` from `pedlex_bbi_valency` with schema fallback."""
+        if not word or not pos or cls._is_ldoce_disabled():
+            return None
+        p_norm = str(pos).strip().lower()
+        p_norm = {"n": "noun", "v": "verb", "adj": "adjective", "adv": "adverb"}.get(p_norm, p_norm)
+        if p_norm not in ("noun", "verb", "adjective", "adverb"):
+            return None
+        w_clean = re.sub(r"\[.*?\]|\(.*?\)", "", str(word).lower()).strip()
+        if not w_clean:
+            return None
+        key = (w_clean, p_norm)
+        if key in cls._bbi_meta_cache:
+            return cls._bbi_meta_cache[key]
+
+        res: Optional[Tuple[List[Dict[str, Any]], str]] = None
+        if cls._ldoce_conn is None:
+            cls.get_ldoce_entry("the")
+        if cls._ldoce_conn and cls._ldoce_table_exists("pedlex_bbi_valency"):
+            try:
+                row = cls._ldoce_conn.execute(
+                    "SELECT sense_blocks, usage_note FROM pedlex_bbi_valency WHERE word = ? AND pos = ? LIMIT 1",
+                    (w_clean, p_norm),
+                ).fetchone()
+                if row:
+                    blocks = json.loads(row[0] or "[]")
+                    usage = str(row[1] or "")
+                    res = (blocks if isinstance(blocks, list) else [], usage)
+            except Exception:
+                res = None
+        cls._bbi_meta_cache[key] = res
+        return res
+
+    @classmethod
+    def get_bbi_usage_note(cls, word: str, pos: str) -> str:
+        """Return BBI 3rd Ed. `usage_note` for `(word, pos)` (or empty string if absent)."""
+        meta = cls._get_bbi_meta(word, pos)
+        return meta[1] if meta else ""
+
+    @classmethod
+    def get_bbi_sense_blocks(
+        cls,
+        word: str,
+        pos: str,
+        definition: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Return BBI 3rd Ed. `sense_blocks` for `(word, pos)`.
+        When `definition` is provided and >= 2 non-misc named blocks exist, aligns by
+        content-token overlap (exact match or shared 5-char stem prefix) against `gloss`.
+        """
+        meta = cls._get_bbi_meta(word, pos)
+        if not meta:
+            return []
+        blocks = meta[0]
+        non_misc = [b for b in blocks if isinstance(b, dict) and not b.get("is_misc")]
+        if not non_misc:
+            return [b for b in blocks if isinstance(b, dict)]
+        named = [b for b in non_misc if str(b.get("gloss") or "").strip()]
+        if not definition or len(named) < 2:
+            return non_misc
+
+        _stop = {
+            "the", "and", "for", "with", "from", "that", "this", "into", "onto",
+            "about", "used", "something", "somebody", "someone", "one", "more",
+            "than", "which", "have", "has", "being", "make", "made",
+        }
+        def _tokens(txt: str) -> Set[str]:
+            return {
+                t for t in re.findall(r"[a-z]+", str(txt or "").lower())
+                if len(t) >= 3 and t not in _stop
+            }
+
+        def_toks = _tokens(definition)
+        if not def_toks:
+            return non_misc
+
+        def _overlap_score(gloss: str) -> int:
+            g_toks = _tokens(gloss)
+            if not g_toks:
+                return 0
+            score = 0
+            for gt in g_toks:
+                if gt in def_toks:
+                    score += 1
+                elif len(gt) >= 5 and any(len(dt) >= 5 and dt[:5] == gt[:5] for dt in def_toks):
+                    score += 1
+            return score
+
+        scored = [(b, _overlap_score(str(b.get("gloss") or ""))) for b in named]
+        max_score = max((sc for _, sc in scored), default=0)
+        if max_score < 1:
+            return non_misc
+        unnamed = [b for b in non_misc if not str(b.get("gloss") or "").strip()]
+        return [b for b, sc in scored if sc == max_score] + unnamed
 
     @classmethod
     def get_bbi_valency(cls, word: str, pos: str) -> Optional[Dict[str, Any]]:
