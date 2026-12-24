@@ -689,3 +689,31 @@ def test_branch_a_verb_prep_blocks_empty_valency_and_adv_prep_traps():
     assert "transpire" not in surv_set
     assert "appear" not in surv_set
     assert {"vanish", "proceed"} <= surv_set
+
+
+def test_tier2c_frame_prioritizes_bbi_prep_and_blocks_vt_only_bare_adverb():
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    p_ent = LinguisticEngine.get_ldoce_entry("prejudice") or {}
+    p_s0 = (p_ent.get("senses") or [])[0]
+    p_frame = LinguisticEngine._project_sense_minimal_slot(
+        p_s0,
+        "prejudices",
+        "prejudice",
+        "noun",
+        is_plural_noun=True,
+    )
+    assert p_frame is not None and "against" in p_frame
+    assert "about" not in p_frame
+
+    c_ent = LinguisticEngine.get_ldoce_entry("confine") or {}
+    c_s0 = (c_ent.get("senses") or [])[0]
+    c_frame = LinguisticEngine._project_sense_minimal_slot(
+        c_s0,
+        "confine",
+        "confine",
+        "verb",
+    )
+    assert c_frame is None or "exclusively" not in c_frame

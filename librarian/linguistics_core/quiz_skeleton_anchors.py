@@ -461,6 +461,8 @@ class QuizSkeletonAnchorsMixin:
                                         "hour", "minute", "moment", "time",
                                     ):
                                         continue
+                                    if prep_word == "of" and sense_native_prep and sense_native_prep != "of":
+                                        continue
                                     anchor = prep_word
                                     anchor_type = "prep"
                                     prep_obj = pobj_tok

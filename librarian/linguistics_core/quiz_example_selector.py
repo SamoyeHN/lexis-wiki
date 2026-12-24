@@ -221,7 +221,7 @@ class QuizExampleSelectorMixin:
         # Source: Locked OALD 10 `Sense.pattern_bundles` & `Sense.examples`
         _gramexa_order_map: Dict[str, int] = {}
         if locked_sense:
-            _sense_pbs = list(cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=quote or ""))
+            _sense_pbs = list(cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=""))
             for pb_idx, pb in enumerate(_sense_pbs):
                 if pb.get("example") and (pb.get("source") or "native") == "gramexa":
                     pb_ex_str = str(pb["example"])
@@ -247,7 +247,7 @@ class QuizExampleSelectorMixin:
             " ".join(str(x) for x in ((locked_sense or {}).get("patterns") or [])),
         ]
         if locked_sense:
-            for _spb in cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=quote or ""):
+            for _spb in cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=""):
                 if _spb.get("example"):
                     _sense_ex_pat_parts.append(str(_spb["example"]))
                 if _spb.get("pattern"):
@@ -493,7 +493,7 @@ class QuizExampleSelectorMixin:
                 _ne_s = _ne.get("text") if isinstance(_ne, dict) else str(_ne or "")
                 if _ne_s:
                     _native_sense_ex_texts.add(re.sub(r"\s+", " ", _ne_s).strip().lower())
-            for _pb in cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=quote or ""):
+            for _pb in cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=""):
                 if _pb.get("example"):
                     _native_sense_ex_texts.add(re.sub(r"\s+", " ", str(_pb["example"])).strip().lower())
 
@@ -1223,7 +1223,7 @@ class QuizExampleSelectorMixin:
             else:
                 synced_pattern = None
                 if locked_sense:
-                    for pb_cand in cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=quote or ""):
+                    for pb_cand in cls.extract_sense_pattern_bundles(locked_sense, final_target, quote=""):
                         pb_p = pb_cand.get("pattern")
                         if pb_p and _pattern_matches_example(pb_p, win_ex):
                             synced_pattern = pb_p

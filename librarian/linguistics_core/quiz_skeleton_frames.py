@@ -1003,8 +1003,24 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                 return True
 
             synth_cands: List[str] = []
-            right_prep_cands: List[str] = []
+            right_prep_cands: List[Tuple[int, str]] = []
             left_prep_cands: List[str] = []
+            attested_preps: Set[str] = set()
+            if canonical_pos == "noun":
+                for pat_p in (locked_sense.get("patterns") or []):
+                    m_pat_p = re.match(
+                        rf"^{re.escape(bw_low)}\s+([a-z]+)\b",
+                        re.sub(r"\s+", " ", str(pat_p or "")).strip().lower(),
+                    )
+                    if m_pat_p and m_pat_p.group(1) != "of":
+                        attested_preps.add(m_pat_p.group(1))
+                if hasattr(cls, "get_valency_profile"):
+                    try:
+                        vp = cls.get_valency_profile(bw_low, pos="noun")
+                        if vp and vp.bbi_post_preps:
+                            attested_preps.update(p for p in vp.bbi_post_preps if p != "of")
+                    except Exception:
+                        pass
             # 2C-1: Preposition collocations — for nouns, split right-valency (N + prep) from left-prep (prep + N) fallback
             for p_raw in (col_dict.get("preposition") or []):
                 p_str = re.sub(r"\s+", " ", str(p_raw or "")).strip().lower()
@@ -1016,13 +1032,17 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                     if re.search(rf"\b{re.escape(bw_low)}\b", p_str):
                         if p_str.startswith(bw_low + " "):
                             prep_tail = p_str[len(bw_low) :].strip()
+                            head_prep = prep_tail.split()[0] if prep_tail else ""
                             det_p = "" if (is_plural_noun or is_pure_uncountable) else ("a(n) " if has_mixed_vc_initials else "a ")
-                            right_prep_cands.append(f"{det_p}{ft_low} {prep_tail} [something]")
+                            prio_p = 0 if head_prep in attested_preps else (2 if head_prep == "of" else 1)
+                            right_prep_cands.append((prio_p, f"{det_p}{ft_low} {prep_tail} [something]"))
                         else:
                             left_prep_cands.append(p_str.replace(bw_low, ft_low, 1))
                 elif canonical_pos == "adj" and not is_attributive_only_adj:
                     if re.fullmatch(r"(?:to|with|from|for|in|on|at|about|of|by)", p_str):
                         synth_cands.append(f"is {ft_low} {p_str} [something]")
+            right_prep_cands.sort(key=lambda x: x[0])
+            right_prep_cands = [c for _, c in right_prep_cands]
 
             # 2C-2 (Noun): right-valency > noun_after / subj_verb > IDF-sorted verb_obj / noun_mod / adjective > left-prep fallback
             if canonical_pos == "noun":
@@ -1173,8 +1193,20 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                     subj_scored.sort(key=lambda x: x[0])
                     synth_cands.extend(p for _, p in subj_scored)
 
+                _ls_gram = str(locked_sense.get("grammar") or "").lower()
+                _vp_v = cls.get_valency_profile(bw_low, pos="verb") if hasattr(cls, "get_valency_profile") else None
+                _is_vt_gram = bool(
+                    re.search(r"\btransitive\b", _ls_gram) and not re.search(r"\bintransitive\b", _ls_gram)
+                )
+                _is_vt_bbi = bool(
+                    _vp_v
+                    and ("tr" in _vp_v.comp_patterns or "D" in _vp_v.verb_codes)
+                    and not _vp_v.has_verb_code("I")
+                    and not _vp_v.bbi_post_preps
+                )
+                _can_i_verb = not ((_is_vt_gram or _is_vt_bbi) and not ft_low.endswith("ed"))
                 v_adv_scored: List[Tuple[int, str]] = []
-                for adv_raw in (col_dict.get("adverb") or []):
+                for adv_raw in ((col_dict.get("adverb") or []) if _can_i_verb else []):
                     adv_str = re.sub(r"\s+", " ", str(adv_raw or "")).strip().lower()
                     if not adv_str or "/" in adv_str or "-" in adv_str or len(adv_str.split()) != 1:
                         continue
