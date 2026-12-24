@@ -916,6 +916,7 @@ class LexicalDistractorProposer:
         target_is_adv_prep_verb = bool(
             pos == "verb" and syntax_mode == "prep" and self._verb_has_adv_prep(base_w)
         )
+        entry["_target_is_adv_prep_verb"] = target_is_adv_prep_verb
         cxn_trap_set: Set[str] = set()
         if syntax_mode in ("gerund", "to_inf") and hasattr(self.engine, "get_cxn_banned_words"):
             try:
@@ -1541,6 +1542,7 @@ class LexicalDistractorProposer:
         rejected_dk: Optional[Set[str]] = None,
         symbolic_antonym_words: Optional[Set[str]] = None,
         symbolic_mech_map: Optional[Dict[str, str]] = None,
+        skip_old_dist_fn: Optional[Callable[[str], bool]] = None,
     ) -> Tuple[List[str], Dict[str, str]]:
         tw_low = tw.lower()
         old_dists = [
@@ -1562,6 +1564,8 @@ class LexicalDistractorProposer:
                 break
             od_low = od.lower()
             if rejected_dk and od_low in rejected_dk:
+                continue
+            if skip_old_dist_fn and skip_old_dist_fn(od_low):
                 continue
             if od_low not in used_lows:
                 final_dists.append(od)
@@ -1821,6 +1825,9 @@ class LexicalDistractorProposer:
                 batch_used,
                 rejected_dk=entry.get("_rejected_dk"),
                 symbolic_mech_map=sym_mech_map if sym_mech_map else None,
+                skip_old_dist_fn=(
+                    self._verb_has_adv_prep if entry.get("_target_is_adv_prep_verb") else None
+                ),
             )
             clean_cnt = sum(
                 1

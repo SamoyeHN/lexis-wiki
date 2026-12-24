@@ -570,3 +570,19 @@ def test_adv_prep_motion_verb_blocks_intransitive_valency_traps_and_deprioritize
     )
     assert not ({"venture", "leap"} & {s.lower() for s in surv2})
     assert set(s.lower() for s in surv2) == {"hesitate", "resist", "avoid"}
+
+    # _apply_survivors must NOT backfill '+adv./prep.' 'leap' from old prescribed_options
+    sk_backfill = {
+        "prescribed_options": ["plunge", "leap", "induce", "avoid"],
+        "distractor_mechanisms": {"leap": "symbolic_fallback", "induce": "symbolic_fallback"},
+    }
+    final_d, _ = proposer._apply_survivors(
+        sk_backfill,
+        "plunge",
+        "verb",
+        ["hesitate", "resist"],
+        Counter(),
+        skip_old_dist_fn=proposer._verb_has_adv_prep,
+    )
+    assert "leap" not in {d.lower() for d in final_d}
+    assert set(d.lower() for d in final_d) == {"hesitate", "resist", "induce"}
