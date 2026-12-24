@@ -153,6 +153,12 @@
   - **Branch A Symbolic Pre-Screen**: `_collect_symbolic_branch_a_seeds()` yields `symbolic_prep_trap` + `symbolic_antonym` (with `ValencyProfile`-aligned `_word_takes_prep()`, OTE `senses[0]` supplement, 0-token `symbolic_fastpath` at `>= 3`, and inter-distractor `are_same_word_family()`/`shares_derivational_root()` guard blocking `humanity ↔ inhumanity`).
   - **Generic `noun + of` Deprioritization**: `pick_atomic_pattern_bundle()` deprioritizes bare post-nominal `noun + of` (`-25`) below stronger noun constructions (`that…`, `to [verb]`, non-`of` preps) when `quote` does not attest `of`.
   - **Re-Test (`Book_1_Unit_1_Section_A`, CEFR B1)**: `0` proposer fallbacks, **`8/10 PASS` (86–94)**, Post-Cure **`91.0%`** (`passion` upgraded from `REWRITE (45)` → **`PASS (93)`** with `dislike/knowledge/doubt`).
+- [x] **Branch A Closure Hardening, POS-Aware CEFR & `+ adv./prep.` Intransitive Verb Guards (Shipped, 2026-12-24, `b70194a`–`7597b3d`)**:
+  - **POS-Aware CEFR & Plural Noun Guard (`b70194a`)**: `is_cefr_compliant_distractor()` calibrates against POS-specific target CEFR (`ignorant`), and singular noun slots block pluralized nouns.
+  - **L1 Inflection Gate POS Fix (`6e1b4b9`)**: `scorer_pedagogy_quiz.py` skips the mixed verb inflection check for short non-verb POS tags (`adj`, `adv`, `n`, `prep`, `conj`), preventing false positives like `finished` (`adj`).
+  - **Branch A `valency_trap` Closure (`2519399`, `86311cc`)**: `noun+for` valency traps enforce `target_syns` exclusion (`facility` vs. `feature`), require positive competing valency for `valency_trap` candidates, and block `noun.artifact + for` leaks.
+  - **`+ adv./prep.` Bare Intransitive Verb Hardening (`466305f`, `61fd694`, `545b315`, `0a9542b`, `7597b3d`)**: For bare intransitive `+ adv./prep.` verbs (`plunge`, excluding `sb.`/`sth.` patterns like `ask sb.`/`allow sb./sth.`), Branch A requires `vt`-only `valency_trap`s, deprioritizes prep-taking `ortho`s, blocks all `+ adv./prep.` verbs (even antonym-tagged `leap`) across proposal and `_apply_survivors` backfill, and prefers multiple `opposite`s.
+  - **L2 Auditor Re-Test (`Book_3_Unit_1_Section_A`, `Qwen3.8-27B`)**: **`10/10 PASS`**, **`COMPOSITE_SCORE: 92.0%`** (`Repaired=0, Rewritten=0, Flawed=0` in `36.8s`; `#4 plunge` `PASS (90)`, `#6 substitute` `PASS (90)`).
 - [ ] **Incremental Composition Refactoring of `LinguisticEngine` (按需渐进抽离 Mixin 为组合服务，绝不一口气大重写)**:
   - **触发原则（Trigger-Driven）**：1–2 行的局部修复直接修补并补充回归测试，不触发抽离；满足以下任一信号时顺手抽离对应服务：
     1. **结构性改动**：同一 Bug 或新需求需修改该域 $\ge 2$ 个方法，或需新增策略/阶段；
