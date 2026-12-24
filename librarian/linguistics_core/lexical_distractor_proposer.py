@@ -1083,7 +1083,12 @@ class LexicalDistractorProposer:
                         can_t_vt and not can_i_vt and not self._word_takes_prep(lookup_w, pos, syntax_prep)
                     )
                 else:
-                    is_verified_valency_trap = not self._word_takes_prep(lookup_w, pos, syntax_prep)
+                    is_verified_valency_trap = (
+                        not self._word_takes_prep(lookup_w, pos, syntax_prep)
+                        and self._has_competing_valency(lookup_w, pos, syntax_prep)
+                        and not (pos == "verb" and self._verb_has_adv_prep(lookup_w))
+                        and not (pos == "adj" and syntax_prep == "to")
+                    )
             elif not is_verified_valency_trap and syntax_mode in ("gerund", "to_inf"):
                 is_verified_valency_trap = lookup_w in cxn_trap_set
             elif not is_verified_valency_trap and syntax_mode == "noun_to_inf":

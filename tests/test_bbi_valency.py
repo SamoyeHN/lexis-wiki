@@ -670,3 +670,22 @@ def test_branch_a_verb_prep_blocks_empty_valency_and_adv_prep_traps():
     assert "transpire" not in seed_set
     assert "appear" not in seed_set
     assert seed_set & {"disappear", "vanish"}
+
+    # Even if LLM proposes transpire/appear as role='valency_trap' (without _symbolic_prep_trap),
+    # _filter_candidates must reject both due to empty valency / +adv./prep.
+    surv = proposer._filter_candidates(
+        [
+            {"word": "transpire", "role": "valency_trap"},
+            {"word": "appear", "role": "valency_trap"},
+            {"word": "vanish", "role": "opposite"},
+            {"word": "proceed", "role": "orthogonal"},
+        ],
+        emerge_entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="C1",
+    )
+    surv_set = {s.lower() for s in surv}
+    assert "transpire" not in surv_set
+    assert "appear" not in surv_set
+    assert {"vanish", "proceed"} <= surv_set
