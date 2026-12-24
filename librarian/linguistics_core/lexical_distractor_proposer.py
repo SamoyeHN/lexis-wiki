@@ -988,11 +988,7 @@ class LexicalDistractorProposer:
                 or self.engine.shares_derivational_root(base_w, lookup_w)
             ):
                 continue
-            if (
-                target_is_adv_prep_verb
-                and raw_role != "opposite"
-                and self._verb_has_adv_prep(lookup_w)
-            ):
+            if target_is_adv_prep_verb and self._verb_has_adv_prep(lookup_w):
                 continue
             if any(
                 self.engine.are_same_word_family(lookup_w, prev_w)
