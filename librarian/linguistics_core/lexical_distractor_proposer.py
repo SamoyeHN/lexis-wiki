@@ -387,6 +387,23 @@ class LexicalDistractorProposer:
         except Exception:
             return False
 
+    def _verb_has_adv_prep(self, word: str) -> bool:
+        """Return True when OALD marks any verb sense of `word` with `+ adv./prep.`."""
+        if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
+            return False
+        ent = self.engine.get_ldoce_entry(word)
+        if not isinstance(ent, dict):
+            return False
+        for s in ent.get("senses") or []:
+            if not isinstance(s, dict):
+                continue
+            s_pos = str(s.get("pos") or ent.get("pos") or "").lower()
+            if s_pos and "verb" not in s_pos:
+                continue
+            if any("+ adv./prep." in str(p) for p in (s.get("patterns") or [])):
+                return True
+        return False
+
     def _word_takes_prep(self, w_clean: str, pos: str, prep: str) -> bool:
         """Check symbolically whether `w_clean` governs `prep` via ValencyProfile, BBI, or LDOCE."""
         if not prep:
@@ -896,6 +913,9 @@ class LexicalDistractorProposer:
 
         syntax_mode = entry.get("syntax_mode")
         syntax_prep = entry.get("syntax_prep")
+        target_is_adv_prep_verb = bool(
+            pos == "verb" and syntax_mode == "prep" and self._verb_has_adv_prep(base_w)
+        )
         cxn_trap_set: Set[str] = set()
         if syntax_mode in ("gerund", "to_inf") and hasattr(self.engine, "get_cxn_banned_words"):
             try:
@@ -1052,7 +1072,13 @@ class LexicalDistractorProposer:
 
             is_verified_valency_trap = is_sym_vi_trap or is_sym_prep_trap
             if not is_verified_valency_trap and syntax_mode == "prep" and syntax_prep:
-                is_verified_valency_trap = not self._word_takes_prep(lookup_w, pos, syntax_prep)
+                if target_is_adv_prep_verb:
+                    can_t_vt, can_i_vt = self._verb_transitivity_flags(lookup_w)
+                    is_verified_valency_trap = bool(
+                        can_t_vt and not can_i_vt and not self._word_takes_prep(lookup_w, pos, syntax_prep)
+                    )
+                else:
+                    is_verified_valency_trap = not self._word_takes_prep(lookup_w, pos, syntax_prep)
             elif not is_verified_valency_trap and syntax_mode in ("gerund", "to_inf"):
                 is_verified_valency_trap = lookup_w in cxn_trap_set
             elif not is_verified_valency_trap and syntax_mode == "noun_to_inf":
@@ -1203,7 +1229,20 @@ class LexicalDistractorProposer:
         if syntax_mode in ("prep", "gerund", "to_inf", "noun_to_inf") and survivors:
             traps = [s for _, s, r in survivor_records if r == "valency_trap"]
             opps = [s for _, s, r in survivor_records if r == "opposite"]
-            orthos = [s for _, s, r in survivor_records if r not in ("valency_trap", "opposite")]
+            if syntax_mode == "prep" and syntax_prep:
+                orthos_safe = [
+                    s for w_c, s, r in survivor_records
+                    if r not in ("valency_trap", "opposite")
+                    and not self._word_takes_prep(w_c, pos, syntax_prep)
+                ]
+                orthos_prep = [
+                    s for w_c, s, r in survivor_records
+                    if r not in ("valency_trap", "opposite")
+                    and self._word_takes_prep(w_c, pos, syntax_prep)
+                ]
+                orthos = orthos_safe + orthos_prep
+            else:
+                orthos = [s for _, s, r in survivor_records if r not in ("valency_trap", "opposite")]
             if len(traps) < 2:
                 used_surf_lows = {s.lower() for s in survivors}
                 for sym_t in entry.get("symbolic_valency_traps") or ():
@@ -1276,13 +1315,24 @@ class LexicalDistractorProposer:
         direct_syns: Set[str] = set()
         prep_trap_cands: List[str] = []
         seen_pt: Set[str] = set()
+        target_is_adv_prep = bool(pos == "verb" and self._verb_has_adv_prep(base_w))
+
+        def _accept_prep_trap(cand: str) -> bool:
+            if self._word_takes_prep(cand, pos, syntax_prep):
+                return False
+            if pos == "noun" and syntax_prep == "for" and not self._has_competing_valency(cand, pos, syntax_prep):
+                return False
+            if target_is_adv_prep:
+                can_t_c, can_i_c = self._verb_transitivity_flags(cand)
+                if not (can_t_c and not can_i_c):
+                    return False
+            return True
+
         for s in sorted({str(x).strip().lower() for x in (ped_syns or ()) if x}):
             if not s.isalpha() or s == base_w or " " in s:
                 continue
             direct_syns.add(s)
-            if self._word_takes_prep(s, pos, syntax_prep):
-                continue
-            if pos == "noun" and syntax_prep == "for" and not self._has_competing_valency(s, pos, syntax_prep):
+            if not _accept_prep_trap(s):
                 continue
             prep_trap_cands.append(s)
             seen_pt.add(s)
@@ -1304,9 +1354,7 @@ class LexicalDistractorProposer:
                         _sw_c = str(_sw).strip().lower()
                         if not _sw_c.isalpha() or _sw_c == base_w or " " in _sw_c or _sw_c in seen_pt:
                             continue
-                        if self._word_takes_prep(_sw_c, pos, syntax_prep):
-                            continue
-                        if pos == "noun" and syntax_prep == "for" and not self._has_competing_valency(_sw_c, pos, syntax_prep):
+                        if not _accept_prep_trap(_sw_c):
                             continue
                         prep_trap_cands.append(_sw_c)
                         seen_pt.add(_sw_c)

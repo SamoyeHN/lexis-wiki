@@ -487,3 +487,68 @@ def test_pos_aware_target_cefr_for_learned_and_singular_slot_plural_guard():
     )
     assert "results" not in {s.lower() for s in surv}
     assert "achievement" in {s.lower() for s in surv}
+
+
+def test_adv_prep_motion_verb_blocks_intransitive_valency_traps_and_deprioritizes_prep_orthos():
+    from collections import Counter
+    from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    proposer = LexicalDistractorProposer(LinguisticEngine)
+    assert proposer._verb_has_adv_prep("plunge") is True
+    assert proposer._verb_has_adv_prep("rush") is True
+
+    # rush + into must NOT emit can_i=True motion synonyms ('dash', 'race', 'speed') as symbolic_prep_trap
+    rush_entry = {
+        "pos": "verb",
+        "base_w": "rush",
+        "target_word": "rush",
+        "verb_form_tag": "VB",
+        "is_plural": False,
+        "anchor": "into",
+        "anchor_type": "prep",
+        "quote": "Do not rush into making a decision.",
+        "frame": "... ____ into [doing something]",
+        "sense_gloss": "to move or to do something with great speed, often too fast",
+        "cefr": "B1",
+        "transitivity": "intransitive",
+        "syntax_mode": "prep",
+        "syntax_prep": "into",
+    }
+    r_seeds, _ = proposer._collect_symbolic_branch_a_seeds(rush_entry, set(), Counter(), "B1")
+    assert not ({"dash", "race", "speed"} & {s.lower() for s in r_seeds})
+
+    # plunge + into prefers 'hesitate'/'withdraw'/'retreat' over 'into'-taking 'venture'
+    plunge_entry = {
+        "pos": "verb",
+        "base_w": "plunge",
+        "target_word": "plunge",
+        "verb_form_tag": "VB",
+        "is_plural": False,
+        "anchor": "into",
+        "anchor_type": "prep",
+        "quote": "Sarah decided to plunge into starting her own company.",
+        "frame": "... ____ into",
+        "sense_gloss": "to start doing something in an enthusiastic way, especially without thinking carefully about what you are doing",
+        "cefr": "B2",
+        "transitivity": "intransitive",
+        "syntax_mode": "prep",
+        "syntax_prep": "into",
+    }
+    surv = proposer._filter_candidates(
+        [
+            {"word": "venture", "role": "orthogonal"},  # takes 'into' -> pushed behind safe orthos
+            {"word": "hesitate", "role": "opposite"},
+            {"word": "avoid", "role": "orthogonal"},     # does NOT take 'into'
+            {"word": "postpone", "role": "orthogonal"},  # does NOT take 'into'
+        ],
+        plunge_entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B2",
+    )
+    assert "venture" not in {s.lower() for s in surv}
+    assert set(s.lower() for s in surv) == {"hesitate", "avoid", "postpone"}
