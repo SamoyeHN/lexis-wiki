@@ -1824,6 +1824,10 @@ class PedlexThesaurusMixin:
                 if o_rank == 0 and allow_sense and not ox2_candidates:
                     for cs_ote in o_core:
                         _add_syn(cs_ote)
+                    for syn_ote in (o_blk.get("synonyms") or [])[:8]:
+                        syn_clean = _clean_term(syn_ote)
+                        if syn_clean and " " not in syn_clean:
+                            _add_syn(syn_clean)
                 if allow_sense:
                     for ant_ote in (o_blk.get("antonyms") or []):
                         ant_clean = _clean_term(ant_ote)

@@ -125,3 +125,17 @@ def test_ldoce_warm_has_rescued_friendly_synonym_group():
         if isinstance(g, dict)
     }
     assert {"hot", "friendly", "dark"} <= groups, groups
+
+
+def test_ote_first_group_synonyms_block_unparalleled_unprecedented_without_overblocking():
+    syns, _ = LE.get_pedlex_and_oxford_synonyms_antonyms("unparalleled", pos="a")
+    assert "unprecedented" in syns, syns
+    assert "exclusive" not in syns, syns
+    assert "formidable" not in syns, syns
+
+    mod_syns, _ = LE.get_pedlex_and_oxford_synonyms_antonyms("modernize", pos="v")
+    assert "expand" not in mod_syns, mod_syns
+    assert "standardize" not in mod_syns, mod_syns
+
+    bane_syns, _ = LE.get_pedlex_and_oxford_synonyms_antonyms("bane", pos="n")
+    assert "plague" in bane_syns, bane_syns
