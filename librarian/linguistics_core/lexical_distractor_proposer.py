@@ -387,8 +387,10 @@ class LexicalDistractorProposer:
         except Exception:
             return False
 
+    _BARE_ADV_PREP_RE = re.compile(r"^\s*(?:\(\s*)?\+\s*adv\./prep\.", re.IGNORECASE)
+
     def _verb_has_adv_prep(self, word: str) -> bool:
-        """Return True when OALD marks any verb sense of `word` with `+ adv./prep.`."""
+        """Return True when OALD marks any verb sense with bare intransitive `(+ adv./prep.)`."""
         if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
             return False
         ent = self.engine.get_ldoce_entry(word)
@@ -400,7 +402,7 @@ class LexicalDistractorProposer:
             s_pos = str(s.get("pos") or ent.get("pos") or "").lower()
             if s_pos and "verb" not in s_pos:
                 continue
-            if any("+ adv./prep." in str(p) for p in (s.get("patterns") or [])):
+            if any(self._BARE_ADV_PREP_RE.match(str(p)) for p in (s.get("patterns") or [])):
                 return True
         return False
 

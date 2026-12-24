@@ -500,6 +500,11 @@ def test_adv_prep_motion_verb_blocks_intransitive_valency_traps_and_deprioritize
     proposer = LexicalDistractorProposer(LinguisticEngine)
     assert proposer._verb_has_adv_prep("plunge") is True
     assert proposer._verb_has_adv_prep("rush") is True
+    assert proposer._verb_has_adv_prep("crawl") is True
+    # Transitive / passive `sb./sth. + adv./prep.` verbs must NOT be misclassified
+    assert proposer._verb_has_adv_prep("allow") is False
+    assert proposer._verb_has_adv_prep("ask") is False
+    assert proposer._verb_has_adv_prep("put") is False
 
     # rush + into must NOT emit can_i=True motion synonyms ('dash', 'race', 'speed') as symbolic_prep_trap
     rush_entry = {
