@@ -552,3 +552,21 @@ def test_adv_prep_motion_verb_blocks_intransitive_valency_traps_and_deprioritize
     )
     assert "venture" not in {s.lower() for s in surv}
     assert set(s.lower() for s in surv) == {"hesitate", "avoid", "postpone"}
+
+    # Even with only 'opposite' + '+adv./prep.' motion orthos, '+adv./prep.' non-opposites ('venture', 'leap')
+    # are dropped and multiple opposites ('hesitate', 'resist') rank ahead of any orthos
+    surv2 = proposer._filter_candidates(
+        [
+            {"word": "venture", "role": "orthogonal"},
+            {"word": "leap", "role": "orthogonal"},
+            {"word": "hesitate", "role": "opposite"},
+            {"word": "resist", "role": "opposite"},
+            {"word": "avoid", "role": "orthogonal"},
+        ],
+        plunge_entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B2",
+    )
+    assert not ({"venture", "leap"} & {s.lower() for s in surv2})
+    assert set(s.lower() for s in surv2) == {"hesitate", "resist", "avoid"}

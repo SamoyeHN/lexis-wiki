@@ -987,6 +987,12 @@ class LexicalDistractorProposer:
                 or self.engine.shares_derivational_root(base_w, lookup_w)
             ):
                 continue
+            if (
+                target_is_adv_prep_verb
+                and raw_role != "opposite"
+                and self._verb_has_adv_prep(lookup_w)
+            ):
+                continue
             if any(
                 self.engine.are_same_word_family(lookup_w, prev_w)
                 or self.engine.shares_derivational_root(lookup_w, prev_w)
@@ -1252,6 +1258,7 @@ class LexicalDistractorProposer:
                         and st_low not in seen_norms
                         and st_low not in banned
                         and st_low not in frame_banned
+                        and not (target_is_adv_prep_verb and self._verb_has_adv_prep(st_low))
                     ):
                         traps.append(sym_t)
                         used_surf_lows.add(st_low)
@@ -1264,6 +1271,9 @@ class LexicalDistractorProposer:
                 blended.append(orthos.pop(0))
             while traps and len(blended) < 3:
                 blended.append(traps.pop(0))
+            if target_is_adv_prep_verb:
+                while opps and len(blended) < 3:
+                    blended.append(opps.pop(0))
             while orthos and len(blended) < 3:
                 blended.append(orthos.pop(0))
             while opps and len(blended) < 3:
