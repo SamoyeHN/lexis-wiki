@@ -676,26 +676,31 @@ To rebuild `librarian/data/pedlex.db` from raw `.mdx` sources or apply increment
 | [`scripts/audit_sense_extraction.py`](../scripts/audit_sense_extraction.py) | **End-to-End Passage WSD & Extraction Auditor**. Audits vocabulary and multi-word expression sense locking across textbook units. |
 | [`scripts/audit_corpus_offline.py`](../scripts/audit_corpus_offline.py) | **Offline Corpus Coverage & Gate 2 Example Auditor**. Verifies Gate 1–3 pass rates and authentic example coverage across all `wiki/` units. |
 | [`scripts/query_ldoce.py`](../scripts/query_ldoce.py) | **CLI Entry Inspector**. Pretty-prints any headword's JSON payload (`senses`, `collocations`, `phrasal_verbs`, `phrases`, `thesaurus`, `grammar_boxes`) from `librarian/data/pedlex.db`. |
-| [`scripts/enrich_pedlex_bbi_valency.py`](../scripts/enrich_pedlex_bbi_valency.py) | **BBI 3rd Edition Valency & Collocations Enrichment**. Parses the BBI 3rd Edition (2010) PDF into `pedlex_bbi_valency` (12,576 `(word, pos)` rows) without mutating `ldoce.data_json`. |
+| [`scripts/pedlex_v3/bbi_mdx_parser.py`](../scripts/pedlex_v3/bbi_mdx_parser.py) | **BBI 3rd Edition MDX Valency & Collocations Parser (Canonical)**. DOM-parses `The BBI Combinatory Dictionary of English, 3rd Ed.mdx` into `pedlex_bbi_valency` (`12,708` `(word, pos)` rows, `0` cleanliness defects) with `sense_blocks` and `usage_note`; wired into `scripts/build_pedlex_v3.py`. Supersedes legacy PDF scraper [`scripts/enrich_pedlex_bbi_valency.py`](../scripts/enrich_pedlex_bbi_valency.py) (`The BBICombinatory Dictionary of English.pdf` retired and safe to delete). |
 
-### 9.3 BBI Valency & Collocations Table (`pedlex_bbi_valency` & `get_bbi_valency`)
+### 9.3 BBI Valency & Collocations Table (`pedlex_bbi_valency` & `ValencyProfile`)
 
-Populated from *The BBI Combinatory Dictionary of English* (3rd Edition, 2010) via [`scripts/enrich_pedlex_bbi_valency.py`](../scripts/enrich_pedlex_bbi_valency.py), `pedlex_bbi_valency` stores headword + POS-level grammatical valency and lexical collocations independently of `ldoce.data_json`:
+Populated from *The BBI Combinatory Dictionary of English, 3rd Ed.* MDX (`The BBI Combinatory Dictionary of English, 3rd Ed.mdx`) via [`scripts/pedlex_v3/bbi_mdx_parser.py`](../scripts/pedlex_v3/bbi_mdx_parser.py) (replaces the retired 2010 PDF scraper `scripts/enrich_pedlex_bbi_valency.py`), `pedlex_bbi_valency` stores headword + POS-level grammatical valency, sense-partitioned collocations, and usage notes independently of `ldoce.data_json`:
 
 | Column | Type | Description |
 | :--- | :--- | :--- |
 | `word` | `TEXT` | Lowercased normalized headword (primary key with `pos`). |
 | `pos` | `TEXT` | Canonical POS (`verb`, `noun`, `adjective`, `adverb`). |
-| `verb_codes` | `TEXT` | JSON list of BBI verb pattern codes (`A`–`S`, `d`, `L_subj`). |
-| `prep_patterns` | `TEXT` | JSON list of governed prepositions following `~` (intransitive `V + prep` for verbs, post-head prepositions for nouns/adjectives). |
+| `verb_codes` | `TEXT` | JSON list of BBI verb pattern codes (`A`–`S`, `d`, `L_subj`, including multi-code headers such as `M and N`). |
+| `prep_patterns` | `TEXT` | JSON list of governed prepositions following `~` (intransitive `V + prep` for verbs, post-head prepositions for nouns/adjectives; balanced-paren stripping prevents example `~ to` leakage). |
 | `tr_prep_patterns` | `TEXT` | JSON list of transitive `V + O + prep` governed prepositions for verbs (e.g. `["on", "to"]` for `accompany`). |
-| `comp_patterns` | `TEXT` | JSON list of complementation/restriction tags (`to_inf`, `that_clause`, `that_subj`, `cannot_stand_alone`, `doing`, `intr`, `tr`, `refl`, `obj_req`). |
-| `verb_collocs` | `TEXT` | JSON list of `V + N` verb collocates for noun entries (e.g. `["carry out", "conduct", "make"]` for `raid`). |
+| `comp_patterns` | `TEXT` | JSON list of complementation/restriction tags (`to_inf`, `that_clause`, `that_subj`, `cannot_stand_alone` — matching both `cannot stand alone` and `does not stand alone`, `doing`, `intr`, `tr`, `refl`, `obj_req`). |
+| `verb_collocs` | `TEXT` | JSON list of `V + N` verb collocates for noun entries (e.g. `["carry out", "conduct", "make"]` for `raid`) and `V + ADV` collocates for adverbs (e.g. `["go", "live", "study", "travel", "work"]` for `abroad`). |
 | `adj_collocs` | `TEXT` | JSON list of `ADJ + N` modifier collocates for noun entries. |
 | `raw_snippet` | `TEXT` | Normalized BBI entry prefix (up to 400 chars) for offline auditing. |
+| `sense_blocks` | `TEXT` | JSON list of semantic sense blocks split on BBI `[“...”]` gloss headers (`gloss`, `is_misc`, per-sense valency/collocations; `1,911` rows with named/multi sense blocks). `is_misc=True` blocks are excluded from top-level aggregation when non-misc blocks exist. |
+| `usage_note` | `TEXT` | Stripped `USAGE NOTE:` text (`329` high-frequency entries such as `able`, `afraid`, `agree`). |
 
-- **Runtime Query**: [`DistractorGuardsValencyMixin.get_bbi_valency(word, pos)`](../librarian/linguistics_core/distractor_guards_valency.py) provides cached read-only lookup and returns `None` when `DISABLE_PEDLEX=1` or the table is absent.
-- **Sense-Gating Boundary**: Because BBI records are indexed at `(word, pos)` rather than LDOCE sense granularity, distractor double-key/valency screening may treat `(word, pos)` as a union across senses, whereas target-word construction triggering must only activate for monosemous entries or when intersecting an already-locked LDOCE sense's attested patterns.
+- **Runtime Queries**:
+  - [`DistractorGuardsValencyMixin.get_bbi_valency(word, pos)`](../librarian/linguistics_core/distractor_guards_valency.py) provides cached read-only lookup (returns `None` when `DISABLE_PEDLEX=1` or table absent). Hot-path distractor guards route through the unified `ValencyProfile` (`get_valency_profile(word, pos)`).
+  - `get_bbi_sense_blocks(word, pos, definition=None)` aligns BBI `sense_blocks` by content-token/stem overlap against the locked sense `definition` (wired into `double_key_collision(..., definition=...)` from `LexicalDistractorProposer._filter_candidates()` so polysemous nouns like `account` distinguish `[bank]` vs. `[report]` collocations).
+  - `get_bbi_usage_note(word, pos)` surfaces `usage_note` on Obsidian Wiki vocab cards via `vocab_card_enrichment.py` when no LDOCE Grammar Box alert is present.
+- **Sense-Gating Boundary**: For entries with named/multi `sense_blocks`, `double_key_collision(..., definition=...)` restricts BBI collocation checks to the aligned sense block(s). For entries without named blocks (or when `definition` is omitted), `(word, pos)` acts as a non-misc union across senses.
 
 ### 9.4 Source Dictionary Errata Log
 
@@ -774,7 +779,7 @@ PedLex v3 (`schema_version=3`, `224.9 MB`, promoted to production `librarian/dat
 | `pedlex_oxford_topics` | **29,917** | Oxford Topics semantic-field peer index |
 | `pedlex_oald_pos_cefr` | **64,779** | Sense/POS-level CEFR calibration table (`57,067` rows backfilled with OALD 10 `fkcefr` tags) |
 | `pedlex_collocation_peers` | **162,582** | Distributional collocation bipartite graph peers |
-| `pedlex_bbi_valency` | **12,372** | BBI 3rd Edition grammatical valency & collocations |
+| `pedlex_bbi_valency` | **12,708** | BBI 3rd Edition MDX (`The BBI Combinatory Dictionary of English, 3rd Ed.mdx`), DOM-parsed with `1,911` multi/named `sense_blocks` & `329` `usage_note` rows (legacy PDF retired) |
 | `pedlex_error_traps` | **10,702** | Minimal-pair lexical/syntactic error traps (`GRAMBOX_BADEXA`, valency, `<gram>`, L1 traps) |
 | `pedlex_cxn_index` | **2,030** | Pre-compiled constructional frames across the 8 lexico-syntactic families |
 
