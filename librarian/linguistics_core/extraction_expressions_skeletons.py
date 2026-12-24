@@ -278,15 +278,15 @@ class ExtractionExpressionsSkeletonsMixin:
                                 continue
                             m_type_su = cls.classify_expression_type(p_name, sent_clean) or "set phrase"
                             content_toks = [t for t in span_t if t.pos_ in ("NOUN", "VERB", "ADJ", "ADV")]
-                            all_a12_core3 = bool(content_toks) and all(
-                                ((cls.get_ldoce_entry(t.lemma_.lower()) or {}).get("core_level") == 3)
+                            all_a12_core1 = bool(content_toks) and all(
+                                ((cls.get_ldoce_entry(t.lemma_.lower()) or {}).get("core_level") == 1)
                                 and ((cls.get_word_cefr(t.lemma_.lower()) or "A1") in ("A1", "A2"))
                                 for t in content_toks
                             )
                             is_transparent_prep_or_of = (
                                 p_name in _TRANSPARENT_A1_PREP_PHRASES
                                 or (
-                                    all_a12_core3
+                                    all_a12_core1
                                     and (
                                         span_t[0].pos_ == "ADP"
                                         or (len(span_t) >= 3 and any(t.text.lower() == "of" for t in span_t[1:-1]))

@@ -627,8 +627,9 @@ class ExtractionVocabCandidatesMixin:
                 # Adjacent tiers of `core_pts` (16 vs 12) and `cefr_pts` (22 / 20 / 16 / 12 / 6) are separated by >= 4.0 pts.
                 # Keeping `awl_pts` at +2.0 (strictly < 4.0) ensures AWL words always win within their own (core_level, CEFR) tier,
                 # while never leapfrogging across tiers over higher-difficulty `core=0/1` or higher-CEFR targets.
-                if pedlex_awl:
-                    awl_pts = 2.0 if core_lv <= 2 else (1.0 if w_cefr not in ("A1", "A2") else 0.0)
+                has_opal_w = "W" in {str(t).upper() for t in (l_entry.get("opal") or [])}
+                if pedlex_awl or has_opal_w:
+                    awl_pts = 2.0 if (core_lv >= 2 or w_cefr not in ("A1", "A2")) else 0.0
                 else:
                     awl_pts = 0.0
 

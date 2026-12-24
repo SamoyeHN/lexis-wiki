@@ -271,12 +271,15 @@ class DistractorFallbacksMixin:
                         ):
                             continue
 
-                    lvl = int(core_lvl or 0)
+                    if isinstance(core_lvl, str):
+                        lvl = {"A1": 1, "A2": 1, "B1": 2, "B2": 2, "C1": 3, "C2": 3}.get(core_lvl.strip().upper(), 2)
+                    else:
+                        lvl = int(core_lvl or 0)
                     awl = int(is_awl or 0)
                     is_v = w_low[0] in vowels
 
-                    # Tier 1: A1-B1 core words (core_level >= 3)
-                    if lvl >= 3 and (p, w_low) not in seen["tier1"]:
+                    # Tier 1: A1-A2 elementary core words (PedLex v3 core_level == 1)
+                    if lvl == 1 and (p, w_low) not in seen["tier1"]:
                         seen["tier1"].add((p, w_low))
                         index["tier1"][p]["all"].append(w_low)
                         if is_v:
@@ -284,8 +287,8 @@ class DistractorFallbacksMixin:
                         else:
                             index["tier1"][p]["consonant"].append(w_low)
 
-                    # Tier 2: B2-C1 academic/mid-high core words (exclude top-1000 basic A1/A2 unless AWL)
-                    if (lvl in (1, 2) or awl == 1) and (p, w_low) not in seen["tier2"]:
+                    # Tier 2: B1-C2 intermediate/advanced/academic core words (PedLex v3 core_level in (2, 3) or AWL)
+                    if (lvl in (2, 3) or awl == 1) and (p, w_low) not in seen["tier2"]:
                         seen["tier2"].add((p, w_low))
                         index["tier2"][p]["all"].append(w_low)
                         if is_v:
