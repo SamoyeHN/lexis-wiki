@@ -113,6 +113,19 @@ def main() -> None:
             ):
                 ote_ant_hw += 1
         print(f"  pedlex_ote_thesaurus: rows={ote_tot}, headwords_with_antonyms={ote_ant_hw}")
+    if "pedlex_bbi_valency" in tables:
+        bbi_tot = cur.execute("SELECT COUNT(*) FROM pedlex_bbi_valency").fetchone()[0]
+        bbi_cols = {r[1] for r in cur.execute("PRAGMA table_info(pedlex_bbi_valency)").fetchall()}
+        bbi_un = 0
+        bbi_sb = 0
+        if "usage_note" in bbi_cols:
+            bbi_un = cur.execute("SELECT COUNT(*) FROM pedlex_bbi_valency WHERE usage_note != ''").fetchone()[0]
+        if "sense_blocks" in bbi_cols:
+            for (sb_j,) in cur.execute("SELECT sense_blocks FROM pedlex_bbi_valency"):
+                sb = json.loads(sb_j or "[]")
+                if len(sb) >= 2 or (sb and sb[0].get("gloss")):
+                    bbi_sb += 1
+        print(f"  pedlex_bbi_valency: rows={bbi_tot}, with_sense_blocks={bbi_sb}, with_usage_note={bbi_un}")
 
     # 2. Golden 12 audit
     print("\n=== GOLDEN 12 AUDIT ===")

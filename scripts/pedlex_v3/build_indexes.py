@@ -92,6 +92,8 @@ def create_schema(conn: sqlite3.Connection) -> None:
             verb_collocs TEXT NOT NULL DEFAULT '[]',
             adj_collocs TEXT NOT NULL DEFAULT '[]',
             raw_snippet TEXT NOT NULL DEFAULT '',
+            sense_blocks TEXT NOT NULL DEFAULT '[]',
+            usage_note TEXT NOT NULL DEFAULT '',
             PRIMARY KEY (word, pos)
         );
         CREATE TABLE pedlex_cxn_index (
@@ -142,6 +144,7 @@ def populate_pedlex_v3(
     error_trap_rows: List[Tuple[Any, ...]],
     extra_meta: Dict[str, Any],
     ote_rows: Optional[List[Tuple[str, str]]] = None,
+    bbi_rows: Optional[List[Tuple[Any, ...]]] = None,
 ) -> Dict[str, int]:
     """Populate all tables & derived indexes in `pedlex_v3.db`."""
     counts: Dict[str, int] = {}
@@ -174,6 +177,16 @@ def populate_pedlex_v3(
     if ote_rows is not None:
         conn.executemany("INSERT OR IGNORE INTO pedlex_ote_thesaurus VALUES (?,?)", ote_rows)
         counts["pedlex_ote_thesaurus"] = len(ote_rows)
+
+    if bbi_rows is not None:
+        conn.executemany(
+            "INSERT OR IGNORE INTO pedlex_bbi_valency "
+            "(word, pos, verb_codes, prep_patterns, tr_prep_patterns, comp_patterns, "
+            "verb_collocs, adj_collocs, raw_snippet, sense_blocks, usage_note) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            bbi_rows,
+        )
+        counts["pedlex_bbi_valency"] = len(bbi_rows)
 
     conn.executemany("INSERT OR IGNORE INTO pedlex_oxford_topics VALUES (?,?,?,?)", topic_rows)
     counts["pedlex_oxford_topics"] = len(topic_rows)

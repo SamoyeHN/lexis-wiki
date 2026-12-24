@@ -165,3 +165,64 @@ def test_valency_profile_covers_former_hardcoded_to_adjectives_and_bbi_health():
     )
     assert clash is True
     assert reason == "adj_cannot_stand_alone_in_bare_predicative_slot"
+
+
+def test_bbi_mdx_sense_blocks_usage_notes_and_fixed_headwords():
+    import json
+    import sqlite3
+
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    LinguisticEngine._bbi_valency_cache.clear()
+
+    # Fixed multi-word comma variants (no ghost single-word verbs)
+    assert LinguisticEngine.get_bbi_valency("abroad", "verb") is None
+    assert LinguisticEngine.get_bbi_valency("around", "verb") is None
+
+    # Adverb verb_collocs restored
+    abroad_adv = LinguisticEngine.get_bbi_valency("abroad", "adverb")
+    assert abroad_adv is not None
+    for v in ("go", "live", "study", "travel", "work"):
+        assert v in abroad_adv["verb_collocs"]
+
+    # (AE)/(BE) variant headers recovered
+    assert LinguisticEngine.get_bbi_valency("airplane", "noun") is not None
+    assert LinguisticEngine.get_bbi_valency("aeroplane", "noun") is not None
+
+    # 'does not stand alone' mapped to cannot_stand_alone
+    abreast = LinguisticEngine.get_bbi_valency("abreast", "adjective")
+    assert abreast is not None
+    assert "cannot_stand_alone" in abreast["comp_patterns"]
+    assert "of" in abreast["prep_patterns"]
+
+    # Glued MDX entry ('behind' inside 'behest') recovered & example '~ to' does not leak into 'hard'
+    behind_adv = LinguisticEngine.get_bbi_valency("behind", "adverb")
+    assert behind_adv is not None
+    for p in ("by", "in", "with"):
+        assert p in behind_adv["prep_patterns"]
+    for v in ("fall", "lag", "leave", "remain", "stay"):
+        assert v in behind_adv["verb_collocs"]
+
+    hard_adj = LinguisticEngine.get_bbi_valency("hard", "adjective")
+    assert hard_adj is not None
+    assert "to" not in hard_adj["prep_patterns"]
+
+    # sense_blocks & usage_note columns populated from MDX DOM
+    with sqlite3.connect(db_path) as conn:
+        acc_row = conn.execute(
+            "SELECT sense_blocks FROM pedlex_bbi_valency WHERE word = 'account' AND pos = 'noun'"
+        ).fetchone()
+        assert acc_row is not None
+        acc_blocks = json.loads(acc_row[0])
+        assert len(acc_blocks) >= 5
+        glosses = {b.get("gloss", "").lower() for b in acc_blocks}
+        assert "dispute" in glosses
+        assert "sake" in glosses
+
+        able_row = conn.execute(
+            "SELECT usage_note FROM pedlex_bbi_valency WHERE word = 'able' AND pos = 'adjective'"
+        ).fetchone()
+        assert able_row is not None
+        assert "passive" in (able_row[0] or "").lower()

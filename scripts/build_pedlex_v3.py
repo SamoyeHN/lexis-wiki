@@ -20,6 +20,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.pedlex_v3.build_indexes import create_schema, populate_pedlex_v3
+from scripts.pedlex_v3.bbi_mdx_parser import BBI_MDX_PATH, build_bbi_rows, parse_bbi_mdx
 from scripts.pedlex_v3.ldoce_supplement import (
     V2_BAK_PATH,
     V2_DB_PATH,
@@ -90,6 +91,14 @@ def main() -> None:
     ote_rows = build_ote_rows(ote_parsed)
     print(f"      -> ote_rows={len(ote_rows)} ({time.time()-t1b:.1f}s)")
 
+    bbi_rows = None
+    if BBI_MDX_PATH.exists():
+        t1c = time.time()
+        print("[3c/6] Parsing BBI 3rd Ed. MDX...")
+        bbi_parsed = parse_bbi_mdx(BBI_MDX_PATH, only_words=only_words)
+        bbi_rows = build_bbi_rows(bbi_parsed)
+        print(f"      -> bbi_rows={len(bbi_rows)} ({time.time()-t1c:.1f}s)")
+
     t2 = time.time()
     print("[4/6] Merging LDOCE 6 minimal supplements (freq_tags, grammar_boxes, error_traps)...")
     supp_stats = merge_ldoce_supplements(entries, v2_db=V2_DB_PATH, only_words=only_words)
@@ -117,8 +126,13 @@ def main() -> None:
             error_trap_rows=error_trap_rows,
             extra_meta={"syn_stats": syn_stats, "supp_stats": supp_stats, "smoke": bool(args.smoke)},
             ote_rows=ote_rows,
+            bbi_rows=bbi_rows,
         )
-        static_counts = copy_static_tables(V2_DB_PATH, conn, only_words=only_words)
+        static_counts = copy_static_tables(
+            V2_DB_PATH, conn, only_words=only_words, skip_bbi=(bbi_rows is not None)
+        )
+        if bbi_rows is not None:
+            static_counts.pop("pedlex_bbi_valency", None)
         counts.update(static_counts)
         conn.commit()
         print("[6/6] Running ANALYZE & VACUUM...")

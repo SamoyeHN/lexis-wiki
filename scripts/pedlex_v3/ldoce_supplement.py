@@ -142,9 +142,12 @@ def collect_error_traps(
 
 
 def copy_static_tables(
-    src_db: Path, dst_conn: sqlite3.Connection, only_words: Optional[Set[str]] = None
+    src_db: Path,
+    dst_conn: sqlite3.Connection,
+    only_words: Optional[Set[str]] = None,
+    skip_bbi: bool = False,
 ) -> Dict[str, int]:
-    """Copy `pedlex_bbi_valency` and `pedlex_cxn_index` from v2 DB."""
+    """Copy `pedlex_bbi_valency` (unless `skip_bbi=True`) and `pedlex_cxn_index` from v2 DB."""
     counts = {"pedlex_bbi_valency": 0, "pedlex_cxn_index": 0}
     if not src_db.exists():
         return counts
@@ -152,16 +155,19 @@ def copy_static_tables(
     try:
         wanted = {w.lower() for w in only_words} if only_words else None
 
-        bbi_rows = src.execute(
-            "SELECT word, pos, verb_codes, prep_patterns, tr_prep_patterns, comp_patterns, verb_collocs, adj_collocs, raw_snippet FROM pedlex_bbi_valency"
-        ).fetchall()
-        if wanted is not None:
-            bbi_rows = [r for r in bbi_rows if str(r[0]).lower() in wanted]
-        dst_conn.executemany(
-            "INSERT OR IGNORE INTO pedlex_bbi_valency VALUES (?,?,?,?,?,?,?,?,?)",
-            bbi_rows,
-        )
-        counts["pedlex_bbi_valency"] = len(bbi_rows)
+        if not skip_bbi:
+            bbi_rows = src.execute(
+                "SELECT word, pos, verb_codes, prep_patterns, tr_prep_patterns, comp_patterns, verb_collocs, adj_collocs, raw_snippet FROM pedlex_bbi_valency"
+            ).fetchall()
+            if wanted is not None:
+                bbi_rows = [r for r in bbi_rows if str(r[0]).lower() in wanted]
+            dst_conn.executemany(
+                "INSERT OR IGNORE INTO pedlex_bbi_valency "
+                "(word, pos, verb_codes, prep_patterns, tr_prep_patterns, comp_patterns, verb_collocs, adj_collocs, raw_snippet) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                bbi_rows,
+            )
+            counts["pedlex_bbi_valency"] = len(bbi_rows)
 
         cxn_rows = src.execute(
             "SELECT subcat_group, family_id, word, pos, sense_idx, cefr_int, zipf_score, canonical_pattern, canonical_blank, cloze_frame, contrast_groups, ban_groups FROM pedlex_cxn_index"
