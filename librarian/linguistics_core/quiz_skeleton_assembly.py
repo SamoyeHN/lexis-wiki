@@ -1513,6 +1513,28 @@ class QuizSkeletonAssemblyMixin:
                 cloze_slot_frame.lower(),
             )
         )
+        # Pre-inflected verb headwords (e.g. 'condensed' from an extraction heading) may enter
+        # with verb_form_tag=None; infer their surface tag so they never emit a 'Base-form verb slot' hint.
+        if canonical_pos == "verb" and verb_form_tag in (None, "VB") and " " not in final_target:
+            _ft_low = final_target.strip().lower()
+            _ft_lem = (
+                cls._surface_lemma(_ft_low)
+                if hasattr(cls, "_surface_lemma")
+                else cls.lemma_of(_ft_low)
+            ) or _ft_low
+            if _ft_low and _ft_low != _ft_lem:
+                if _ft_low.endswith("ing"):
+                    verb_form_tag = "VBG"
+                    inflection_desc = "present participle"
+                elif _ft_low.endswith("ed"):
+                    verb_form_tag = "VBN" if _frame_has_vbn_aux else "VBD"
+                    inflection_desc = "past participle" if _frame_has_vbn_aux else "past tense"
+                elif _ft_low.endswith("s"):
+                    verb_form_tag = "VBZ"
+                    inflection_desc = "3rd-person singular"
+                else:
+                    verb_form_tag = "VBN" if _frame_has_vbn_aux else "VBD"
+                    inflection_desc = "past participle" if _frame_has_vbn_aux else "past tense"
         is_base_verb_slot = (
             (inflection_desc or "base form") == "base form"
             and verb_form_tag in (None, "VB")

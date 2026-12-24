@@ -533,3 +533,25 @@ def test_oald_snippet_span_p_collocations_and_slot_frames():
     by_word = {sk.get("target_word"): sk.get("cloze_slot_frame") for sk in sks}
     assert by_word.get("unparalleled"), by_word
     assert by_word.get("infrastructure"), by_word
+
+
+def test_pre_inflected_verb_headword_never_emits_base_form_hint():
+    sks = LinguisticEngine.build_precomputed_target_skeletons(
+        [
+            {
+                "word": "condensed",
+                "part_of_speech": "verb",
+                "definition": "to put something such as a piece of writing into fewer words; to put a lot of information into a small space",
+                "quote": "The civilization of Greece and the glory of Roman architecture were captured in a condensed non-statement.",
+            }
+        ],
+        target_count=1,
+        passage_level="C2",
+    )
+    assert sks, "Expected skeleton for condensed"
+    sk = sks[0]
+    mt = str(sk.get("micro_task") or "")
+    tw = str(sk.get("target_word") or "").lower()
+    if tw != "condense":
+        assert "Base-form verb slot" not in mt, mt
+        assert "Simple past-tense verb slot" in mt or "Past participle verb slot" in mt, mt
