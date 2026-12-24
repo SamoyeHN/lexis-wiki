@@ -522,34 +522,32 @@ class ExtractionVocabCandidatesMixin:
                     if is_bound_verbal_unit:
                         continue
 
-                # Comprehension-First Tri-Factor Lexical Ranking (Longman Core 3000/1000 + CEFR + AWL):
-                # Balances:
-                #   1. Longman Core 3000 (`core_level == 1` [2001-3000] & `core_level == 2` [1001-2000])
-                #   2. Academic Word List (`is_awl`)
-                #   3. Beyond-3000 Comprehension Blockers (`core_level == 0`) & CEFR (`B1`..`C2`)
-                #   4. Top-1000 Everyday Filter (`core_level == 3` [1-1000]: filters out A1/A2 everyday words
-                #      like 'science', 'language', 'section', 'similar', 'establish', 'reveal', and dampens
-                #      B1/B2 Top-1000 words like 'object', 'defeat' so they never crowd out Core 2000/3000 or AWL).
+                # Comprehension-First Tri-Factor Lexical Ranking (PedLex v3 OALD 10 Core + CEFR + AWL):
+                # In PedLex v3 (`pedlex_core.py`):
+                #   1. `core_level == 1`: Elementary A1/A2 everyday core (filtered at A1; -6.0 fallback at A2).
+                #   2. `core_level == 2`: Intermediate B1/B2 core (+12.0).
+                #   3. `core_level == 3`: Advanced C1/C2 Oxford 5000 core (+18.0 verb/adj, +17.0 noun) — e.g. 'attain', 'displace', 'distort'.
+                #   4. `core_level == 0`: Ungraded / beyond-5000 tail (often transparent derivatives like '-ly'/'-ness'/'un-' -> capped below core=3).
                 core_raw = l_entry.get("core_level")
                 core_lv = 0 if core_raw is None else int(core_raw)
                 pedlex_awl = bool(l_entry.get("is_awl"))
 
                 # Transparent Gerund / Verbal Noun De-inflation:
                 # If a '-ing' noun (e.g. 'learning', 'understanding', 'finding', 'opening') derives from an
-                # A1/A2 Top-1000 (`core_level == 3`) base verb, align its difficulty to its base verb.
+                # A1/A2 elementary (`core_level == 1`) base verb, align its difficulty to its base verb.
                 if lemma.endswith("ing") and len(lemma) > 5:
                     for b_cand in (lemma[:-3], lemma[:-4], lemma[:-3] + "e"):
                         if len(b_cand) >= 3:
                             b_ld = cls.get_ldoce_entry(b_cand)
-                            if b_ld and int(b_ld.get("core_level") or 0) == 3 and (cls.get_word_cefr(b_cand) or "A1") in ("A1", "A2"):
-                                core_lv = 3
+                            if b_ld and int(b_ld.get("core_level") or 0) == 1 and (cls.get_word_cefr(b_cand) or "A1") in ("A1", "A2"):
+                                core_lv = 1
                                 w_cefr = "A2"
                                 break
 
                 # Compositional Closed Compound De-inflation:
-                # If a `core_level == 0` word splits cleanly into two `core_level == 3` (Top-1000) halves
+                # If a `core_level == 0` word splits cleanly into two `core_level == 1` (A1/A2) halves
                 # AND its primary definition explicitly contains one of those halves (e.g. 'birthplace' -> 'birth' + 'place'),
-                # treat its frequency band as `core_level = 2` rather than an opaque beyond-3000 root.
+                # treat its frequency band as `core_level = 2` rather than an opaque beyond-5000 root.
                 if core_lv == 0 and len(lemma) >= 8:
                     first_def = str(((l_entry.get("senses") or [{}])[0]).get("definition") or "").lower()
                     for split_i in range(4, len(lemma) - 3):
@@ -557,8 +555,8 @@ class ExtractionVocabCandidatesMixin:
                         ld1, ld2 = cls.get_ldoce_entry(p1), cls.get_ldoce_entry(p2)
                         if (
                             ld1 and ld2
-                            and int(ld1.get("core_level") or 0) == 3
-                            and int(ld2.get("core_level") or 0) == 3
+                            and int(ld1.get("core_level") or 0) == 1
+                            and int(ld2.get("core_level") or 0) == 1
                             and (p1 in first_def or p2 in first_def)
                         ):
                             core_lv = 2
@@ -577,49 +575,53 @@ class ExtractionVocabCandidatesMixin:
                 if pos_cefr:
                     w_cefr = pos_cefr
                     is_awl = w_cefr in ("B2", "C1", "C2")
-                if core_lv == 3 and lookup_pos in ("verb", "adjective", "adverb"):
-                    oald_info = cls.get_oald_pos_cefr_info(lemma, lookup_pos)
-                    if (
-                        oald_info is not None
-                        and (not oald_info[2] or oald_info[0] in ("B2", "C1", "C2"))
-                        and cls.has_lower_primary_pos(lemma, lookup_pos)
-                    ):
-                        core_lv = 1
 
-                # Filter out elementary A1 Top-1000 words ('science', 'language', 'famous', etc.);
-                # keep A2 / AWL Top-1000 words at negative base score (-6.0) only as last-resort fallback for A1/A2 beginner texts.
-                if core_lv == 3 and w_cefr == "A1" and not pedlex_awl:
+                # Filter out elementary A1 words ('science', 'language', 'famous', etc.);
+                # keep A2 / AWL words at negative base score (-6.0) only as last-resort fallback for beginner texts.
+                if core_lv == 1 and w_cefr == "A1" and not pedlex_awl:
                     continue
 
                 reg_tags = [str(r).lower() for r in (l_entry.get("register_tags") or [])]
                 is_informal = any("informal" in r or "spoken" in r or "slang" in r for r in reg_tags)
 
-                if core_lv == 0:
-                    if is_informal:
-                        core_pts = 4.0
-                    elif ctx_pos in ("verb", "adjective", "adverb"):
-                        core_pts = 16.0
-                    else:
-                        core_pts = 15.0
-                elif core_lv == 1:
-                    core_pts = 16.0
+                if core_lv == 3:
+                    core_pts = 18.0 if ctx_pos in ("verb", "adjective") else 17.0
                 elif core_lv == 2:
                     core_pts = 12.0
+                elif core_lv == 0:
+                    if is_informal:
+                        core_pts = 4.0
+                    elif ctx_pos == "adverb":
+                        core_pts = 6.0
+                    elif ctx_pos in ("verb", "adjective"):
+                        core_pts = 12.0
+                    else:
+                        core_pts = 11.0
                 else:
                     core_pts = -6.0
 
                 raw_cefr_pts = {
-                    "C2": 22.0 if (core_lv >= 1 or ctx_pos in ("verb", "adjective")) else 20.0,
+                    "C2": 22.0 if (core_lv >= 2 or ctx_pos in ("verb", "adjective")) else 20.0,
                     "C1": 20.0,
                     "B2": 16.0,
-                    "B1": 12.0 if core_lv <= 2 else 6.0,
-                    "A2": 6.0 if core_lv <= 2 else 0.0,
+                    "B1": 12.0 if core_lv >= 2 else 6.0,
+                    "A2": 6.0 if core_lv >= 2 else 0.0,
                     "A1": 0.0,
                 }.get(w_cefr, 8.0)
-                # Cross-calibrate cefrpy under-ratings using Longman frequency scarcity floor:
-                # Beyond-3000 (`core=0`, e.g. 'unearth', 'rightful') and Core 2001-3000 (`core=1`, e.g. 'legacy', 'proclaim') floor at 16.0 (B2).
-                core_floor_pts = {0: 16.0 if not is_informal else 8.0, 1: 16.0, 2: 6.0, 3: 0.0}.get(core_lv, 0.0)
+                # Cross-calibrate CEFR under-ratings using PedLex v3 core tiers:
+                # Oxford 5000 C1/C2 (`core=3`) floors at 18.0; ungraded (`core=0`) floors at 8.0 so ungraded derivatives
+                # never outrank attested C1/C2 verbs/nouns ('attain', 'displace', 'distort', 'reminiscence').
+                core_floor_pts = {3: 18.0, 2: 8.0, 0: 8.0 if not is_informal else 4.0, 1: 0.0}.get(core_lv, 0.0)
                 cefr_pts = max(raw_cefr_pts, core_floor_pts)
+
+                deriv_penalty = 0.0
+                if ctx_pos == "adverb" and lemma.endswith("ly"):
+                    deriv_penalty -= 5.0
+                if core_lv == 0 and not pedlex_awl and not str(l_entry.get("cefr") or "").strip():
+                    if lemma.endswith(("ness", "less")) or (
+                        lemma.startswith(("un", "re")) and len(lemma) >= 6
+                    ):
+                        deriv_penalty -= 4.0
 
                 # Intra-Tier AWL Priority ("同级加分，不能越级加分"):
                 # Adjacent tiers of `core_pts` (16 vs 12) and `cefr_pts` (22 / 20 / 16 / 12 / 6) are separated by >= 4.0 pts.
@@ -643,7 +645,7 @@ class ExtractionVocabCandidatesMixin:
                     level_fit_pts = -4.0
 
                 title_boost = 3.0 if sid == "S-1" else 0.0
-                score = round(core_pts + cefr_pts + awl_pts + level_fit_pts + title_boost + min(len(lemma), 10) * 0.2, 2)
+                score = round(core_pts + cefr_pts + awl_pts + level_fit_pts + title_boost + deriv_penalty + min(len(lemma), 10) * 0.2, 2)
                 is_awl_flag = bool(pedlex_awl or w_cefr in ("B2", "C1", "C2") or core_lv <= 1)
 
                 _add_or_update_candidate(lemma, sid, sent_clean, ctx_pos, is_awl_flag, score)

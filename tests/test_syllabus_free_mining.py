@@ -129,3 +129,20 @@ def test_expression_mining_demotes_a1_prep_and_connector_phrases_below_b2_c1():
             for hi_val in ("by means of", "live on", "call for"):
                 if hi_val in phrases:
                     assert phrases.index(hi_val) < phrases.index(low_val)
+
+
+def test_vocab_mining_ranks_core3_c1_verbs_nouns_above_ungraded_derivatives():
+    text = (
+        "Though they may attain considerable accuracy, they fail to comprehend completeness.\n\n"
+        "The solid shape displaces volume in the air, evoking a vague reminiscence.\n\n"
+        "The old view was delightfully uncomplicated, yet he drew conclusions fearlessly and justly, "
+        "which would later distort theoretical familiarity and generalize prejudice."
+    )
+    cands = LinguisticEngine.mine_vocabulary_skeletons(text, target_count=10, passage_cefr="C1")
+    words = [c["word"].lower() for c in cands]
+    for hi in ("attain", "displace", "reminiscence", "distort", "generalize", "theoretical", "familiarity"):
+        assert hi in words
+    for deriv in ("delightfully", "fearlessly", "justly", "completeness"):
+        if deriv in words:
+            assert words.index("attain") < words.index(deriv)
+            assert words.index("displace") < words.index(deriv)
