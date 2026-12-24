@@ -471,7 +471,7 @@ def validate_quiz_item(
 
             # Uniform Option Inflection Gate
             bp_pos_norm = str(bp_info.get("part_of_speech") or bp_info.get("pos") or "").strip().lower()
-            if bp_pos_norm not in ("noun", "adjective", "adverb", "preposition", "conjunction"):
+            if bp_pos_norm not in ("noun", "n", "adj", "adjective", "adv", "adverb", "prep", "preposition", "conj", "conjunction"):
                 vbn_count = 0
                 vb_count = 0
                 vb_opts = []

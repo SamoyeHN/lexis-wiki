@@ -873,6 +873,19 @@ class TestBlueprintConcordanceGates(unittest.TestCase):
         self.assertFalse(any("Distractor slot illegality" in f for f in flags))
         self.assertGreater(score, 0.0)
 
+    def test_short_adj_pos_tag_skips_mixed_verb_inflection_gate(self):
+        quiz = [{
+            "target_word": "finished",
+            "question": "I am finally ____ with this difficult chemistry assignment, so I can go out now.",
+            "options": ["busy", "interested", "finished", "excited"],
+            "correct_answer_index": 2,
+            "explanation": "'finished' fits 'finished with' in the context of completing an assignment.",
+        }]
+        score, flags = _score_pedagogy(
+            quiz, "quiz", user_prompt=self._prompt("finished", "adj", "base form")
+        )
+        self.assertFalse(any("Mixed verb inflections" in f for f in flags), flags)
+
     def test_comprehension_items_without_blanks_stay_evaluable(self):
         quiz = [
             {
