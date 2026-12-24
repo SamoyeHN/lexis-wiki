@@ -591,3 +591,51 @@ def test_adv_prep_motion_verb_blocks_intransitive_valency_traps_and_deprioritize
     )
     assert "leap" not in {d.lower() for d in final_d}
     assert set(d.lower() for d in final_d) == {"hesitate", "resist", "induce"}
+
+
+def test_branch_a_adj_to_blocks_synonym_valency_trap_leaks():
+    from collections import Counter
+    from librarian.linguistics_core.lexical_distractor_proposer import LexicalDistractorProposer
+
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    proposer = LexicalDistractorProposer(LinguisticEngine)
+    detrimental_entry = {
+        "pos": "adj",
+        "base_w": "detrimental",
+        "target_word": "detrimental",
+        "is_plural": False,
+        "countability": None,
+        "anchor": "to",
+        "anchor_type": "prep",
+        "quote": "Noise exposure was detrimental to the employees' mental health.",
+        "frame": "... ____ to [someone/something]",
+        "sense_gloss": "harmful",
+        "cefr": "C1",
+        "syntax_mode": "prep",
+        "syntax_prep": "to",
+    }
+    seeds, _ = proposer._collect_symbolic_branch_a_seeds(detrimental_entry, set(), Counter(), "C1")
+    seed_set = {s.lower() for s in seeds}
+    assert "destructive" not in seed_set
+    assert "pernicious" not in seed_set
+    assert "beneficial" in seed_set
+
+    surv = proposer._filter_candidates(
+        [
+            {"word": "destructive", "role": "valency_trap", "_symbolic_prep_trap": True},
+            {"word": "pernicious", "role": "valency_trap", "_symbolic_prep_trap": True},
+            {"word": "beneficial", "role": "opposite"},
+            {"word": "indifferent", "role": "orthogonal"},
+        ],
+        detrimental_entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="C1",
+    )
+    surv_set = {s.lower() for s in surv}
+    assert "destructive" not in surv_set
+    assert "pernicious" not in surv_set
+    assert {"beneficial", "indifferent"} <= surv_set
