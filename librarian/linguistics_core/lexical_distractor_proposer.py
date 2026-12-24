@@ -1086,6 +1086,7 @@ class LexicalDistractorProposer:
                 else None
             ) or quote
             if not is_sym_vi_trap:
+                dk_def = entry.get("sense_gloss") or entry.get("definition")
                 collides, _ = self.engine.double_key_collision(
                     base_w,
                     lookup_w,
@@ -1093,6 +1094,7 @@ class LexicalDistractorProposer:
                     dk_anchor_type,
                     pos=pos,
                     quote=dk_quote,
+                    definition=dk_def,
                 )
                 if collides:
                     rejected_dk.add(lookup_w)

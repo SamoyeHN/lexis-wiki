@@ -253,3 +253,50 @@ def test_bbi_sense_blocks_alignment_and_usage_note_api():
     assert "audit" not in report_vcol
 
     assert "passive" in LinguisticEngine.get_bbi_usage_note("able", "adjective").lower()
+
+
+def test_bbi_hot_path_sense_alignment_and_vocab_card_usage_note():
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    LinguisticEngine._bbi_meta_cache.clear()
+
+    # Sense-aligned double_key_collision: 'audit' belongs to account[bank], NOT account[report];
+    # 'render' belongs to account[report], NOT account[bank]
+    dk_bank_audit, dk_kind = LinguisticEngine.double_key_collision(
+        "open",
+        "audit",
+        anchor="account",
+        anchor_type="object",
+        pos="verb",
+        definition="an arrangement with a bank to keep your money",
+    )
+    assert dk_bank_audit is True
+    assert dk_kind in ("double_key_collocation", "double_key_synonym", "double_key_slot")
+
+    dk_bank_render, _ = LinguisticEngine.double_key_collision(
+        "open",
+        "render",
+        anchor="account",
+        anchor_type="object",
+        pos="verb",
+        definition="an arrangement with a bank to keep your money",
+    )
+    assert dk_bank_render is False
+
+    dk_report_audit, _ = LinguisticEngine.double_key_collision(
+        "open",
+        "audit",
+        anchor="account",
+        anchor_type="object",
+        pos="verb",
+        definition="a written or spoken description or report",
+    )
+    assert dk_report_audit is False
+
+    # Wiki vocab card enrichment surfaces BBI usage_note when no LDOCE grammar box is present
+    card = LinguisticEngine.get_vocab_card_enrichment("able", pos="adjective")
+    if card and not LinguisticEngine.get_ldoce_grammar_alert("able", pos="adjective"):
+        assert "passive" in (card.get("bbi_usage_note") or "").lower()
+        assert "Usage:" in (card.get("pattern_note") or "")

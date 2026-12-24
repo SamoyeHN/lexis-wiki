@@ -253,6 +253,12 @@ class VocabCardEnrichmentMixin:
                 pattern_parts.append(r_txt)
             elif bad_exs:
                 pattern_parts.append(f"✗ Don't say: *{bad_exs[0]}*")
+        elif hasattr(cls, "get_bbi_usage_note"):
+            bbi_un = cls.get_bbi_usage_note(w_clean, p_code)
+            if bbi_un:
+                bbi_short = bbi_un if len(bbi_un) <= 220 else (bbi_un[:217].rsplit(" ", 1)[0] + "...")
+                pattern_parts.append(f"Usage: {bbi_short}")
+                out["bbi_usage_note"] = bbi_un
 
         out["grammar_tag"] = gram_tag_str
         out["pattern_note"] = " — ".join(pattern_parts) if pattern_parts else ""

@@ -130,7 +130,7 @@ class _StubEngine:
     def get_synonyms(self, word):
         return self.synonyms.get(word.lower(), set())
 
-    def double_key_collision(self, target, distractor, anchor=None, anchor_type=None, pos=None, quote=None):
+    def double_key_collision(self, target, distractor, anchor=None, anchor_type=None, pos=None, quote=None, definition=None):
         return ((target.lower(), distractor.lower()) in self.double_keys, "stub")
 
     def is_function_word(self, word):
@@ -1382,7 +1382,7 @@ def test_noun_to_inf_frame_passes_to_inf_anchor_to_double_key_collision():
     stub._is_primarily_countable_noun = lambda w: False
     dk_calls = []
 
-    def spy_dk(target, cand, anchor, anchor_type, pos=None, quote=None):
+    def spy_dk(target, cand, anchor, anchor_type, pos=None, quote=None, definition=None):
         dk_calls.append((target, cand, anchor, anchor_type, pos))
         if target == "failure" and cand == "refusal" and anchor_type == "to_inf":
             return True, "double_key_pattern"
