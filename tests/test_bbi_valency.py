@@ -127,3 +127,41 @@ def test_bbi_valency_gate_integration():
     assert "as" not in hard["prep_patterns"]
     assert "on" in hard["prep_patterns"]
     assert "for" in hard["prep_patterns"]
+
+
+def test_valency_profile_covers_former_hardcoded_to_adjectives_and_bbi_health():
+    import sqlite3
+
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    LinguisticEngine._bbi_valency_cache.clear()
+
+    with sqlite3.connect(db_path) as conn:
+        row_count = conn.execute("SELECT COUNT(*) FROM pedlex_bbi_valency").fetchone()[0]
+    assert row_count > 10000
+
+    former_hardcoded_to_adjs = (
+        "inaudible", "audible", "invisible", "visible", "imperceptible",
+        "immune", "allergic", "susceptible", "proportional", "akin",
+        "analogous", "adjacent", "prior", "subsequent", "preferable",
+        "superior", "inferior", "identical", "relevant", "loyal",
+        "secondary", "accustomed",
+    )
+    missing = [
+        w for w in former_hardcoded_to_adjs
+        if "to" not in LinguisticEngine.get_valency_profile(w, pos="adj").post_head_preps(mode="recall")
+    ]
+    assert missing == [], f"Missing 'to' in ValencyProfile recall preps: {missing}"
+
+    assert "G" in LinguisticEngine.get_valency_profile("avoid", pos="verb").verb_codes
+    assert "E" in LinguisticEngine.get_valency_profile("refuse", pos="verb").verb_codes
+    assert "to" in LinguisticEngine.get_valency_profile("accompany", pos="verb").tr_prep_patterns
+    assert LinguisticEngine.get_valency_profile("hard", pos="adjective").has_comp_pattern("cannot_stand_alone")
+
+    clash, reason = LinguisticEngine.evaluate_syntactic_slot_clash(
+        "happy", "devoid", pos="adjective", quote="She felt very happy."
+    )
+    assert clash is True
+    assert reason == "adj_cannot_stand_alone_in_bare_predicative_slot"

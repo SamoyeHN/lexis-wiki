@@ -639,38 +639,18 @@ class QuizSkeletonAnchorsMixin:
                     anchor_type = "it_extrapos"
                     cxn_override_pat = f"it is {w_lower} that ..."
                     cxn_override_frame = "It is ____ that ..."
-            # Pre-fetch PedLex entry & attested prepositions so Adjective Step A1 never mistakes a clause-level
+            # Pre-fetch unified ValencyProfile prepositions so Adjective Step A1 never mistakes a clause-level
             # temporal/circumstantial adjunct (e.g. 'remained unsolved for 1,400 years') for a bound adjective preposition.
             adj_entry = cls.get_pedlex_collocations(w_lower, pos="adj")
-            attested_adj_preps = set()
+            attested_adj_preps = set(
+                cls.get_valency_profile(w_lower, pos="adj").post_head_preps(mode="recall")
+            )
             if sense_native_prep:
                 attested_adj_preps.add(sense_native_prep.lower())
-            if adj_entry and adj_entry.get("prep"):
-                for raw_p in adj_entry["prep"]:
-                    raw_p_clean = re.sub(r"\[.*?\]|\(.*?\)", " ", str(raw_p).lower())
-                    for m_ap in re.finditer(
-                        rf"\b{re.escape(w_lower)}\s+(to|for|with|of|in|from|at|about|on|by|into|towards|against|over)\b",
-                        raw_p_clean,
-                    ):
-                        attested_adj_preps.add(m_ap.group(1))
             if locked_sense:
                 for b in cls.extract_sense_pattern_bundles(locked_sense, w_lower):
                     for p_tok in (b.get("preps") or []):
                         attested_adj_preps.add(p_tok.lower())
-            else:
-                for p_tok in cls.get_ldoce_preps(w_lower, pos="adj"):
-                    attested_adj_preps.add(p_tok.lower())
-            for p_key, adj_set in cls._ADJ_PREP_VALENCY_MAP.items():
-                if w_lower in adj_set:
-                    attested_adj_preps.add(p_key)
-            if w_lower in {
-                "inaudible", "audible", "invisible", "visible", "imperceptible",
-                "immune", "allergic", "susceptible", "proportional", "akin",
-                "analogous", "adjacent", "prior", "subsequent", "preferable",
-                "superior", "inferior", "identical", "relevant", "loyal",
-                "secondary", "accustomed",
-            }:
-                attested_adj_preps.add("to")
 
             # Adjective Step A: Syntactic Dependency Analysis on Authentic Quote
             if not anchor and it["quote"]:

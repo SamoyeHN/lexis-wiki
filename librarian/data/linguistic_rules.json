@@ -4,7 +4,7 @@
     "version": "1.0.0"
   },
   "adj_prep_valency_map": {
-    "to": ["vulnerable", "immune", "conducive", "susceptible", "allergic", "attentive", "adjacent", "subordinate", "accessible"],
+    "to": ["vulnerable", "immune", "conducive", "susceptible", "allergic", "attentive", "adjacent", "subordinate", "accessible", "invisible"],
     "of": ["aware", "capable", "characteristic", "deprived", "indicative", "reminiscent", "composed", "devoid", "conscious"],
     "for": ["eligible", "notorious", "responsible", "suitable", "renowned", "adequate", "prepared", "qualified"],
     "with": ["consistent", "compatible", "acquainted", "associated", "compliant", "congruent", "comparable"],

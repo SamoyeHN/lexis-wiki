@@ -334,10 +334,9 @@ class DistractorGuardsValencyMixin:
                     return True
         # 4. BBI 3rd Ed. (`pedlex_bbi_valency`) — verbs & adjectives only (noun prep_patterns include pre-nominal 'in a crisis')
         if (pos or "").strip().lower() in ("verb", "v", "adjective", "adj"):
-            bbi = cls.get_bbi_valency(w, pos)
-            if bbi and p in bbi["prep_patterns"]:
-                if bbi["pos"] != "verb" or ("D" in bbi["verb_codes"] or "d" in bbi["verb_codes"]):
-                    return True
+            vp = cls.get_valency_profile(w, pos=pos)
+            if p in vp.bbi_post_preps:
+                return True
         return False
 
     @classmethod
@@ -1050,12 +1049,11 @@ class DistractorGuardsValencyMixin:
                 and not is_to_inf_slot
                 and not is_to_prep_slot
             ):
-                c_bbi_adj = cls.get_bbi_valency(c, "adjective")
-                t_bbi_adj = cls.get_bbi_valency(t, "adjective")
+                c_vp_adj = cls.get_valency_profile(c, pos="adjective")
+                t_vp_adj = cls.get_valency_profile(t, pos="adjective")
                 if (
-                    c_bbi_adj
-                    and "cannot_stand_alone" in c_bbi_adj["comp_patterns"]
-                    and not (t_bbi_adj and "cannot_stand_alone" in t_bbi_adj["comp_patterns"])
+                    c_vp_adj.has_comp_pattern("cannot_stand_alone")
+                    and not t_vp_adj.has_comp_pattern("cannot_stand_alone")
                 ):
                     c_ldoce = cls.get_ldoce_entry(c)
                     c_adj_senses = [
@@ -1094,14 +1092,12 @@ class DistractorGuardsValencyMixin:
             ):
                 return True, f"forbidden_frame_{active_verb_frame}"
             if active_verb_frame in ("gerund", "to_inf"):
-                c_bbi_v = cls.get_bbi_valency(c, "verb")
-                t_bbi_v = cls.get_bbi_valency(t, "verb")
-                if c_bbi_v:
-                    c_vc = set(c_bbi_v["verb_codes"])
-                    t_vc = set(t_bbi_v["verb_codes"]) if t_bbi_v else set()
-                    if active_verb_frame == "gerund" and "E" in c_vc and not ({"G", "K"} & c_vc) and (not t_bbi_v or ({"G", "K"} & t_vc)):
+                c_vc = cls.get_valency_profile(c, pos="verb").verb_codes
+                t_vc = cls.get_valency_profile(t, pos="verb").verb_codes
+                if c_vc:
+                    if active_verb_frame == "gerund" and "E" in c_vc and not ({"G", "K"} & c_vc) and (not t_vc or ({"G", "K"} & t_vc)):
                         return True, "bbi_gerund_vs_infinitive_clash"
-                    if active_verb_frame == "to_inf" and ({"G", "K"} & c_vc) and not ({"E", "H"} & c_vc) and (not t_bbi_v or ({"E", "H"} & t_vc)):
+                    if active_verb_frame == "to_inf" and ({"G", "K"} & c_vc) and not ({"E", "H"} & c_vc) and (not t_vc or ({"E", "H"} & t_vc)):
                         return True, "bbi_infinitive_vs_gerund_clash"
 
         # 4. Aspectual Duration / Modifier Clash (e.g. quick/brief vs stare/gaze; prolonged/steady vs glance)
@@ -1362,8 +1358,7 @@ def _cached_is_ditransitive_prep_verb(cls: Any, v_low: str, p_low: str, pedlex_o
                     )
                     if obj_pat.search(p_str):
                         return True
-        bbi_v = cls.get_bbi_valency(v_low, "verb")
-        if bbi_v and p_low in bbi_v.get("tr_prep_patterns", []):
+        if p_low in cls.get_valency_profile(v_low, pos="verb").tr_prep_patterns:
             return True
         return False
     return (
