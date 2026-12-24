@@ -1051,7 +1051,8 @@ class LexicalDistractorProposer:
                 cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w, pos=pos) or ())}
             except TypeError:
                 cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w) or ())}
-            if (lookup_w in target_syns or base_w in cand_syns) and not is_verified_valency_trap:
+            allow_syn_bypass = is_verified_valency_trap and not (pos == "noun" and syntax_prep == "for")
+            if (lookup_w in target_syns or base_w in cand_syns) and not allow_syn_bypass:
                 continue
             oald_peer_syns: Set[str] = set()
             if (

@@ -315,28 +315,46 @@ def test_branch_a_symbolic_prep_trap_and_word_takes_prep_alignment():
     # _word_takes_prep aligned with ValencyProfile ('attraction for' is attested)
     assert proposer._word_takes_prep("attraction", "noun", "for") is True
 
-    # talent + for (B1) yields verified non-'for' synonym valency traps
-    talent_entry = {
+    # facility + for must NOT bypass target_syns to leak direct synonym 'feature'
+    facility_entry = {
         "pos": "noun",
-        "base_w": "talent",
-        "target_word": "talent",
+        "base_w": "facility",
+        "target_word": "facility",
         "is_plural": False,
         "countability": "countable",
         "anchor": "for",
         "anchor_type": "prep",
-        "quote": "She has a natural talent for painting.",
-        "frame": "... ____ for [doing something]",
-        "sense_gloss": "a natural ability to do something well",
+        "quote": "The software includes a helpful facility for cataloguing.",
+        "frame": "... ____ for cataloguing",
+        "sense_gloss": "a special feature of a machine, service, etc. that makes it possible to do something extra",
         "cefr": "B1",
         "syntax_mode": "prep",
         "syntax_prep": "for",
     }
-    t_seeds, t_mechs = proposer._collect_symbolic_branch_a_seeds(talent_entry, set(), Counter(), "B1")
-    assert len(t_seeds) >= 1
-    assert "ability" in {s.lower() for s in t_seeds}
-    for sw in t_seeds:
-        if t_mechs.get(sw.lower()) == "symbolic_prep_trap":
-            assert proposer._word_takes_prep(sw.lower(), "noun", "for") is False
+    f_seeds, _ = proposer._collect_symbolic_branch_a_seeds(facility_entry, set(), Counter(), "B1")
+    assert "feature" not in {s.lower() for s in f_seeds}
+
+    # insight + into (B2) yields verified non-'into' synonym valency traps
+    insight_entry = {
+        "pos": "noun",
+        "base_w": "insight",
+        "target_word": "insight",
+        "is_plural": False,
+        "countability": "countable",
+        "anchor": "into",
+        "anchor_type": "prep",
+        "quote": "The book gives us a fascinating insight into life in Japan.",
+        "frame": "... ____ into [something]",
+        "sense_gloss": "an understanding of what something is like",
+        "cefr": "B2",
+        "syntax_mode": "prep",
+        "syntax_prep": "into",
+    }
+    i_seeds, i_mechs = proposer._collect_symbolic_branch_a_seeds(insight_entry, set(), Counter(), "B2")
+    assert len(i_seeds) >= 2
+    for sw in i_seeds:
+        if i_mechs.get(sw.lower()) == "symbolic_prep_trap":
+            assert proposer._word_takes_prep(sw.lower(), "noun", "into") is False
 
     # sympathy + for (B2) must NOT co-select same-family 'humanity' and 'inhumanity'
     sympathy_entry = {
