@@ -606,6 +606,32 @@ class QuizFramesClauseIsolationMixin:
                     and k.split()[0] not in _PARTICLES_AND_PREPS
                     and phrase_index.get(k) != "pattern"
                 ]
+                _w0_is_adj_part = bool(cls._wordnet_pos(w0) & {"a", "s"}) or w0.endswith(("ing", "ed"))
+                if len(attested_mod_peers) < 3 and _w0_is_adj_part:
+                    _SCALAR_MOD_SKIP = {
+                        "long", "short", "thick", "thin", "deep", "high", "low", "wide",
+                        "broad", "new", "old", "good", "bad", "big", "small", "great",
+                        "hard", "firm", "faint", "full", "empty",
+                    }
+                    _w1_ent = cls.get_ldoce_entry(w1) or {}
+                    for _ws in (_w1_ent.get("senses") or []):
+                        for _wa in ((_ws.get("collocations") or {}).get("adjective") or []):
+                            _wal = str(_wa).strip().lower()
+                            if (
+                                _wal.isalpha()
+                                and len(_wal) >= 4
+                                and _wal != w0
+                                and _wal not in _SCALAR_MOD_SKIP
+                                and _wal not in attested_mod_peers
+                                and not re.search(rf"\b{re.escape(_wal)}\b", s_lower)
+                                and cls.is_exact_pedlex_headword(_wal)
+                                and not cls.double_key_collision(w0, _wal, pos="adj")[0]
+                            ):
+                                attested_mod_peers.append(_wal)
+                                if len(attested_mod_peers) >= 6:
+                                    break
+                        if len(attested_mod_peers) >= 6:
+                            break
                 if len(attested_mod_peers) >= 3:
                     w0_tok = m_2w.group(1)
                     w0_start = s_lower.find(w0_tok.lower(), m_2w.start())

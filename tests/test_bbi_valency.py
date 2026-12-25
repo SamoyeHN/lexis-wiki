@@ -914,3 +914,16 @@ def test_possessive_prep_idiom_half_slice_at_ones_disposal():
     assert hs["target_slot"] == "disposal"
     assert hs["cloze_slot_frame"] == "... at [someone's] ____"
     assert len(hs["distractors"]) == 3
+
+
+def test_compound_noun_half_slice_uses_ldoce_adjective_collocations_for_dividing_line():
+    hs = LinguisticEngine.collocation_half_slice(
+        "dividing line",
+        "The river forms a dividing line between the two towns.",
+        pos="collocation",
+    )
+    assert hs is not None
+    assert hs["target_slot"] == "dividing"
+    assert hs["cloze_slot_frame"] == "... ____ line"
+    assert len(hs["distractors"]) == 3
+    assert not any(d in ("long", "short", "thick") for d in hs["distractors"])
