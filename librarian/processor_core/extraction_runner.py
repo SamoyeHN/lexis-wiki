@@ -483,6 +483,7 @@ class ExtractionRunnerMixin:
                     raw_v_items = LinguisticEngine.extract_deterministic_vocabulary(
                         raw_source_text,
                         syllabus_vocab=cleaned_syllabus_vocab if syllabus_vocab else None,
+                        syllabus_expressions=syllabus_expressions if syllabus_expressions else None,
                         target_count=eff_vocab_target,
                         exclude_words=vocab_exclude_words if vocab_exclude_words else None,
                         unit_name=file_stem,
@@ -500,6 +501,7 @@ class ExtractionRunnerMixin:
                             example_usage=it["example_usage"],
                             part_of_speech=it.get("part_of_speech", "noun"),
                             quiz_tier=it.get("quiz_tier", "core_testable"),
+                            sense_idx=it.get("sense_idx"),
                         )
                         v_items_list.append(v_item)
                     return VocabularyExtraction(
@@ -507,7 +509,8 @@ class ExtractionRunnerMixin:
                         vocabulary=v_items_list
                     ), v_items_list
 
-                if syllabus_expressions or not run_vocab:
+                is_over_budget_syllabus = bool(syllabus_vocab and len(syllabus_vocab) > target_vocab_count)
+                if (syllabus_expressions and not is_over_budget_syllabus) or not run_vocab:
                     if run_expressions:
                         det_expressions_data = _run_expressions_pass(
                             target_expr_count,
@@ -522,8 +525,8 @@ class ExtractionRunnerMixin:
                         )
                         det_vocab_data, _ = _run_vocab_pass(effective_vocab_count)
                 else:
-                    # Syllabus-free mode: run 4-channel LLM+PedLex vocabulary pass first;
-                    # only invoke legacy expressions extraction as a backfill if < 3 core multi-word items were found.
+                    # Unified 2-bucket + 4-channel vocabulary pass first (covers both syllabus-free
+                    # and over-budget textbook syllabus units); invoke legacy expressions only as backfill.
                     det_vocab_data, v_items_list = _run_vocab_pass(target_vocab_count)
                     if run_expressions:
                         _MWU_POS_SET = {"idiom", "phrasal verb", "set phrase", "collocation", "phrase"}
@@ -535,10 +538,15 @@ class ExtractionRunnerMixin:
                                 or (it.part_of_speech or "").strip().lower() in _MWU_POS_SET
                             )
                         )
-                        if vocab_mwu_count < 3:
+                        min_mwu_want = (
+                            min(target_expr_count, len(syllabus_expressions))
+                            if syllabus_expressions
+                            else 3
+                        )
+                        if vocab_mwu_count < min_mwu_want:
                             det_expressions_data = _run_expressions_pass(
-                                3 - vocab_mwu_count,
-                                use_syllabus=False,
+                                min_mwu_want - vocab_mwu_count,
+                                use_syllabus=bool(syllabus_expressions),
                                 allow_extra_backfill=False,
                             )
                         else:
@@ -638,18 +646,29 @@ class ExtractionRunnerMixin:
                         s = re.sub(r"\b(?:something|somebody|sth|sb|yourself|oneself)\b", " ", s)
                         return re.sub(r"\s+", " ", s).strip()
 
+                    def _norm_def_key(raw_d: str) -> str:
+                        return re.sub(r"[^a-z0-9]+", " ", str(raw_d or "").lower()).strip()
+
                     existing_norm_keys = {
                         _norm_expr_key(it.word if dataclasses.is_dataclass(it) else it.get("word", ""))
+                        for it in merged_vocab
+                    }
+                    existing_norm_defs = {
+                        _norm_def_key(it.definition if dataclasses.is_dataclass(it) else it.get("definition", ""))
                         for it in merged_vocab
                     }
                     expr_list = getattr(expressions_data, "expressions", []) if dataclasses.is_dataclass(expressions_data) else expressions_data.get("expressions", [])
                     for expr in expr_list:
                         expr_w = expr.get("word", "") if isinstance(expr, dict) else getattr(expr, "word", "")
+                        expr_d = expr.get("definition", "") if isinstance(expr, dict) else getattr(expr, "definition", "")
                         ek = _norm_expr_key(expr_w)
-                        if ek and ek in existing_norm_keys:
+                        ed = _norm_def_key(expr_d)
+                        if (ek and ek in existing_norm_keys) or (ed and ed in existing_norm_defs):
                             continue
                         if ek:
                             existing_norm_keys.add(ek)
+                        if ed:
+                            existing_norm_defs.add(ed)
                         if isinstance(expr, dict):
                             mapped_item = {
                                 "design_audit": expr.get("design_audit", ""),

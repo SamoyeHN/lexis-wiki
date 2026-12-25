@@ -810,14 +810,23 @@ class SyllabusAndMarkdownMixin:
                     if primary_key == "word":
                         raw_quote = next((v for k, v in body_entries if k.lower() in ("quoted_sentence", "quote")), "")
                         raw_defn = next((v for k, v in body_entries if k.lower() == "definition"), "")
+                        raw_sense_idx = next((v for k, v in body_entries if k.lower() == "sense_idx"), None)
                         headword = str(header_entry[1])
                         current_pos_val = next((v for k, v in body_entries if k.lower() == "part_of_speech"), None)
-                        authoritative_pos = LinguisticEngine.resolve_item_pos(
-                            headword,
-                            str(raw_quote),
-                            manual_pos=current_pos_val,
-                            definition=str(raw_defn or ""),
-                        )
+                        _CANONICAL_LOCKED_POS = {
+                            "noun", "verb", "adjective", "adverb", "preposition", "conjunction",
+                            "phrasal verb", "idiom", "set phrase", "collocation", "phrase",
+                        }
+                        _cur_pos_low = str(current_pos_val or "").strip().lower()
+                        if isinstance(raw_sense_idx, int) and _cur_pos_low in _CANONICAL_LOCKED_POS:
+                            authoritative_pos = _cur_pos_low
+                        else:
+                            authoritative_pos = LinguisticEngine.resolve_item_pos(
+                                headword,
+                                str(raw_quote),
+                                manual_pos=current_pos_val,
+                                definition=str(raw_defn or ""),
+                            )
 
                         # Zero-Token Pedagogical Enrichment (<GRAM>, IPA, Collocations, Pattern, Grammar Box, Thesaurus, Word Family)
                         existing_keys = {k.lower() for k, _ in body_entries}
@@ -825,7 +834,8 @@ class SyllabusAndMarkdownMixin:
                             word=headword,
                             pos=authoritative_pos,
                             definition=str(raw_defn or ""),
-                            quote=str(raw_quote or "")
+                            quote=str(raw_quote or ""),
+                            sense_idx=raw_sense_idx if isinstance(raw_sense_idx, int) else None,
                         )
                         gram_tag_inline = str(enrichment.get("grammar_tag") or "").strip()
                         ipa_inline = str(enrichment.get("ipa") or "").strip()
@@ -846,11 +856,11 @@ class SyllabusAndMarkdownMixin:
                         if enrichment.get("wordfinder") and "wordfinder" not in existing_keys:
                             body_entries.append(("wordfinder", enrichment["wordfinder"]))
 
-                    # Remove part_of_speech and word_cefr_level from bullet entries (moved to header line)
+                    # Remove part_of_speech, word_cefr_level, and sense_idx from bullet entries (moved to header / JSON only)
                     # Also omit redundant `quiz_tier: core_testable` on core cards; preserve `domain_glossary` for round-trip parsing.
                     body_entries = [
                         (k, v) for k, v in body_entries
-                        if k.lower() not in ("part_of_speech", "word_cefr_level")
+                        if k.lower() not in ("part_of_speech", "word_cefr_level", "sense_idx")
                         and not (k.lower() == "quiz_tier" and str(v or "").strip().lower() != "domain_glossary")
                     ]
 

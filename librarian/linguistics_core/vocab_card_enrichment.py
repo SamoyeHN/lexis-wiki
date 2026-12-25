@@ -119,7 +119,8 @@ class VocabCardEnrichmentMixin:
         word: str,
         pos: str = "",
         definition: str = "",
-        quote: str = ""
+        quote: str = "",
+        sense_idx: Optional[int] = None,
     ) -> Dict[str, str]:
         """
         Deterministically extracts zero-token pedagogical enrichment for a vocabulary card:
@@ -157,14 +158,18 @@ class VocabCardEnrichmentMixin:
         t_s_idx = None
         locked_sense = None
         if senses:
-            t_s_idx = cls._lock_sense(
-                entry,
-                definition=definition,
-                quote=quote,
-                target_pos=pos
-            )
-            if t_s_idx is not None and 0 <= t_s_idx < len(senses):
-                locked_sense = senses[t_s_idx]
+            if isinstance(sense_idx, int) and 0 <= sense_idx < len(senses):
+                t_s_idx = sense_idx
+                locked_sense = senses[sense_idx]
+            else:
+                t_s_idx = cls._lock_sense(
+                    entry,
+                    definition=definition,
+                    quote=quote,
+                    target_pos=pos
+                )
+                if t_s_idx is not None and 0 <= t_s_idx < len(senses):
+                    locked_sense = senses[t_s_idx]
 
         p_code = cls._pos_code(pos or (locked_sense.get("pos") if locked_sense else entry.get("pos")))
 

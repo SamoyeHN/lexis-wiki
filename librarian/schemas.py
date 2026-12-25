@@ -401,6 +401,7 @@ class VocabularyItem:
     # model is never asked to supply it.
     part_of_speech: str = dataclasses.field(default="", metadata={"exclude_from_schema": True})
     quiz_tier: str = dataclasses.field(default="core_testable", metadata={"exclude_from_schema": True})
+    sense_idx: Optional[int] = dataclasses.field(default=None, metadata={"exclude_from_schema": True})
 
 @dataclasses.dataclass
 class VocabularyExtraction:
@@ -419,6 +420,7 @@ class ExpressionItem:
     # is the label the writer must print; see VocabularyItem.part_of_speech.
     part_of_speech: str = dataclasses.field(default="", metadata={"exclude_from_schema": True})
     quiz_tier: str = dataclasses.field(default="core_testable", metadata={"exclude_from_schema": True})
+    sense_idx: Optional[int] = dataclasses.field(default=None, metadata={"exclude_from_schema": True})
 
 @dataclasses.dataclass
 class ExpressionsExtraction:

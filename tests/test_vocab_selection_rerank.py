@@ -802,3 +802,108 @@ def test_syllabus_free_canonicalizes_inflected_alias_dedupes_pv_head_and_normali
         assert "refer to" in words
         assert "refer" not in words
         assert any("one's" in w and "mind" in w for w in words), words
+
+
+def test_extract_deterministic_vocabulary_emits_locked_sense_idx():
+    text = "The firm operates globally and builds a positive attitude among staff."
+    items = LE.extract_deterministic_vocabulary(
+        text,
+        syllabus_vocab=["firm", "attitude"],
+        target_count=2,
+        enable_llm_disambiguation=False,
+    )
+    assert items
+    for it in items:
+        assert "sense_idx" in it
+        assert isinstance(it["sense_idx"], int)
+        assert it["sense_idx"] >= 0
+
+
+def test_get_vocab_card_enrichment_honors_explicit_sense_idx_without_relock():
+    with patch.object(LE, "_lock_sense", side_effect=AssertionError("_lock_sense must not be called")):
+        enr = LE.get_vocab_card_enrichment(
+            "associate",
+            pos="verb",
+            definition="to make a connection between people or things in your mind",
+            sense_idx=0,
+        )
+    assert isinstance(enr, dict)
+
+
+def test_syllabus_and_markdown_trusts_locked_pos_and_sense_idx_without_resolve():
+    from librarian.processor import SyllabusAndMarkdownMixin as _SMM
+    from librarian.config import config
+
+    class _DummyProc(_SMM):
+        def __init__(self):
+            self.config = config
+
+    data = {
+        "title": "Test Unit",
+        "vocabulary": [
+            {
+                "word": "associate",
+                "part_of_speech": "verb",
+                "sense_idx": 0,
+                "definition": "to make a connection between people or things in your mind",
+                "quoted_sentence": "A burst of activity associated with submarine cables.",
+                "example_usage": "I always associate the smell of baking with my childhood.",
+                "quiz_tier": "core_testable",
+            }
+        ],
+    }
+    proc = _DummyProc()
+    with patch.object(LE, "resolve_item_pos", side_effect=AssertionError("resolve_item_pos must not be called")):
+        md = proc._format_as_markdown(data, "vocabulary", "Test_Unit.md")
+    assert "## [[associate]] verb" in md
+    assert "sense_idx" not in md
+
+
+def test_over_budget_syllabus_vocab_routes_through_two_bucket_rerank():
+    text = (
+        "The university encourages students to pursue new ideas, "
+        "build strong foundations, and explore fascinating resources."
+    )
+    syl = ["pursue", "foundation", "explore", "resource"]
+    with patch.object(LE, "_rerank_vocab_candidates_via_llm", wraps=LE._rerank_vocab_candidates_via_llm) as mock_rerank:
+        LE.extract_deterministic_vocabulary(
+            text,
+            syllabus_vocab=syl,
+            syllabus_expressions=["pursue new ideas"],
+            target_count=2,
+            enable_llm_disambiguation=True,
+        )
+        assert mock_rerank.call_count == 1
+        args, kwargs = mock_rerank.call_args
+        assert kwargs.get("syllabus_priority") is True
+        assert kwargs.get("syllabus_expressions") == ["pursue new ideas"]
+
+    cands = [
+        {"word": w, "is_syllabus": True, "quote": text, "sid": "S-1"}
+        for w in syl
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "core_testable": [
+                {"item": "pursue", "headword": "pursue", "channel": "word", "dict_pattern": ""},
+                {"item": "explore", "headword": "explore", "channel": "word", "dict_pattern": ""},
+            ],
+            "domain_glossary": [
+                {"term": "foundation", "gloss": "an underlying basis"},
+            ],
+        }
+        mock_llm_cls.return_value = mock_inst
+        LE._rerank_vocab_candidates_via_llm(
+            text,
+            cands,
+            target_count=2,
+            passage_cefr="B2",
+            enable_llm_selection=True,
+            syllabus_priority=True,
+            syllabus_expressions=["pursue new ideas"],
+        )
+        user_prompt = mock_inst.chat.call_args[0][0][1]["content"]
+        assert "[SYLLABUS]" in user_prompt
+        assert "SYLLABUS EXPRESSIONS" in user_prompt
+

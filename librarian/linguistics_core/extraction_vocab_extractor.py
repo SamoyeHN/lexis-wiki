@@ -23,6 +23,8 @@ class ExtractionVocabExtractorMixin:
         *,
         passage_cefr: Optional[str] = None,
         enable_llm_selection: Optional[bool] = None,
+        syllabus_priority: bool = False,
+        syllabus_expressions: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         """Select the most pedagogically valuable targets from a symbolic recall pool via 1 batched LLM call."""
         if not candidates or len(candidates) <= target_count:
@@ -42,7 +44,8 @@ class ExtractionVocabExtractorMixin:
             filtered_pool = [
                 c
                 for c in candidates
-                if c.get("is_connective")
+                if c.get("is_syllabus")
+                or c.get("is_connective")
                 or str(c.get("cefr") or cls.get_word_cefr(str(c.get("word") or "")) or "").upper()
                 not in ("A1", "A2")
             ]
@@ -70,6 +73,11 @@ class ExtractionVocabExtractorMixin:
                 "'pending', 'barring', 'notwithstanding', 'whereas', 'albeit', or 'lest' evenly "
                 "across all paragraphs over trivial A1/A2 or generic B1 adverbs/nouns)."
             )
+        syllabus_rule = (
+            "4. Prioritize `[SYLLABUS]` words and `SYLLABUS EXPRESSIONS` for `core_testable` when they are high-utility general vocabulary; route passage-specific technical or proper-noun `[SYLLABUS]` items into `domain_glossary`.\n"
+            if syllabus_priority
+            else ""
+        )
         sys_prompt = (
             f"You are an experienced ESL curriculum designer curating vocabulary from a CEFR {cefr_label} reading passage for BOTH a study Wiki and a proficiency Quiz.\n"
             f"Classify the most valuable items into TWO distinct buckets:\n"
@@ -83,6 +91,7 @@ class ExtractionVocabExtractorMixin:
             f"{tier_guidance}\n"
             '2. "domain_glossary" (4-8 items): passage-specific technical terms, specialized nouns/adjectives, or proper nouns needed to understand the passage\'s topic (NOT ideal for general proficiency MCQ), each with a concise contextual gloss.\n'
             "3. NEVER invent words outside `candidates` or the passage.\n"
+            f"{syllabus_rule}"
             'Return ONLY JSON: {"core_testable": [{"item": "w1", "headword": "base_w1", "channel": "word|word_pattern|idiom|phrasal_verb|free_collocation", "dict_pattern": "..."}], "domain_glossary": [{"term": "t1", "gloss": "..."}]}'
         )
         cand_lines = []
@@ -97,11 +106,21 @@ class ExtractionVocabExtractorMixin:
                 else lvl
             )
             meta_str = ", ".join(p for p in (pos, display_lvl, "AWL" if is_pedlex_awl else "") if p)
-            cand_lines.append(f"{idx}. {w} ({meta_str})" if meta_str else f"{idx}. {w}")
+            syl_tag = " [SYLLABUS]" if (syllabus_priority and c.get("is_syllabus")) else ""
+            cand_lines.append(f"{idx}. {w} ({meta_str}){syl_tag}" if meta_str else f"{idx}. {w}{syl_tag}")
+
+        syl_expr_block = ""
+        if syllabus_priority and syllabus_expressions:
+            clean_se = [str(x).strip() for x in syllabus_expressions if str(x).strip()]
+            if clean_se:
+                syl_expr_block = (
+                    f"\n\nSYLLABUS EXPRESSIONS ({len(clean_se)}):\n"
+                    + "\n".join(f"- {se}" for se in clean_se)
+                )
 
         user_prompt = (
             f"PASSAGE (CEFR {cefr_label}):\n{(text or '')[:8000]}\n\n"
-            f"CANDIDATES ({len(rerank_pool)}):\n" + "\n".join(cand_lines)
+            f"CANDIDATES ({len(rerank_pool)}):\n" + "\n".join(cand_lines) + syl_expr_block
         )
         try:
             from librarian.llm import LLMClient
@@ -425,6 +444,7 @@ class ExtractionVocabExtractorMixin:
         cls,
         text: str,
         syllabus_vocab: Optional[List[str]] = None,
+        syllabus_expressions: Optional[List[str]] = None,
         target_count: int = 20,
         enable_llm_disambiguation: bool = True,
         exclude_words: Optional[Set[str]] = None,
@@ -561,7 +581,13 @@ class ExtractionVocabExtractorMixin:
                     cleaned_syllabus = filtered_syllabus
 
                 for w in cleaned_syllabus:
-                    target_candidates.append({"word": w, "sid": "", "quote": "", "is_syllabus": True})
+                    target_candidates.append({
+                        "word": w,
+                        "sid": "",
+                        "quote": "",
+                        "is_syllabus": True,
+                        "cefr": cls.get_word_cefr(w) or "",
+                    })
                 # Reserve passage candidates to replace any syllabus item dropped by Gate 2 (Evidence-Completeness)
                 reserve_skels = cls.mine_vocabulary_skeletons(
                     text,
@@ -577,6 +603,16 @@ class ExtractionVocabExtractorMixin:
                         sk_copy = dict(sk)
                         sk_copy["is_syllabus"] = False
                         target_candidates.append(sk_copy)
+                # Unified 2-bucket + 4-channel LLM curation for over-budget textbook syllabi
+                if enable_llm_disambiguation and len(cleaned_syllabus) > target_count:
+                    target_candidates = cls._rerank_vocab_candidates_via_llm(
+                        text,
+                        target_candidates,
+                        target_count=target_count,
+                        passage_cefr=passage_cefr,
+                        syllabus_priority=True,
+                        syllabus_expressions=syllabus_expressions,
+                    )
             else:
                 pool_size = max(target_count * 3, 50) if enable_llm_disambiguation else (target_count + 15)
                 skels = cls.mine_vocabulary_skeletons(
@@ -1068,6 +1104,25 @@ class ExtractionVocabExtractorMixin:
                 if def_norm_key in seen_defs:
                     continue
 
+                locked_sense_idx: Optional[int] = None
+                if " " not in w and isinstance(locked_raw_sense, dict):
+                    _ld_ent_idx = cls.get_ldoce_entry(w)
+                    _senses_idx = (_ld_ent_idx or {}).get("senses") or []
+                    for _si, _s_obj in enumerate(_senses_idx):
+                        if _s_obj is locked_raw_sense:
+                            locked_sense_idx = _si
+                            break
+                    if locked_sense_idx is None:
+                        _target_sn = str(locked_raw_sense.get("sensenum") or "")
+                        _target_df = str(locked_raw_sense.get("definition") or "").strip().lower()
+                        for _si, _s_obj in enumerate(_senses_idx):
+                            if (
+                                str(_s_obj.get("sensenum") or "") == _target_sn
+                                and str(_s_obj.get("definition") or "").strip().lower() == _target_df
+                            ):
+                                locked_sense_idx = _si
+                                break
+
                 audit_sid = f"[{matching_sid}]" if matching_sid else "[S-1]"
                 results.append({
                     "word": w,
@@ -1080,6 +1135,7 @@ class ExtractionVocabExtractorMixin:
                     "sense_lock_score": lock_score,
                     "sense_lock_margin": lock_margin,
                     "quiz_tier": cand.get("quiz_tier", "core_testable"),
+                    "sense_idx": locked_sense_idx,
                     "design_audit": f"AUDIT: {audit_sid} -> [{w}] -> [VERBATIM_CONFIRMED]"
                 })
                 seen_words.add(w)
@@ -1142,6 +1198,7 @@ class ExtractionVocabExtractorMixin:
                     "sense_lock_score": 1.0,
                     "sense_lock_margin": 0.0,
                     "quiz_tier": "domain_glossary",
+                    "sense_idx": None,
                     "design_audit": f"AUDIT: [{d_sid}] -> [{dw_orig}] -> [DOMAIN_GLOSSARY]",
                 })
                 seen_words.add(dw)
