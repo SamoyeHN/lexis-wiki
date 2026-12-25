@@ -1369,6 +1369,53 @@ class GrammarExtractor:
         # Dynamic Category-Aware Fallback from grammar_profiles.json (3-Band Calibrated)
         return _resolve_fallback(category)
 
+    def _imitation_instantiates_formula(self, formula: str, imit_text: str) -> bool:
+        """Check whether `imit_text` instantiates literal anchors and participle requirements in `formula`."""
+        if not imit_text:
+            return True
+        anchor_groups: List[List[str]] = []
+        if formula:
+            cobuild_pos = {
+                "np", "vp", "v", "be", "aux", "v-ed", "v3", "v-ing", "to-v", "to-inf", "inf",
+                "adj", "adv", "det", "prep", "conj", "clause", "s", "n", "pron", "modal"
+            }
+            raw_lits = re.findall(r"[a-zA-Z0-9_\'/]+", re.sub(r"\[.*?\]|\(.*?\)", " ", formula))
+            for lit in raw_lits:
+                alts = [a.strip().lower() for a in lit.split("/") if a.strip()]
+                valid_alts = [a for a in alts if len(a) >= 2 and a not in cobuild_pos]
+                if valid_alts:
+                    anchor_groups.append(valid_alts)
+        f_low = (formula or "").lower()
+        requires_ving = (
+            ("[v-ing]" in f_low or "[v-ing phrase]" in f_low or "[v-ing / gerund phrase]" in f_low)
+            and ("/" not in f_low.split("[v-ing")[1].split("]")[0] or "gerund" in f_low)
+            if "[v-ing" in f_low
+            else False
+        )
+        imit_low = imit_text.lower()
+        if requires_ving and not re.search(r"\b(?:[a-z]{3,}ing|being|doing|going)\b", imit_low):
+            return False
+        if not anchor_groups:
+            return True
+        imit_toks = set(re.findall(r"[a-z0-9']+", imit_low))
+        for alts in anchor_groups:
+            if any(a in imit_toks or self._text_contains_form(imit_low, a) for a in alts):
+                continue
+            if any(re.match(r"^(?:mean[st]?|suggest(?:s|ed)?|indicat(?:es|ed)|show(?:s|ed|n)?|demonstrat(?:es|ed)|prov(?:es|ed|en)|impl(?:ies|ied)|reveal(?:s|ed)?|underscor(?:es|ed))$", a) for a in alts):
+                if re.search(r"\b(?:mean[st]?|suggest(?:s|ed)?|indicat(?:es|ed)|show(?:s|ed|n)?|demonstrat(?:es|ed)|prov(?:es|ed|en)|impl(?:ies|ied)|reveal(?:s|ed)?|underscor(?:es|ed))\b", imit_low):
+                    continue
+            if any(a in ("although", "though", "even", "while", "whereas") for a in alts):
+                if re.search(r"\b(?:although|though|even though|even if|while|whereas)\b", imit_low):
+                    continue
+            if any(a in ("fact", "idea", "belief", "assumption", "notion", "claim", "possibility", "view", "evidence", "news", "impression", "argument", "thought", "hope", "fear", "doubt", "contention", "recognition", "realization", "premise", "hypothesis", "consensus", "conclusion") for a in alts):
+                if re.search(r"\b(?:fact|idea|belief|assumption|notion|claim|possibility|view|evidence|news|impression|argument|thought|hope|fear|doubt|contention|recognition|realization|premise|hypothesis|consensus|conclusion)\b", imit_low):
+                    continue
+            if any(a in ("however", "nevertheless", "nonetheless", "conversely") for a in alts):
+                if re.search(r"\b(?:however|nevertheless|nonetheless|conversely)\b", imit_low):
+                    continue
+            return False
+        return True
+
     def _select_profile_variant(
         self,
         profile: Dict[str, Any],
@@ -1392,50 +1439,8 @@ class GrammarExtractor:
         default_mist = profile.get("common_mistakes", "Grammar Warning (Syntax): Learners frequently misapply structural boundaries.")
         variants = profile.get("variants")
 
-        # Extract literal anchor groups from formula (e.g. 'Although' or 'that/to')
-        anchor_groups: List[List[str]] = []
-        if formula:
-            cobuild_pos = {
-                "np", "vp", "v", "be", "aux", "v-ed", "v3", "v-ing", "to-v", "to-inf", "inf",
-                "adj", "adv", "det", "prep", "conj", "clause", "s", "n", "pron", "modal"
-            }
-            raw_lits = re.findall(r"[a-zA-Z0-9_\'/]+", re.sub(r"\[.*?\]|\(.*?\)", " ", formula))
-            for lit in raw_lits:
-                alts = [a.strip().lower() for a in lit.split("/") if a.strip()]
-                valid_alts = [a for a in alts if len(a) >= 2 and a not in cobuild_pos]
-                if valid_alts:
-                    anchor_groups.append(valid_alts)
-
-        f_low = (formula or "").lower()
-        requires_ving = ("[v-ing]" in f_low or "[v-ing phrase]" in f_low or "[v-ing / gerund phrase]" in f_low) and ("/" not in f_low.split("[v-ing")[1].split("]")[0] or "gerund" in f_low) if "[v-ing" in f_low else False
-
         def _instantiates_anchors(imit_text: str) -> bool:
-            if not imit_text:
-                return True
-            imit_low = imit_text.lower()
-            if requires_ving and not re.search(r"\b(?:[a-z]{3,}ing|being|doing|going)\b", imit_low):
-                return False
-            if not anchor_groups:
-                return True
-            imit_toks = set(re.findall(r"[a-z0-9']+", imit_low))
-            for alts in anchor_groups:
-                if any(a in imit_toks or self._text_contains_form(imit_low, a) for a in alts):
-                    continue
-                # Closed-paradigm equivalence matching evaluator.py
-                if any(re.match(r"^(?:mean[st]?|suggest(?:s|ed)?|indicat(?:es|ed)|show(?:s|ed|n)?|demonstrat(?:es|ed)|prov(?:es|ed|en)|impl(?:ies|ied)|reveal(?:s|ed)?|underscor(?:es|ed))$", a) for a in alts):
-                    if re.search(r"\b(?:mean[st]?|suggest(?:s|ed)?|indicat(?:es|ed)|show(?:s|ed|n)?|demonstrat(?:es|ed)|prov(?:es|ed|en)|impl(?:ies|ied)|reveal(?:s|ed)?|underscor(?:es|ed))\b", imit_low):
-                        continue
-                if any(a in ("although", "though", "even", "while", "whereas") for a in alts):
-                    if re.search(r"\b(?:although|though|even though|even if|while|whereas)\b", imit_low):
-                        continue
-                if any(a in ("fact", "idea", "belief", "assumption", "notion", "claim", "possibility", "view", "evidence", "news", "impression", "argument", "thought", "hope", "fear", "doubt", "contention", "recognition", "realization", "premise", "hypothesis", "consensus", "conclusion") for a in alts):
-                    if re.search(r"\b(?:fact|idea|belief|assumption|notion|claim|possibility|view|evidence|news|impression|argument|thought|hope|fear|doubt|contention|recognition|realization|premise|hypothesis|consensus|conclusion)\b", imit_low):
-                        continue
-                if any(a in ("however", "nevertheless", "nonetheless", "conversely") for a in alts):
-                    if re.search(r"\b(?:however|nevertheless|nonetheless|conversely)\b", imit_low):
-                        continue
-                return False
-            return True
+            return self._imitation_instantiates_formula(formula, imit_text)
 
         if not variants:
             return default_imit, default_mist
@@ -1513,7 +1518,7 @@ class GrammarExtractor:
             f"You are an expert English syntactician auditing candidate grammar items extracted from a CEFR {cefr_band} passage.\n"
             "1. VETO any candidate whose Quote is a genuine syntactic false positive for its labeled profile_id "
             "(e.g. referential \"It is a word that...\" mislabeled as cleft_focus, or a plain adjective phrase mislabeled as participial_adjunct) "
-            "or duplicates another candidate sentence.\n"
+            "or duplicates another candidate sentence. When two candidates share the same Quote, keep the higher-value one and veto ONLY the redundant duplicate (never veto both).\n"
             "   Do NOT veto candidates merely for minor source-text OCR typos.\n"
             f"2. From the strictly valid candidates, select up to {target_count} most pedagogically valuable and diverse items "
             f"for CEFR {cefr_band} learners (one distinct Quote per item).\n"
@@ -1647,6 +1652,12 @@ class GrammarExtractor:
                 used_mistakes=used_mistakes,
                 formula=formula
             )
+            if not self._imitation_instantiates_formula(formula, imitation):
+                prof_formula = str(profile.get("pattern_formula") or "").strip()
+                if prof_formula and self._imitation_instantiates_formula(prof_formula, imitation):
+                    formula = prof_formula
+                elif run_review:
+                    continue
 
             # PedLex Authentic Grammar Alert & Don't Say diagnostics ONLY for generic fallback profiles
             try:

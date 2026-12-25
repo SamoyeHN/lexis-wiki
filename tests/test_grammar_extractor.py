@@ -206,3 +206,20 @@ def test_grammar_veto_and_rerank_auto_skips_under_pytest():
         )
     assert [it["profile_id"] for it in out] == ["a", "b"]
 
+
+def test_imitation_instantiates_formula_catches_literal_anchor_mismatch():
+    ext = GrammarExtractor(_NLP, profiles=_sample_profiles())
+    assert not ext._imitation_instantiates_formula(
+        "[S] + may + have + [V3]",
+        "The engineers could have adjusted the valve earlier.",
+    )
+    assert ext._imitation_instantiates_formula(
+        "[S] + may + have + [V3]",
+        "The engineers may have adjusted the valve earlier.",
+    )
+    assert not ext._imitation_instantiates_formula(
+        "The + confidence + that/of + [Proposition Clause]",
+        "The assumption that longer hours increase output is flawed.",
+    )
+
+
