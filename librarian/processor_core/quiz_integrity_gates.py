@@ -334,7 +334,7 @@ class QuizIntegrityGatesMixin:
                     d_lem_v = LinguisticEngine.lemma_of(d_clean_v) or d_clean_v
                     if d_lem_v in _echo_exempt_v:
                         continue
-                    if d_clean_v in stem_words_low_v or (len(d_lem_v) >= 4 and d_lem_v in stem_lemmas_low_v):
+                    if d_clean_v in stem_words_low_v:
                         echoed_dists_v.append(str(opt).strip())
                 if echoed_dists_v:
                     flagged_indices.add(idx)

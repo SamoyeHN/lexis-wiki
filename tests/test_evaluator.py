@@ -1421,6 +1421,23 @@ class TestRequiredStemFrameOrderGate(unittest.TestCase):
         self.assertEqual(flagged, [0])
         self.assertTrue(any("ignored" in m and "echo verbatim" in m for m in msgs), msgs)
 
+        # Irregular/distinct cognate forms (e.g. 'sunken' vs 'sunk') must pass L1 verbatim echo gate
+        cognate_quiz = {
+            "title": "Cognate Pass Test",
+            "questions": [
+                {
+                    "target_word": "dredged",
+                    "question": "The salvage crew has ____ the sunken chest up from the riverbed using a heavy-duty crane.",
+                    "options": ["dug", "dredged", "sunk", "rigged"],
+                    "correct_answer_index": 1,
+                    "definition": "to bring something up from the bottom of a river",
+                    "explanation": "Dredged fits the context.",
+                }
+            ],
+        }
+        flagged_c, msgs_c = WikiProcessor.audit_quiz_integrity(cognate_quiz)
+        self.assertEqual(flagged_c, [], msgs_c)
+
         captured_prompts = []
 
         def fake_chat(self_llm, messages, **kwargs):
