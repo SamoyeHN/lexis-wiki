@@ -239,7 +239,14 @@ class LogEvaluator:
             is_vocab_sel = "vocab_selection_rerank" in t_low
             is_lex_prop = "lexical_distractor_propose" in t_low
             arr_key = "selected" if is_vocab_sel else "items"
-            rerank_items = parsed.get(arr_key) if isinstance(parsed, dict) else None
+            if is_vocab_sel and isinstance(parsed, dict):
+                rerank_items = (
+                    parsed.get("core_testable")
+                    if isinstance(parsed.get("core_testable"), list)
+                    else parsed.get("selected")
+                )
+            else:
+                rerank_items = parsed.get(arr_key) if isinstance(parsed, dict) else None
             t_type = (
                 "vocab_selection_rerank"
                 if is_vocab_sel

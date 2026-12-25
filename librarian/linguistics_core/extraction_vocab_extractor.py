@@ -159,7 +159,7 @@ class ExtractionVocabExtractorMixin:
             hwl = raw_hw.lower()
             if not wl:
                 continue
-            if wl in by_word and wl not in picked_lows:
+            if wl in by_word and wl not in picked_lows and not any(cls.are_same_word_family(wl, pw) for pw in picked_lows):
                 picked_lows.add(wl)
                 c_copy = dict(by_word[wl])
                 c_copy["quiz_tier"] = "core_testable"
@@ -168,7 +168,7 @@ class ExtractionVocabExtractorMixin:
             # Check if LLM spotted a multi-word phrase/collocation in the passage backed by PedLex
             w_norm = re.sub(r"\bone's\b", "somebody's", wl)
             w_ent = cls.get_ldoce_entry(wl) or cls.get_ldoce_entry(w_norm)
-            if w_ent and wl not in picked_lows:
+            if w_ent and wl not in picked_lows and not any(cls.are_same_word_family(wl, pw) for pw in picked_lows):
                 m_sid, m_quote = _locate_quote_for_term(wl)
                 if m_quote:
                     picked_lows.add(wl)
@@ -181,7 +181,21 @@ class ExtractionVocabExtractorMixin:
                         "quiz_tier": "core_testable",
                     })
                     continue
-            if hwl and hwl in by_word and hwl not in picked_lows:
+            # Only fall back to headword when the item is a single word or 2-word verb/adj+prep (e.g. 'confined to' -> 'confine'),
+            # never collapsing 3+ word idioms ('put at the disposal of' -> 'disposal') into a bare noun sense.
+            _wl_toks = wl.split()
+            _hw_pos = str((by_word.get(hwl) or {}).get("part_of_speech") or "").lower()
+            _allow_hw_fallback = (
+                len(_wl_toks) == 1
+                or (len(_wl_toks) == 2 and _hw_pos in ("verb", "adjective"))
+            )
+            if (
+                _allow_hw_fallback
+                and hwl
+                and hwl in by_word
+                and hwl not in picked_lows
+                and not any(cls.are_same_word_family(hwl, pw) for pw in picked_lows)
+            ):
                 picked_lows.add(hwl)
                 c_copy = dict(by_word[hwl])
                 c_copy["quiz_tier"] = "core_testable"
