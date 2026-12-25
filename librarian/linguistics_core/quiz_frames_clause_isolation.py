@@ -579,7 +579,7 @@ class QuizFramesClauseIsolationMixin:
                             else (" [someone]" if _has_sb else (" [something]" if (_has_sth or _has_dobj) else ""))
                         )
                     )
-                    _frame_left = f"{m_pv.group(1)} {mid_pron}" if mid_pron else m_pv.group(1)
+                    _frame_left = f"{v_base} {mid_pron}" if mid_pron else v_base
                     return {
                         "target_slot": target_tok,
                         "base_headword": phrase,

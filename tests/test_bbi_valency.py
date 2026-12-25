@@ -885,7 +885,7 @@ def test_phrasal_verb_half_slice_preserves_transitive_object_placeholder():
         pos="phrasal verb",
     )
     assert hs is not None
-    assert hs["cloze_slot_frame"] == "... takes ____ [someone/something]"
+    assert hs["cloze_slot_frame"] == "... take ____ [someone/something]"
 
     hs_intrans = LinguisticEngine.collocation_half_slice(
         "shut down",
