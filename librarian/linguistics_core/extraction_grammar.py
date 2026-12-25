@@ -116,6 +116,7 @@ class ExtractionGrammarMixin:
         target_count: int = 5,
         syllabus_grammar: Optional[List[str]] = None,
         cefr_band: Optional[str] = None,
+        enable_llm_review: Optional[bool] = None,
     ) -> List[Dict[str, Any]]:
         return cls.get_grammar_extractor().extract_deterministic_grammar(
             text,
@@ -123,4 +124,5 @@ class ExtractionGrammarMixin:
             target_count=target_count,
             syllabus_grammar=syllabus_grammar,
             cefr_band=cefr_band,
+            enable_llm_review=enable_llm_review,
         )

@@ -145,3 +145,64 @@ def test_linguistic_engine_forwarding_shim_compatibility():
     items = LinguisticEngine.extract_deterministic_grammar(passage, target_count=3)
     assert items
     assert all(it.get("pattern_formula") and it.get("profile_id") is not None for it in items)
+
+
+def test_grammar_veto_and_rerank_via_llm_vetoes_false_positive_and_dedupes():
+    from unittest.mock import MagicMock, patch
+
+    ext = GrammarExtractor(_NLP, profiles=_sample_profiles())
+    cands = [
+        {"profile_id": "conditional_clause_if", "category": "Logic & Stance", "pattern_formula": "If...", "quote": "If I am right, wait."},
+        {"profile_id": "relative_clause_restrictive", "category": "Information Packaging", "pattern_formula": "who...", "quote": "If I am right, wait."},
+        {"profile_id": "cleft_focus", "category": "Rhetoric & Emphasis", "pattern_formula": "It + be + X + that", "quote": "It's a word that tells you about a verb."},
+        {"profile_id": "participial_adjunct", "category": "Information Packaging", "pattern_formula": "V-ed..., S + VP", "quote": "Equipped with grammar, you succeed."},
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "vetoed": [
+                {"id": 2, "reason": "Duplicate quote of #1"},
+                {"id": 3, "reason": "Referential It, not a cleft construction"},
+            ],
+            "selected_ids": [4, 1],
+        }
+        mock_llm_cls.return_value = mock_inst
+        out = ext._veto_and_rerank_grammar_via_llm(
+            cands, target_count=2, cefr_band="B1_B2", enable_llm_review=True
+        )
+    assert [it["profile_id"] for it in out] == ["participial_adjunct", "conditional_clause_if"]
+
+
+def test_grammar_veto_and_rerank_falls_back_cleanly_on_error():
+    from unittest.mock import MagicMock, patch
+
+    ext = GrammarExtractor(_NLP, profiles=_sample_profiles())
+    cands = [
+        {"profile_id": "a", "category": "Logic & Stance", "pattern_formula": "If...", "quote": "Sentence A."},
+        {"profile_id": "b", "category": "Information Packaging", "pattern_formula": "V-ed...", "quote": "Sentence B."},
+        {"profile_id": "c", "category": "Rhetoric & Emphasis", "pattern_formula": "Not only...", "quote": "Sentence C."},
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.side_effect = RuntimeError("LLM unavailable")
+        mock_llm_cls.return_value = mock_inst
+        out = ext._veto_and_rerank_grammar_via_llm(
+            cands, target_count=2, cefr_band="B1_B2", enable_llm_review=True
+        )
+    assert [it["profile_id"] for it in out] == ["a", "b"]
+
+
+def test_grammar_veto_and_rerank_auto_skips_under_pytest():
+    from unittest.mock import patch
+
+    ext = GrammarExtractor(_NLP, profiles=_sample_profiles())
+    cands = [
+        {"profile_id": "a", "category": "Logic & Stance", "pattern_formula": "If...", "quote": "Sentence A."},
+        {"profile_id": "b", "category": "Information Packaging", "pattern_formula": "V-ed...", "quote": "Sentence B."},
+    ]
+    with patch("librarian.llm.LLMClient", side_effect=AssertionError("LLM must not be called under pytest")):
+        out = ext._veto_and_rerank_grammar_via_llm(
+            cands, target_count=2, cefr_band="B1_B2", enable_llm_review=None
+        )
+    assert [it["profile_id"] for it in out] == ["a", "b"]
+

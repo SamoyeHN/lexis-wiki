@@ -1478,27 +1478,136 @@ class GrammarExtractor:
                 return v_imit_best, v_mist_best
         return default_imit, default_mist
 
+    @staticmethod
+    def _should_run_llm_grammar_review(enable_llm_review: Optional[bool]) -> bool:
+        if enable_llm_review is False:
+            return False
+        if enable_llm_review is True:
+            return True
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return False
+        try:
+            from librarian.config import config
+
+            return bool(config.get("enable_llm_grammar_review", True))
+        except Exception:
+            return False
+
+    def _veto_and_rerank_grammar_via_llm(
+        self,
+        items: List[Dict[str, Any]],
+        target_count: int,
+        *,
+        cefr_band: str,
+        enable_llm_review: Optional[bool] = None,
+    ) -> List[Dict[str, Any]]:
+        """Approach [C]: 1-call lightweight LLM veto of syntactic false positives + duplicate pruning + top-K rerank."""
+        if not items or not self._should_run_llm_grammar_review(enable_llm_review):
+            return items[:target_count]
+        cand_lines = [
+            f"{idx}. [{it.get('profile_id') or ''}] ({it.get('category') or ''}) "
+            f"Formula: {it.get('pattern_formula') or ''} | Quote: {it.get('quote') or ''}"
+            for idx, it in enumerate(items, 1)
+        ]
+        sys_prompt = (
+            f"You are an expert English syntactician auditing candidate grammar items extracted from a CEFR {cefr_band} passage.\n"
+            "1. VETO any candidate whose Quote is a genuine syntactic false positive for its labeled profile_id "
+            "(e.g. referential \"It is a word that...\" mislabeled as cleft_focus, or a plain adjective phrase mislabeled as participial_adjunct) "
+            "or duplicates another candidate sentence.\n"
+            "   Do NOT veto candidates merely for minor source-text OCR typos.\n"
+            f"2. From the strictly valid candidates, select up to {target_count} most pedagogically valuable and diverse items "
+            f"for CEFR {cefr_band} learners (one distinct Quote per item).\n"
+            'Return ONLY JSON: {"vetoed": [{"id": 5, "reason": "..."}], "selected_ids": [1, 2, 3, 4, 6]}'
+        )
+        user_prompt = f"CANDIDATES ({len(items)}):\n" + "\n".join(cand_lines)
+        try:
+            from librarian.llm import LLMClient
+
+            resp = LLMClient().chat(
+                [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                task_name="grammar_veto_rerank",
+                json_mode=True,
+            )
+            if isinstance(resp, str):
+                resp = json.loads(resp)
+        except Exception as exc:
+            logger.warning("Grammar LLM veto/rerank skipped (%s); keeping symbolic top-%d.", exc, target_count)
+            return items[:target_count]
+
+        if not isinstance(resp, dict):
+            return items[:target_count]
+
+        vetoed_ids: Set[int] = set()
+        for v in (resp.get("vetoed") or []):
+            if isinstance(v, dict) and isinstance(v.get("id"), int):
+                vetoed_ids.add(v["id"])
+                logger.info("🚫 Grammar vetoed #%d (%s): %s", v["id"], items[v["id"] - 1].get("profile_id") if 1 <= v["id"] <= len(items) else "?", v.get("reason", ""))
+            elif isinstance(v, int):
+                vetoed_ids.add(v)
+
+        picked: List[Dict[str, Any]] = []
+        used_quotes: Set[str] = set()
+
+        def _norm_q(q: str) -> str:
+            return re.sub(r"\s+", " ", (q or "").strip().lower())
+
+        for cid in (resp.get("selected_ids") or []):
+            if not isinstance(cid, int) or cid in vetoed_ids or not (1 <= cid <= len(items)):
+                continue
+            cand = items[cid - 1]
+            nq = _norm_q(str(cand.get("quote") or ""))
+            if nq and nq in used_quotes:
+                continue
+            if nq:
+                used_quotes.add(nq)
+            picked.append(cand)
+            if len(picked) >= target_count:
+                return picked
+
+        # Backfill from remaining non-vetoed symbolic candidates if LLM selected fewer than target_count
+        for idx, cand in enumerate(items, 1):
+            if len(picked) >= target_count:
+                break
+            if idx in vetoed_ids:
+                continue
+            nq = _norm_q(str(cand.get("quote") or ""))
+            if nq and nq in used_quotes:
+                continue
+            if nq:
+                used_quotes.add(nq)
+            picked.append(cand)
+
+        return picked if picked else items[:target_count]
+
     def extract_deterministic_grammar(
         self,
         text: str,
         sentence_pool: Optional[Dict[str, str]] = None,
         target_count: int = 5,
         syllabus_grammar: Optional[List[str]] = None,
-        cefr_band: Optional[str] = None
+        cefr_band: Optional[str] = None,
+        enable_llm_review: Optional[bool] = None,
     ) -> List[Dict[str, Any]]:
         """
         Deterministically extracts grammar patterns from the text at 0 token cost,
         calibrating pattern priority, pedagogical functions, imitation examples, and
         empirical common mistakes to the passage's 3-Band CEFR level ('A1_A2', 'B1_B2', 'C1_C2').
+        When `enable_llm_review` is active (default outside pytest), runs Approach [C]:
+        recalls a wider symbolic pool, then performs 1 lightweight LLM veto/dedupe/top-K rerank.
         """
         if not sentence_pool:
             _, sentence_pool = self._tokenize_sentences(text)
 
         resolved_band = cefr_band or self.resolve_grammar_cefr_band(text if text else sentence_pool)
+        run_review = self._should_run_llm_grammar_review(enable_llm_review) and not syllabus_grammar
+        recall_count = max(target_count * 3, 15) if run_review else target_count
 
         skeletons = self.mine_grammar_skeletons(
             sentence_pool,
-            target_count=target_count,
+            target_count=recall_count,
             syllabus_grammar=syllabus_grammar,
             cefr_band=resolved_band
         )
@@ -1604,4 +1713,11 @@ class GrammarExtractor:
                 "design_audit": f"AUDIT: [{sid}] -> [{formula}] -> [BAND:{resolved_band}] -> [VERBATIM_CONFIRMED]"
             })
 
+        if run_review and results:
+            results = self._veto_and_rerank_grammar_via_llm(
+                results,
+                target_count=target_count,
+                cefr_band=resolved_band,
+                enable_llm_review=enable_llm_review,
+            )
         return results

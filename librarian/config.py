@@ -49,6 +49,7 @@ DEFAULT_CONFIG = {
     "enable_llm_distractor_rerank": True,
     "enable_llm_lexical_distractors": True,
     "enable_llm_vocab_selection": True,
+    "enable_llm_grammar_review": True,
     "enable_llm_reading_preselect": True,
     "enable_llm_cloze": True,
     "judge_model": "",
