@@ -1337,7 +1337,8 @@ class ContextualPosMixin:
         cls,
         word: str,
         quote: Optional[str] = None,
-        manual_pos: Optional[str] = None
+        manual_pos: Optional[str] = None,
+        definition: Optional[str] = None,
     ) -> str:
         """
         Unified Single Source of Truth for resolving the canonical part of speech of a vocabulary item.
@@ -1412,6 +1413,39 @@ class ContextualPosMixin:
                     return "adverb"
             elif norm_manual == "verb":
                 return "verb"
+
+        # Definition-Confirmed Locked POS Guard:
+        # When an upstream extraction explicitly locks `manual_pos` (supported by PedLex) AND
+        # its `definition` confirms that POS (e.g. infinitive verb def "to make a connection..."
+        # for 'associate' even when the passage quote uses the past participle 'associated with'),
+        # never let spaCy's contextual POS overwrite it into a mismatched POS card.
+        def_low = str(definition or "").strip().lower()
+        if norm_manual and def_low and contextual_pos and norm_manual != contextual_pos:
+            _man_prefix = "adj" if norm_manual == "adjective" else ("adv" if norm_manual == "adverb" else norm_manual[:4])
+            _man_in_ld = not ld_poses or any(_man_prefix in p for p in ld_poses)
+            if _man_in_ld:
+                if norm_manual == "verb" and re.match(r"^(?:\[[^\]]+\]\s*|\([^\)]+\)\s*)*to\s+[a-z]", def_low):
+                    return "verb"
+                _def_toks = {t for t in re.findall(r"[a-z]{4,}", def_low) if t != w_clean}
+                if _def_toks:
+                    _man_score = 0
+                    _ctx_score = 0
+                    for _pos_key, _is_man in ((norm_manual, True), (contextual_pos, False)):
+                        _pe = cls.get_ldoce_entry(w_clean, pos=_pos_key)
+                        if not _pe:
+                            continue
+                        for _s in (_pe.get("senses") or []):
+                            _sd = str(_s.get("definition") or "").lower()
+                            _st = {t for t in re.findall(r"[a-z]{4,}", _sd) if t != w_clean}
+                            if not _st:
+                                continue
+                            _ov = len(_def_toks & _st)
+                            if _is_man:
+                                _man_score = max(_man_score, _ov)
+                            else:
+                                _ctx_score = max(_ctx_score, _ov)
+                    if _man_score >= 2 and _man_score > _ctx_score:
+                        return norm_manual
 
         # Contextual Predicate / Finite Verb Primacy:
         # If sentence context clearly marks the word as a predicate/finite verb (e.g. 'You may shrug your shoulders')

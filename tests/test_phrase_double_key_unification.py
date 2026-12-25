@@ -260,3 +260,58 @@ class TestPhraseDoubleKeyUnification:
         assert le.classify_expression_type("go to great lengths") == "idiom"
         assert le.classify_expression_type("a hostage to fortune") == "idiom"
 
+    def test_verb_the_slot_prep_half_slice(self):
+        le = LinguisticEngine
+        hs_most = le.collocation_half_slice(
+            "make the most of (sth)",
+            "It's my first trip abroad so I'm going to make the most of it.",
+            pos="collocation",
+        )
+        assert hs_most is not None
+        assert hs_most["slot_type"] == "verb_the_slot_prep"
+        assert hs_most["target_slot"].lower() == "most"
+        assert hs_most["cloze_slot_frame"] == "... make the ____ of"
+        assert "best" not in [d.lower() for d in hs_most["distractors"]]
+        assert len(hs_most["distractors"]) == 3
+
+        hs_risk = le.collocation_half_slice(
+            "run the risk of",
+            "They ran the risk of losing everything.",
+            pos="collocation",
+        )
+        assert hs_risk is not None
+        assert hs_risk["slot_type"] == "verb_the_slot_prep"
+        assert hs_risk["target_slot"].lower() == "risk"
+        assert hs_risk["cloze_slot_frame"] == "... run the ____ of"
+        assert len(hs_risk["distractors"]) == 3
+
+    def test_phrase_distractors_block_mild_profanity_and_bad_register(self):
+        le = LinguisticEngine
+        assert le.is_inappropriate_phrase("beat hell out of")
+        dists = le.generate_phrase_distractors("make the most of", count=3)
+        for d in dists:
+            assert "hell" not in d.lower(), dists
+
+    def test_resolve_item_pos_respects_definition_confirmed_locked_pos(self):
+        le = LinguisticEngine
+        pos = le.resolve_item_pos(
+            "associate",
+            "A burst of activity associated with the laying of submarine cables.",
+            manual_pos="verb",
+            definition="to make a connection between people or things in your mind",
+        )
+        assert pos == "verb"
+
+    def test_vocab_card_enrichment_filters_generic_error_trap_essay(self):
+        le = LinguisticEngine
+        enr = le.get_vocab_card_enrichment(
+            "reasonable",
+            pos="adjective",
+            definition="fair, practical, and sensible",
+        )
+        gb = str(enr.get("grammar_box_note") or "")
+        assert "GENERAL WORDS and EXACT WORDS" not in gb
+        assert "Murder" not in gb
+        assert "Massacre" not in gb
+
+

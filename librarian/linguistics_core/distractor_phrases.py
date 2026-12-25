@@ -18,7 +18,7 @@ class DistractorPhrasesMixin:
     _TABOO_PHRASE_TOKENS: Set[str] = {
         "arse", "ass", "asshole", "bastard", "bitch", "bloody", "bollocks",
         "bugger", "bum", "crap", "cunt", "damn", "dick", "fag", "fart", "fuck", "fucking",
-        "motherfucker", "nigger", "piss", "prick", "pussy", "shit", "shitty",
+        "hell", "motherfucker", "nigger", "piss", "prick", "pussy", "shit", "shitty",
         "slut", "tit", "twat", "wanker", "whore", "doss"
     }
 
@@ -316,20 +316,42 @@ class DistractorPhrasesMixin:
                     or bool(re.search(r"\ban\s+[bcdfgjklmnpqrstvwxyz]", cand))
                     or bool(re.search(r"\ba\s+(?!(?:uni|use|usu|urol|utens|eul|eup|eur|one)\w*)[aeiou][a-z]+\b", cand))
                     or phrase_index.get(cand) == "pattern"
-                    or cls.is_inappropriate_phrase(cand)
+                    or (cls.is_inappropriate_phrase(cand) and not cls.is_inappropriate_phrase(phrase_clean))
                     or not (cand in phrase_index or cls.is_attested_phrase(cand))):
                 return False
-            # Reject archaic / old-fashioned / literary phrase distractors (e.g. 'dance attendance on')
+            # Reject archaic / old-fashioned / literary / offensive / taboo / slang / vulgar phrase distractors
+            # across both regular senses AND idioms (where _pr_idx is None).
+            _BAD_REG_TAGS = ("old-fashioned", "archaic", "literary", "offensive", "taboo", "slang", "vulgar", "impolite")
+            def _has_bad_reg(reg_s: str, def_s: str) -> bool:
+                rl = (reg_s or "").lower()
+                dl = (def_s or "").lower()
+                return any(r_tag in rl or f"[{r_tag}" in dl for r_tag in _BAD_REG_TAGS)
             p_reg_info = cls.lookup_ldoce_phrase(cand)
             if p_reg_info:
                 _pr_hw, _pr_idx = p_reg_info[0], p_reg_info[1]
                 _pr_ent = cls.get_ldoce_entry(_pr_hw)
-                if _pr_ent and _pr_idx is not None and 0 <= _pr_idx < len(_pr_ent.get("senses") or []):
-                    _pr_s = _pr_ent["senses"][_pr_idx]
-                    _pr_reg = str(_pr_s.get("register") or "").lower()
-                    _pr_def = str(_pr_s.get("definition") or "").lower()
-                    if any(r_tag in _pr_reg or f"[{r_tag}" in _pr_def for r_tag in ("old-fashioned", "archaic", "literary")):
+                if _pr_ent:
+                    if _pr_idx is not None and 0 <= _pr_idx < len(_pr_ent.get("senses") or []):
+                        _pr_s = _pr_ent["senses"][_pr_idx]
+                        if _has_bad_reg(str(_pr_s.get("register") or ""), str(_pr_s.get("definition") or "")):
+                            return False
+                    for _idm in (_pr_ent.get("idioms") or []):
+                        if isinstance(_idm, dict):
+                            _idm_p = str(_idm.get("phrase") or "").lower()
+                            if cand in _idm_p or all(tok in _idm_p for tok in cand.split() if len(tok) >= 3):
+                                for _is in (_idm.get("senses") or []):
+                                    if isinstance(_is, dict) and _has_bad_reg(str(_is.get("register") or ""), str(_is.get("definition") or "")):
+                                        return False
+            _cand_ent = cls.get_ldoce_entry(cand)
+            if _cand_ent:
+                for _cs in (_cand_ent.get("senses") or []):
+                    if isinstance(_cs, dict) and _has_bad_reg(str(_cs.get("register") or ""), str(_cs.get("definition") or "")):
                         return False
+                for _cidm in (_cand_ent.get("idioms") or []):
+                    if isinstance(_cidm, dict):
+                        for _cis in (_cidm.get("senses") or []):
+                            if isinstance(_cis, dict) and _has_bad_reg(str(_cis.get("register") or ""), str(_cis.get("definition") or "")):
+                                return False
             # CEFR ceiling gate for multi-word phrase tokens: prevent C1/C2 nouns/verbs (e.g. 'attendance')
             # from leaking into A1-B1 phrase items (e.g. 'cast doubt on').
             _cefr_ord = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}

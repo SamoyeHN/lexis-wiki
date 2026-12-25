@@ -469,6 +469,93 @@ class QuizFramesClauseIsolationMixin:
                 "explanation": f"\"{clean_p}\" is a fixed phrasal-prepositional idiom. Near-synonyms like \"{tpp_dists[0]}\", \"{tpp_dists[1]}\", or \"{tpp_dists[2]}\" do not complete this fixed construction.",
             }
 
+        # 6c. Verb + "the" + Slot + Preposition (e.g. 'make the most of', 'run the risk of', 'pave the way for', 'bear the brunt of')
+        _V_THE_PREPS = {"of", "for", "to", "on", "in", "with", "at", "from", "by", "about"}
+        if len(p_words) == 4 and p_words[1] == "the" and p_words[2].isalpha() and p_words[3] in _V_THE_PREPS:
+            v_raw, mid_slot, p_prep = p_words[0], p_words[2], p_words[3]
+            doc_v0 = nlp(v_raw)
+            v_base = (doc_v0[0].lemma_.lower() if doc_v0 else v_raw) or v_raw
+            if bool(cls._wordnet_pos(v_base) & {"v"}) or cls.get_ldoce_entry(v_base, pos="verb"):
+                v_forms: Set[str] = {v_raw, v_base}
+                _pvf = cls.get_pedlex_verb_forms(v_base) if hasattr(cls, "get_pedlex_verb_forms") else None
+                if isinstance(_pvf, dict):
+                    for _fvals in _pvf.values():
+                        if isinstance(_fvals, list):
+                            v_forms.update(str(fv).lower() for fv in _fvals if fv)
+                v_alt = "|".join(re.escape(vf) for vf in sorted(v_forms, key=len, reverse=True))
+                m_vtsp = re.search(
+                    rf"\b({v_alt})\s+the\s+({re.escape(mid_slot)})\s+{re.escape(p_prep)}\b",
+                    sentence,
+                    re.IGNORECASE,
+                )
+                if m_vtsp:
+                    s_start = m_vtsp.start(2)
+                    s_end = m_vtsp.end(2)
+                    stem = sentence[:s_start] + "____" + sentence[s_end:]
+                    target_tok = sentence[s_start:s_end]
+                    _SUPERLATIVE_PEERS: Dict[str, List[str]] = {
+                        "most": ["least", "worst", "rest", "last"],
+                        "best": ["worst", "least", "rest", "last"],
+                        "least": ["most", "best", "rest", "first"],
+                        "worst": ["most", "best", "rest", "first"],
+                    }
+                    _SUPERLATIVE_EXCLUSIONS: Dict[str, Set[str]] = {
+                        "most": {"best"},
+                        "best": {"most"},
+                    }
+                    is_superlative_slot = mid_slot in _SUPERLATIVE_PEERS
+                    slot_pos = "a" if is_superlative_slot else "n"
+                    excl_set = _SUPERLATIVE_EXCLUSIONS.get(mid_slot, set())
+                    vtsp_cands: List[str] = []
+                    phrase_index = cls._get_phrase_index()
+                    for k_pi in phrase_index:
+                        kp = k_pi.split()
+                        if (
+                            len(kp) == 4
+                            and kp[0] == v_base
+                            and kp[1] == "the"
+                            and kp[3] == p_prep
+                            and kp[2].isalpha()
+                            and kp[2] != mid_slot
+                            and kp[2] not in excl_set
+                        ):
+                            if kp[2] not in vtsp_cands:
+                                vtsp_cands.append(kp[2])
+                    if is_superlative_slot:
+                        for sc in _SUPERLATIVE_PEERS[mid_slot]:
+                            if sc not in vtsp_cands and sc != mid_slot and sc not in excl_set:
+                                vtsp_cands.append(sc)
+                    if len(vtsp_cands) < 6 and not is_superlative_slot:
+                        for fn in cls.generate_zero_collision_distractors(
+                            target_tok.lower(), pos="n", count=6, context_sentence=sentence
+                        ):
+                            if fn != mid_slot and fn not in excl_set and fn not in vtsp_cands:
+                                vtsp_cands.append(fn)
+                    vtsp_dists: List[str] = []
+                    for cand_w in vtsp_cands:
+                        cand_phrase = f"{v_base} the {cand_w} {p_prep}"
+                        if (
+                            not cls.double_key_collision(clean_p.lower(), cand_phrase, pos="phrase", quote=sentence)[0]
+                            and not cls.double_key_collision(mid_slot, cand_w, pos=slot_pos)[0]
+                        ):
+                            vtsp_dists.append(cand_w)
+                            if len(vtsp_dists) >= 3:
+                                break
+                    if len(vtsp_dists) >= 3:
+                        return {
+                            "target_slot": target_tok,
+                            "base_headword": phrase,
+                            "stem": stem,
+                            "slot_type": "verb_the_slot_prep",
+                            "cloze_slot_frame": f"... {v_base} the ____ {p_prep}",
+                            "distractors": vtsp_dists[:3],
+                            "explanation": (
+                                f"\"{v_base} the {mid_slot} {p_prep}\" is the fixed collocation required here. "
+                                f"Options like \"{vtsp_dists[0]}\", \"{vtsp_dists[1]}\", or \"{vtsp_dists[2]}\" "
+                                f"do not express the intended meaning in this frame."
+                            ),
+                        }
+
         # Determine any trailing preposition from the phrase
         trailing_prep = ""
         for p_tok in reversed(p_words):

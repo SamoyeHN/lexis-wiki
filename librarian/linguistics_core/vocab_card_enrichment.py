@@ -830,19 +830,46 @@ class VocabCardEnrichmentMixin:
         else:
             traps = cls.get_word_error_traps(w_clean, pos=p_code, sense_idx=t_s_idx)
             if traps:
-                t0 = traps[0]
-                trap_parts: List[str] = []
-                r_note = str(t0.get("rule_note") or "").strip()
-                b_ex = str(t0.get("bad_example") or "").strip()
-                g_ex = str(t0.get("good_example") or "").strip()
-                if r_note:
-                    trap_parts.append(r_note)
-                if b_ex:
-                    trap_parts.append(f"✗ *{b_ex}*")
-                if g_ex:
-                    trap_parts.append(f"✓ *{g_ex}*")
-                if trap_parts:
-                    out["grammar_box_note"] = " | ".join(trap_parts)
+                # Filter out generic encyclopedia essays unrelated to the target word/sense
+                _filtered_traps: List[Dict[str, Any]] = []
+                for _t in traps:
+                    _rn = str(_t.get("rule_note") or "").strip()
+                    _rn_low = _rn.lower()
+                    if (
+                        "choosing the right word:" in _rn_low
+                        or "general words and exact words" in _rn_low
+                        or (len(_rn) > 450 and w_clean not in _rn_low[:300])
+                    ):
+                        continue
+                    _filtered_traps.append(_t)
+                if _filtered_traps:
+                    def _trap_rank(t_obj: Dict[str, Any]) -> Tuple[int, int, int]:
+                        _si = t_obj.get("sense_idx")
+                        if t_s_idx is not None and _si == t_s_idx:
+                            _tier = 0
+                        elif _si is not None and _si >= 0:
+                            _tier = 1
+                        else:
+                            _tier = 2
+                        _rlen = len(str(t_obj.get("rule_note") or "").strip())
+                        return (_tier, 0 if _rlen <= 320 else 1, _rlen)
+                    t0 = min(_filtered_traps, key=_trap_rank)
+                    trap_parts: List[str] = []
+                    r_note = str(t0.get("rule_note") or "").strip()
+                    if len(r_note) > 320:
+                        _cut = r_note[:320]
+                        _dot = max(_cut.rfind(". "), _cut.rfind("? "), _cut.rfind("! "))
+                        r_note = _cut[:_dot + 1].strip() if _dot > 120 else (_cut.rsplit(" ", 1)[0].strip() + "...")
+                    b_ex = str(t0.get("bad_example") or "").strip()
+                    g_ex = str(t0.get("good_example") or "").strip()
+                    if r_note:
+                        trap_parts.append(r_note)
+                    if b_ex:
+                        trap_parts.append(f"✗ *{b_ex}*")
+                    if g_ex:
+                        trap_parts.append(f"✓ *{g_ex}*")
+                    if trap_parts:
+                        out["grammar_box_note"] = " | ".join(trap_parts)
 
         # 6. Word Family (compact single-line POS summary)
         wf_raw = entry.get("word_family")

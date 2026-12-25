@@ -812,7 +812,12 @@ class SyllabusAndMarkdownMixin:
                         raw_defn = next((v for k, v in body_entries if k.lower() == "definition"), "")
                         headword = str(header_entry[1])
                         current_pos_val = next((v for k, v in body_entries if k.lower() == "part_of_speech"), None)
-                        authoritative_pos = LinguisticEngine.resolve_item_pos(headword, str(raw_quote), manual_pos=current_pos_val)
+                        authoritative_pos = LinguisticEngine.resolve_item_pos(
+                            headword,
+                            str(raw_quote),
+                            manual_pos=current_pos_val,
+                            definition=str(raw_defn or ""),
+                        )
 
                         # Zero-Token Pedagogical Enrichment (<GRAM>, IPA, Collocations, Pattern, Grammar Box, Thesaurus, Word Family)
                         existing_keys = {k.lower() for k, _ in body_entries}
