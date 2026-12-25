@@ -147,9 +147,10 @@ class QuizSkeletonBuilderMixin:
             if len(kept_items) >= target_count:
                 parsed_items = kept_items
 
-        if len(parsed_items) > target_count + 4:
+        pre_cut_count = target_count + 6
+        if len(parsed_items) > pre_cut_count:
             parsed_items = cls._balance_single_and_multi_word(
-                parsed_items, target_count=target_count + 4, multi_word_ratio=multi_word_ratio
+                parsed_items, target_count=pre_cut_count, multi_word_ratio=multi_word_ratio
             )
 
         skeletons: List[Dict[str, Any]] = []

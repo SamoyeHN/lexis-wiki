@@ -741,3 +741,20 @@ def test_often_passive_verb_promotes_to_vbn_be_pattern_from_dictionary():
     assert sk["verb_form_tag"] == "VBN"
     assert "to" in (sk.get("cloze_slot_frame") or "")
     assert "confined" in (sk.get("authentic_example") or "").lower()
+
+
+def test_vocab_selection_prioritizes_rich_dictionary_entries_over_sparse_ones():
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    candidates = [
+        {"target_word": "superimpose", "part_of_speech": "verb   /ˌsuːpərɪmˈpəʊz/", "best_pattern": "superimpose something on something"},
+        {"target_word": "continental", "part_of_speech": "adjective  /ˌkɒntɪˈnentl/", "context_anchor": "geography"},
+        {"target_word": "establish", "part_of_speech": "verb   /ɪˈstæblɪʃ/", "best_pattern": "establish something"},
+        {"target_word": "assume", "part_of_speech": "verb   /əˈsjuːm/", "best_pattern": "assume that"},
+    ]
+    selected = LinguisticEngine._balance_single_and_multi_word(candidates, target_count=2, multi_word_ratio=0.0)
+    words = [s["target_word"] for s in selected]
+    assert "superimpose" not in words
+    assert set(words) == {"establish", "assume"}

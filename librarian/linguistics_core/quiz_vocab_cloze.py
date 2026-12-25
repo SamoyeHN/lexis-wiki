@@ -53,14 +53,17 @@ class QuizVocabClozeMixin:
                 multi_core_lemmas.add(tok)
                 if tok.endswith("s") and len(tok) >= 5:
                     multi_core_lemmas.add(tok[:-1])
-        def _single_item_pedagogical_priority(s_it: Dict[str, Any]) -> int:
-            """Ranks single-word candidates by structural/syntactic testability (Gate 3 Priority Ranking):
-            0: Bound non-'of' prepositional frame or constructional frame (e.g., analogous to, sponsorship from, prototype for)
-            1: Collocational/partitive anchor or non-noun predicate/modifier item (verb/adj/adv)
-            2: Noun with a countability-contrast uncountable foil or orthographic paronym foil
-            3: Bare sense-recognition noun without syntactic/collocational anchor
+        def _single_item_pedagogical_priority(s_it: Dict[str, Any]) -> Tuple[int, float]:
+            """Ranks single-word candidates by structural/syntactic testability AND dictionary richness:
+            Tier 0: Bound non-'of' prepositional frame or constructional frame with solid dictionary evidence
+            Tier 1: Collocational/pattern anchor or core predicate/modifier with solid dictionary evidence
+            Tier 2: Countability-contrast / paronym / antonym item, or thin-evidence pattern item
+            Tier 3: Bare sense-recognition item without syntactic/collocational anchor
+            Tier 4: Predominantly fallback distractors
+            Within each tier, items are ranked by dictionary richness (examples, patterns, collocations, AWL/OPAL/core).
             """
-            pos_s = str(s_it.get("part_of_speech") or "").strip().lower()
+            pos_raw_s = re.sub(r"/[^/]+/", "", str(s_it.get("part_of_speech") or "")).strip().lower()
+            pos_s = pos_raw_s.split()[0] if pos_raw_s else ""
             anc = str(s_it.get("context_anchor") or "").strip().lower()
             anc_type = str(s_it.get("anchor_type") or "").strip().lower()
             best_pat = str(s_it.get("best_pattern") or "").strip().lower()
@@ -72,51 +75,88 @@ class QuizVocabClozeMixin:
                 or "best_pattern" in s_it
                 or "distractor_mechanisms" in s_it
             )
-            if not is_hydrated_skel:
-                w_raw_s = str(s_it.get("target_word") or s_it.get("word") or "").strip().lower()
-                if w_raw_s and " " not in w_raw_s:
-                    ent_s = cls.get_ldoce_entry(w_raw_s) or {}
-                    senses_s = ent_s.get("senses") or []
-                    def_s = str(s_it.get("definition") or "").strip().lower()
-                    matched_sn = None
-                    if def_s:
-                        for sn_cand in senses_s:
-                            if str(sn_cand.get("definition") or "").strip().lower() == def_s:
-                                matched_sn = sn_cand
-                                break
-                    if matched_sn is None and senses_s:
-                        matched_sn = senses_s[0]
-                    pb = cls.pick_atomic_pattern_bundle(
-                        matched_sn,
-                        w_raw_s,
-                        quote="",
-                    )
-                    if pb:
-                        best_pat = str(pb.get("pattern") or "").strip().lower()
-                        pb_prep = str(pb.get("prep") or "").strip().lower()
-                        if pb_prep:
-                            anc = pb_prep
-                            anc_type = "prep"
-                        elif pb.get("verb_anchor"):
-                            anc = str(pb.get("verb_anchor") or "").strip().lower()
-                            anc_type = "verb"
+            w_raw_s = str(s_it.get("base_headword") or s_it.get("target_word") or s_it.get("word") or "").strip().lower()
+            ent_s: Dict[str, Any] = {}
+            if w_raw_s and " " not in w_raw_s:
+                ent_s = cls.get_ldoce_entry(w_raw_s) or {}
+                if not ent_s:
+                    w_lem_s = cls.lemma_of(w_raw_s)
+                    if w_lem_s and w_lem_s != w_raw_s:
+                        ent_s = cls.get_ldoce_entry(w_lem_s) or {}
+            senses_s = ent_s.get("senses") or []
+            ex_count = sum(len(sn.get("examples") or []) for sn in senses_s)
+            pat_count = sum(len(sn.get("patterns") or []) for sn in senses_s)
+            col_count = sum(
+                sum(len(v) for v in (sn.get("collocations") or {}).values() if isinstance(v, list))
+                for sn in senses_s
+            )
+            richness = (
+                min(ex_count, 30) * 1.0
+                + min(pat_count, 10) * 2.0
+                + min(col_count, 20) * 1.0
+                + min(len(senses_s), 6) * 0.5
+                + (4.0 if ent_s.get("is_awl") else 0.0)
+                + (3.0 if ent_s.get("opal") else 0.0)
+                + (3.0 if ent_s.get("core_level") in (1, 2, 3) else 0.0)
+            )
+            has_solid_evidence = (not ent_s) or (ex_count >= 5 or col_count >= 2)
+
+            if not is_hydrated_skel and senses_s:
+                def_s = str(s_it.get("definition") or "").strip().lower()
+                matched_sn = None
+                if def_s:
+                    for sn_cand in senses_s:
+                        if str(sn_cand.get("definition") or "").strip().lower() == def_s:
+                            matched_sn = sn_cand
+                            break
+                if matched_sn is None:
+                    matched_sn = senses_s[0]
+                pb = cls.pick_atomic_pattern_bundle(
+                    matched_sn,
+                    w_raw_s,
+                    quote="",
+                )
+                if pb:
+                    best_pat = str(pb.get("pattern") or "").strip().lower()
+                    pb_prep = str(pb.get("prep") or "").strip().lower()
+                    if pb_prep:
+                        anc = pb_prep
+                        anc_type = "prep"
+                    elif pb.get("verb_anchor"):
+                        anc = str(pb.get("verb_anchor") or "").strip().lower()
+                        anc_type = "verb"
+
             if mechs and all(str(m or "").endswith("fallback") for m in mechs):
-                return 4
-            if (
-                (anc_type == "prep" and anc and anc != "of")
-                or anc_type in ("to_inf", "gerund", "that_clause", "sb_to_do", "cxn_frame")
-                or bool(re.search(r"\b(?:to|from|for|in|on|with|into|against|over|between|toward|towards|upon)\b", best_pat))
+                tier = 4
+            elif (
+                has_solid_evidence
+                and (
+                    (anc_type == "prep" and anc and anc != "of")
+                    or anc_type in ("to_inf", "gerund", "that_clause", "sb_to_do", "cxn_frame")
+                    or bool(re.search(r"\b(?:to|from|for|in|on|with|into|against|over|between|toward|towards|upon)\b", best_pat))
+                )
             ):
-                return 0
-            if (anc and downgrade != "sense_recognition") or best_pat:
-                return 1
-            if "countability_contrast_uncountable" in mechs or "orthographic_paronym" in mechs or "antonym" in mechs:
-                return 2
-            if not is_hydrated_skel and pos_s.startswith("n"):
-                w_raw_n = str(s_it.get("target_word") or s_it.get("word") or "").strip().lower()
-                if w_raw_n in cls._NOUN_COUNTABILITY_CONTRAST_MAP or cls.lemma_of(w_raw_n) in cls._NOUN_COUNTABILITY_CONTRAST_MAP:
-                    return 2
-            return 3
+                tier = 0
+            elif has_solid_evidence and ((anc and downgrade != "sense_recognition") or best_pat):
+                tier = 1
+            elif (
+                "countability_contrast_uncountable" in mechs
+                or "orthographic_paronym" in mechs
+                or "antonym" in mechs
+                or not has_solid_evidence
+                or (
+                    not is_hydrated_skel
+                    and pos_s.startswith("n")
+                    and (
+                        w_raw_s in cls._NOUN_COUNTABILITY_CONTRAST_MAP
+                        or cls.lemma_of(w_raw_s) in cls._NOUN_COUNTABILITY_CONTRAST_MAP
+                    )
+                )
+            ):
+                tier = 2
+            else:
+                tier = 3
+            return (tier, -richness)
 
         disjoint_singles: List[Dict[str, Any]] = []
         overlapping_singles: List[Dict[str, Any]] = []
@@ -151,7 +191,8 @@ class QuizVocabClozeMixin:
                 evicted_singles.append(s_it)
                 continue
 
-            pos_bucket = str(s_it.get("part_of_speech") or "other").strip().lower()
+            pos_raw = re.sub(r"/[^/]+/", "", str(s_it.get("part_of_speech") or "other")).strip().lower()
+            pos_bucket = pos_raw.split()[0] if pos_raw else "other"
             if pos_bucket in ("adjective", "adj"):
                 pos_bucket = "adj"
             elif pos_bucket in ("verb", "v"):
