@@ -339,18 +339,19 @@ class ExtractionRunnerMixin:
                 shipped_parent_quotes: Dict[str, Set[str]] = {}
                 shipped_atoms: Set[str] = set()
 
-                if run_expressions:
+                def _run_expressions_pass(expr_target: int, use_syllabus: bool, allow_extra_backfill: bool = True):
                     logger.info(f"⚡ Deterministic Expressions Extraction executing locally via ACL & Pedagogical Lexicon/WordNet (0 tokens)...")
                     from ..schemas import ExpressionsExtraction, ExpressionItem
+                    active_syl_expr = syllabus_expressions if use_syllabus else None
                     raw_e_items = LinguisticEngine.extract_deterministic_expressions(
                         raw_source_text,
-                        target_count=target_expr_count,
-                        syllabus_expressions=syllabus_expressions,
+                        target_count=expr_target,
+                        syllabus_expressions=active_syl_expr,
                         unit_name=file_stem,
-                        prior_expressions=prior_exp["expressions"] if (prior_exp["expressions"] and not syllabus_expressions) else None,
+                        prior_expressions=prior_exp["expressions"] if (prior_exp["expressions"] and not active_syl_expr) else None,
                     )
                     for it in raw_e_items:
-                        if not str(it.get("definition", "")).strip() and syllabus_expressions:
+                        if not str(it.get("definition", "")).strip() and active_syl_expr:
                             w_raw = it.get("word", "")
                             clean_w = re.sub(r'\[.*?\]|\(.*?\)', '', w_raw).strip().lower()
                             if 'end of' in clean_w:
@@ -381,20 +382,20 @@ class ExtractionRunnerMixin:
                         )
                         e_items_list.append(e_item)
 
-                    # Backfill genuine expressions from text when e_items_list has fewer than target_expr_count
-                    if len(e_items_list) < target_expr_count:
+                    # Backfill genuine expressions from text when e_items_list has fewer than expr_target
+                    if allow_extra_backfill and len(e_items_list) < expr_target:
                         existing_expr_tokens = {
                             re.sub(r'\[.*?\]|\(.*?\)', '', it.word).strip().lower()
                             for it in e_items_list
                         }
                         supplementary_items = LinguisticEngine.extract_deterministic_expressions(
                             raw_source_text,
-                            target_count=target_expr_count + 5,
+                            target_count=expr_target + 5,
                             syllabus_expressions=None,
                             prior_expressions=prior_exp["expressions"] if prior_exp["expressions"] else None,
                         )
                         for sup in supplementary_items:
-                            if len(e_items_list) >= target_expr_count:
+                            if len(e_items_list) >= expr_target:
                                 break
                             sup_clean = re.sub(r'\[.*?\]|\(.*?\)', '', sup.get("word", "")).strip().lower()
                             if sup_clean not in existing_expr_tokens and str(sup.get("definition", "")).strip():
@@ -425,12 +426,12 @@ class ExtractionRunnerMixin:
                                 shipped_parent_by_atom.setdefault(_lv, f"{_lv} {e_row.word}")
                                 shipped_parent_quotes.setdefault(_lv, set()).add(e_row.quoted_sentence.strip())
 
-                    det_expressions_data = ExpressionsExtraction(
+                    return ExpressionsExtraction(
                         title=f"{file_stem.replace('_', ' ')} Expressions",
                         expressions=e_items_list
-                    )
+                    ) if e_items_list else None
 
-                if run_vocab:
+                def _run_vocab_pass(eff_vocab_target: int):
                     logger.info(f"⚡ Deterministic Vocabulary Extraction executing locally via spaCy & Pedagogical Lexicon (0 tokens)...")
                     from ..schemas import VocabularyExtraction, VocabularyItem
                     cleaned_syllabus_vocab: List[str] = []
@@ -478,16 +479,11 @@ class ExtractionRunnerMixin:
                                 continue
                             cleaned_syllabus_vocab.append(w_clean)
 
-                    effective_vocab_count = (
-                        max(target_vocab_count, (v_count + e_count) - len(e_items_list))
-                        if run_expressions
-                        else target_vocab_count
-                    )
                     vocab_exclude_words = (held_back_atoms | shipped_atoms) - set(cleaned_syllabus_vocab)
                     raw_v_items = LinguisticEngine.extract_deterministic_vocabulary(
                         raw_source_text,
                         syllabus_vocab=cleaned_syllabus_vocab if syllabus_vocab else None,
-                        target_count=effective_vocab_count,
+                        target_count=eff_vocab_target,
                         exclude_words=vocab_exclude_words if vocab_exclude_words else None,
                         unit_name=file_stem,
                         passage_cefr=passage_cefr,
@@ -506,10 +502,51 @@ class ExtractionRunnerMixin:
                             quiz_tier=it.get("quiz_tier", "core_testable"),
                         )
                         v_items_list.append(v_item)
-                    det_vocab_data = VocabularyExtraction(
+                    return VocabularyExtraction(
                         title=f"{file_stem.replace('_', ' ')} Vocabulary",
                         vocabulary=v_items_list
-                    )
+                    ), v_items_list
+
+                if syllabus_expressions or not run_vocab:
+                    if run_expressions:
+                        det_expressions_data = _run_expressions_pass(
+                            target_expr_count,
+                            use_syllabus=bool(syllabus_expressions),
+                            allow_extra_backfill=True,
+                        )
+                    if run_vocab:
+                        effective_vocab_count = (
+                            max(target_vocab_count, (v_count + e_count) - len(e_items_list))
+                            if run_expressions
+                            else target_vocab_count
+                        )
+                        det_vocab_data, _ = _run_vocab_pass(effective_vocab_count)
+                else:
+                    # Syllabus-free mode: run 4-channel LLM+PedLex vocabulary pass first;
+                    # only invoke legacy expressions extraction as a backfill if < 3 core multi-word items were found.
+                    det_vocab_data, v_items_list = _run_vocab_pass(target_vocab_count)
+                    if run_expressions:
+                        _MWU_POS_SET = {"idiom", "phrasal verb", "set phrase", "collocation", "phrase"}
+                        vocab_mwu_count = sum(
+                            1 for it in v_items_list
+                            if it.quiz_tier != "domain_glossary"
+                            and (
+                                " " in it.word.strip()
+                                or (it.part_of_speech or "").strip().lower() in _MWU_POS_SET
+                            )
+                        )
+                        if vocab_mwu_count < 3:
+                            det_expressions_data = _run_expressions_pass(
+                                3 - vocab_mwu_count,
+                                use_syllabus=False,
+                                allow_extra_backfill=False,
+                            )
+                        else:
+                            det_expressions_data = None
+                            logger.info(
+                                f"⚡ Skipping legacy expressions pass: 4-channel vocabulary already extracted "
+                                f"{vocab_mwu_count} multi-word expressions."
+                            )
         except Exception as wsd_err:
             logger.error(f"WSD / vocabulary extraction aborted for {source_filename}: {wsd_err}", exc_info=True)
             return f"Error: Vocabulary/Expression WSD failed for {source_filename} (no fallback allowed): {wsd_err}", all_saved
