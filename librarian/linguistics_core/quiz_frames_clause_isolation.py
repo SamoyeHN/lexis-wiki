@@ -237,6 +237,56 @@ class QuizFramesClauseIsolationMixin:
                     "explanation": f"\"{clean_p}\" is a fixed prepositional set phrase. Nouns like \"{dists[0]}\", \"{dists[1]}\", or \"{dists[2]}\" do not form this standard idiom.",
                 }
 
+        # 3b. Possessive Prepositional Idioms (e.g. 'at one's disposal', 'at somebody's mercy', 'on one's behalf')
+        _PREPS_3 = {"at", "in", "on", "by", "for", "with", "under", "to", "out", "of"}
+        _POSS_SLOTS = {"one's", "someone's", "somebody's", "your", "my", "his", "her", "its", "our", "their"}
+        if len(p_words) == 3 and p_words[0] in _PREPS_3 and p_words[1] in _POSS_SLOTS and p_words[2].isalpha():
+            p0, p2 = p_words[0], p_words[2]
+            m_p3 = re.search(
+                rf"\b({re.escape(p0)})\s+(my|your|his|her|its|our|their|[a-z]+['’]s)\s+({re.escape(p2)})\b",
+                sentence,
+                re.IGNORECASE,
+            )
+            if m_p3:
+                n_start = m_p3.start(3)
+                n_end = m_p3.end(3)
+                stem = sentence[:n_start] + "____" + sentence[n_end:]
+                target_tok = sentence[n_start:n_end]
+                phrase_index = cls._get_phrase_index()
+                poss_dists: List[str] = []
+                # Prefer attested peer nouns in the same `p0 + poss + <noun>` frame
+                for k_pi in phrase_index:
+                    kp = k_pi.split()
+                    if len(kp) == 3 and kp[0] == p0 and kp[1] in _POSS_SLOTS and kp[2].isalpha() and kp[2] != p2:
+                        cand_n = kp[2]
+                        if (
+                            cand_n not in poss_dists
+                            and cls.is_exact_pedlex_headword(cand_n)
+                            and not cls.double_key_collision(p2, cand_n, pos="n")[0]
+                        ):
+                            poss_dists.append(cand_n)
+                            if len(poss_dists) >= 3:
+                                break
+                if len(poss_dists) < 3:
+                    for fb_n in ("mercy", "expense", "command", "behalf", "service", "discretion"):
+                        if (
+                            fb_n != p2
+                            and fb_n not in poss_dists
+                            and not cls.double_key_collision(p2, fb_n, pos="n")[0]
+                        ):
+                            poss_dists.append(fb_n)
+                            if len(poss_dists) >= 3:
+                                break
+                return {
+                    "target_slot": target_tok,
+                    "base_headword": phrase,
+                    "stem": stem,
+                    "slot_type": "fixed_noun_slot",
+                    "cloze_slot_frame": f"... {p0} [someone's] ____",
+                    "distractors": poss_dists[:3],
+                    "explanation": f"\"{clean_p}\" is a fixed possessive prepositional idiom. Nouns like \"{poss_dists[0]}\", \"{poss_dists[1]}\", or \"{poss_dists[2]}\" do not form this intended expression.",
+                }
+
         # 4. Nominal Genitive Idioms (e.g. 'peace of mind', 'state of mind', 'matter of course', 'line of duty')
         m_ng = re.search(
             r"\b([a-zA-Z]+)\s+of\s+([a-zA-Z]+)\b",

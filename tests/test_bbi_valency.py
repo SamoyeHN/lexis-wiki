@@ -902,3 +902,15 @@ def test_phrasal_verb_half_slice_preserves_transitive_object_placeholder():
     )
     assert hs_pron is not None
     assert hs_pron["cloze_slot_frame"] == "... bear me ____"
+
+
+def test_possessive_prep_idiom_half_slice_at_ones_disposal():
+    hs = LinguisticEngine.collocation_half_slice(
+        "at one's disposal",
+        "The lead researcher has a vast array of tools at his disposal.",
+        pos="idiom",
+    )
+    assert hs is not None
+    assert hs["target_slot"] == "disposal"
+    assert hs["cloze_slot_frame"] == "... at [someone's] ____"
+    assert len(hs["distractors"]) == 3
