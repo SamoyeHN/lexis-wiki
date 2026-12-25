@@ -146,7 +146,7 @@ Core Rules:
 3. Zero Double-Key & Roles (label each `"opposite"`, `"orthogonal"`, or `"valency_trap"`; no fixed quotas):
    - Every distractor must fit the same realistic scenario while making `slot_sentence` clearly false or ungrammatical — NO same-syntax synonyms, broader umbrella terms (hypernyms), narrower subtypes (hyponyms), or out-of-domain giveaways.
    - `"opposite"`: for evaluative/degree words, prefer clear polarity opposites (avoid same-polarity praises or criticisms); never force awkward opposites for neutral concepts.
-   - `"orthogonal"`: plausible same-domain peers with a clearly different core meaning (e.g. `observe animals` -> `feed`; NEVER near-synonyms).
+   - `"orthogonal"`: plausible same-domain peers with a clearly different core meaning that make the specific collocation or context in `slot_sentence` factually false or unidiomatic (NEVER near-synonyms or another word that naturally completes the exact same slot collocation).
    - `"valency_trap"`: ONLY when `____` is directly followed by a required preposition, `to [verb]`, or `V-ing` — a near-synonym that clashes with that pattern (e.g. `communicate with` -> `mention`).
 
 Items: {items_json}
