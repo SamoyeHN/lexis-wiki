@@ -173,6 +173,23 @@ class ExtractionVocabExtractorMixin:
                     best_b = blk
             return best_b
 
+        def _canonicalize_oald_phrase(raw_ph: str, passage_item: str) -> str:
+            ph = re.sub(r"[’]", "'", str(raw_ph or "")).strip()
+            ph = re.sub(r"\b(?:your|my|his|her|their)/(?:somebody's|someone's|one's)\b", "one's", ph, flags=re.IGNORECASE)
+            ph = re.sub(r"\b(?:somebody's|someone's)/(?:your|my|his|her|their)\b", "one's", ph, flags=re.IGNORECASE)
+            ph = re.sub(r"\b(?:somebody's|someone's)\b", "one's", ph, flags=re.IGNORECASE)
+            p_low = passage_item.lower()
+
+            def _pick_slash(m: re.Match) -> str:
+                opts = [o.strip() for o in m.group(0).split("/") if o.strip()]
+                for o in opts:
+                    if re.search(rf"\b{re.escape(o.lower())}\b", p_low):
+                        return o
+                return opts[0] if opts else ""
+
+            ph = re.sub(r"\b[a-zA-Z]+(?:/[a-zA-Z]+)+\b", _pick_slash, ph)
+            return re.sub(r"\s+", " ", ph).strip()
+
         reordered: List[Dict[str, Any]] = []
         picked_lows: Set[str] = set()
         core_list = raw_core if isinstance(raw_core, list) else raw_legacy
@@ -196,7 +213,7 @@ class ExtractionVocabExtractorMixin:
                 hw_ent = cls.get_ldoce_entry(hwl) or {}
                 id_blk = _match_pedlex_subblock(hw_ent.get("idioms") or [], dict_pat, wl)
                 if id_blk:
-                    id_ph = re.sub(r"[’]", "'", str(id_blk.get("phrase") or wl)).strip()
+                    id_ph = _canonicalize_oald_phrase(str(id_blk.get("phrase") or wl), wl)
                     id_low = id_ph.lower()
                     if id_low not in picked_lows:
                         m_sid, m_quote = _locate_quote_for_term(wl)
@@ -217,7 +234,7 @@ class ExtractionVocabExtractorMixin:
                 hw_ent = cls.get_ldoce_entry(hwl) or {}
                 pv_blk = _match_pedlex_subblock(hw_ent.get("phrasal_verbs") or [], dict_pat, wl)
                 if pv_blk:
-                    pv_ph = re.sub(r"[’]", "'", str(pv_blk.get("phrase") or wl)).strip()
+                    pv_ph = _canonicalize_oald_phrase(str(pv_blk.get("phrase") or wl), wl)
                     pv_low = pv_ph.lower()
                     if pv_low not in picked_lows:
                         m_sid, m_quote = _locate_quote_for_term(wl)
