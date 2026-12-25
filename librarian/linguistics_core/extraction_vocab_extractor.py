@@ -71,13 +71,14 @@ class ExtractionVocabExtractorMixin:
                 "across all paragraphs over trivial A1/A2 or generic B1 adverbs/nouns)."
             )
         sys_prompt = (
-            f"You are an experienced ESL curriculum designer selecting the {want_n} most pedagogically "
-            f"valuable vocabulary words from a CEFR {cefr_label} reading passage for learners.\n"
-            "Select STRICTLY from `candidates` words that:\n"
-            "1. Are central to understanding the passage's main ideas, arguments, or vivid imagery across the ENTIRE passage (opening through closing paragraphs).\n"
+            f"You are an experienced ESL curriculum designer curating vocabulary from a CEFR {cefr_label} reading passage for BOTH a study Wiki and a proficiency Quiz.\n"
+            f"Classify the most valuable items into TWO distinct buckets:\n"
+            f'1. "core_testable" (up to {want_n} items, mixing high-value single words from CANDIDATES AND idiomatic/academic phrases or verb+prep collocations verbatim from the passage): items with rich transferable usage, collocations, or syntactic patterns that make strong multiple-choice quiz questions.\n'
+            "   - Select single words from `candidates`; you may also include high-value multi-word phrases/collocations from the passage (supply `headword` as the dictionary base word).\n"
             f"{tier_guidance}\n"
-            "3. NEVER invent words outside `candidates`.\n"
-            'Return ONLY JSON: {"selected": ["w1", "w2", ...]}'
+            '2. "domain_glossary" (4-8 items): passage-specific technical terms, specialized nouns/adjectives, or proper nouns needed to understand the passage\'s topic (NOT ideal for general proficiency MCQ), each with a concise contextual gloss.\n'
+            "3. NEVER invent words outside `candidates` or the passage.\n"
+            'Return ONLY JSON: {"core_testable": [{"item": "w1", "headword": "base_w1"}, ...], "domain_glossary": [{"term": "t1", "gloss": "..."}]}'
         )
         cand_lines = []
         for idx, c in enumerate(rerank_pool, 1):
@@ -115,7 +116,13 @@ class ExtractionVocabExtractorMixin:
             logger.warning(f"LLM vocab selection rerank skipped (fallback to symbolic): {exc}")
             return candidates
 
-        if not isinstance(resp, dict) or not isinstance(resp.get("selected"), list):
+        if not isinstance(resp, dict):
+            return candidates
+
+        raw_core = resp.get("core_testable")
+        raw_legacy = resp.get("selected")
+        raw_domain = resp.get("domain_glossary")
+        if not isinstance(raw_core, list) and not isinstance(raw_legacy, list):
             return candidates
 
         by_word: Dict[str, Dict[str, Any]] = {}
@@ -124,13 +131,61 @@ class ExtractionVocabExtractorMixin:
             if wl and wl not in by_word:
                 by_word[wl] = c
 
+        _, sent_pool_rr = cls.tokenize_and_index_sentences(text)
+
+        def _locate_quote_for_term(term_str: str) -> Tuple[str, str]:
+            t_low = re.sub(r"\s*\.\.\.\s*|\s*\[.*?\]\s*", " ", term_str.lower()).strip()
+            toks = [t for t in re.findall(r"[a-z]+", t_low) if len(t) >= 3]
+            for sid_s, sent_s in sent_pool_rr.items():
+                s_low = sent_s.lower()
+                if t_low and t_low in s_low:
+                    return sid_s, sent_s
+                if toks and all(re.search(rf"\b{re.escape(tk)}", s_low) for tk in toks[:3]):
+                    return sid_s, sent_s
+            first_pair = next(iter(sent_pool_rr.items()), ("S-1", ""))
+            return first_pair
+
         reordered: List[Dict[str, Any]] = []
         picked_lows: Set[str] = set()
-        for raw_w in resp["selected"]:
-            wl = str(raw_w or "").strip().lower()
+        core_list = raw_core if isinstance(raw_core, list) else raw_legacy
+        for entry in core_list:
+            if isinstance(entry, dict):
+                raw_w = str(entry.get("item") or entry.get("word") or "").strip()
+                raw_hw = str(entry.get("headword") or "").strip()
+            else:
+                raw_w = str(entry or "").strip()
+                raw_hw = ""
+            wl = raw_w.lower()
+            hwl = raw_hw.lower()
+            if not wl:
+                continue
             if wl in by_word and wl not in picked_lows:
                 picked_lows.add(wl)
-                reordered.append(by_word[wl])
+                c_copy = dict(by_word[wl])
+                c_copy["quiz_tier"] = "core_testable"
+                reordered.append(c_copy)
+                continue
+            # Check if LLM spotted a multi-word phrase/collocation in the passage backed by PedLex
+            w_norm = re.sub(r"\bone's\b", "somebody's", wl)
+            w_ent = cls.get_ldoce_entry(wl) or cls.get_ldoce_entry(w_norm)
+            if w_ent and wl not in picked_lows:
+                m_sid, m_quote = _locate_quote_for_term(wl)
+                if m_quote:
+                    picked_lows.add(wl)
+                    reordered.append({
+                        "sid": m_sid,
+                        "quote": m_quote,
+                        "word": wl,
+                        "part_of_speech": str(w_ent.get("pos") or ("phrase" if " " in wl else "noun")),
+                        "is_awl": bool(w_ent.get("is_awl")),
+                        "quiz_tier": "core_testable",
+                    })
+                    continue
+            if hwl and hwl in by_word and hwl not in picked_lows:
+                picked_lows.add(hwl)
+                c_copy = dict(by_word[hwl])
+                c_copy["quiz_tier"] = "core_testable"
+                reordered.append(c_copy)
 
         if not reordered:
             return candidates
@@ -139,7 +194,32 @@ class ExtractionVocabExtractorMixin:
         for c in candidates:
             wl = str(c.get("word") or "").strip().lower()
             if wl not in picked_lows:
-                reordered.append(c)
+                c_copy = dict(c)
+                c_copy.setdefault("quiz_tier", "core_testable")
+                reordered.append(c_copy)
+
+        if isinstance(raw_domain, list):
+            for dg in raw_domain[:8]:
+                if not isinstance(dg, dict):
+                    continue
+                d_term = str(dg.get("term") or dg.get("word") or "").strip()
+                d_gloss = str(dg.get("gloss") or dg.get("definition") or "").strip()
+                d_low = d_term.lower()
+                if not d_low or d_low in picked_lows:
+                    continue
+                m_sid, m_quote = _locate_quote_for_term(d_term)
+                if not m_quote:
+                    continue
+                picked_lows.add(d_low)
+                reordered.append({
+                    "sid": m_sid,
+                    "quote": m_quote,
+                    "word": d_term,
+                    "part_of_speech": "domain term",
+                    "gloss_fallback": d_gloss,
+                    "quiz_tier": "domain_glossary",
+                })
+
         return reordered
 
     @classmethod
@@ -322,7 +402,10 @@ class ExtractionVocabExtractorMixin:
             seen_defs: Set[str] = set()
             seen_word_quotes: List[Tuple[str, str]] = []
 
-            for cand in target_candidates:
+            core_candidates = [c for c in target_candidates if c.get("quiz_tier") != "domain_glossary"]
+            domain_candidates = [c for c in target_candidates if c.get("quiz_tier") == "domain_glossary"]
+
+            for cand in core_candidates:
                 if len(results) >= target_count:
                     break
                 w = cand["word"].strip().lower()
@@ -776,12 +859,55 @@ class ExtractionVocabExtractorMixin:
                     "sense_confidence": lock_confidence,
                     "sense_lock_score": lock_score,
                     "sense_lock_margin": lock_margin,
+                    "quiz_tier": cand.get("quiz_tier", "core_testable"),
                     "design_audit": f"AUDIT: {audit_sid} -> [{w}] -> [VERBATIM_CONFIRMED]"
                 })
                 seen_words.add(w)
                 seen_defs.add(def_norm_key)
                 if matching_sent:
                     seen_word_quotes.append((w, matching_sent))
+
+            for d_cand in domain_candidates[:6]:
+                dw_orig = str(d_cand.get("word") or "").strip()
+                dw = dw_orig.lower()
+                if not dw or dw in seen_words or dw in excl_set:
+                    continue
+                d_sent = str(d_cand.get("quote") or "").strip()
+                d_sid = str(d_cand.get("sid") or "S-1").strip()
+                d_gloss = str(d_cand.get("gloss_fallback") or "").strip()
+                d_def = ""
+                d_ex = ""
+                d_pos = "domain term"
+                d_top = cls.build_top_k_vocab_candidates(dw, d_sent, k=1) if d_sent else []
+                if d_top:
+                    tc = d_top[0]
+                    cand_def_d = str(tc.get("definition") or "").strip()
+                    cand_ex_d = str((tc.get("examples") or [""])[0] or "").strip()
+                    if cand_def_d and not cls.is_boilerplate_definition(cand_def_d):
+                        d_def = cand_def_d
+                        d_pos = str(tc.get("pos") or "noun").strip()
+                        d_ex = cand_ex_d or d_sent
+                if not d_def:
+                    if not d_gloss or not d_sent:
+                        continue
+                    d_def = d_gloss
+                    d_ex = d_sent
+                if not d_sent:
+                    continue
+                results.append({
+                    "word": dw_orig,
+                    "part_of_speech": d_pos,
+                    "definition": d_def,
+                    "quoted_sentence": d_sent,
+                    "example_usage": d_ex,
+                    "anchor_quality": "domain_glossary",
+                    "sense_confidence": 1.0,
+                    "sense_lock_score": 1.0,
+                    "sense_lock_margin": 0.0,
+                    "quiz_tier": "domain_glossary",
+                    "design_audit": f"AUDIT: [{d_sid}] -> [{dw_orig}] -> [DOMAIN_GLOSSARY]",
+                })
+                seen_words.add(dw)
 
             return results
 

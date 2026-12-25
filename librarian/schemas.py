@@ -400,6 +400,7 @@ class VocabularyItem:
     # first token at writing time. Excluded from the JSON schema because the
     # model is never asked to supply it.
     part_of_speech: str = dataclasses.field(default="", metadata={"exclude_from_schema": True})
+    quiz_tier: str = dataclasses.field(default="core_testable", metadata={"exclude_from_schema": True})
 
 @dataclasses.dataclass
 class VocabularyExtraction:
@@ -417,6 +418,7 @@ class ExpressionItem:
     # 'set phrase', 'idiom'). An expression is never a bare noun or verb, so this
     # is the label the writer must print; see VocabularyItem.part_of_speech.
     part_of_speech: str = dataclasses.field(default="", metadata={"exclude_from_schema": True})
+    quiz_tier: str = dataclasses.field(default="core_testable", metadata={"exclude_from_schema": True})
 
 @dataclasses.dataclass
 class ExpressionsExtraction:

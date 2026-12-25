@@ -481,6 +481,10 @@ class QuizVocabClozeMixin:
                     "definition": defn,
                     "quote": quote,
                     "example_usage": ex_usage,
+                    "quiz_tier": str(
+                        (item.get("quiz_tier") if isinstance(item, dict) else getattr(item, "quiz_tier", None))
+                        or "core_testable"
+                    ).strip(),
                 }
                 if s_idx is not None:
                     p_dict["sense_idx"] = s_idx
@@ -524,6 +528,7 @@ class QuizVocabClozeMixin:
                 m_quote = re.search(r'-\s*\*\*Quoted Sentence\*\*:\s*([^\n]+)', b, re.IGNORECASE)
                 m_ex = re.search(r'-\s*\*\*Example\s+Usage\*\*:\s*([^\n]+)', b, re.IGNORECASE)
                 m_pat = re.search(r'-\s*\*\*Pattern\*\*:\s*([^\n]+)', b, re.IGNORECASE)
+                m_tier = re.search(r'-\s*\*\*Quiz\s+Tier\*\*:\s*([^\n]+)', b, re.IGNORECASE)
                 parsed_items.append({
                     "raw_word": raw_w,
                     "word": word,
@@ -532,6 +537,7 @@ class QuizVocabClozeMixin:
                     "quote": m_quote.group(1).strip() if m_quote else "",
                     "example_usage": m_ex.group(1).strip() if m_ex else "",
                     "pattern": m_pat.group(1).strip().strip("*") if m_pat else "",
+                    "quiz_tier": m_tier.group(1).strip().lower() if m_tier else "core_testable",
                 })
         return parsed_items
 

@@ -95,6 +95,13 @@ class QuizSkeletonBuilderMixin:
 
         nlp = cls.get_spacy()
         parsed_items = cls._normalize_vocab_items_input(vocab_content, preserve_slash_slots=True)
+        if len(parsed_items) > target_count:
+            core_tier_items = [it for it in parsed_items if it.get("quiz_tier") != "domain_glossary"]
+            if len(core_tier_items) >= target_count:
+                parsed_items = core_tier_items
+            elif core_tier_items:
+                domain_tier_items = [it for it in parsed_items if it.get("quiz_tier") == "domain_glossary"]
+                parsed_items = core_tier_items + domain_tier_items
         if len(parsed_items) > 1:
             testable_items = [
                 it for it in parsed_items

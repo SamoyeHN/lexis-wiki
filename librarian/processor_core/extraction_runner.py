@@ -502,7 +502,8 @@ class ExtractionRunnerMixin:
                             definition=it["definition"],
                             quoted_sentence=it["quoted_sentence"],
                             example_usage=it["example_usage"],
-                            part_of_speech=it.get("part_of_speech", "noun")
+                            part_of_speech=it.get("part_of_speech", "noun"),
+                            quiz_tier=it.get("quiz_tier", "core_testable"),
                         )
                         v_items_list.append(v_item)
                     det_vocab_data = VocabularyExtraction(

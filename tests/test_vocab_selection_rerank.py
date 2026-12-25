@@ -636,3 +636,41 @@ def test_cefr_rescue_for_passage_and_b1_i_plus_one_guidance():
     )
     # 4. Adolescence passage evaluates to B2/C1 (not crushed to B1; pure-PedLex OALD 10 rates it C1 with 15.9% C1+ lexis & syn=0.21)
     assert LE.calculate_text_cefr(adolescence_passage) in ("B2", "C1")
+
+
+def test_two_bucket_rerank_splits_core_testable_and_domain_glossary():
+    cands = _sample_cands()
+    passage = (
+        "The firm operates globally and builds a positive attitude. "
+        "Galileo faced the Inquisition with his spyglass."
+    )
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "core_testable": [
+                {"item": "firm", "headword": "firm"},
+                {"item": "attitude", "headword": "attitude"},
+            ],
+            "domain_glossary": [
+                {"term": "Inquisition", "gloss": "A judicial institution of the Catholic Church."}
+            ],
+        }
+        mock_llm_cls.return_value = mock_inst
+
+        res = LE._rerank_vocab_candidates_via_llm(
+            passage, cands, target_count=3, passage_cefr="C1", enable_llm_selection=True
+        )
+        core = [c for c in res if c.get("quiz_tier") != "domain_glossary"]
+        dom = [c for c in res if c.get("quiz_tier") == "domain_glossary"]
+        assert [c["word"] for c in core[:2]] == ["firm", "attitude"]
+        assert len(dom) == 1 and dom[0]["word"] == "Inquisition"
+        assert "Catholic Church" in dom[0]["gloss_fallback"]
+
+    # Quiz skeleton builder must prioritize core_testable over domain_glossary
+    sk_input = [
+        {"word": "Inquisition", "part_of_speech": "domain term", "definition": "A judicial institution.", "quiz_tier": "domain_glossary"},
+        {"word": "firm", "part_of_speech": "noun", "definition": "a business company", "quiz_tier": "core_testable"},
+    ]
+    sks = LE.build_precomputed_target_skeletons(sk_input, target_count=1, enable_llm_rerank=False)
+    assert len(sks) == 1
+    assert sks[0]["target_word"] == "firm"
