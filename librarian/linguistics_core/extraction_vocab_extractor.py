@@ -186,7 +186,7 @@ class ExtractionVocabExtractorMixin:
             ph = re.sub(r"[’]", "'", str(raw_ph or "")).strip()
             ph = re.sub(r"\b(?:your|my|his|her|their)/(?:somebody's|someone's|one's)\b", "one's", ph, flags=re.IGNORECASE)
             ph = re.sub(r"\b(?:somebody's|someone's)/(?:your|my|his|her|their)\b", "one's", ph, flags=re.IGNORECASE)
-            ph = re.sub(r"\b(?:somebody's|someone's)\b", "one's", ph, flags=re.IGNORECASE)
+            ph = re.sub(r"\b(?:somebody's|someone's|your)\b", "one's", ph, flags=re.IGNORECASE)
             p_low = passage_item.lower()
 
             def _pick_slash(m: re.Match) -> str:
@@ -203,6 +203,7 @@ class ExtractionVocabExtractorMixin:
 
         reordered: List[Dict[str, Any]] = []
         picked_lows: Set[str] = set()
+        picked_head_atoms: Set[str] = set()
         core_list = raw_core if isinstance(raw_core, list) else raw_legacy
         for entry in core_list:
             if isinstance(entry, dict):
@@ -231,6 +232,7 @@ class ExtractionVocabExtractorMixin:
                         if m_quote:
                             picked_lows.add(id_low)
                             picked_lows.add(hwl)
+                            picked_head_atoms.add(hwl)
                             reordered.append({
                                 "sid": m_sid,
                                 "quote": m_quote,
@@ -251,6 +253,10 @@ class ExtractionVocabExtractorMixin:
                         m_sid, m_quote = _locate_quote_for_term(wl)
                         if m_quote:
                             picked_lows.add(pv_low)
+                            picked_head_atoms.add(hwl)
+                            _pv_toks = pv_low.split()
+                            if _pv_toks:
+                                picked_head_atoms.add(_pv_toks[0])
                             reordered.append({
                                 "sid": m_sid,
                                 "quote": m_quote,
@@ -266,7 +272,12 @@ class ExtractionVocabExtractorMixin:
                 if not (cls.get_ldoce_entry(wl) or cls.get_ldoce_entry(w_norm_fc)):
                     continue
 
-            if wl in by_word and wl not in picked_lows and not any(cls.are_same_word_family(wl, pw) for pw in picked_lows):
+            if (
+                wl in by_word
+                and wl not in picked_lows
+                and wl not in picked_head_atoms
+                and not any(cls.are_same_word_family(wl, pw) for pw in picked_lows)
+            ):
                 picked_lows.add(wl)
                 c_copy = dict(by_word[wl])
                 c_copy["quiz_tier"] = "core_testable"
@@ -275,22 +286,62 @@ class ExtractionVocabExtractorMixin:
                 reordered.append(c_copy)
                 continue
 
+            # For single words not directly in by_word (e.g. inflected 'manipulated'), prefer headword / lemma in by_word
+            # before creating a new entry from a PedLex alias.
+            if " " not in wl:
+                _lem_wl = (cls.lemma_of(wl) or "").strip().lower()
+                for _cand_base in (hwl, _lem_wl):
+                    if (
+                        _cand_base
+                        and _cand_base in by_word
+                        and _cand_base not in picked_lows
+                        and _cand_base not in picked_head_atoms
+                        and not any(cls.are_same_word_family(_cand_base, pw) for pw in picked_lows)
+                    ):
+                        picked_lows.add(_cand_base)
+                        c_copy = dict(by_word[_cand_base])
+                        c_copy["quiz_tier"] = "core_testable"
+                        if dict_pat:
+                            c_copy["hint_pattern"] = dict_pat
+                        reordered.append(c_copy)
+                        wl = ""
+                        break
+                if not wl:
+                    continue
+
             # Check if LLM spotted a multi-word phrase/collocation in the passage backed by PedLex
             w_norm = re.sub(r"\bone's\b", "somebody's", wl)
             w_ent = cls.get_ldoce_entry(wl) or cls.get_ldoce_entry(w_norm)
-            if w_ent and wl not in picked_lows and not any(cls.are_same_word_family(wl, pw) for pw in picked_lows):
-                m_sid, m_quote = _locate_quote_for_term(wl)
-                if m_quote:
-                    picked_lows.add(wl)
-                    reordered.append({
-                        "sid": m_sid,
-                        "quote": m_quote,
-                        "word": wl,
-                        "part_of_speech": str(w_ent.get("pos") or ("phrase" if " " in wl else "noun")),
-                        "is_awl": bool(w_ent.get("is_awl")),
-                        "quiz_tier": "core_testable",
-                    })
-                    continue
+            if w_ent:
+                if " " in wl:
+                    w_canon = _canonicalize_oald_phrase(wl, wl).lower()
+                else:
+                    _ent_hw = str(w_ent.get("word") or w_ent.get("base_word") or "").strip().lower()
+                    w_canon = (hwl if (hwl and cls.get_ldoce_entry(hwl)) else (_ent_hw or cls.lemma_of(wl) or wl)).strip().lower()
+                if (
+                    w_canon
+                    and w_canon not in picked_lows
+                    and w_canon not in picked_head_atoms
+                    and not any(cls.are_same_word_family(w_canon, pw) for pw in picked_lows)
+                ):
+                    m_sid, m_quote = _locate_quote_for_term(wl)
+                    if m_quote:
+                        picked_lows.add(w_canon)
+                        if " " in w_canon:
+                            _cw_toks = w_canon.split()
+                            if _cw_toks:
+                                picked_head_atoms.add(_cw_toks[0])
+                            if hwl:
+                                picked_head_atoms.add(hwl)
+                        reordered.append({
+                            "sid": m_sid,
+                            "quote": m_quote,
+                            "word": w_canon,
+                            "part_of_speech": str(w_ent.get("pos") or ("phrase" if " " in w_canon else "noun")),
+                            "is_awl": bool(w_ent.get("is_awl")),
+                            "quiz_tier": "core_testable",
+                        })
+                        continue
 
             # Only fall back to headword when the item is a single word, word_pattern, or 2-word verb/adj+prep
             _wl_toks = wl.split()
@@ -304,6 +355,7 @@ class ExtractionVocabExtractorMixin:
                 _allow_hw_fallback
                 and hwl
                 and hwl not in picked_lows
+                and hwl not in picked_head_atoms
                 and not any(cls.are_same_word_family(hwl, pw) for pw in picked_lows)
             ):
                 if hwl in by_word:
@@ -334,7 +386,12 @@ class ExtractionVocabExtractorMixin:
         # Preserve remaining symbolic candidates at the tail for Gate 2 backfill
         for c in candidates:
             wl = str(c.get("word") or "").strip().lower()
-            if wl not in picked_lows:
+            if (
+                wl not in picked_lows
+                and wl not in picked_head_atoms
+                and not any(cls.are_same_word_family(wl, pw) for pw in picked_lows)
+                and not any(pw.startswith(f"{wl} ") for pw in picked_lows if " " in pw)
+            ):
                 c_copy = dict(c)
                 c_copy.setdefault("quiz_tier", "core_testable")
                 reordered.append(c_copy)
@@ -1034,6 +1091,20 @@ class ExtractionVocabExtractorMixin:
                 dw_orig = str(d_cand.get("word") or "").strip()
                 dw = dw_orig.lower()
                 if not dw or dw in seen_words or dw in excl_set:
+                    continue
+                if " " not in dw:
+                    _d_ent = cls.get_ldoce_entry(dw)
+                    if not _d_ent:
+                        _d_lem = (cls.lemma_of(dw) or "").strip().lower()
+                        if _d_lem and _d_lem != dw:
+                            _d_ent = cls.get_ldoce_entry(_d_lem)
+                    if _d_ent:
+                        _d_hw = str(_d_ent.get("word") or "").strip()
+                        if _d_hw:
+                            if not (dw_orig[0].isupper() and _d_hw[0].isupper()):
+                                dw_orig = _d_hw.lower()
+                                dw = dw_orig
+                if dw in seen_words or dw in excl_set:
                     continue
                 d_sent = str(d_cand.get("quote") or "").strip()
                 d_sid = str(d_cand.get("sid") or "S-1").strip()

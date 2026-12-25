@@ -767,3 +767,38 @@ def test_markdown_renderer_sections_domain_glossary_and_roundtrips():
     by_w = {p["word"].lower(): p for p in parsed}
     assert by_w["confine"]["quiz_tier"] == "core_testable"
     assert by_w["inquisition"]["quiz_tier"] == "domain_glossary"
+
+
+def test_syllabus_free_canonicalizes_inflected_alias_dedupes_pv_head_and_normalizes_your():
+    cands = [
+        {"word": "manipulate", "part_of_speech": "verb", "quote": "They manipulated the figures."},
+        {"word": "refer", "part_of_speech": "verb", "quote": "The rules refer to students."},
+        {"word": "budget", "part_of_speech": "noun", "quote": "The budget was tight."},
+    ]
+    passage = (
+        "They manipulated the figures. "
+        "The rules refer to students. "
+        "Never close your mind to new ideas. "
+        "The budget was tight."
+    )
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "core_testable": [
+                {"item": "manipulated", "headword": "manipulate", "channel": "word", "dict_pattern": ""},
+                {"item": "refer to", "headword": "refer", "channel": "word", "dict_pattern": "refer to somebody/something"},
+                {"item": "close your mind to", "headword": "mind", "channel": "idiom", "dict_pattern": "close your mind to something"},
+            ],
+            "domain_glossary": [],
+        }
+        mock_llm_cls.return_value = mock_inst
+
+        res = LE._rerank_vocab_candidates_via_llm(
+            passage, cands, target_count=2, passage_cefr="B2", enable_llm_selection=True
+        )
+        words = [c["word"].lower() for c in res]
+        assert "manipulate" in words
+        assert "manipulated" not in words
+        assert "refer to" in words
+        assert "refer" not in words
+        assert any("one's" in w and "mind" in w for w in words), words
