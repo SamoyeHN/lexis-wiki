@@ -758,3 +758,37 @@ def test_vocab_selection_prioritizes_rich_dictionary_entries_over_sparse_ones():
     words = [s["target_word"] for s in selected]
     assert "superimpose" not in words
     assert set(words) == {"establish", "assume"}
+
+
+def test_vocab_selection_balances_pos_and_preserves_b2_academic_in_c1():
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    token = LinguisticEngine.set_current_passage_cefr("C1")
+    try:
+        candidates = [
+            {"target_word": "establish", "part_of_speech": "verb", "best_pattern": "establish something"},
+            {"target_word": "assume", "part_of_speech": "verb", "best_pattern": "assume that"},
+            {"target_word": "enable", "part_of_speech": "verb", "best_pattern": "enable [someone/something] to do something"},
+            {"target_word": "confine", "part_of_speech": "verb", "best_pattern": "be confined to (doing) something"},
+            {"target_word": "erode", "part_of_speech": "verb", "best_pattern": "be eroded (away)"},
+            {"target_word": "burst", "part_of_speech": "noun", "best_pattern": "in bursts"},
+            {"target_word": "hazard", "part_of_speech": "noun", "context_anchor": "of"},
+            {"target_word": "crust", "part_of_speech": "noun", "context_anchor": "of"},
+            {"target_word": "terrace", "part_of_speech": "noun", "context_anchor": "dig"},
+            {"target_word": "magnitude", "part_of_speech": "noun", "context_anchor": "features"},
+            {"target_word": "considerable", "part_of_speech": "adj", "context_anchor": "amount"},
+            {"target_word": "continental", "part_of_speech": "adj", "context_anchor": "geography"},
+        ]
+        selected = LinguisticEngine._balance_single_and_multi_word(candidates, target_count=10, multi_word_ratio=0.0)
+        words = [s["target_word"] for s in selected]
+        assert "enable" in words
+        assert "considerable" in words
+        pos_counts = {}
+        for s in selected:
+            p = s["part_of_speech"]
+            pos_counts[p] = pos_counts.get(p, 0) + 1
+        assert all(cnt <= 4 for cnt in pos_counts.values())
+    finally:
+        LinguisticEngine.reset_current_passage_cefr(token)

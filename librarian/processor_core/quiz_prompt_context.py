@@ -76,7 +76,7 @@ def _build_vocabulary_context(
     has_prior_history = bool(prior_ledgers or prior_exp["word_pos"] or prior_exp["lemmas"])
     pool_target = max(count + 5, 15) if has_prior_history else count
     skeletons = LinguisticEngine.build_precomputed_target_skeletons(
-        raw_vocab, target_count=pool_target, multi_word_ratio=0.0, passage_level=unit_cefr
+        raw_vocab, target_count=pool_target, multi_word_ratio=0.2, passage_level=unit_cefr
     )
     if quiz_ledger is not None and has_prior_history and len(skeletons) > count:
         from ..glossary_ledger import normalize_pos

@@ -90,14 +90,36 @@ class QuizVocabClozeMixin:
                 sum(len(v) for v in (sn.get("collocations") or {}).values() if isinstance(v, list))
                 for sn in senses_s
             )
+            freq_tags = set(ent_s.get("freq_tags") or [])
+            written_freq_bonus = (
+                5.0 if "W1" in freq_tags
+                else (3.0 if "W2" in freq_tags else (2.0 if "W3" in freq_tags else 0.0))
+            )
+            opal_raw = ent_s.get("opal")
+            opal_tags = set(opal_raw) if isinstance(opal_raw, (list, tuple, set)) else ({opal_raw} if opal_raw else set())
+            opal_bonus = 4.0 if "W" in opal_tags else (3.0 if opal_tags else 0.0)
+
+            cefr_order = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+            p_cefr = str(cls.get_current_passage_cefr() or "").strip().upper()
+            w_cefr = str(s_it.get("cefr") or ent_s.get("cefr") or "").strip().upper()
+            cefr_adj = 0.0
+            if p_cefr in cefr_order and w_cefr in cefr_order:
+                gap = cefr_order[p_cefr] - cefr_order[w_cefr]
+                if gap <= 1 and gap >= -1:
+                    cefr_adj = 2.0
+                elif gap >= 2 and not ent_s.get("is_awl") and not opal_tags and not s_it.get("is_connective"):
+                    cefr_adj = -8.0
+
             richness = (
                 min(ex_count, 30) * 1.0
                 + min(pat_count, 10) * 2.0
                 + min(col_count, 20) * 1.0
                 + min(len(senses_s), 6) * 0.5
                 + (4.0 if ent_s.get("is_awl") else 0.0)
-                + (3.0 if ent_s.get("opal") else 0.0)
+                + opal_bonus
+                + written_freq_bonus
                 + (3.0 if ent_s.get("core_level") in (1, 2, 3) else 0.0)
+                + cefr_adj
             )
             has_solid_evidence = (not ent_s) or (ex_count >= 5 or col_count >= 2)
 
@@ -179,7 +201,7 @@ class QuizVocabClozeMixin:
         evicted_singles: List[Dict[str, Any]] = []
         deferred_pos_singles: List[Dict[str, Any]] = []
         pos_counts: Dict[str, int] = {}
-        pos_cap = max(4, (quota_single + 1) // 2)
+        pos_cap = max(3, min(4, (quota_single + 1) // 2))
 
         for s_it in ordered_singles:
             sw_raw = str(s_it.get("target_word") or s_it.get("word") or "").strip().lower()
