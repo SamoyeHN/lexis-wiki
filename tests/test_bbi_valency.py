@@ -858,3 +858,21 @@ def test_dual_collocation_slot_catches_sudden_of_double_keys_without_blocking_lu
         "fear", "aid", anchor="in", anchor_type="prep", pos="noun", quote="... in ____ of"
     )
     assert c_in_of is False
+
+
+def test_l1_verb_inflection_gate_accepts_irregular_homograph_vbd_like_found():
+    from librarian.evaluator import _score_pedagogy
+
+    items = [
+        {
+            "target_word": "ranged",
+            "question": "The commander ____ the troops along the ridge.",
+            "options": ["differed", "journeyed", "ranged", "found"],
+            "correct_answer_index": 2,
+            "definition": "to arrange people or things in a particular position or order",
+            "explanation": "ranged fits; differed, journeyed, found do not.",
+        }
+    ]
+    defects = []
+    _score_pedagogy(items, task_type="quiz_vocabulary", defects=defects)
+    assert not any("Verb option inflection mismatch" in str(d) for d in defects), defects

@@ -376,6 +376,9 @@ def validate_quiz_item(
                             # spaCy lemmatizes some inflected verb forms in isolation as nouns/adjectives
                             # (e.g. 'burns', 'ignores', 'created', 'invented'), making o_head == o_base falsely.
                             _cand_stems: List[str] = []
+                            _lem_o = LinguisticEngine.lemma_of(o_head)
+                            if _lem_o and _lem_o != o_head:
+                                _cand_stems.append(_lem_o)
                             if t_verb_tag == "VBZ" and o_head.endswith("s") and len(o_head) >= 4:
                                 if o_head.endswith("ies") and len(o_head) > 4:
                                     _cand_stems.append(o_head[:-3] + "y")
