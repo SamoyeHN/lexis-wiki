@@ -792,3 +792,17 @@ def test_vocab_selection_balances_pos_and_preserves_b2_academic_in_c1():
         assert all(cnt <= 4 for cnt in pos_counts.values())
     finally:
         LinguisticEngine.reset_current_passage_cefr(token)
+
+
+def test_stage1_filters_offensive_slang_and_lifts_written_freq():
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    cands = LinguisticEngine.mine_vocabulary_skeletons(
+        "He rolled balls down inclined planes and helped establish a reliable method.",
+        target_count=10,
+    )
+    words = [c["word"] for c in cands]
+    assert "balls" not in words
+    assert "establish" in words

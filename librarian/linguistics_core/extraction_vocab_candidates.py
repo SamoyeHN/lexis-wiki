@@ -582,7 +582,27 @@ class ExtractionVocabCandidatesMixin:
                     continue
 
                 reg_tags = [str(r).lower() for r in (l_entry.get("register_tags") or [])]
-                is_informal = any("informal" in r or "spoken" in r or "slang" in r for r in reg_tags)
+                senses_ent = l_entry.get("senses") or []
+                n_senses_ent = len(senses_ent)
+                off_cnt = sum(
+                    1 for s in senses_ent
+                    if any(k in str(s.get("register") or "").lower() for k in ("slang", "offensive", "taboo"))
+                )
+                inf_cnt = sum(
+                    1 for s in senses_ent
+                    if any(k in str(s.get("register") or "").lower() for k in ("informal", "spoken", "slang", "offensive", "taboo"))
+                )
+                sense0_reg = str((senses_ent[0].get("register") if senses_ent else "") or "").lower()
+                is_offensive_slang = bool(senses_ent) and (
+                    (off_cnt * 2 >= n_senses_ent)
+                    or (any(k in sense0_reg for k in ("slang", "offensive", "taboo")) and inf_cnt * 2 >= n_senses_ent)
+                )
+                if is_offensive_slang:
+                    continue
+                is_informal = (
+                    any("informal" in r or "spoken" in r or "slang" in r for r in reg_tags)
+                    or (bool(senses_ent) and inf_cnt * 2 >= n_senses_ent)
+                )
 
                 if core_lv == 3:
                     core_pts = 18.0 if ctx_pos in ("verb", "adjective") else 17.0
@@ -645,8 +665,16 @@ class ExtractionVocabCandidatesMixin:
                 else:
                     level_fit_pts = -4.0
 
+                freq_tags_u = {str(t).upper() for t in (l_entry.get("freq_tags") or [])}
+                written_freq_pts = (
+                    3.0 if "W1" in freq_tags_u
+                    else (2.0 if "W2" in freq_tags_u else (1.5 if "W3" in freq_tags_u else 0.0))
+                )
+                ex_count_s = sum(len(s.get("examples") or []) for s in senses_ent)
+                richness_pts = min(ex_count_s, 20) * 0.1
+
                 title_boost = 3.0 if sid == "S-1" else 0.0
-                score = round(core_pts + cefr_pts + awl_pts + level_fit_pts + title_boost + deriv_penalty + min(len(lemma), 10) * 0.2, 2)
+                score = round(core_pts + cefr_pts + awl_pts + written_freq_pts + richness_pts + level_fit_pts + title_boost + deriv_penalty + min(len(lemma), 10) * 0.2, 2)
                 is_awl_flag = bool(pedlex_awl or w_cefr in ("B2", "C1", "C2") or core_lv <= 1)
 
                 _add_or_update_candidate(lemma, sid, sent_clean, ctx_pos, is_awl_flag, score)
