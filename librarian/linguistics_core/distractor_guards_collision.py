@@ -470,6 +470,53 @@ class DistractorGuardsCollisionMixin:
                 near.add(d)
                 near.add(d_lem)
 
+        # Dual-Collocation Slot Co-occurrence Gate (e.g. 'a sudden ____ of activity'):
+        # When a noun slot has an explicit content modifier (adj/verb) immediately before the blank/target
+        # AND an immediately following preposition (of/in/for/to/with/...), any non-antonym distractor
+        # whose own LDOCE collocations independently attest BOTH that exact modifier AND `<w> <prep>`
+        # is a high-probability same-slot double key (e.g. surge/flurry/outburst for 'a sudden burst of').
+        if (
+            not is_phrase_pair
+            and (not pos or str(pos).lower().startswith("n"))
+            and quote
+            and " " not in t_lem
+            and " " not in d_lem
+            and d not in antonyms
+            and d_lem not in antonyms
+        ):
+            _mod_prep_m = re.search(
+                rf"\b([a-z]{{4,}})\s+(?:____|{re.escape(t)}|{re.escape(t_lem)})\s+(of|in|for|to|with|on|at|from|over|against)\b",
+                str(quote).lower(),
+            )
+            if _mod_prep_m:
+                _slot_mod, _slot_prep = _mod_prep_m.group(1), _mod_prep_m.group(2)
+                _func_mods = {
+                    "this", "that", "these", "those", "some", "many", "much", "more", "most",
+                    "such", "each", "every", "with", "from", "into", "onto", "upon", "over",
+                    "under", "about", "after", "before", "between", "through", "during", "without",
+                    "within", "their", "your", "have", "been", "were", "will", "would", "could",
+                }
+                if _slot_mod not in _func_mods:
+                    _d_col_ent = cls.get_ldoce_entry(d) or cls.get_ldoce_entry(d_lem) or {}
+                    _d_mods: Set[str] = set()
+                    _d_preps: Set[str] = set()
+                    for _s_col in (_d_col_ent.get("senses") or []):
+                        _col_dict = _s_col.get("collocations") or {}
+                        for _ck in ("adjective", "verb_obj", "subj_verb"):
+                            for _cv in (_col_dict.get(_ck) or []):
+                                for _ctok in re.findall(r"[a-z]+", str(_cv).lower()):
+                                    _d_mods.add(_ctok)
+                        for _cp in (_col_dict.get("preposition") or []):
+                            _d_preps.add(str(_cp).strip().lower())
+                    _has_mod = _slot_mod in _d_mods
+                    _has_prep = any(
+                        _cp in (f"{d_lem} {_slot_prep}", f"{d} {_slot_prep}")
+                        or _cp.endswith((f" {d_lem} {_slot_prep}", f" {d} {_slot_prep}"))
+                        for _cp in _d_preps
+                    )
+                    if _has_mod and _has_prep:
+                        return True, "double_key_collocation"
+
         # Co-directional Scalar Verb Gate (e.g., swell vs gain / boost / grow / climb):
         # Scalar verbs sharing the identical increase or decrease directional primitive in their definitions
         # act as near-synonyms in change-of-state / magnitude contexts and must not collide as double keys.

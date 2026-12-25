@@ -832,3 +832,29 @@ def test_partitive_of_frame_catches_burst_vs_surge_even_when_anchor_is_in():
     )
     assert collides2 is True
     assert kind2 == "double_key_slot"
+
+
+def test_dual_collocation_slot_catches_sudden_of_double_keys_without_blocking_lull_or_in_of():
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    # 'flurry' and 'outburst' attest BOTH adjective 'sudden' and '<w> of' in LDOCE -> blocked
+    for dk_w in ("flurry", "outburst"):
+        c_dk, _ = LinguisticEngine.double_key_collision(
+            "burst", dk_w, pos="noun", quote="... a sudden ____ of activity"
+        )
+        assert c_dk is True, f"Expected {dk_w} to be flagged in 'a sudden ____ of activity'"
+
+    # 'lull' and 'streak' do NOT attest both -> valid distractors preserved
+    for ok_w in ("lull", "streak"):
+        c_ok, _ = LinguisticEngine.double_key_collision(
+            "burst", ok_w, pos="noun", quote="... a sudden ____ of activity"
+        )
+        assert c_ok is False, f"Expected {ok_w} not to be flagged in 'a sudden ____ of activity'"
+
+    # Functional preposition prefix 'in ____ of' must NOT falsely collide unrelated nouns
+    c_in_of, _ = LinguisticEngine.double_key_collision(
+        "fear", "aid", anchor="in", anchor_type="prep", pos="noun", quote="... in ____ of"
+    )
+    assert c_in_of is False
