@@ -105,16 +105,20 @@ class QuizVocabClozeMixin:
             cefr_adj = 0.0
             if p_cefr in cefr_order and w_cefr in cefr_order:
                 gap = cefr_order[p_cefr] - cefr_order[w_cefr]
-                if gap <= 1 and gap >= -1:
-                    cefr_adj = 2.0
+                if gap in (0, -1):
+                    cefr_adj = 12.0
+                elif gap < -1:
+                    cefr_adj = 6.0
+                elif gap == 1:
+                    cefr_adj = 0.0
                 elif gap >= 2 and not ent_s.get("is_awl") and not opal_tags and not s_it.get("is_connective"):
                     cefr_adj = -8.0
 
             richness = (
-                min(ex_count, 30) * 1.0
-                + min(pat_count, 10) * 2.0
-                + min(col_count, 20) * 1.0
-                + min(len(senses_s), 6) * 0.5
+                min(ex_count, 15) * 0.8
+                + min(pat_count, 8) * 1.5
+                + min(col_count, 12) * 0.8
+                + min(len(senses_s), 5) * 0.5
                 + (4.0 if ent_s.get("is_awl") else 0.0)
                 + opal_bonus
                 + written_freq_bonus
