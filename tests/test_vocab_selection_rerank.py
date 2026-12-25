@@ -674,3 +674,34 @@ def test_two_bucket_rerank_splits_core_testable_and_domain_glossary():
     sks = LE.build_precomputed_target_skeletons(sk_input, target_count=1, enable_llm_rerank=False)
     assert len(sks) == 1
     assert sks[0]["target_word"] == "firm"
+
+
+def test_four_channel_idiom_and_word_pattern_resolution():
+    cands = [
+        {"word": "disposal", "part_of_speech": "noun", "quote": "The ship was put at the disposal of the Royal Society."},
+        {"word": "associate", "part_of_speech": "adjective", "quote": "A burst of activity associated with submarine cables."},
+        {"word": "observation", "part_of_speech": "noun", "quote": "Confirmed the observation."},
+    ]
+    passage = (
+        "The ship was put at the disposal of the Royal Society. "
+        "A burst of activity associated with submarine cables confirmed the observation."
+    )
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "core_testable": [
+                {"item": "put at the disposal of", "headword": "disposal", "channel": "idiom", "dict_pattern": "at somebody's disposal"},
+                {"item": "associated with", "headword": "associate", "channel": "word_pattern", "dict_pattern": "associate somebody/something with somebody/something"},
+                {"item": "a passing thought", "headword": "thought", "channel": "free_collocation", "dict_pattern": ""},
+            ],
+            "domain_glossary": [],
+        }
+        mock_llm_cls.return_value = mock_inst
+
+        res = LE._rerank_vocab_candidates_via_llm(
+            passage, cands, target_count=2, passage_cefr="C1", enable_llm_selection=True
+        )
+        words = [c["word"] for c in res]
+        assert any("disposal" in w and c.get("part_of_speech") == "idiom" for w, c in zip(words, res))
+        assert "thought" not in words
+        assert "associate" in words

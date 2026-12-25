@@ -73,12 +73,17 @@ class ExtractionVocabExtractorMixin:
         sys_prompt = (
             f"You are an experienced ESL curriculum designer curating vocabulary from a CEFR {cefr_label} reading passage for BOTH a study Wiki and a proficiency Quiz.\n"
             f"Classify the most valuable items into TWO distinct buckets:\n"
-            f'1. "core_testable" (up to {want_n} items, mixing high-value single words from CANDIDATES AND idiomatic/academic phrases or verb+prep collocations verbatim from the passage): items with rich transferable usage, collocations, or syntactic patterns that make strong multiple-choice quiz questions.\n'
-            "   - Select single words from `candidates`; you may also include high-value multi-word phrases/collocations from the passage (supply `headword` as the dictionary base word).\n"
+            f'1. "core_testable" (up to {want_n} items, mixing high-value single words from CANDIDATES AND idiomatic/academic phrases or verb+prep collocations verbatim from the passage):\n'
+            '   - For each item, specify `"channel"` using Oxford Advanced Learner\'s Dictionary (OALD 10) structure:\n'
+            '     * `"word"`: single word from CANDIDATES (`headword` = word)\n'
+            '     * `"word_pattern"`: verb/adj/noun + required pattern (e.g. "associated with" -> `headword`: "associate", `dict_pattern`: "associate somebody/something with somebody/something"; "worthy of" -> `headword`: "worthy")\n'
+            '     * `"idiom"`: fixed idiom under a headword (e.g. "put at the disposal of" -> `headword`: "disposal", `dict_pattern`: "at somebody\'s disposal")\n'
+            '     * `"phrasal_verb"`: verb + particle (e.g. "take up" -> `headword`: "take", `dict_pattern`: "take something up")\n'
+            '     * `"free_collocation"`: free combination not tied to one dictionary idiom/pattern\n'
             f"{tier_guidance}\n"
             '2. "domain_glossary" (4-8 items): passage-specific technical terms, specialized nouns/adjectives, or proper nouns needed to understand the passage\'s topic (NOT ideal for general proficiency MCQ), each with a concise contextual gloss.\n'
             "3. NEVER invent words outside `candidates` or the passage.\n"
-            'Return ONLY JSON: {"core_testable": [{"item": "w1", "headword": "base_w1"}, ...], "domain_glossary": [{"term": "t1", "gloss": "..."}]}'
+            'Return ONLY JSON: {"core_testable": [{"item": "w1", "headword": "base_w1", "channel": "word|word_pattern|idiom|phrasal_verb|free_collocation", "dict_pattern": "..."}], "domain_glossary": [{"term": "t1", "gloss": "..."}]}'
         )
         cand_lines = []
         for idx, c in enumerate(rerank_pool, 1):
@@ -145,6 +150,29 @@ class ExtractionVocabExtractorMixin:
             first_pair = next(iter(sent_pool_rr.items()), ("S-1", ""))
             return first_pair
 
+        def _match_pedlex_subblock(blocks: List[Dict[str, Any]], query_pat: str, fallback_item: str) -> Optional[Dict[str, Any]]:
+            if not blocks:
+                return None
+            _stop_m = {"somebody", "something", "yourself", "oneself", "sb", "sth", "your", "one's", "a", "an", "the"}
+            q_raw = re.sub(r"[’']", "'", f"{query_pat} {fallback_item}".lower())
+            q_toks = {t for t in re.findall(r"[a-z]+", q_raw) if t not in _stop_m and len(t) >= 2}
+            best_b, best_ov = None, 0
+            for blk in blocks:
+                if not isinstance(blk, dict) or not blk.get("senses"):
+                    continue
+                b_ph = re.sub(r"[’']", "'", str(blk.get("phrase") or "").lower())
+                b_toks = {t for t in re.findall(r"[a-z]+", b_ph) if t not in _stop_m and len(t) >= 2}
+                if not b_toks:
+                    continue
+                ov = len(q_toks & b_toks)
+                if ov >= len(b_toks) and ov > best_ov:
+                    best_ov = ov
+                    best_b = blk
+                elif ov > best_ov and ov >= max(2, len(b_toks) - 1):
+                    best_ov = ov
+                    best_b = blk
+            return best_b
+
         reordered: List[Dict[str, Any]] = []
         picked_lows: Set[str] = set()
         core_list = raw_core if isinstance(raw_core, list) else raw_legacy
@@ -152,19 +180,73 @@ class ExtractionVocabExtractorMixin:
             if isinstance(entry, dict):
                 raw_w = str(entry.get("item") or entry.get("word") or "").strip()
                 raw_hw = str(entry.get("headword") or "").strip()
+                channel = str(entry.get("channel") or "").strip().lower()
+                dict_pat = str(entry.get("dict_pattern") or "").strip()
             else:
                 raw_w = str(entry or "").strip()
                 raw_hw = ""
+                channel = ""
+                dict_pat = ""
             wl = raw_w.lower()
             hwl = raw_hw.lower()
             if not wl:
                 continue
+
+            if channel == "idiom" and hwl:
+                hw_ent = cls.get_ldoce_entry(hwl) or {}
+                id_blk = _match_pedlex_subblock(hw_ent.get("idioms") or [], dict_pat, wl)
+                if id_blk:
+                    id_ph = re.sub(r"[’]", "'", str(id_blk.get("phrase") or wl)).strip()
+                    id_low = id_ph.lower()
+                    if id_low not in picked_lows:
+                        m_sid, m_quote = _locate_quote_for_term(wl)
+                        if m_quote:
+                            picked_lows.add(id_low)
+                            picked_lows.add(hwl)
+                            reordered.append({
+                                "sid": m_sid,
+                                "quote": m_quote,
+                                "word": id_ph,
+                                "part_of_speech": "idiom",
+                                "prelocked_sense": (id_blk.get("senses") or [None])[0],
+                                "quiz_tier": "core_testable",
+                            })
+                            continue
+
+            if channel == "phrasal_verb" and hwl:
+                hw_ent = cls.get_ldoce_entry(hwl) or {}
+                pv_blk = _match_pedlex_subblock(hw_ent.get("phrasal_verbs") or [], dict_pat, wl)
+                if pv_blk:
+                    pv_ph = re.sub(r"[’]", "'", str(pv_blk.get("phrase") or wl)).strip()
+                    pv_low = pv_ph.lower()
+                    if pv_low not in picked_lows:
+                        m_sid, m_quote = _locate_quote_for_term(wl)
+                        if m_quote:
+                            picked_lows.add(pv_low)
+                            reordered.append({
+                                "sid": m_sid,
+                                "quote": m_quote,
+                                "word": pv_ph,
+                                "part_of_speech": "phrasal verb",
+                                "prelocked_sense": (pv_blk.get("senses") or [None])[0],
+                                "quiz_tier": "core_testable",
+                            })
+                            continue
+
+            if channel == "free_collocation":
+                w_norm_fc = re.sub(r"\bone's\b", "somebody's", wl)
+                if not (cls.get_ldoce_entry(wl) or cls.get_ldoce_entry(w_norm_fc)):
+                    continue
+
             if wl in by_word and wl not in picked_lows and not any(cls.are_same_word_family(wl, pw) for pw in picked_lows):
                 picked_lows.add(wl)
                 c_copy = dict(by_word[wl])
                 c_copy["quiz_tier"] = "core_testable"
+                if dict_pat:
+                    c_copy["hint_pattern"] = dict_pat
                 reordered.append(c_copy)
                 continue
+
             # Check if LLM spotted a multi-word phrase/collocation in the passage backed by PedLex
             w_norm = re.sub(r"\bone's\b", "somebody's", wl)
             w_ent = cls.get_ldoce_entry(wl) or cls.get_ldoce_entry(w_norm)
@@ -181,25 +263,42 @@ class ExtractionVocabExtractorMixin:
                         "quiz_tier": "core_testable",
                     })
                     continue
-            # Only fall back to headword when the item is a single word or 2-word verb/adj+prep (e.g. 'confined to' -> 'confine'),
-            # never collapsing 3+ word idioms ('put at the disposal of' -> 'disposal') into a bare noun sense.
+
+            # Only fall back to headword when the item is a single word, word_pattern, or 2-word verb/adj+prep
             _wl_toks = wl.split()
             _hw_pos = str((by_word.get(hwl) or {}).get("part_of_speech") or "").lower()
             _allow_hw_fallback = (
                 len(_wl_toks) == 1
+                or channel == "word_pattern"
                 or (len(_wl_toks) == 2 and _hw_pos in ("verb", "adjective"))
             )
             if (
                 _allow_hw_fallback
                 and hwl
-                and hwl in by_word
                 and hwl not in picked_lows
                 and not any(cls.are_same_word_family(hwl, pw) for pw in picked_lows)
             ):
-                picked_lows.add(hwl)
-                c_copy = dict(by_word[hwl])
-                c_copy["quiz_tier"] = "core_testable"
-                reordered.append(c_copy)
+                if hwl in by_word:
+                    picked_lows.add(hwl)
+                    c_copy = dict(by_word[hwl])
+                    c_copy["quiz_tier"] = "core_testable"
+                    if dict_pat:
+                        c_copy["hint_pattern"] = dict_pat
+                    reordered.append(c_copy)
+                elif channel == "word_pattern":
+                    hw_ent_wp = cls.get_ldoce_entry(hwl) or {}
+                    if hw_ent_wp:
+                        m_sid, m_quote = _locate_quote_for_term(hwl)
+                        if m_quote:
+                            picked_lows.add(hwl)
+                            reordered.append({
+                                "sid": m_sid,
+                                "quote": m_quote,
+                                "word": hwl,
+                                "part_of_speech": str(hw_ent_wp.get("pos") or ""),
+                                "hint_pattern": dict_pat,
+                                "quiz_tier": "core_testable",
+                            })
 
         if not reordered:
             return candidates
@@ -535,8 +634,21 @@ class ExtractionVocabExtractorMixin:
                 if any(cls.are_same_word_family(w, sw) and matching_sent == sq for sw, sq in seen_word_quotes):
                     continue
 
-                # Infer contextual POS
+                # Infer contextual POS (if hint_pattern from word_pattern matches a specific PedLex sense, prefer its POS)
+                hint_pat = str(cand.get("hint_pattern") or "").strip().lower()
                 pos = cand.get("part_of_speech")
+                if hint_pat:
+                    _hp_ent = cls.get_ldoce_entry(w) or {}
+                    _hp_toks = {t for t in re.findall(r"[a-z]+", hint_pat) if t not in {"somebody", "something", "yourself", "sb", "sth"} and len(t) >= 2}
+                    for _hs in (_hp_ent.get("senses") or []):
+                        for _sp in (_hs.get("patterns") or []):
+                            _sp_toks = {t for t in re.findall(r"[a-z]+", str(_sp).lower()) if t not in {"somebody", "something", "yourself", "sb", "sth"} and len(t) >= 2}
+                            if _sp_toks and _hp_toks and len(_sp_toks & _hp_toks) >= len(_sp_toks):
+                                if _hs.get("pos"):
+                                    pos = str(_hs["pos"])
+                                break
+                        if pos != cand.get("part_of_speech"):
+                            break
                 if (not pos or pos == "function_word") and matching_sent:
                     ctx_pos = cls.determine_contextual_pos(w, matching_sent)
                     if ctx_pos and ctx_pos != "function_word":
@@ -563,9 +675,18 @@ class ExtractionVocabExtractorMixin:
                         if prev_s or next_s:
                             discourse_ctx = " ".join(p for p in (prev_s, f">> {matching_sent} <<", next_s) if p)
 
-                cand_pool = cls.build_top_k_vocab_candidates(
-                    w, matching_sent, pos=pos, k=12, discourse_context=discourse_ctx
-                ) if matching_sent else []
+                if isinstance(cand.get("prelocked_sense"), dict):
+                    ps = cand["prelocked_sense"]
+                    definition = cls.format_ldoce_definition(ps) or str(ps.get("definition") or "").strip()
+                    ex_list_ps = [str(e).strip() for e in (ps.get("examples") or []) if str(e).strip()]
+                    if ex_list_ps:
+                        example = cls.ensure_distinct_example(w, pos, ex_list_ps[0], matching_sent, sense=ps)
+                    locked_raw_sense = ps
+                    cand_pool = []
+                else:
+                    cand_pool = cls.build_top_k_vocab_candidates(
+                        w, matching_sent, pos=pos, k=12, discourse_context=discourse_ctx
+                    ) if matching_sent else []
                 surf_toks_h = (
                     [
                         t for t in re.findall(r"\b[a-z]+(?:-[a-z]+)*\b", matching_sent.lower())
