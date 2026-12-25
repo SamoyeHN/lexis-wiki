@@ -1987,3 +1987,62 @@ def test_branch_b_transitive_verb_vi_only_valency_trap():
     )
     assert "symbolic_vi_trap" not in passive_mechs.values(), passive_mechs
 
+
+def test_proposer_includes_half_slice_adj_modifier_and_legacy_noun_mechanisms():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    proposer = LexicalDistractorProposer(LE)
+
+    sk_dividing = _make_skeleton(
+        "dividing",
+        pos="set phrase",
+        frame="... ____ line",
+        quote="The river was chosen as a dividing line between the two districts.",
+        definition="a place that separates two areas",
+        options=["dividing", "worry", "checkout", "direct"],
+        mechanisms={
+            "worry": "half_slice_compound_noun_modifier",
+            "checkout": "half_slice_compound_noun_modifier",
+            "direct": "half_slice_compound_noun_modifier",
+        },
+    )
+    sk_dividing["base_headword"] = "dividing line"
+
+    sk_tax = _make_skeleton(
+        "habitat",
+        pos="noun",
+        frame="... natural ____",
+        quote="The wetland is an important natural habitat.",
+        definition="the place where a particular type of animal or plant is normally found",
+        options=["habitat", "forest", "desert", "meadow"],
+        mechanisms={
+            "forest": "noun_taxonomy_sibling",
+            "desert": "noun_taxonomy_sibling",
+            "meadow": "noun_taxonomy_sibling",
+        },
+    )
+
+    sk_latin = _make_skeleton(
+        "statue",
+        pos="noun",
+        frame="... bronze ____",
+        quote="A bronze statue stands in the square.",
+        definition="a figure of a person or an animal in stone, metal, etc.",
+        options=["statue", "stature", "statute", "status"],
+        mechanisms={
+            "stature": "noun_latin_root",
+            "statute": "noun_latin_root",
+            "status": "noun_latin_root",
+        },
+    )
+
+    eligible = proposer._collect_eligible([sk_dividing, sk_tax, sk_latin], "B2")
+    by_word = {e["target_word"]: e for e in eligible}
+    assert "dividing" in by_word, eligible
+    assert by_word["dividing"]["pos"] == "adj"
+    assert by_word["dividing"]["position"] == "attributive"
+    assert "habitat" in by_word, eligible
+    assert by_word["habitat"]["pos"] == "noun"
+    assert "statue" not in by_word, eligible
+
+

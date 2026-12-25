@@ -58,7 +58,6 @@ _PROTECTED_MECHANISM_FRAGMENTS = (
     "quantifier_collocation_contrast",
     "gradability",
     "negative_inversion",
-    "noun_taxonomy_sibling",
     "noun_latin_root",
 )
 
@@ -535,6 +534,8 @@ class LexicalDistractorProposer:
         neg_inv_advs: Optional[Set[str]] = None
 
         for sk_idx, sk in enumerate(skeletons):
+            tw = str(sk.get("target_word") or "").strip()
+            mechs = sk.get("distractor_mechanisms") or {}
             raw_pos = str(sk.get("part_of_speech") or "").strip().lower()
             if raw_pos in ("adj", "adjective"):
                 pos = "adj"
@@ -548,10 +549,21 @@ class LexicalDistractorProposer:
                 pos = "conj"
             elif raw_pos == "noun":
                 pos = "noun"
+            elif (
+                tw
+                and " " not in tw
+                and any("half_slice_compound_noun_modifier" in str(m_val or "").lower() for m_val in mechs.values())
+            ):
+                tw_low_probe = tw.lower()
+                if self._is_ldoce_adj(tw_low_probe) or tw_low_probe.endswith(("ing", "ed")):
+                    pos = "adj"
+                elif self._is_ldoce_noun(tw_low_probe):
+                    pos = "noun"
+                else:
+                    continue
             else:
                 continue
 
-            tw = str(sk.get("target_word") or "").strip()
             if not tw or " " in tw:
                 continue
 
