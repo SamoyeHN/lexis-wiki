@@ -141,7 +141,7 @@ class DistractorGuardsCollisionMixin:
             not anchor
             or str(anchor).strip().lower() == "of"
             or str(anchor_type or "").strip().lower() == "partitive"
-            or bool(re.search(r"____\s+of\b", _q_low_part))
+            or bool(re.search(rf"(?:____|\b{re.escape(t)}|\b{re.escape(t_lem)})\s+of\b", _q_low_part))
         )
         if (
             not is_phrase_pair
