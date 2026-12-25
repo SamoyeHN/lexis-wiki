@@ -140,15 +140,24 @@ class ExtractionVocabExtractorMixin:
 
         def _locate_quote_for_term(term_str: str) -> Tuple[str, str]:
             t_low = re.sub(r"\s*\.\.\.\s*|\s*\[.*?\]\s*", " ", term_str.lower()).strip()
-            toks = [t for t in re.findall(r"[a-z]+", t_low) if len(t) >= 3]
+            t_low = re.sub(r"\s+\b(?:something|somebody|sth|sb)\b\s*$", "", t_low, flags=re.IGNORECASE).strip()
+            _loc_skip = {"something", "somebody", "sth", "sb", "yourself", "oneself"}
+            toks = [t for t in re.findall(r"[a-z]+", t_low) if len(t) >= 3 and t not in _loc_skip]
+            if len(toks) == 1:
+                forms_1 = cls.inflected_forms(toks[0]) | {toks[0]}
+                for sid_s, sent_s in sent_pool_rr.items():
+                    if any(re.search(rf"\b{re.escape(f)}\b", sent_s, re.IGNORECASE) for f in forms_1):
+                        return sid_s, sent_s
             for sid_s, sent_s in sent_pool_rr.items():
                 s_low = sent_s.lower()
                 if t_low and t_low in s_low:
                     return sid_s, sent_s
-                if toks and all(re.search(rf"\b{re.escape(tk)}", s_low) for tk in toks[:3]):
+                if toks and all(
+                    any(re.search(rf"\b{re.escape(f)}\b", s_low) for f in (cls.inflected_forms(tk) | {tk}))
+                    for tk in toks[:3]
+                ):
                     return sid_s, sent_s
-            first_pair = next(iter(sent_pool_rr.items()), ("S-1", ""))
-            return first_pair
+            return "", ""
 
         def _match_pedlex_subblock(blocks: List[Dict[str, Any]], query_pat: str, fallback_item: str) -> Optional[Dict[str, Any]]:
             if not blocks:
@@ -188,6 +197,8 @@ class ExtractionVocabExtractorMixin:
                 return opts[0] if opts else ""
 
             ph = re.sub(r"\b[a-zA-Z]+(?:/[a-zA-Z]+)+\b", _pick_slash, ph)
+            # Strip trailing bare object placeholders (e.g. 'by means of something' -> 'by means of')
+            ph = re.sub(r"\s+\b(?:something|somebody|sth|sb)\b\s*$", "", ph, flags=re.IGNORECASE)
             return re.sub(r"\s+", " ", ph).strip()
 
         reordered: List[Dict[str, Any]] = []
@@ -1046,6 +1057,9 @@ class ExtractionVocabExtractorMixin:
                     d_ex = d_sent
                 if not d_sent:
                     continue
+                d_def_norm_key = re.sub(r"[^a-z0-9]+", " ", d_def.lower()).strip()
+                if d_def_norm_key in seen_defs:
+                    continue
                 results.append({
                     "word": dw_orig,
                     "part_of_speech": d_pos,
@@ -1060,6 +1074,7 @@ class ExtractionVocabExtractorMixin:
                     "design_audit": f"AUDIT: [{d_sid}] -> [{dw_orig}] -> [DOMAIN_GLOSSARY]",
                 })
                 seen_words.add(dw)
+                seen_defs.add(d_def_norm_key)
 
             return results
 

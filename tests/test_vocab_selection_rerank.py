@@ -705,3 +705,27 @@ def test_four_channel_idiom_and_word_pattern_resolution():
         assert any("disposal" in w and c.get("part_of_speech") == "idiom" for w, c in zip(words, res))
         assert "thought" not in words
         assert "associate" in words
+
+
+def test_canonicalize_strips_trailing_bare_object_placeholder():
+    cands = [
+        {"word": "means", "part_of_speech": "noun", "quote": "He achieved this by means of careful study."},
+        {"word": "study", "part_of_speech": "noun", "quote": "He achieved this by means of careful study."},
+    ]
+    passage = "He achieved this by means of careful study."
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "core_testable": [
+                {"item": "by means of something", "headword": "means", "channel": "idiom", "dict_pattern": "by means of something"},
+            ],
+            "domain_glossary": [],
+        }
+        mock_llm_cls.return_value = mock_inst
+
+        res = LE._rerank_vocab_candidates_via_llm(
+            passage, cands, target_count=1, passage_cefr="C1", enable_llm_selection=True
+        )
+        words = [c["word"].lower() for c in res]
+        assert "by means of" in words
+        assert "by means of something" not in words

@@ -596,8 +596,23 @@ class ExtractionRunnerMixin:
 
                 if expressions_data:
                     from ..schemas import VocabularyItem
+                    def _norm_expr_key(raw_w: str) -> str:
+                        s = re.sub(r"\[.*?\]|\(.*?\)", " ", str(raw_w or "")).lower()
+                        s = re.sub(r"\b(?:something|somebody|sth|sb|yourself|oneself)\b", " ", s)
+                        return re.sub(r"\s+", " ", s).strip()
+
+                    existing_norm_keys = {
+                        _norm_expr_key(it.word if dataclasses.is_dataclass(it) else it.get("word", ""))
+                        for it in merged_vocab
+                    }
                     expr_list = getattr(expressions_data, "expressions", []) if dataclasses.is_dataclass(expressions_data) else expressions_data.get("expressions", [])
                     for expr in expr_list:
+                        expr_w = expr.get("word", "") if isinstance(expr, dict) else getattr(expr, "word", "")
+                        ek = _norm_expr_key(expr_w)
+                        if ek and ek in existing_norm_keys:
+                            continue
+                        if ek:
+                            existing_norm_keys.add(ek)
                         if isinstance(expr, dict):
                             mapped_item = {
                                 "design_audit": expr.get("design_audit", ""),
