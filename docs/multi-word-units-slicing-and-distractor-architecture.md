@@ -340,6 +340,11 @@ def is_valid_negative_collocator(candidate_word: str, stem_frame: str) -> bool:
 | **8. Bare Verbal Idioms** | `V + Bare N + Prep` (`give rise to`) | **Bare Noun** (`rise`) | `ldoce_phrase_index` sharing `V ... Prep` frame | Zero article invariant (`*give a rise to`) |
 | **9. Prepositional Adverbials** | `Prep + Bare N` (`by accident`) | **Adverbial Noun** (`accident`) | `oxford_thesaurus` near-synonyms | Verify zero collocation with governing preposition |
 
+### 4.1 2026-12-25 Slicing Extensions (`quiz_frames_clause_isolation.py`)
+- **Rule 3b — Possessive Prepositional Idioms (`prep + one's/poss + noun`)**: Slices fixed possessive idioms (e.g., `at one's disposal` → `... at [someone's] ____`) using attested same-frame peer nouns (`mercy`, `expense`, `command`, `service`, `discretion`), avoiding bizarre whole-phrase fallbacks.
+- **Rule 8 — Separable Phrasal Verbs & `v_base` Canonicalization**: Strips unparenthesized OALD placeholders (`bear somebody/something out`), supports optional medial object pronouns (`bear me ____`), preserves transitive object placeholders on adjacent examples (`take ____ [someone/something]`), and canonicalizes the frame verb to `v_base` because the blank tests the particle rather than verb tense (preventing `*began to tails ____`).
+- **Rule 9 — `adj + noun` LDOCE Collocation Harvesting**: When `ldoce_phrase_index` has `< 3` modifier peers for an adjective/participle-led compound noun (e.g., `dividing line`), harvests non-scalar `collocations.adjective` peers from the head noun (`... ____ line`), while keeping whole-phrase delegation for noun-adjunct compounds (`passenger plane`).
+
 ---
 
 ## 5. Anti-Pattern Gallery & Prohibited Slicing Hacks
