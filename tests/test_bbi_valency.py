@@ -717,3 +717,27 @@ def test_tier2c_frame_prioritizes_bbi_prep_and_blocks_vt_only_bare_adverb():
         "verb",
     )
     assert c_frame is None or "exclusively" not in c_frame
+
+
+def test_often_passive_verb_promotes_to_vbn_be_pattern_from_dictionary():
+    db_path = Path("librarian/data/pedlex.db")
+    if not db_path.exists():
+        pytest.skip("pedlex.db not present")
+
+    sks = LinguisticEngine.build_precomputed_target_skeletons(
+        [
+            {
+                "word": "confine",
+                "part_of_speech": "verb",
+                "definition": "to keep somebody/something inside the limits of a particular activity, subject, area, etc.",
+                "quoted_sentence": "Our knowledge of the oceans was confined to the surface.",
+                "example_usage": "The work will not be confined to the Glasgow area.",
+            }
+        ],
+    )
+    assert len(sks) == 1
+    sk = sks[0]
+    assert sk["target_word"] == "confined"
+    assert sk["verb_form_tag"] == "VBN"
+    assert "to" in (sk.get("cloze_slot_frame") or "")
+    assert "confined" in (sk.get("authentic_example") or "").lower()

@@ -409,15 +409,56 @@ class TTSService:
             self._warm_edge_voices_async()
         if force_refresh or "kokoro" not in self._voice_catalog_cache:
             self._voice_catalog_cache["kokoro"] = self._extract_kokoro_voices()
+        if force_refresh or "llama_cpp" not in self._voice_catalog_cache:
+            self._voice_catalog_cache["llama_cpp"] = self._extract_llama_cpp_voices()
 
         if engine:
             eng_key = engine.lower()
             return self._voice_catalog_cache.get(eng_key, self._voice_catalog_cache["edge"])
         return self._voice_catalog_cache
 
+    def _extract_llama_cpp_voices(self) -> dict:
+        """Discovers registered Phonon TTS models on the active llama.cpp router."""
+        import json as _json
+        api_url = str(config.get("api_url") or "http://127.0.0.1:8080").strip().rstrip("/")
+        if api_url.endswith("/v1"):
+            api_url = api_url[:-3].rstrip("/")
+        model_ids: list[str] = []
+        try:
+            req = urllib.request.Request(f"{api_url}/v1/models", headers={"User-Agent": "LexisWiki/1.0"})
+            with urllib.request.urlopen(req, timeout=3.0) as resp:
+                data = _json.loads(resp.read().decode("utf-8"))
+            model_ids = [str(m.get("id") or "") for m in data.get("data", []) if m.get("id")]
+        except Exception:
+            model_ids = []
+
+        phonon_ids = [mid for mid in model_ids if "phonon" in mid.lower()] or ["phonon-31M-en"]
+
+        female: list[dict] = []
+        male: list[dict] = []
+        for pid in phonon_ids:
+            female.append({
+                "value": f"{pid}:default",
+                "label": f"Phonon 31M — Emma ({pid})",
+                "speaker_name": "Emma",
+                "accent": "Accent: American",
+            })
+            male.append({
+                "value": f"{pid}:default",
+                "label": f"Phonon 31M — Default ({pid})",
+                "speaker_name": "Liam",
+                "accent": "Accent: American",
+            })
+        return {
+            "female": female,
+            "male": male,
+            "default_female": female[0]["value"] if female else "phonon-31M-en:default",
+            "default_male": male[0]["value"] if male else "phonon-31M-en:default",
+        }
+
     def _refresh(self):
         raw_engine = str(config.get("tts_engine") or "edge").strip().lower()
-        if raw_engine not in ("edge", "kokoro"):
+        if raw_engine not in ("edge", "kokoro", "llama_cpp"):
             raw_engine = "edge"
             config.update_config("tts_engine", "edge")
         self.tts_engine = raw_engine
@@ -607,6 +648,58 @@ class TTSService:
             return None
         return self._encode_pcm_to_mp3(samples, sr)
 
+    def _synthesize_llama_cpp_samples(self, text: str, voice: str):
+        """Synthesizes float32 PCM samples + sample_rate via llama.cpp Router `/v1/audio/speech`."""
+        import json as _json
+        import wave as _wave
+        import numpy as np
+
+        v_str = str(voice or "phonon-31M-en:default").strip()
+        if ":" in v_str:
+            model_id, sp_voice = v_str.split(":", 1)
+        else:
+            model_id, sp_voice = v_str, "default"
+        api_url = str(config.get("api_url") or "http://127.0.0.1:8080").strip().rstrip("/")
+        if api_url.endswith("/v1"):
+            api_url = api_url[:-3].rstrip("/")
+        headers = {"Content-Type": "application/json"}
+        api_key = str(config.get("api_key") or "").strip()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        payload = _json.dumps({
+            "model": model_id,
+            "input": text,
+            "voice": sp_voice,
+            "temperature": 0.0,
+            "seed": 42,
+            "response_format": "wav",
+        }).encode("utf-8")
+        try:
+            req = urllib.request.Request(f"{api_url}/v1/audio/speech", data=payload, headers=headers)
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                wav_bytes = resp.read()
+            with _wave.open(io.BytesIO(wav_bytes), "rb") as w:
+                sr = w.getframerate()
+                frames = w.readframes(w.getnframes())
+                sw = w.getsampwidth()
+                ch = w.getnchannels()
+            if sw == 2:
+                samples = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+            else:
+                samples = np.frombuffer(frames, dtype=np.float32)
+            if ch > 1:
+                samples = samples.reshape(-1, ch).mean(axis=1)
+            return samples, sr
+        except Exception as e:
+            logger.warning("llama_cpp TTS error for voice '%s': %s", v_str, e)
+            return None, None
+
+    def _fetch_llama_cpp_native(self, text: str, voice: str) -> bytes | None:
+        samples, sr = self._synthesize_llama_cpp_samples(text, voice)
+        if samples is None or sr is None:
+            return None
+        return self._encode_pcm_to_mp3(samples, sr)
+
     def _sanitize_voice_for_engine(
         self, engine: str, voice: str | None, expected_gender: str | None = None
     ) -> str:
@@ -635,6 +728,8 @@ class TTSService:
 
         if engine == "kokoro":
             return self._fetch_kokoro_native(text, sanitized_voice)
+        if engine == "llama_cpp":
+            return self._fetch_llama_cpp_native(text, sanitized_voice)
         return self._fetch_edge_native(text, sanitized_voice)
 
     def preview_voice(self, engine: str, voice: str, text: str | None = None) -> bytes | None:
@@ -725,7 +820,58 @@ class TTSService:
         combined_audio = b""
         turn_timings = []
 
-        if engine == "kokoro":
+        if engine == "llama_cpp":
+            import numpy as np
+            resolved_turns = []
+            for i, turn in enumerate(script):
+                speaker = turn.get("speaker", "Unknown")
+                text = turn.get("text", "").strip()
+                if not text:
+                    continue
+                voice = self._sanitize_voice_for_engine(
+                    "llama_cpp",
+                    speaker_map.get(speaker, self.voice_a),
+                    expected_gender=speaker_gender_map.get(speaker),
+                )
+                model_id = voice.split(":", 1)[0] if ":" in voice else voice
+                resolved_turns.append((i, speaker, text, voice, model_id))
+
+            # Batch by model_id to avoid repeated model reloads under `--models-max 1`
+            synthesized_by_idx: dict[int, tuple] = {}
+            seen_models: list[str] = []
+            for _, _, _, _, mid in resolved_turns:
+                if mid not in seen_models:
+                    seen_models.append(mid)
+            for mid in seen_models:
+                for i, speaker, text, voice, t_mid in resolved_turns:
+                    if t_mid != mid:
+                        continue
+                    print(f"      [Turn {i+1}] {speaker} ({voice}): {text[:35]}...")
+                    samples, sr = self._synthesize_llama_cpp_samples(text, voice)
+                    if samples is not None and sr is not None:
+                        synthesized_by_idx[i] = (samples, sr)
+                    else:
+                        print(f"      ! Failed to generate audio for turn {i+1}")
+
+            pcm_segments = []
+            sample_rate = 24000
+            cursor = 0.0
+            for i, _, _, _, _ in resolved_turns:
+                if i not in synthesized_by_idx:
+                    continue
+                samples, sr = synthesized_by_idx[i]
+                sample_rate = sr
+                if pcm_segments:
+                    pcm_segments.append(np.zeros(int(0.35 * sample_rate), dtype=np.float32))
+                    cursor += 0.35
+                t_start = cursor
+                cursor += len(samples) / float(sample_rate)
+                turn_timings.append({"turn": i + 1, "start": round(t_start, 3), "end": round(cursor, 3)})
+                pcm_segments.append(samples)
+            if pcm_segments:
+                full_waveform = np.concatenate(pcm_segments)
+                combined_audio = self._encode_pcm_to_mp3(full_waveform, sample_rate) or b""
+        elif engine == "kokoro":
             import numpy as np
             pcm_segments = []
             sample_rate = 24000

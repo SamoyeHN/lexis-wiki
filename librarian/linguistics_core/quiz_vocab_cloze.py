@@ -89,7 +89,7 @@ class QuizVocabClozeMixin:
                     pb = cls.pick_atomic_pattern_bundle(
                         matched_sn,
                         w_raw_s,
-                        quote=str(s_it.get("quote") or ""),
+                        quote="",
                     )
                     if pb:
                         best_pat = str(pb.get("pattern") or "").strip().lower()
@@ -108,7 +108,7 @@ class QuizVocabClozeMixin:
                 or bool(re.search(r"\b(?:to|from|for|in|on|with|into|against|over|between|toward|towards|upon)\b", best_pat))
             ):
                 return 0
-            if not pos_s.startswith("n") or (anc and downgrade != "sense_recognition"):
+            if (anc and downgrade != "sense_recognition") or best_pat:
                 return 1
             if "countability_contrast_uncountable" in mechs or "orthographic_paronym" in mechs or "antonym" in mechs:
                 return 2
@@ -137,6 +137,9 @@ class QuizVocabClozeMixin:
         selected_anchors: Set[str] = set()
         selected_targets: Set[str] = set()
         evicted_singles: List[Dict[str, Any]] = []
+        deferred_pos_singles: List[Dict[str, Any]] = []
+        pos_counts: Dict[str, int] = {}
+        pos_cap = max(4, (quota_single + 1) // 2)
 
         for s_it in ordered_singles:
             sw_raw = str(s_it.get("target_word") or s_it.get("word") or "").strip().lower()
@@ -148,7 +151,19 @@ class QuizVocabClozeMixin:
                 evicted_singles.append(s_it)
                 continue
 
+            pos_bucket = str(s_it.get("part_of_speech") or "other").strip().lower()
+            if pos_bucket in ("adjective", "adj"):
+                pos_bucket = "adj"
+            elif pos_bucket in ("verb", "v"):
+                pos_bucket = "verb"
+            elif pos_bucket in ("noun", "n"):
+                pos_bucket = "noun"
+            if pos_counts.get(pos_bucket, 0) >= pos_cap:
+                deferred_pos_singles.append(s_it)
+                continue
+
             sel_single.append(s_it)
+            pos_counts[pos_bucket] = pos_counts.get(pos_bucket, 0) + 1
             if sw_lem:
                 selected_targets.add(sw_lem)
             if anc_lem and len(anc_lem) >= 3 and anc_lem not in cls._ANCHOR_STOPWORDS:
@@ -157,7 +172,10 @@ class QuizVocabClozeMixin:
             if len(sel_single) >= quota_single:
                 break
 
-        # Graceful backfill from evicted singles if not enough non-colliding singles exist
+        # Graceful backfill from deferred POS-capped items, then evicted singles
+        if len(sel_single) < quota_single:
+            deficit = quota_single - len(sel_single)
+            sel_single.extend(deferred_pos_singles[:deficit])
         if len(sel_single) < quota_single:
             deficit = quota_single - len(sel_single)
             sel_single.extend(evicted_singles[:deficit])

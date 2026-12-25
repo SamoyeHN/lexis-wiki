@@ -3323,6 +3323,16 @@
             ],
             default_female: "af_sarah",
             default_male: "am_michael"
+        },
+        llama_cpp: {
+            female: [
+                { value: "phonon-31M-en:default", label: "Phonon 31M — Emma (Default)" }
+            ],
+            male: [
+                { value: "phonon-31M-en:default", label: "Phonon 31M — Default" }
+            ],
+            default_female: "phonon-31M-en:default",
+            default_male: "phonon-31M-en:default"
         }
     };
 

@@ -273,6 +273,44 @@ class QuizSkeletonAssemblyMixin:
                         is_copula_adj = True
                         break
 
+        # Dictionary-first passive normalization: when a locked verb sense is marked '[often/usually/only passive]'
+        # AND its primary pattern starts with 'be <VBN> ...' (e.g. 'be confined to (doing) something'),
+        # promote the target to VBN before example & frame selection so the canonical passive pattern wins.
+        _dict_passive_pat: Optional[str] = None
+        _dict_passive_vbn: Optional[str] = None
+        _dict_passive_ex: Optional[str] = None
+        if (
+            canonical_pos == "verb"
+            and ctx.verb_form_tag in (None, "VB", "V-base")
+            and isinstance(locked_sense, dict)
+            and final_target.lower() == w_lower
+            and not cxn_override_pat
+        ):
+            _v_gram = str(locked_sense.get("grammar") or "").lower()
+            _ls_pats = [str(p or "").strip() for p in (locked_sense.get("patterns") or []) if p]
+            if (
+                any(tag in _v_gram for tag in ("often passive", "usually passive", "only passive"))
+                and _ls_pats
+            ):
+                _vbn_cand = (cls._inflect_verb(w_lower, "VBN") or "").lower()
+                if _vbn_cand and _vbn_cand != w_lower and re.match(rf"^be\s+{re.escape(_vbn_cand)}\b", _ls_pats[0], re.IGNORECASE):
+                    _p_ex = next(
+                        (
+                            str(ex).strip()
+                            for ex in (locked_sense.get("examples") or [])
+                            if ex and re.search(rf"\b{re.escape(_vbn_cand)}\b", str(ex), re.IGNORECASE)
+                        ),
+                        None,
+                    )
+                    if _p_ex:
+                        _dict_passive_pat = _ls_pats[0]
+                        _dict_passive_vbn = _vbn_cand
+                        _dict_passive_ex = _p_ex
+                        best_pattern = _dict_passive_pat
+                        if anchor_type == "object":
+                            anchor = None
+                            anchor_type = None
+
         # 5.3 Five-Source Optimal Example Pre-Selection (GEMINI.md §3.2):
         # Evaluate pure 5 LDOCE compartments (grammar_boxes, pattern_bundles & sense_examples,
         # LDOCE Thesaurus, Language Activator, curated Collocations/cross_collocations) to select
@@ -292,7 +330,7 @@ class QuizSkeletonAssemblyMixin:
                 target_entry=target_entry,
                 locked_sense=locked_sense,
                 t_s_idx=t_s_idx,
-                final_target=final_target,
+                final_target=_dict_passive_vbn or final_target,
                 base_word=str((target_entry or {}).get("word") or w_lower).strip().lower(),
                 canonical_pos=canonical_pos,
                 definition=skeleton_definition,
@@ -322,6 +360,10 @@ class QuizSkeletonAssemblyMixin:
                         best_pattern = None
             elif opt_pat and not best_pattern:
                 best_pattern = opt_pat
+        if _dict_passive_pat and _dict_passive_vbn:
+            best_pattern = _dict_passive_pat
+            if not ldoce_pattern_example or not re.search(rf"\b{re.escape(_dict_passive_vbn)}\b", ldoce_pattern_example, re.IGNORECASE):
+                ldoce_pattern_example = _dict_passive_ex
 
         # Synchronize `modified_noun` anchor to the syntactic partner in `ldoce_pattern_example` when `anchor`
         # is absent from the winning example AND came from:
@@ -635,7 +677,7 @@ class QuizSkeletonAssemblyMixin:
         )
         # Tier 3A: When locked sense's primary pattern is passive `be <VBN> ...` (e.g. `be saturated (with something)`),
         # align target & options to past participle (`VBN`) so passive frames pass roundtrip cleanly.
-        if canonical_pos == "verb" and verb_form_tag in (None, "VB") and best_pattern and final_target.lower() == w_lower:
+        if canonical_pos == "verb" and verb_form_tag in (None, "VB", "V-base") and best_pattern and final_target.lower() == w_lower:
             _vbn_form = (cls._inflect_verb(w_lower, "VBN") or "").lower()
             if (
                 _vbn_form
