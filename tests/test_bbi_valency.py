@@ -876,3 +876,29 @@ def test_l1_verb_inflection_gate_accepts_irregular_homograph_vbd_like_found():
     defects = []
     _score_pedagogy(items, task_type="quiz_vocabulary", defects=defects)
     assert not any("Verb option inflection mismatch" in str(d) for d in defects), defects
+
+
+def test_phrasal_verb_half_slice_preserves_transitive_object_placeholder():
+    hs = LinguisticEngine.collocation_half_slice(
+        "take (sb/sth) up",
+        "He takes up his duties next week.",
+        pos="phrasal verb",
+    )
+    assert hs is not None
+    assert hs["cloze_slot_frame"] == "... takes ____ [someone/something]"
+
+    hs_intrans = LinguisticEngine.collocation_half_slice(
+        "shut down",
+        "The factory had to shut down after the storm.",
+        pos="phrasal verb",
+    )
+    assert hs_intrans is not None
+    assert hs_intrans["cloze_slot_frame"] == "... shut ____"
+
+    hs_pron = LinguisticEngine.collocation_half_slice(
+        "bear somebody/something out",
+        "The other witnesses will bear me out.",
+        pos="phrasal verb",
+    )
+    assert hs_pron is not None
+    assert hs_pron["cloze_slot_frame"] == "... bear me ____"

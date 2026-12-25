@@ -486,16 +486,19 @@ class QuizFramesClauseIsolationMixin:
             "by", "at", "under", "between", "against", "after", "before",
             "along", "across", "behind", "beyond", "aside", "apart", "ahead"
         }
-        if len(p_words) == 2 and p_words[1] in _PARTICLES_AND_PREPS:
-            v_base, part_word = p_words[0], p_words[1]
+        _PV_PLACEHOLDERS = {"sb", "sth", "somebody", "something", "sb/sth", "sth/sb", "somebody/something", "something/somebody", "yourself", "oneself"}
+        _pv_core_words = [w for w in p_words if w not in _PV_PLACEHOLDERS]
+        if len(_pv_core_words) == 2 and _pv_core_words[1] in _PARTICLES_AND_PREPS:
+            v_base, part_word = _pv_core_words[0], _pv_core_words[1]
             _is_pv_head = (
-                cls._get_phrase_index().get(clean_p) == "phrasal_verb"
+                cls._get_phrase_index().get(f"{v_base} {part_word}") == "phrasal_verb"
+                or cls._get_phrase_index().get(clean_p) == "phrasal_verb"
                 or str(pos or "").strip().lower() in ("phrasal verb", "phrasal_verb")
                 or cls.is_primary_verb_head(v_base)
             )
             m_pv = (
                 re.search(
-                    rf"\b([a-zA-Z]+)\s+({re.escape(part_word)})\b",
+                    rf"\b([a-zA-Z]+)(?:\s+(it|them|him|her|me|us|you))?\s+({re.escape(part_word)})\b",
                     sentence,
                     re.IGNORECASE,
                 )
@@ -504,21 +507,35 @@ class QuizFramesClauseIsolationMixin:
             )
             if m_pv:
                 cand_v = m_pv.group(1).lower()
+                mid_pron = m_pv.group(2)
                 doc_cand = nlp(cand_v)
                 cand_lemma = doc_cand[0].lemma_.lower() if doc_cand else cand_v
                 if cand_lemma == v_base or cand_v == v_base:
-                    p_start = s_lower.find(part_word, m_pv.start())
-                    p_end = p_start + len(part_word)
+                    p_start = m_pv.start(3)
+                    p_end = m_pv.end(3)
                     stem = sentence[:p_start] + "____" + sentence[p_end:]
                     target_tok = sentence[p_start:p_end]
                     _CONTRAST_PARTICLES = ["down", "up", "off", "away", "out", "in", "back", "over", "ahead", "behind"]
                     pv_dists = [p for p in _CONTRAST_PARTICLES if p != part_word][:3]
+                    _has_sb = bool(re.search(r"\b(?:sb|somebody)\b", phrase, re.IGNORECASE))
+                    _has_sth = bool(re.search(r"\b(?:sth|something)\b", phrase, re.IGNORECASE))
+                    _has_dobj = any(
+                        _tk_s.idx >= p_end and _tk_s.dep_ in ("dobj", "obj", "attr")
+                        for _tk_s in doc
+                    )
+                    _pv_obj_ph = (
+                        "" if mid_pron else (
+                            " [someone/something]" if (_has_sb and _has_sth)
+                            else (" [someone]" if _has_sb else (" [something]" if (_has_sth or _has_dobj) else ""))
+                        )
+                    )
+                    _frame_left = f"{m_pv.group(1)} {mid_pron}" if mid_pron else m_pv.group(1)
                     return {
                         "target_slot": target_tok,
                         "base_headword": phrase,
                         "stem": stem,
                         "slot_type": "phrasal_verb_particle",
-                        "cloze_slot_frame": f"... {m_pv.group(1)} ____",
+                        "cloze_slot_frame": f"... {_frame_left} ____" + _pv_obj_ph,
                         "distractors": pv_dists,
                         "explanation": f"In English, \"{m_pv.group(1).lower()} {part_word}\" is the correct phrasal verb here. Particles like \"{pv_dists[0]}\", \"{pv_dists[1]}\", or \"{pv_dists[2]}\" create different meanings or unidiomatic combinations.",
                     }
