@@ -706,7 +706,31 @@ class SyllabusAndMarkdownMixin:
                 ])
                 return "\n".join(lines) + "\n"
 
+            def _get_quiz_tier(it_obj: Any) -> str:
+                raw_t = (
+                    getattr(it_obj, "quiz_tier", None)
+                    if dataclasses.is_dataclass(it_obj)
+                    else (it_obj.get("quiz_tier") if isinstance(it_obj, dict) else None)
+                )
+                return str(raw_t or "core_testable").strip().lower()
+
+            if category == "vocabulary":
+                core_items = [it for it in items if _get_quiz_tier(it) != "domain_glossary"]
+                domain_items = [it for it in items if _get_quiz_tier(it) == "domain_glossary"]
+                items = core_items + domain_items
+
+            domain_header_emitted = False
             for item in items:
+                if category == "vocabulary" and not domain_header_emitted and _get_quiz_tier(item) == "domain_glossary":
+                    domain_header_emitted = True
+                    lines.extend([
+                        "---",
+                        "",
+                        "# Domain & Background Glossary",
+                        "",
+                        "> [!NOTE] Passage-specific technical terms and proper nouns for reading comprehension (deprioritized in general vocabulary quizzes).",
+                        "",
+                    ])
                 if dataclasses.is_dataclass(item):
                     item_fields = [(f.name, getattr(item, f.name)) for f in dataclasses.fields(item) if f.name != "design_audit"]
                 else:
@@ -818,9 +842,11 @@ class SyllabusAndMarkdownMixin:
                             body_entries.append(("wordfinder", enrichment["wordfinder"]))
 
                     # Remove part_of_speech and word_cefr_level from bullet entries (moved to header line)
+                    # Also omit redundant `quiz_tier: core_testable` on core cards; preserve `domain_glossary` for round-trip parsing.
                     body_entries = [
                         (k, v) for k, v in body_entries
                         if k.lower() not in ("part_of_speech", "word_cefr_level")
+                        and not (k.lower() == "quiz_tier" and str(v or "").strip().lower() != "domain_glossary")
                     ]
 
                     if authoritative_pos:

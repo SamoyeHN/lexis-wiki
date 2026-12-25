@@ -729,3 +729,41 @@ def test_canonicalize_strips_trailing_bare_object_placeholder():
         words = [c["word"].lower() for c in res]
         assert "by means of" in words
         assert "by means of something" not in words
+
+
+def test_markdown_renderer_sections_domain_glossary_and_roundtrips():
+    from librarian.processor import WikiProcessor
+    from librarian.schemas import VocabularyExtraction, VocabularyItem
+
+    proc = WikiProcessor()
+    ext = VocabularyExtraction(
+        title="Test Unit Vocabulary",
+        vocabulary=[
+            VocabularyItem(
+                word="Inquisition",
+                part_of_speech="noun",
+                definition="a judicial institution of the Catholic Church",
+                quoted_sentence="Galileo faced the Inquisition.",
+                example_usage="He was questioned by the Inquisition.",
+                quiz_tier="domain_glossary",
+            ),
+            VocabularyItem(
+                word="confine",
+                part_of_speech="verb",
+                definition="to keep inside limits",
+                quoted_sentence="Knowledge was confined to the surface.",
+                example_usage="The work will not be confined to Glasgow.",
+                quiz_tier="core_testable",
+            ),
+        ],
+    )
+    md = proc._format_as_markdown(ext, "vocabulary", "Test_Unit.md")
+    assert "# Domain & Background Glossary" in md
+    assert md.index("[[confine]]") < md.index("# Domain & Background Glossary") < md.index("[[Inquisition]]")
+    assert "core_testable" not in md
+    assert "domain_glossary" in md
+
+    parsed = LE._normalize_vocab_items_input(md, preserve_slash_slots=True)
+    by_w = {p["word"].lower(): p for p in parsed}
+    assert by_w["confine"]["quiz_tier"] == "core_testable"
+    assert by_w["inquisition"]["quiz_tier"] == "domain_glossary"
