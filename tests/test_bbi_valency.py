@@ -806,3 +806,17 @@ def test_stage1_filters_offensive_slang_and_lifts_written_freq():
     words = [c["word"] for c in cands]
     assert "balls" not in words
     assert "establish" in words
+
+
+def test_partitive_of_frame_catches_burst_vs_surge_even_when_anchor_is_in():
+    collides, kind = LinguisticEngine.double_key_collision(
+        "burst",
+        "surge",
+        anchor="in",
+        anchor_type="prep",
+        pos="noun",
+        quote="... a sudden ____ of activity",
+        definition="a short period of a particular activity or strong emotion that often starts suddenly",
+    )
+    assert collides is True
+    assert kind == "double_key_slot"

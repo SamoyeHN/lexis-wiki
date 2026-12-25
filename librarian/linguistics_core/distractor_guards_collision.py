@@ -136,10 +136,17 @@ class DistractorGuardsCollisionMixin:
         d_words = d.split()
         is_phrase_pair = len(t_words) >= 2 or len(d_words) >= 2 or pos in ("phrase", "phrasal_verb", "idiom")
 
+        _q_low_part = str(quote or "").lower()
+        _has_partitive_of_slot = (
+            not anchor
+            or str(anchor).strip().lower() == "of"
+            or str(anchor_type or "").strip().lower() == "partitive"
+            or bool(re.search(r"____\s+of\b", _q_low_part))
+        )
         if (
             not is_phrase_pair
             and pos in (None, "n", "noun")
-            and (not anchor or str(anchor).strip().lower() == "of")
+            and _has_partitive_of_slot
         ):
             from .linguistic_rules_loader import get_partitive_of_families
 
