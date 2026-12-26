@@ -92,3 +92,9 @@ def test_unified_transparent_derivational_cefr():
     assert LE.get_word_cefr("conceivability") == "C1"
     assert LE.get_word_cefr("quickly") == "A1"
     assert LE.get_word_cefr("worn-out") == "C1"
+
+
+def test_passage_anchored_cefr_ceiling_for_low_cefr_target_in_higher_passage():
+    assert LE.is_cefr_compliant_distractor("guidance", "evidence", passage_level="B2", pos="noun") is True
+    assert LE.is_cefr_compliant_distractor("intuition", "evidence", passage_level="B2", pos="noun") is True
+    assert LE.is_cefr_compliant_distractor("guidance", "evidence", passage_level="A2", pos="noun") is False

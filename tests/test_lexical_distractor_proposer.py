@@ -1712,7 +1712,7 @@ def test_noun_to_inf_and_prep_slots_emit_syntax_note_and_a2_requests_10_candidat
     assert captured
     prompt = captured[0]
     assert "Passage Level: CEFR A2 | Allowed Distractor Band: A1-B1" in prompt
-    assert "5 to 8 single-word British English distractors" in prompt
+    assert "6 to 8 single-word British English distractors" in prompt
     items_block = prompt.split("Items: ", 1)[1].split("\n\nReturn", 1)[0].strip()
     payload = json.loads(items_block)
     assert all("cefr" not in it and "allowed_distractor_cefr" not in it for it in payload)
@@ -2287,5 +2287,38 @@ def test_branch_a_seeds_capped_at_two_and_dispose_calls_llm():
     assert proposer.last_stats["symbolic_fastpath_count"] == 0
     assert sk_dispose["prescribed_options"][0] == "dispose"
     assert len(sk_dispose["prescribed_options"]) == 4
+
+
+def test_hybrid_prep_about_and_symbolic_prep_trap_blocks_non_core_obscure_words():
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    proposer = LexicalDistractorProposer(LE)
+
+    sk_anxious = _make_skeleton(
+        "anxious",
+        pos="adj",
+        frame="... ____ about [something]",
+        quote="Parents are naturally anxious about their children.",
+        definition="feeling worried or nervous",
+    )
+    sk_anxious["anchor_type"] = "prep"
+    sk_anxious["context_anchor"] = "about"
+    entry_anxious = proposer._collect_eligible([sk_anxious], "B2")[0]
+    assert entry_anxious["syntax_mode"] == "prep"
+    assert entry_anxious["syntax_prep"] == "about"
+
+    sk_object = _make_skeleton(
+        "object",
+        pos="verb",
+        frame="... ____ to [something]",
+        quote="Local residents strongly object to the new road.",
+        definition="to say that you disagree with or oppose something",
+    )
+    sk_object["anchor_type"] = "prep"
+    sk_object["context_anchor"] = "to"
+    entry_object = proposer._collect_eligible([sk_object], "B2")[0]
+    seeds, mech_map = proposer._collect_symbolic_branch_a_seeds(entry_object, set(), Counter(), "B2")
+    assert "carp" not in seeds, (seeds, mech_map)
 
 

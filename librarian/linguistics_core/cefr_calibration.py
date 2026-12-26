@@ -1609,18 +1609,19 @@ class CefrCalibrationMixin:
         )
         t_rank = cls.CEFR_ORDER.get(t_lvl_str, 4)
 
-        # Dual-Track Ceiling Resolution:
-        # Reconciles micro target word CEFR with macro passage context CEFR.
+        # Passage-Anchored Ceiling Resolution (SSOT):
+        # When `passage_level` is provided, anchor the distractor ceiling and floor directly on the
+        # macro passage level (matching the proposer's batch Allowed Distractor Band) so low-CEFR
+        # polysemous headwords inside higher-level passages (e.g. A2 `evidence` in B2 text) do not
+        # falsely reject B2/C1 peers. Fall back to target word CEFR only when `passage_level` is absent.
         effective_passage = (passage_level or cls.get_current_passage_cefr() or "").strip().upper()
         p_rank = cls.CEFR_ORDER.get(effective_passage) if effective_passage in cls.CEFR_ORDER else None
 
-        t_ceiling_rank = cls._ceiling_rank(t_rank, "support")
         if p_rank is not None:
-            p_ceiling_rank = cls._ceiling_rank(p_rank, "support")
-            ceiling_rank = min(t_ceiling_rank, p_ceiling_rank)
-            effective_base_rank = min(t_rank, p_rank)
+            ceiling_rank = cls._ceiling_rank(p_rank, "support")
+            effective_base_rank = p_rank
         else:
-            ceiling_rank = t_ceiling_rank
+            ceiling_rank = cls._ceiling_rank(t_rank, "support")
             effective_base_rank = t_rank
 
         is_paronym_peer = (
@@ -1681,7 +1682,8 @@ class CefrCalibrationMixin:
         # e.g., B1 target (rank 3) -> floor rank 1 (A1) (allows A1..B2)
         # e.g., A2 target (rank 2) -> floor rank 1 (A1) (allows A1..B1)
         # e.g., A1 target (rank 1) -> floor rank 1 (A1) (allows A1..B1)
-        floor_rank = max(1, effective_base_rank - 2)
+        floor_base_rank = min(t_rank, p_rank) if p_rank is not None else t_rank
+        floor_rank = max(1, floor_base_rank - 2)
         if c_rank < floor_rank and not is_direct_negation and not is_paronym_peer:
             return False
 

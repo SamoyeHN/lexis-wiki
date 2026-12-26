@@ -68,12 +68,12 @@ _HYBRID_SENSITIVE_MECHANISM_FRAGMENTS = (
     "valency_clash",
 )
 
-_HYBRID_PREPS = ("to", "into", "upon", "against", "with", "from", "for", "of", "in", "on", "at", "over")
+_HYBRID_PREPS = ("to", "into", "upon", "against", "with", "from", "for", "of", "in", "on", "at", "over", "about", "by", "as")
 
 _ADJ_TO_INF_RE = re.compile(r"_{2,}\s+to\s+\[verb\]", re.IGNORECASE)
 
 _POST_BLANK_PREP_ONLY_RE = re.compile(
-    r"_{2,}\s+(to|into|upon|against|with|from|for|of|in|on|at|over)\b(?!\s+(?:\[verb\]|do\b))",
+    r"_{2,}\s+(to|into|upon|against|with|from|for|of|in|on|at|over|about|by|as)\b(?!\s+(?:\[verb\]|do\b))",
     re.IGNORECASE,
 )
 
@@ -138,12 +138,12 @@ _DISTINCTION_SELF_CONFESS_RE = re.compile(
 
 _USER_PROMPT_TEMPLATE = """Passage Level: CEFR {passage_level} | Allowed Distractor Band: {batch_band}
 
-For each item (`id`, `word`, `pos`, grammar attribute, `sense_gloss`, `slot_sentence`), propose 5 to {cand_count} single-word British English distractors of the same `pos` and thematic domain, ordered from best to weakest (quality over quantity — stop early rather than padding with near-synonyms).
+For each item (`id`, `word`, `pos`, grammar attribute, `sense_gloss`, `slot_sentence`), propose 6 to {cand_count} single-word British English distractors of the same `pos` and thematic domain, ordered from best to weakest (quality over quantity — stop early rather than padding with near-synonyms).
 
 Core Rules:
 1. Form & Level: One single word only (no phrases, phrasal verbs, or hyphens unless `syntax_note` asks for hyphenated compounds), strictly within the Allowed Distractor Band above.
 2. Grammar Match:
-   - `noun`: match `countability` (`countable` / `uncountable` / `collective` = group/organization noun, never an individual).
+   - `noun`: match `countability` (`countable` / `uncountable` / `collective` = group/organization noun, never an individual). NEVER propose countability-clash distractors (e.g., never output countable nouns for an uncountable target or uncountable nouns for a plural target).
    - `adj`: match `position` (`attributive` must work before a noun; `predicative` must work after a linking verb).
    - `adv`: match adverbial class, slot position, and gradability (no ordinary degree adverbs with extreme adjectives).
    - `verb`: output BASE form (`VB`) only, matching `transitivity`.
@@ -1471,6 +1471,9 @@ class LexicalDistractorProposer:
         target_is_adv_prep = bool(pos == "verb" and self._verb_has_adv_prep(base_w))
 
         def _accept_prep_trap(cand: str) -> bool:
+            cand_ent = self.engine.get_ldoce_entry(cand) if hasattr(self.engine, "get_ldoce_entry") else None
+            if not (cand_ent and (cand_ent.get("core_level") or cand_ent.get("freq_tags"))):
+                return False
             if self._word_takes_prep(cand, pos, syntax_prep):
                 return False
             if pos == "noun" and syntax_prep == "for" and not self._has_competing_valency(cand, pos, syntax_prep):
