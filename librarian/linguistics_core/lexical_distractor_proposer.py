@@ -1398,22 +1398,6 @@ class LexicalDistractorProposer:
                 else ([], [])
             )
             rel_syns = {str(x).strip().lower() for x in (ped_syns or ()) if x}
-            if hasattr(self.engine, "_get_ote_thesaurus_entries"):
-                try:
-                    for _ote_blk in (self.engine._get_ote_thesaurus_entries(base_w) or ()):
-                        if not isinstance(_ote_blk, dict):
-                            continue
-                        _bp = str(_ote_blk.get("pos") or "").strip().lower()
-                        if _bp and _bp != "verb":
-                            continue
-                        _senses = _ote_blk.get("senses") or []
-                        if _senses and isinstance(_senses[0], dict):
-                            for _sw in list(_senses[0].get("core_synonyms") or []) + list((_senses[0].get("synonyms") or [])[:10]):
-                                _sw_c = str(_sw).strip().lower()
-                                if _sw_c.isalpha() and " " not in _sw_c:
-                                    rel_syns.add(_sw_c)
-                except Exception:
-                    pass
             cxn_grp = "V_INF_ONLY" if s_mode == "gerund" else "V_GERUND_ONLY"
             cxn_trap_set = (
                 {str(x).strip().lower() for x in (self.engine.get_cxn_banned_words([cxn_grp]) or ())}
@@ -1432,11 +1416,23 @@ class LexicalDistractorProposer:
                     raw_mech_cxn[_aw] = "symbolic_antonym"
             if not raw_pool_cxn:
                 return [], {}
-            joint_surv_cxn = self._filter_candidates(raw_pool_cxn, entry, banned, batch_used, passage_level)[:3]
-            return joint_surv_cxn, {
-                sw.lower(): raw_mech_cxn.get(sw.lower(), "symbolic_cxn_trap")
-                for sw in joint_surv_cxn
-            }
+            joint_surv_cxn = self._filter_candidates(raw_pool_cxn, entry, banned, batch_used, passage_level)
+            capped_cxn: List[str] = []
+            capped_cxn_mechs: Dict[str, str] = {}
+            seen_cxn_types: Set[str] = set()
+            for sw in joint_surv_cxn:
+                sl = sw.lower()
+                s_lem = (self.engine.lemma_of(sl) or sl).strip().lower()
+                mech = raw_mech_cxn.get(sl) or raw_mech_cxn.get(s_lem) or "symbolic_cxn_trap"
+                m_bucket = "ant" if mech == "symbolic_antonym" else "trap"
+                if m_bucket in seen_cxn_types:
+                    continue
+                seen_cxn_types.add(m_bucket)
+                capped_cxn.append(sw)
+                capped_cxn_mechs[sl] = mech
+                if len(capped_cxn) >= 2:
+                    break
+            return capped_cxn, capped_cxn_mechs
 
         if s_mode != "prep" or entry.get("is_hyphen_target"):
             return [], {}
@@ -1500,30 +1496,6 @@ class LexicalDistractorProposer:
             prep_trap_cands.append(s)
             seen_pt.add(s)
 
-        if len(prep_trap_cands) < 2 and hasattr(self.engine, "_get_ote_thesaurus_entries"):
-            try:
-                _ote_pos_target = {"adj": "adjective", "adv": "adverb"}.get(pos, pos)
-                for _ote_blk in (self.engine._get_ote_thesaurus_entries(base_w) or ()):
-                    if not isinstance(_ote_blk, dict):
-                        continue
-                    _bp = str(_ote_blk.get("pos") or "").strip().lower()
-                    if _bp and _bp != _ote_pos_target:
-                        continue
-                    _senses = _ote_blk.get("senses") or []
-                    if not _senses or not isinstance(_senses[0], dict):
-                        continue
-                    _s0 = _senses[0]
-                    for _sw in list(_s0.get("core_synonyms") or []) + list((_s0.get("synonyms") or [])[:10]):
-                        _sw_c = str(_sw).strip().lower()
-                        if not _sw_c.isalpha() or _sw_c == base_w or " " in _sw_c or _sw_c in seen_pt:
-                            continue
-                        if not _accept_prep_trap(_sw_c):
-                            continue
-                        prep_trap_cands.append(_sw_c)
-                        seen_pt.add(_sw_c)
-            except Exception:
-                pass
-
         # Prefer candidates that govern at least one OTHER preposition, and prefer non-direct-synonym
         # peripheral traps ahead of direct core synonyms to minimize L2 double-key disputes.
         prep_trap_cands.sort(key=lambda w: (0 if _has_other_prep(w) else 1, 1 if w in direct_syns else 0, w))
@@ -1541,17 +1513,27 @@ class LexicalDistractorProposer:
 
         if not raw_pool:
             return [], {}
-        joint_surv = self._filter_candidates(raw_pool, entry, banned, batch_used, passage_level)[:3]
+        joint_surv = self._filter_candidates(raw_pool, entry, banned, batch_used, passage_level)
+        capped_seeds: List[str] = []
         seed_mech_map: Dict[str, str] = {}
+        seen_buckets: Set[str] = set()
         for sw in joint_surv:
             sl = sw.lower()
             s_lem = (self.engine.lemma_of(sl) or sl).strip().lower()
-            seed_mech_map[sl] = (
+            mech = (
                 raw_mech_by_word.get(sl)
                 or raw_mech_by_word.get(s_lem)
                 or "symbolic_prep_trap"
             )
-        return joint_surv, seed_mech_map
+            m_bucket = "ant" if mech == "symbolic_antonym" else "trap"
+            if m_bucket in seen_buckets:
+                continue
+            seen_buckets.add(m_bucket)
+            capped_seeds.append(sw)
+            seed_mech_map[sl] = mech
+            if len(capped_seeds) >= 2:
+                break
+        return capped_seeds, seed_mech_map
 
     def _collect_symbolic_branch_b_seeds(
         self,
@@ -1638,7 +1620,7 @@ class LexicalDistractorProposer:
                 if can_i and not can_t:
                     vi_raw.append({"word": sv, "role": "valency_trap", "_symbolic_vi_trap": True})
             if vi_raw:
-                vi_surv = self._filter_candidates(vi_raw, entry, banned, batch_used, passage_level)[:2]
+                vi_surv = self._filter_candidates(vi_raw, entry, banned, batch_used, passage_level)[:1]
                 for vw in vi_surv:
                     vw_low = vw.lower()
                     vw_lem = (self.engine.lemma_of(vw_low) or vw_low).strip().lower()
@@ -1665,13 +1647,22 @@ class LexicalDistractorProposer:
 
         if not raw_pool:
             return [], {}
-        joint_surv = self._filter_candidates(raw_pool, entry, banned, batch_used, passage_level)[:3]
+        joint_surv = self._filter_candidates(raw_pool, entry, banned, batch_used, passage_level)
+        capped_seeds: List[str] = []
         seed_mech_map: Dict[str, str] = {}
+        seen_mechs: Set[str] = set()
         for sw in joint_surv:
             sl = sw.lower()
             s_lem = (self.engine.lemma_of(sl) or sl).strip().lower()
-            seed_mech_map[sl] = raw_mech_by_word.get(sl) or raw_mech_by_word.get(s_lem) or "symbolic_antonym"
-        return joint_surv, seed_mech_map
+            mech = raw_mech_by_word.get(sl) or raw_mech_by_word.get(s_lem) or "symbolic_antonym"
+            if mech in seen_mechs:
+                continue
+            seen_mechs.add(mech)
+            capped_seeds.append(sw)
+            seed_mech_map[sl] = mech
+            if len(capped_seeds) >= 2:
+                break
+        return capped_seeds, seed_mech_map
 
     def _collect_symbolic_antonym_seeds(
         self,
@@ -1845,25 +1836,7 @@ class LexicalDistractorProposer:
                 )
             entry["_sym_seeds"] = sym_seeds
             entry["_sym_mech_map"] = sym_mech_map
-            if len(sym_seeds) >= 3:
-                sk = skeletons[entry["sk_idx"]]
-                self._apply_survivors(
-                    sk,
-                    entry["target_word"],
-                    entry["pos"],
-                    sym_seeds[:3],
-                    batch_used,
-                    rejected_dk=entry.get("_rejected_dk"),
-                    symbolic_mech_map=sym_mech_map,
-                )
-                all_ant = all(v == "symbolic_antonym" for v in sym_mech_map.values())
-                sk["distractor_proposer_status"] = (
-                    "symbolic_antonym_fastpath" if all_ant else "symbolic_fastpath"
-                )
-                stats["symbolic_fastpath_count"] += 1
-                updated += 1
-            else:
-                llm_needed.append(entry)
+            llm_needed.append(entry)
 
         if not llm_needed:
             stats["updated_count"] = updated
@@ -2033,7 +2006,7 @@ class LexicalDistractorProposer:
                 1
                 for m in new_mechs.values()
                 if str(m).startswith("llm_")
-                or m in ("symbolic_antonym", "symbolic_synform", "symbolic_vi_trap", "symbolic_prep_trap")
+                or m in ("symbolic_antonym", "symbolic_synform", "symbolic_vi_trap", "symbolic_prep_trap", "symbolic_cxn_trap")
             )
             if clean_cnt >= 3:
                 stats["full_llm_count"] += 1

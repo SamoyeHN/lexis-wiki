@@ -1810,10 +1810,21 @@ def test_symbolic_antonym_fastpath_skips_llm_when_three_mutual_exclusions_exist(
 
     calls = 0
 
-    def fail_if_called(_msgs):
+    def stub_llm(_msgs):
         nonlocal calls
         calls += 1
-        raise AssertionError("LLM should not be called when symbolic antonym fast-path fills all 3 slots")
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "outrageous",
+                    "siblings": [
+                        {"word": "predictable", "role": "orthogonal"},
+                        {"word": "ordinary", "role": "orthogonal"},
+                    ],
+                }
+            ]
+        }
 
     sk = _make_skeleton(
         "outrageous",
@@ -1822,14 +1833,17 @@ def test_symbolic_antonym_fastpath_skips_llm_when_three_mutual_exclusions_exist(
         quote="It was an outrageous decision.",
         definition="very shocking and unacceptable",
     )
-    proposer = LexicalDistractorProposer(LE, llm_client=fail_if_called)
+    proposer = LexicalDistractorProposer(LE, llm_client=stub_llm)
     updated = proposer.propose_for_skeletons([sk], passage_level="B2", enabled=True)
     assert updated == 1
-    assert calls == 0
-    assert proposer.last_stats["symbolic_fastpath_count"] == 1
-    assert sk["distractor_proposer_status"] == "symbolic_antonym_fastpath"
-    assert sk["prescribed_options"] == ["outrageous", "acceptable", "mild", "moderate"]
-    assert all(m == "symbolic_antonym" for m in sk["distractor_mechanisms"].values())
+    assert calls == 1
+    assert proposer.last_stats["symbolic_fastpath_count"] == 0
+    assert sk["distractor_proposer_status"] == "llm_full"
+    assert sk["prescribed_options"][0] == "outrageous"
+    assert len(sk["prescribed_options"]) == 4
+    mechs = list(sk["distractor_mechanisms"].values())
+    assert mechs.count("symbolic_antonym") == 1
+    assert mechs.count("llm_adj_taxonomy") == 2
 
 
 def test_symbolic_antonym_hybrid_lock_fills_remaining_slot_with_llm():
@@ -1849,6 +1863,7 @@ def test_symbolic_antonym_hybrid_lock_fills_remaining_slot_with_llm():
                         {"word": "asset", "role": "orthogonal"},
                         {"word": "nuisance", "role": "opposite"},
                         {"word": "liability", "role": "opposite"},
+                        {"word": "delay", "role": "orthogonal"},
                     ],
                 }
             ]
@@ -1868,11 +1883,10 @@ def test_symbolic_antonym_hybrid_lock_fills_remaining_slot_with_llm():
     assert proposer.last_stats["symbolic_fastpath_count"] == 0
     assert sk["distractor_proposer_status"] == "llm_full"
     assert sk["prescribed_options"][0] == "boon"
-    assert sk["prescribed_options"][1:3] == ["curse", "obstacle"]
+    assert sk["prescribed_options"][1] == "curse"
     assert sk["distractor_mechanisms"]["curse"] == "symbolic_antonym"
-    assert sk["distractor_mechanisms"]["obstacle"] == "symbolic_antonym"
-    third = sk["prescribed_options"][3]
-    assert sk["distractor_mechanisms"][third] == "llm_noun_taxonomy"
+    other_mechs = [m for w, m in sk["distractor_mechanisms"].items() if w != "curse"]
+    assert other_mechs == ["llm_noun_taxonomy", "llm_noun_taxonomy"]
 
 
 def test_symbolic_antonym_fastpath_does_not_bypass_branch_a_valency_slots():
@@ -2225,5 +2239,53 @@ def test_branch_a_to_inf_and_gerund_keep_non_synonymous_peers_and_emit_syntax_no
 
     proposer._call_llm([entry_refuse], passage_level="B2")
     assert captured and "ONLY \\\"V-ing\\\"" in captured[0] or "V-ing" in captured[0], captured
+
+
+def test_branch_a_seeds_capped_at_two_and_dispose_calls_llm():
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    calls = 0
+
+    def stub_llm(_msgs):
+        nonlocal calls
+        calls += 1
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "dispose",
+                    "siblings": [
+                        {"word": "retain", "role": "opposite"},
+                        {"word": "transfer", "role": "orthogonal"},
+                        {"word": "donate", "role": "orthogonal"},
+                    ],
+                }
+            ]
+        }
+
+    sk_dispose = _make_skeleton(
+        "dispose",
+        pos="verb",
+        frame="... ____ of [something]",
+        quote="He needs to dispose of his old furniture.",
+        definition="to get rid of somebody/something",
+    )
+    sk_dispose["anchor_type"] = "prep"
+    sk_dispose["context_anchor"] = "of"
+
+    proposer = LexicalDistractorProposer(LE, llm_client=stub_llm)
+    entry = proposer._collect_eligible([sk_dispose], "B2")[0]
+    seeds, mech_map = proposer._collect_symbolic_branch_a_seeds(entry, set(), Counter(), "B2")
+    assert len(seeds) <= 2, (seeds, mech_map)
+    assert list(mech_map.values()).count("symbolic_antonym") <= 1, mech_map
+    assert sum(1 for m in mech_map.values() if m in ("symbolic_prep_trap", "symbolic_cxn_trap")) <= 1, mech_map
+
+    updated = proposer.propose_for_skeletons([sk_dispose], passage_level="B2", enabled=True)
+    assert updated == 1
+    assert calls == 1
+    assert proposer.last_stats["symbolic_fastpath_count"] == 0
+    assert sk_dispose["prescribed_options"][0] == "dispose"
+    assert len(sk_dispose["prescribed_options"]) == 4
 
 
