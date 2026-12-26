@@ -2,6 +2,7 @@ import asyncio
 import io
 import logging
 import os
+import re
 import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -167,6 +168,7 @@ class TTSService:
     def __init__(self):
         self._lock = threading.Lock()
         self._kokoro_instance = None
+        self._ptts_engine = None
         self._voice_catalog_cache: dict[str, dict] = {}
         self._silent_mp3_cache: dict[float, bytes] = {}
         self._edge_refresh_started = False
@@ -409,56 +411,75 @@ class TTSService:
             self._warm_edge_voices_async()
         if force_refresh or "kokoro" not in self._voice_catalog_cache:
             self._voice_catalog_cache["kokoro"] = self._extract_kokoro_voices()
-        if force_refresh or "llama_cpp" not in self._voice_catalog_cache:
-            self._voice_catalog_cache["llama_cpp"] = self._extract_llama_cpp_voices()
+        if force_refresh or "ptts" not in self._voice_catalog_cache:
+            self._voice_catalog_cache["ptts"] = self._extract_ptts_voices()
 
         if engine:
             eng_key = engine.lower()
             return self._voice_catalog_cache.get(eng_key, self._voice_catalog_cache["edge"])
         return self._voice_catalog_cache
 
-    def _extract_llama_cpp_voices(self) -> dict:
-        """Discovers registered Phonon TTS models on the active llama.cpp router."""
-        import json as _json
-        api_url = str(config.get("api_url") or "http://127.0.0.1:8080").strip().rstrip("/")
-        if api_url.endswith("/v1"):
-            api_url = api_url[:-3].rstrip("/")
-        model_ids: list[str] = []
-        try:
-            req = urllib.request.Request(f"{api_url}/v1/models", headers={"User-Agent": "LexisWiki/1.0"})
-            with urllib.request.urlopen(req, timeout=3.0) as resp:
-                data = _json.loads(resp.read().decode("utf-8"))
-            model_ids = [str(m.get("id") or "") for m in data.get("data", []) if m.get("id")]
-        except Exception:
-            model_ids = []
+    def _get_ptts_engine(self):
+        """Lazily initializes and caches the local CPU `ptts.TTS` singleton (Phonon 31M, 0 VRAM)."""
+        with self._lock:
+            if self._ptts_engine is None:
+                import ptts
 
-        phonon_ids = [mid for mid in model_ids if "phonon" in mid.lower()] or ["phonon-31M-en"]
+                self._ptts_engine = ptts.TTS(lang="en", quant="q8_0", rewrites="all")
+            return self._ptts_engine
 
-        female: list[dict] = []
-        male: list[dict] = []
-        for pid in phonon_ids:
-            female.append({
-                "value": f"{pid}:default",
-                "label": f"Phonon 31M — Emma ({pid})",
-                "speaker_name": "Emma",
-                "accent": "Accent: American",
-            })
-            male.append({
-                "value": f"{pid}:default",
-                "label": f"Phonon 31M — Default ({pid})",
-                "speaker_name": "Liam",
-                "accent": "Accent: American",
-            })
+    @staticmethod
+    def _preprocess_ptts_text(text: str) -> str:
+        """Expands medial-zero 3-digit room/gate/flight identifiers (e.g. 'Room 204' -> 'Room two oh four')."""
+        _DIGIT_WORDS = {
+            "0": "oh", "1": "one", "2": "two", "3": "three", "4": "four",
+            "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
+        }
+        def _repl(m):
+            prefix, digits = m.group(1), m.group(2)
+            return f"{prefix} {' '.join(_DIGIT_WORDS[d] for d in digits)}"
+        return re.sub(
+            r"\b(Room|Gate|Flight|Bus|Platform|Suite|Office|Lab|Building)\s+([1-9]0[0-9])\b",
+            _repl,
+            str(text or ""),
+            flags=re.IGNORECASE,
+        )
+
+    def _extract_ptts_voices(self) -> dict:
+        """Returns curated US & UK multi-voice catalog from `gradium/phonon-voices`."""
+        female = [
+            {"value": "Harper", "label": "US Female: Harper", "speaker_name": "Harper", "accent": "Accent: American"},
+            {"value": "Zoey", "label": "US Female: Zoey", "speaker_name": "Zoey", "accent": "Accent: American"},
+            {"value": "Juniper", "label": "US Female: Juniper", "speaker_name": "Juniper", "accent": "Accent: American"},
+            {"value": "Everly", "label": "US Female: Everly", "speaker_name": "Everly", "accent": "Accent: American"},
+            {"value": "Hadley", "label": "US Female: Hadley", "speaker_name": "Hadley", "accent": "Accent: American"},
+            {"value": "Maeve", "label": "UK Female: Maeve", "speaker_name": "Maeve", "accent": "Accent: British"},
+            {"value": "Freya", "label": "UK Female: Freya", "speaker_name": "Freya", "accent": "Accent: British"},
+            {"value": "Pippa", "label": "UK Female: Pippa", "speaker_name": "Pippa", "accent": "Accent: British"},
+        ]
+        male = [
+            {"value": "Easton", "label": "US Male: Easton", "speaker_name": "Easton", "accent": "Accent: American"},
+            {"value": "Trevor", "label": "US Male: Trevor", "speaker_name": "Trevor", "accent": "Accent: American"},
+            {"value": "Russell", "label": "US Male: Russell", "speaker_name": "Russell", "accent": "Accent: American"},
+            {"value": "Preston", "label": "US Male: Preston", "speaker_name": "Preston", "accent": "Accent: American"},
+            {"value": "Miles", "label": "US Male: Miles", "speaker_name": "Miles", "accent": "Accent: American"},
+            {"value": "Sterling", "label": "US Male: Sterling", "speaker_name": "Sterling", "accent": "Accent: American"},
+            {"value": "Toby", "label": "UK Male: Toby", "speaker_name": "Toby", "accent": "Accent: British"},
+            {"value": "Reuben", "label": "UK Male: Reuben", "speaker_name": "Reuben", "accent": "Accent: British"},
+        ]
         return {
             "female": female,
             "male": male,
-            "default_female": female[0]["value"] if female else "phonon-31M-en:default",
-            "default_male": male[0]["value"] if male else "phonon-31M-en:default",
+            "default_female": "Harper",
+            "default_male": "Easton",
         }
 
     def _refresh(self):
         raw_engine = str(config.get("tts_engine") or "edge").strip().lower()
-        if raw_engine not in ("edge", "kokoro", "llama_cpp"):
+        if raw_engine == "llama_cpp":
+            raw_engine = "ptts"
+            config.update_config("tts_engine", "ptts")
+        elif raw_engine not in ("edge", "kokoro", "ptts"):
             raw_engine = "edge"
             config.update_config("tts_engine", "edge")
         self.tts_engine = raw_engine
@@ -648,54 +669,27 @@ class TTSService:
             return None
         return self._encode_pcm_to_mp3(samples, sr)
 
-    def _synthesize_llama_cpp_samples(self, text: str, voice: str):
-        """Synthesizes float32 PCM samples + sample_rate via llama.cpp Router `/v1/audio/speech`."""
-        import json as _json
-        import wave as _wave
+    def _synthesize_ptts_samples(self, text: str, voice: str):
+        """Synthesizes float32 mono PCM samples locally via `ptts` (Phonon 31M on CPU)."""
         import numpy as np
 
-        v_str = str(voice or "phonon-31M-en:default").strip()
-        if ":" in v_str:
-            model_id, sp_voice = v_str.split(":", 1)
-        else:
-            model_id, sp_voice = v_str, "default"
-        api_url = str(config.get("api_url") or "http://127.0.0.1:8080").strip().rstrip("/")
-        if api_url.endswith("/v1"):
-            api_url = api_url[:-3].rstrip("/")
-        headers = {"Content-Type": "application/json"}
-        api_key = str(config.get("api_key") or "").strip()
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-        payload = _json.dumps({
-            "model": model_id,
-            "input": text,
-            "voice": sp_voice,
-            "temperature": 0.0,
-            "seed": 42,
-            "response_format": "wav",
-        }).encode("utf-8")
+        clean_text = self._preprocess_ptts_text(str(text or "").strip())
+        if not clean_text:
+            return None, None
+        v_str = str(voice or "Harper").strip()
         try:
-            req = urllib.request.Request(f"{api_url}/v1/audio/speech", data=payload, headers=headers)
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                wav_bytes = resp.read()
-            with _wave.open(io.BytesIO(wav_bytes), "rb") as w:
-                sr = w.getframerate()
-                frames = w.readframes(w.getnframes())
-                sw = w.getsampwidth()
-                ch = w.getnchannels()
-            if sw == 2:
-                samples = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
-            else:
-                samples = np.frombuffer(frames, dtype=np.float32)
-            if ch > 1:
-                samples = samples.reshape(-1, ch).mean(axis=1)
-            return samples, sr
+            tts = self._get_ptts_engine()
+            pcm = tts.synth(clean_text, voice=v_str)
+            samples = np.asarray(pcm, dtype=np.float32)
+            if samples.ndim > 1:
+                samples = samples.mean(axis=1)
+            return samples, int(getattr(tts, "sample_rate", 24000))
         except Exception as e:
-            logger.warning("llama_cpp TTS error for voice '%s': %s", v_str, e)
+            logger.warning("ptts TTS error for voice '%s': %s", v_str, e)
             return None, None
 
-    def _fetch_llama_cpp_native(self, text: str, voice: str) -> bytes | None:
-        samples, sr = self._synthesize_llama_cpp_samples(text, voice)
+    def _fetch_ptts_native(self, text: str, voice: str) -> bytes | None:
+        samples, sr = self._synthesize_ptts_samples(text, voice)
         if samples is None or sr is None:
             return None
         return self._encode_pcm_to_mp3(samples, sr)
@@ -728,8 +722,8 @@ class TTSService:
 
         if engine == "kokoro":
             return self._fetch_kokoro_native(text, sanitized_voice)
-        if engine == "llama_cpp":
-            return self._fetch_llama_cpp_native(text, sanitized_voice)
+        if engine == "ptts":
+            return self._fetch_ptts_native(text, sanitized_voice)
         return self._fetch_edge_native(text, sanitized_voice)
 
     def preview_voice(self, engine: str, voice: str, text: str | None = None) -> bytes | None:
@@ -820,54 +814,34 @@ class TTSService:
         combined_audio = b""
         turn_timings = []
 
-        if engine == "llama_cpp":
+        if engine == "ptts":
             import numpy as np
-            resolved_turns = []
+            pcm_segments = []
+            sample_rate = 24000
+            cursor = 0.0
             for i, turn in enumerate(script):
                 speaker = turn.get("speaker", "Unknown")
                 text = turn.get("text", "").strip()
                 if not text:
                     continue
                 voice = self._sanitize_voice_for_engine(
-                    "llama_cpp",
+                    "ptts",
                     speaker_map.get(speaker, self.voice_a),
                     expected_gender=speaker_gender_map.get(speaker),
                 )
-                model_id = voice.split(":", 1)[0] if ":" in voice else voice
-                resolved_turns.append((i, speaker, text, voice, model_id))
-
-            # Batch by model_id to avoid repeated model reloads under `--models-max 1`
-            synthesized_by_idx: dict[int, tuple] = {}
-            seen_models: list[str] = []
-            for _, _, _, _, mid in resolved_turns:
-                if mid not in seen_models:
-                    seen_models.append(mid)
-            for mid in seen_models:
-                for i, speaker, text, voice, t_mid in resolved_turns:
-                    if t_mid != mid:
-                        continue
-                    print(f"      [Turn {i+1}] {speaker} ({voice}): {text[:35]}...")
-                    samples, sr = self._synthesize_llama_cpp_samples(text, voice)
-                    if samples is not None and sr is not None:
-                        synthesized_by_idx[i] = (samples, sr)
-                    else:
-                        print(f"      ! Failed to generate audio for turn {i+1}")
-
-            pcm_segments = []
-            sample_rate = 24000
-            cursor = 0.0
-            for i, _, _, _, _ in resolved_turns:
-                if i not in synthesized_by_idx:
-                    continue
-                samples, sr = synthesized_by_idx[i]
-                sample_rate = sr
-                if pcm_segments:
-                    pcm_segments.append(np.zeros(int(0.35 * sample_rate), dtype=np.float32))
-                    cursor += 0.35
-                t_start = cursor
-                cursor += len(samples) / float(sample_rate)
-                turn_timings.append({"turn": i + 1, "start": round(t_start, 3), "end": round(cursor, 3)})
-                pcm_segments.append(samples)
+                print(f"      [Turn {i+1}] {speaker} ({voice}): {text[:35]}...")
+                samples, sr = self._synthesize_ptts_samples(text, voice)
+                if samples is not None and sr is not None:
+                    sample_rate = sr
+                    if pcm_segments:
+                        pcm_segments.append(np.zeros(int(0.35 * sample_rate), dtype=np.float32))
+                        cursor += 0.35
+                    t_start = cursor
+                    cursor += len(samples) / float(sample_rate)
+                    turn_timings.append({"turn": i + 1, "start": round(t_start, 3), "end": round(cursor, 3)})
+                    pcm_segments.append(samples)
+                else:
+                    print(f"      ! Failed to generate audio for turn {i+1}")
             if pcm_segments:
                 full_waveform = np.concatenate(pcm_segments)
                 combined_audio = self._encode_pcm_to_mp3(full_waveform, sample_rate) or b""

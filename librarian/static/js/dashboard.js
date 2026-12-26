@@ -3324,15 +3324,21 @@
             default_female: "af_sarah",
             default_male: "am_michael"
         },
-        llama_cpp: {
+        ptts: {
             female: [
-                { value: "phonon-31M-en:default", label: "Phonon 31M — Emma (Default)" }
+                { value: "Harper", label: "US Female: Harper" },
+                { value: "Zoey", label: "US Female: Zoey" },
+                { value: "Freya", label: "UK Female: Freya" },
+                { value: "Maeve", label: "UK Female: Maeve" }
             ],
             male: [
-                { value: "phonon-31M-en:default", label: "Phonon 31M — Default" }
+                { value: "Easton", label: "US Male: Easton" },
+                { value: "Toby", label: "UK Male: Toby" },
+                { value: "Sterling", label: "US Male: Sterling" },
+                { value: "Reuben", label: "UK Male: Reuben" }
             ],
-            default_female: "phonon-31M-en:default",
-            default_male: "phonon-31M-en:default"
+            default_female: "Harper",
+            default_male: "Easton"
         }
     };
 

@@ -193,6 +193,19 @@ def synthesize_quiz_audio(
         quiz_obj.speaker_2_accent = a2
         script_dicts = [dataclasses.asdict(t) for t in quiz_obj.script]
 
+    # Guard against LLM labeling every turn in a 2-speaker dialogue with the same speaker name
+    if s1 and s2 and s1 != s2 and len(script_dicts) >= 2:
+        unique_turn_speakers = {str(t.get("speaker") or "").strip() for t in script_dicts if str(t.get("text") or "").strip()}
+        if len(unique_turn_speakers) <= 1:
+            logger.info("Listening script collapsed to 1 speaker (%s); alternating %s / %s across turns.", unique_turn_speakers, s1, s2)
+            for idx_t, t_dict in enumerate(script_dicts):
+                new_spk = s1 if idx_t % 2 == 0 else s2
+                t_dict["speaker"] = new_spk
+                if isinstance(quiz_obj, dict) and idx_t < len(quiz_obj["script"]):
+                    quiz_obj["script"][idx_t]["speaker"] = new_spk
+                elif not isinstance(quiz_obj, dict) and idx_t < len(quiz_obj.script):
+                    quiz_obj.script[idx_t].speaker = new_spk
+
     try:
         tts_res = tts_service.process_script(
             script_dicts,
