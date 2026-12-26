@@ -1021,3 +1021,33 @@ def test_rerank_emits_phrase_and_pattern_candidates_section():
     assert "PHRASE & PATTERN CANDIDATES" in user_prompt
 
 
+def test_domain_glossary_canonicalizes_plural_nouns_to_dictionary_headword():
+    passage = (
+        "These intimations of a something behind and beyond are not evil humour, "
+        "or whimsies sent by the devil, nor are they about Darwin."
+    )
+    cands = [
+        {"word": "devil", "part_of_speech": "noun", "quote": passage},
+        {"word": "humour", "part_of_speech": "noun", "quote": passage},
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "core_testable": [{"item": "devil", "headword": "devil", "channel": "word", "sid": "S-1", "pos": "noun"}],
+            "domain_glossary": [
+                {"term": "intimations", "gloss": "indirect signs"},
+                {"term": "whimsies", "gloss": "fanciful ideas"},
+                {"term": "Darwin", "gloss": "English naturalist"},
+            ],
+        }
+        mock_llm_cls.return_value = mock_inst
+        res = LE._rerank_vocab_candidates_via_llm(
+            passage, cands, target_count=1, passage_cefr="C1", enable_llm_selection=True
+        )
+
+    words = [r["word"] for r in res]
+    assert "intimation" in words and "intimations" not in words, words
+    assert "whimsy" in words and "whimsies" not in words, words
+    assert "Darwin" in words, words
+
+

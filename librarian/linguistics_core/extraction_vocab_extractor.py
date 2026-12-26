@@ -354,6 +354,28 @@ class ExtractionVocabExtractorMixin:
             ph = re.sub(r"^(?:…|\.{2,}|[,;:])+\s*|\s*(?:…|\.{2,}|[,;:])+$", "", ph).strip()
             return re.sub(r"\s+", " ", ph).strip()
 
+        def _canonicalize_single_headword(term: str, headword_hint: str = "") -> str:
+            t_str = str(term or "").strip()
+            if not t_str or " " in t_str or not t_str.islower():
+                return t_str
+            hw_l = str(headword_hint or "").strip().lower()
+            if hw_l and " " not in hw_l and cls.get_ldoce_entry(hw_l):
+                return hw_l
+            lem = (cls.lemma_of(t_str) or "").strip().lower()
+            if lem and lem != t_str:
+                ent_t = cls.get_ldoce_entry(t_str)
+                is_plural_only = bool(
+                    isinstance(ent_t, dict)
+                    and any(
+                        "plural" in str(s.get("grammar") or "").lower() or "plural" in str(s.get("pos") or "").lower()
+                        for s in (ent_t.get("senses") or [])
+                        if isinstance(s, dict)
+                    )
+                )
+                if not is_plural_only and (cls.get_ldoce_entry(lem) or ent_t):
+                    return lem
+            return t_str
+
         reordered: List[Dict[str, Any]] = []
         picked_lows: Set[str] = set()
         picked_head_atoms: Set[str] = set()
@@ -494,7 +516,7 @@ class ExtractionVocabExtractorMixin:
                     w_canon = _canonicalize_oald_phrase(wl, wl).lower()
                 else:
                     _ent_hw = str(w_ent.get("word") or w_ent.get("base_word") or "").strip().lower()
-                    w_canon = (hwl if (hwl and cls.get_ldoce_entry(hwl)) else (_ent_hw or cls.lemma_of(wl) or wl)).strip().lower()
+                    w_canon = _canonicalize_single_headword(wl, hwl or (_ent_hw if _ent_hw != wl else "")).lower()
                 if (
                     w_canon
                     and w_canon not in picked_lows
@@ -578,12 +600,17 @@ class ExtractionVocabExtractorMixin:
             for dg in raw_domain[:8]:
                 if not isinstance(dg, dict):
                     continue
-                d_term = str(dg.get("term") or dg.get("word") or "").strip()
+                d_term_raw = str(dg.get("term") or dg.get("word") or "").strip()
                 d_gloss = str(dg.get("gloss") or dg.get("definition") or "").strip()
-                d_low = d_term.lower()
-                if not d_low or d_low in picked_lows:
+                if not d_term_raw:
                     continue
-                m_sid, m_quote = _locate_quote_for_term(d_term)
+                d_term = _canonicalize_single_headword(d_term_raw)
+                d_low = d_term.lower()
+                if d_low in picked_lows:
+                    continue
+                m_sid, m_quote = _locate_quote_for_term(d_term_raw)
+                if not m_quote and d_term != d_term_raw:
+                    m_sid, m_quote = _locate_quote_for_term(d_term)
                 if not m_quote:
                     continue
                 picked_lows.add(d_low)
