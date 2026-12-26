@@ -228,9 +228,19 @@ def test_stress_mwe_skeleton_and_half_slice_invariants(monkeypatch):
         if len(opts) != 4 or len(set(o_lows)) != 4:
             violations["UNIQUE_4_OPTIONS"].append(f"[{pos}] {phrase!r} (tw={tw!r}) -> {opts!r}")
 
-        # 2. MWE must never leak into LexicalDistractorProposer
+        # 2. MWE must never leak into LexicalDistractorProposer (except intentionally routed open-slot half-slices)
+        mechs = set((sk.get("distractor_mechanisms") or {}).values())
+        _ALLOWED_PROPOSER_HALF_SLICES = (
+            "half_slice_prepositional_verb_head",
+            "half_slice_prep_all_noun",
+            "half_slice_compound_noun_modifier",
+        )
+        _is_routed_half_slice = any(
+            any(frag in str(m or "").lower() for frag in _ALLOWED_PROPOSER_HALF_SLICES)
+            for m in mechs
+        )
         elig = proposer._collect_eligible([sk], "B2")
-        if elig:
+        if elig and not _is_routed_half_slice:
             violations["MWE_PROPOSER_LEAK"].append(
                 f"[{pos}] {phrase!r} (out_pos={sk.get('part_of_speech')!r}, tw={tw!r})"
             )
