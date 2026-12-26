@@ -594,4 +594,11 @@ class TestPhraseDoubleKeyUnification:
         d_rid = le.generate_phrase_distractors("get rid of", count=3)
         assert "conjure from of" not in d_rid, d_rid
 
+    def test_plural_noun_surface_never_emits_gram_uncountable_trap(self):
+        le = LinguisticEngine
+        traps_pl = le.get_word_error_traps("whimsies", pos="noun")
+        assert not any(t.get("trap_type") == "GRAM_UNCOUNTABLE" for t in traps_pl), traps_pl
+        traps_sg = le.get_word_error_traps("whimsy", pos="noun")
+        assert any(t.get("trap_type") == "GRAM_UNCOUNTABLE" for t in traps_sg), traps_sg
+
 

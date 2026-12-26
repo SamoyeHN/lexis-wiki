@@ -419,6 +419,11 @@ class PedlexCxnTrapsMixin:
                                 continue
                             if t_type == "GRAM_INTRANSITIVE" and p_low not in ("verb", "phrasal verb"):
                                 continue
+                        if t_type == "GRAM_UNCOUNTABLE" and (
+                            (hasattr(cls, "is_morphological_plural_noun") and cls.is_morphological_plural_noun(w_clean))
+                            or (hasattr(cls, "lemma_of") and (cls.lemma_of(w_clean) or w_clean).lower() != w_clean)
+                        ):
+                            continue
                         norm_type = "GRAM_ATTRIBUTIVE_ONLY" if t_type == "GRAM_ONLY_BEFORE_NOUN" else t_type
                         norm_forb = var_alt_re.sub(w_clean, str(r[4] or ""))
                         norm_rule = var_alt_re.sub(w_clean, str(r[7] or ""))
@@ -484,7 +489,15 @@ class PedlexCxnTrapsMixin:
                             "warning_note": f"'{w_clean}' is [only before noun].",
                             "authentic_example": ex0,
                         })
-                    elif "uncountable" in gram and "countable" not in gram.replace("uncountable", "") and s_pos == "noun":
+                    elif (
+                        "uncountable" in gram
+                        and "countable" not in gram.replace("uncountable", "")
+                        and s_pos == "noun"
+                        and not (
+                            (hasattr(cls, "is_morphological_plural_noun") and cls.is_morphological_plural_noun(w_clean))
+                            or (hasattr(cls, "lemma_of") and (cls.lemma_of(w_clean) or w_clean).lower() != w_clean)
+                        )
+                    ):
                         out.append({
                             "word": w_clean, "pos": s_pos, "sense_idx": s_idx,
                             "trap_type": "GRAM_UNCOUNTABLE",
