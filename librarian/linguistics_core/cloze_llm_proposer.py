@@ -319,7 +319,7 @@ class SlimClozeProposer:
             prev_lem = tok.doc[tok.i - 1].lemma_.lower() if tok.i > 0 else ""
             is_prep_or_part = tok.pos_ in ("ADP", "PART")
             if is_prep_or_part:
-                if seen_target_counts[tok_low] >= 2 or (tok_low, prev_lem) in seen_prep_collocs:
+                if seen_target_counts[tok_low] >= 1 or (tok_low, prev_lem) in seen_prep_collocs:
                     continue
             else:
                 if seen_target_counts[tok_low] >= 1 or seen_target_counts[lem_low] >= 1:

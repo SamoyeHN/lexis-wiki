@@ -430,20 +430,82 @@ class TTSService:
 
     @staticmethod
     def _preprocess_ptts_text(text: str) -> str:
-        """Expands medial-zero 3-digit room/gate/flight identifiers (e.g. 'Room 204' -> 'Room two oh four')."""
+        """Normalizes room/gate IDs, currency, percentages, and comma-formatted integers for `ptts`."""
         _DIGIT_WORDS = {
             "0": "oh", "1": "one", "2": "two", "3": "three", "4": "four",
             "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
         }
-        def _repl(m):
+        _ONES = [
+            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+            "seventeen", "eighteen", "nineteen",
+        ]
+        _TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+
+        def _int_to_words(n: int) -> str:
+            if n < 0:
+                return f"minus {_int_to_words(-n)}"
+            if n < 20:
+                return _ONES[n]
+            if n < 100:
+                t, r = divmod(n, 10)
+                return _TENS[t] if r == 0 else f"{_TENS[t]}-{_ONES[r]}"
+            if n < 1000:
+                h, r = divmod(n, 100)
+                return f"{_ONES[h]} hundred" if r == 0 else f"{_ONES[h]} hundred {_int_to_words(r)}"
+            if n < 1_000_000:
+                th, r = divmod(n, 1000)
+                return f"{_int_to_words(th)} thousand" if r == 0 else f"{_int_to_words(th)} thousand {_int_to_words(r)}"
+            return str(n)
+
+        def _repl_id(m):
             prefix, digits = m.group(1), m.group(2)
             return f"{prefix} {' '.join(_DIGIT_WORDS[d] for d in digits)}"
-        return re.sub(
+
+        _CURR = {
+            "$": ("dollar", "dollars", "cent", "cents"),
+            "£": ("pound", "pounds", "pence", "pence"),
+            "€": ("euro", "euros", "cent", "cents"),
+        }
+
+        def _repl_currency(m):
+            sym = m.group(1)
+            whole_s = m.group(2).replace(",", "")
+            frac_s = m.group(3)
+            sg, pl, c_sg, c_pl = _CURR[sym]
+            whole = int(whole_s)
+            if frac_s is not None:
+                cents = int(frac_s)
+                if whole == 0 and cents > 0:
+                    return f"{_int_to_words(cents)} {c_sg if cents == 1 else c_pl}"
+                if cents == 0:
+                    return f"{_int_to_words(whole)} {sg if whole == 1 else pl}"
+                return f"{_int_to_words(whole)} {sg if whole == 1 else pl} {_int_to_words(cents)}"
+            return f"{_int_to_words(whole)} {sg if whole == 1 else pl}"
+
+        def _repl_percent(m):
+            whole_s = m.group(1).replace(",", "")
+            frac_s = m.group(2)
+            whole_w = _int_to_words(int(whole_s))
+            if frac_s is not None:
+                frac_w = " ".join(_ONES[int(d)] for d in frac_s)
+                return f"{whole_w} point {frac_w} percent"
+            return f"{whole_w} percent"
+
+        def _repl_comma_int(m):
+            return _int_to_words(int(m.group(0).replace(",", "")))
+
+        out = str(text or "")
+        out = re.sub(
             r"\b(Room|Gate|Flight|Bus|Platform|Suite|Office|Lab|Building)\s+([1-9]0[0-9])\b",
-            _repl,
-            str(text or ""),
+            _repl_id,
+            out,
             flags=re.IGNORECASE,
         )
+        out = re.sub(r"([$£€])(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d{2}))?\b", _repl_currency, out)
+        out = re.sub(r"\b(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d+))?%", _repl_percent, out)
+        out = re.sub(r"\b\d{1,3}(?:,\d{3})+\b", _repl_comma_int, out)
+        return out
 
     def _extract_ptts_voices(self) -> dict:
         """Returns curated US & UK multi-voice catalog from `gradium/phonon-voices`."""

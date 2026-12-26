@@ -175,16 +175,23 @@ class QuizHydratorMixin:
                     (t_item.get("speaker") if t_is_dict else getattr(t_item, "speaker", ""))
                     or ""
                 ).strip()
+                t_spk_low = t_spk.lower()
                 expected_spk = spk1 if (t_idx % 2 == 0) else spk2
-                if (
-                    not t_spk
-                    or t_spk.lower() in ("speaker 1", "speaker1", "speaker 2", "speaker2")
-                    or (speaker_1_name and speaker_2_name)
-                ):
+                if t_spk_low == spk1.lower():
+                    resolved_spk = spk1
+                elif t_spk_low == spk2.lower():
+                    resolved_spk = spk2
+                elif t_spk_low in ("speaker 1", "speaker1"):
+                    resolved_spk = spk1
+                elif t_spk_low in ("speaker 2", "speaker2"):
+                    resolved_spk = spk2
+                else:
+                    resolved_spk = expected_spk
+                if resolved_spk != t_spk:
                     if t_is_dict:
-                        t_item["speaker"] = expected_spk
+                        t_item["speaker"] = resolved_spk
                     else:
-                        setattr(t_item, "speaker", expected_spk)
+                        setattr(t_item, "speaker", resolved_spk)
 
         def _replace_speaker_labels(txt: str) -> str:
             if not txt:
@@ -292,7 +299,12 @@ class QuizHydratorMixin:
             _set("correct_answer_index", prescribed_idx)
 
             # 3. Deterministically hydrate design_audit (<0.01ms, 0 tokens)
-            target_spk = spec.get("target_speaker") or (spk1 if (spec.get("primary_turn", 1) % 2 == 1) else spk2)
+            _pt = spec.get("primary_turn", 1)
+            _actual_turn_spk = ""
+            if isinstance(_pt, int) and script_list and 1 <= _pt <= len(script_list):
+                _ti = script_list[_pt - 1]
+                _actual_turn_spk = str((_ti.get("speaker") if isinstance(_ti, dict) else getattr(_ti, "speaker", "")) or "").strip()
+            target_spk = spec.get("target_speaker") or _actual_turn_spk or (spk1 if (_pt % 2 == 1) else spk2)
             if target_spk in ("Speaker 1", "speaker 1", "speaker1"):
                 target_spk = spk1
             elif target_spk in ("Speaker 2", "speaker 2", "speaker2"):

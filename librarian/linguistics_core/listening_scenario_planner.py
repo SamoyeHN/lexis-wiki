@@ -149,7 +149,7 @@ def plan_listening_scenario(
         f"UNIT THEME & CONTEXT (CEFR {cefr_tag}, {target_count} questions to follow):\n"
         f"{thematic_topic[:1500]}\n\n"
         f"{custom_block}"
-        f"SPEAKERS: {s1} (Turn 1, 3, 5...) and {s2} (Turn 2, 4, 6...)"
+        f"SPEAKERS: {s1} and {s2}"
     )
 
     try:

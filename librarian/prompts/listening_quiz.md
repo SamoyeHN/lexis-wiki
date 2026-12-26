@@ -15,7 +15,7 @@ Generate a realistic everyday spoken dialogue, a concise set of key spoken expre
    - **Speaker Persona, Gender & Accent Alignment**:
      * Set `speaker_1` to `"{speaker_1_name}"` (`speaker_1_gender`: `"{speaker_1_gender}"`, `speaker_1_accent`: `"{speaker_1_accent}"`) and assign a matching everyday role in `speaker_1_role`.
      * Set `speaker_2` to `"{speaker_2_name}"` (`speaker_2_gender`: `"{speaker_2_gender}"`, `speaker_2_accent`: `"{speaker_2_accent}"`) and assign a matching everyday role in `speaker_2_role`.
-     * In `script`, every turn's `speaker` MUST alternate cleanly between `"{speaker_1_name}"` and `"{speaker_2_name}"`, with fields `{{"speaker": "...", "text": "..."}}`.
+     * In `script`, use ONLY `"{speaker_1_name}"` and `"{speaker_2_name}"` as `speaker` values, alternating naturally (a speaker may occasionally take 2 consecutive turns for an action pause or follow-up, but NEVER 3+ consecutive turns), with fields `{{"speaker": "...", "text": "..."}}`.
      * In `question`, `options`, and `explanation`, ALWAYS refer to speakers by their actual names (`{speaker_1_name}` and `{speaker_2_name}`) — NEVER mention `'Turn X'`, `"Speaker 1"`, or `"Speaker 2"`.
 
 2. **Key Spoken Expressions (`key_expressions`, 5–8 items)**:

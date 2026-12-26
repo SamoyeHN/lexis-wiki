@@ -90,6 +90,15 @@ def test_ptts_preprocess_expands_medial_zero_room_gate_numbers():
     assert TTSService._preprocess_ptts_text("Go to Gate 305 for Flight 802.") == "Go to Gate three oh five for Flight eight oh two."
 
 
+def test_ptts_preprocess_expands_currency_percent_and_comma_numbers():
+    assert TTSService._preprocess_ptts_text("That'll be $6.50.") == "That'll be six dollars fifty."
+    assert TTSService._preprocess_ptts_text("The new total is $5.25.") == "The new total is five dollars twenty-five."
+    assert TTSService._preprocess_ptts_text("Just $1 please.") == "Just one dollar please."
+    assert TTSService._preprocess_ptts_text("It costs £12.50 or €4.25.") == "It costs twelve pounds fifty or four euros twenty-five."
+    assert TTSService._preprocess_ptts_text("About 30% and 12.5% agreed.") == "About thirty percent and twelve point five percent agreed."
+    assert TTSService._preprocess_ptts_text("There were 1,084 steps.") == "There were one thousand eighty-four steps."
+
+
 def test_refresh_migrates_legacy_llama_cpp_tts_to_ptts():
     svc = TTSService()
     updates = {}

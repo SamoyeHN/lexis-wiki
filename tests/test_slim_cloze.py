@@ -286,7 +286,7 @@ def test_collocation_aware_preposition_deduplication_vs_strict_that() -> None:
         llm_caller=lambda _p: raw_resp,
     )
     targets = [b["target_word"].lower() for b in res["blanks"]]
-    assert targets.count("of") == 2
+    assert targets.count("of") == 1
     assert targets.count("that") == 1
 
     # LogEvaluator uniqueness scorer allows distinct exact_phrase collocations, flags identical spans

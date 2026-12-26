@@ -173,3 +173,29 @@ def test_over_ceiling_tokens_exempts_verb_trying_but_flags_adj_trying():
         "This was a very trying experience.", "A2", mode="spoken"
     )
     assert any(tok == "trying" for tok, _ in flagged), flagged
+
+
+def test_hydrate_listening_preserves_consecutive_valid_speakers():
+    from librarian.processor import WikiProcessor
+
+    quiz_obj = {
+        "script": [
+            {"speaker": "Harper", "text": "Is that okay?"},
+            {"speaker": "Easton", "text": "Yes, let me update that."},
+            {"speaker": "Easton", "text": "Okay, the new total is $5.25."},
+            {"speaker": "Speaker 1", "text": "Perfect, thanks!"},
+        ],
+        "questions": [],
+    }
+    WikiProcessor.hydrate_listening_blueprint_items(
+        quiz_obj,
+        blueprint_specs=[{"target_skill": "Detail"}],
+        speaker_1_name="Harper",
+        speaker_2_name="Easton",
+    )
+    assert [t["speaker"] for t in quiz_obj["script"]] == [
+        "Harper",
+        "Easton",
+        "Easton",
+        "Harper",
+    ]
