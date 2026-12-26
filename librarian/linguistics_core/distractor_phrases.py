@@ -130,6 +130,8 @@ class DistractorPhrasesMixin:
         norm_p = " ".join(tokens)
         if norm_p in cls._TABOO_MULTIWORD_PHRASES:
             return True
+        if norm_p in {"end it all", "put an end to it all", "put an end to yourself"}:
+            return True
         return False
 
     @classmethod
@@ -313,6 +315,8 @@ class DistractorPhrasesMixin:
                     or "." in cand or "…" in cand or "+" in cand
                     or "[" in cand or "]" in cand or "(" in cand or ")" in cand or "/" in cand
                     or bool(re.search(r"(?:^|\s)[’']s\b", cand))
+                    or bool(re.match(r"^(?:that|it|there|here|you|we|they|she|he|can|don|won|isn|aren|wasn|weren)[’'](?:s|ve|re|ll|t|d)\b", cand))
+                    or bool(re.search(r"\b(?:from|with|for|by|into|upon|against)\s+of\b", cand))
                     or bool(re.search(r"\ban\s+[bcdfgjklmnpqrstvwxyz]", cand))
                     or bool(re.search(r"\ba\s+(?!(?:uni|use|usu|urol|utens|eul|eup|eur|one)\w*)[aeiou][a-z]+\b", cand))
                     or phrase_index.get(cand) == "pattern"
@@ -705,6 +709,54 @@ class DistractorPhrasesMixin:
             if len(quant_cands) >= count:
                 return quant_cands[:count]
             distractors.extend(quant_cands)
+
+        # -------------------------------------------------------------
+        # 0a. Discourse & Adverbial Connector Families (prevent fallback to 'at risk / under pressure / on purpose')
+        # -------------------------------------------------------------
+        _DISCOURSE_2W = [
+            "after all", "above all", "in fact", "in short", "in addition",
+            "by contrast", "for instance", "at least", "of course", "at once",
+            "so far", "in all", "as well", "at all",
+        ]
+        _DISCOURSE_3W = [
+            "first of all", "all in all", "on the whole", "on the contrary",
+            "as a result", "in other words", "not to mention", "in the end",
+            "by the way", "as a rule", "for that matter", "in any case",
+            "all the same", "at any rate",
+        ]
+        _DISCOURSE_SYN_CLUSTERS = (
+            {"all in all", "on the whole", "in short", "in the end"},
+            {"in addition", "as well", "not to mention", "for that matter"},
+            {"in fact", "after all", "of course"},
+            {"for instance", "for example"},
+            {"by contrast", "on the contrary"},
+            {"at all", "in all"},
+        )
+        _disc_pool = (
+            _DISCOURSE_2W if phrase_clean in _DISCOURSE_2W
+            else (_DISCOURSE_3W if phrase_clean in _DISCOURSE_3W else None)
+        )
+        if _disc_pool and not distractors:
+            _disc_excl: Set[str] = set()
+            for _cl in _DISCOURSE_SYN_CLUSTERS:
+                if phrase_clean in _cl:
+                    _disc_excl.update(_cl)
+            _disc_cands: List[str] = []
+            for _dc in _disc_pool:
+                if (
+                    _dc != phrase_clean
+                    and _dc not in _disc_excl
+                    and _dc not in exclude
+                    and _dc not in synonym_set
+                    and ships(_dc)
+                    and not cls.double_key_collision(phrase_clean, _dc, pos="phrase", quote=quote)[0]
+                ):
+                    _disc_cands.append(_dc)
+                    if len(_disc_cands) >= count:
+                        break
+            if len(_disc_cands) >= count:
+                return _disc_cands[:count]
+            distractors.extend(_disc_cands)
 
         # -------------------------------------------------------------
         # 0b. Two-word Compound Nouns & Nominal Collocations (e.g. 'jet lag', 'culture shock', 'rush hour', 'high praise', 'passenger plane')

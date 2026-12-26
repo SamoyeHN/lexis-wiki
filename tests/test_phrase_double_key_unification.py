@@ -574,4 +574,24 @@ class TestPhraseDoubleKeyUnification:
         assert hs_verge["cloze_slot_frame"] == "... on the ____ of"
         assert len(hs_verge["distractors"]) == 3
 
+    def test_discourse_connector_distractors_and_phrase_hygiene(self):
+        le = LinguisticEngine
+        assert le.is_inappropriate_phrase("end it all") is True
+
+        d_after = le.generate_phrase_distractors("after all", count=3)
+        assert len(d_after) == 3
+        for bad in ("at risk", "under pressure", "on purpose"):
+            assert bad not in d_after, d_after
+
+        for ph in ("first of all", "all in all"):
+            ds = le.generate_phrase_distractors(ph, count=3)
+            assert "end it all" not in ds, ds
+            assert "that’s about all" not in ds and "that's about all" not in ds, ds
+
+        d_ntm = le.generate_phrase_distractors("not to mention", count=3)
+        assert "honour-bound to do" not in d_ntm and "dead to rights" not in d_ntm, d_ntm
+
+        d_rid = le.generate_phrase_distractors("get rid of", count=3)
+        assert "conjure from of" not in d_rid, d_rid
+
 
