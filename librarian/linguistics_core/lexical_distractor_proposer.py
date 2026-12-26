@@ -2094,6 +2094,36 @@ class LexicalDistractorProposer:
                 stats["fallback_words"].append(tw)
                 sk["distractor_proposer_status"] = "symbolic_fallback"
                 continue
+            _skip_old_fn = self._verb_has_adv_prep if entry.get("_target_is_adv_prep_verb") else None
+            if len(survivors) < 3:
+                _tw_l = entry["target_word"].lower()
+                _surv_lows = {s.lower() for s in survivors}
+                _old_cands = [
+                    str(o).strip()
+                    for o in (sk.get("prescribed_options") or [])
+                    if str(o).strip() and str(o).strip().lower() not in (_surv_lows | {_tw_l})
+                ]
+                if _old_cands:
+                    _old_payload = []
+                    for _oc in _old_cands:
+                        _oc_low = _oc.lower()
+                        _oc_lem = (self.engine.lemma_of(_oc_low) or _oc_low).strip().lower()
+                        _old_payload.append({"word": _oc_lem, "role": "orthogonal"})
+                    _screened_old = {
+                        s.lower()
+                        for s in self._filter_candidates(
+                            _old_payload,
+                            entry,
+                            banned,
+                            batch_used,
+                            passage_level,
+                            allow_soft_cefr=False,
+                        )
+                    }
+                    _prev_skip = _skip_old_fn
+                    _skip_old_fn = lambda w_l, _ok=_screened_old, _prev=_prev_skip: (
+                        (w_l not in _ok) or bool(_prev and _prev(w_l))
+                    )
             _final_dists, new_mechs = self._apply_survivors(
                 sk,
                 entry["target_word"],
@@ -2102,9 +2132,7 @@ class LexicalDistractorProposer:
                 batch_used,
                 rejected_dk=entry.get("_rejected_dk"),
                 symbolic_mech_map=sym_mech_map if sym_mech_map else None,
-                skip_old_dist_fn=(
-                    self._verb_has_adv_prep if entry.get("_target_is_adv_prep_verb") else None
-                ),
+                skip_old_dist_fn=_skip_old_fn,
             )
             clean_cnt = sum(
                 1

@@ -2536,3 +2536,41 @@ def test_patterns_outrank_collocations_and_no_symbolic_prep_trap_direct_synonyms
     assert all(m == "symbolic_antonym" for m in plea_mechs.values()), plea_mechs
 
 
+def test_realm_old_dist_backfill_screens_territory_double_key():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    # `province` shares 3 bridges (area, region, sector) with `realm` and is rightly blocked by 1-hop;
+    # when LLM yields only 2 survivors (`niche`, `perimeter`), unscreened `territory` in old_dists
+    # must ALSO be screened and blocked from sneaking back into prescribed_options.
+    sk_partial = _make_skeleton(
+        "realm",
+        pos="noun",
+        frame="... in the ____ of [something]",
+        quote="theoretical problems in the realm of quantum physics",
+        definition="an area of activity, interest or knowledge",
+        options=["realm", "territory", "wardrobe", "granite"],
+    )
+    sk_partial["anchor_type"] = "prep"
+    sk_partial["context_anchor"] = "of"
+    proposer_partial = LexicalDistractorProposer(
+        LE,
+        llm_client=lambda _m: {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "realm",
+                    "siblings": [
+                        {"word": "province", "role": "orthogonal"},
+                        {"word": "region", "role": "orthogonal"},
+                        {"word": "niche", "role": "orthogonal"},
+                        {"word": "perimeter", "role": "orthogonal"},
+                    ],
+                }
+            ]
+        },
+    )
+    proposer_partial.propose_for_skeletons([sk_partial], passage_level="C1", enabled=True)
+    assert "niche" in sk_partial["prescribed_options"] and "perimeter" in sk_partial["prescribed_options"]
+    assert "territory" not in sk_partial["prescribed_options"], sk_partial["prescribed_options"]
+
+
