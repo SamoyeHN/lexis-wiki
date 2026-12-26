@@ -95,6 +95,22 @@ class QuizIntegrityGatesMixin:
                     if " " not in target
                     else target
                 )
+                # Disambiguate phrasal-verb / dependent-preposition particle slots (e.g. `find ____` vs `set ____`)
+                _PARTICLE_TARGETS = frozenset({
+                    "up", "down", "out", "off", "in", "on", "away", "back", "over",
+                    "aside", "ahead", "behind", "through", "into", "around", "about",
+                    "by", "for", "with", "to", "at", "from",
+                })
+                if target in _PARTICLE_TARGETS and stem:
+                    m_pv_ctx = re.search(
+                        r"\b([a-zA-Z]+)(?:\s+(?:it|them|him|her|me|us|you))?\s+_{2,}",
+                        stem,
+                        re.IGNORECASE,
+                    )
+                    if m_pv_ctx:
+                        head_raw = m_pv_ctx.group(1).lower()
+                        head_lem = (LinguisticEngine.lemma_of(head_raw) or head_raw).lower()
+                        target_key = f"{head_lem} {target}"
                 if target_key in seen_targets:
                     flagged_indices.add(idx)
                     defect_messages.append(

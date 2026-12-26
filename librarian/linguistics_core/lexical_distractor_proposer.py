@@ -77,6 +77,11 @@ _POST_BLANK_PREP_ONLY_RE = re.compile(
     re.IGNORECASE,
 )
 
+_POST_BLANK_OBJ_PREP_RE = re.compile(
+    r"_{2,}\s+\[[^\]]+\]\s+(to|into|upon|against|with|from|for|of|in|on|at|over|about|by|as)\b(?!\s+(?:\[verb\]|do\b))",
+    re.IGNORECASE,
+)
+
 _NON_NOUN_AFTER_ADJ = frozenset({
     "to", "of", "in", "on", "at", "for", "with", "from", "by", "about", "into",
     "onto", "upon", "against", "over", "under", "between", "among", "through",
@@ -466,13 +471,24 @@ class LexicalDistractorProposer:
         saw_gram = False
         for s in senses:
             g = str(s.get("grammar") or "").lower()
-            if not g:
-                continue
-            saw_gram = True
             if re.search(r"\btransitive\b", g):
                 can_t = True
+                saw_gram = True
             if re.search(r"\bintransitive\b", g):
                 can_i = True
+                saw_gram = True
+            if re.search(r"\bpassive\b", g):
+                can_t = True
+                saw_gram = True
+            for pat in (s.get("patterns") or []):
+                pat_s = str(pat or "")
+                if re.search(
+                    rf"\b{re.escape(w_clean)}\s+(?:something|somebody|sth|sb|that|what|how|whether)\b",
+                    pat_s,
+                    re.IGNORECASE,
+                ):
+                    can_t = True
+                    saw_gram = True
         if not saw_gram:
             return (True, True)
         return (can_t, can_i)
@@ -625,7 +641,10 @@ class LexicalDistractorProposer:
                 if frame and _VERB_TO_INF_RE.search(frame):
                     syntax_mode = "noun_to_inf"
                 else:
-                    m_prep = _POST_BLANK_PREP_ONLY_RE.search(frame) if frame else None
+                    m_prep = (
+                        _POST_BLANK_PREP_ONLY_RE.search(frame)
+                        or _POST_BLANK_OBJ_PREP_RE.search(frame)
+                    ) if frame else None
                     if m_prep and m_prep.group(1).lower() != "of":
                         syntax_mode = "prep"
                         syntax_prep = m_prep.group(1).lower()
@@ -653,7 +672,10 @@ class LexicalDistractorProposer:
                         continue
                     syntax_mode = "to_inf"
                 else:
-                    m_prep = _POST_BLANK_PREP_ONLY_RE.search(frame) if frame else None
+                    m_prep = (
+                        _POST_BLANK_PREP_ONLY_RE.search(frame)
+                        or _POST_BLANK_OBJ_PREP_RE.search(frame)
+                    ) if frame else None
                     if anc_type == "prep" or m_prep:
                         syntax_mode = "prep"
                         if m_prep:

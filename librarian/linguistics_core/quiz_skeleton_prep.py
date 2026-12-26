@@ -41,6 +41,21 @@ class QuizSkeletonPrepMixin:
         anchor_type = None
         anchor_source = "curriculum_collocation"
         w = it["word"]
+        if "|" in str(w):
+            _q_low = str(it.get("quote") or it.get("raw_quote") or it.get("example") or "").lower()
+            _branches = []
+            for _b in str(w).split("|"):
+                _bc = re.sub(r"\([^)]*\)", " ", _b)
+                _bc = re.sub(r"\s+\b(?:something|somebody|sth|sb)\b\s*$", "", _bc, flags=re.IGNORECASE).strip()
+                _bc = re.sub(r"\s+", " ", _bc).strip()
+                if _bc:
+                    _branches.append(_bc)
+            if _branches:
+                _matched_b = next(
+                    (b for b in _branches if re.search(rf"\b{re.escape(b.lower())}\b", _q_low)),
+                    None,
+                )
+                w = _matched_b if _matched_b else min(_branches, key=len)
         raw_w_item = it.get("raw_word") or w
         w_lower = w.lower()
         raw_pos = it["part_of_speech"].lower()

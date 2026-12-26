@@ -2381,3 +2381,37 @@ def test_soft_cefr_tier1_backfills_only_when_tier0_short_and_blocks_extreme_jump
     assert surv_backfill[-1] == "intuition", surv_backfill
 
 
+def test_verb_obj_prep_branch_a_and_transitivity_flags_for_homograph_verbs():
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    proposer = LexicalDistractorProposer(LE)
+    assert proposer._verb_transitivity_flags("state")[0] is True
+
+    sk_interpret = _make_skeleton(
+        "interpret",
+        pos="verb",
+        frame="... ____ [something] as [something]",
+        quote="The data can be interpreted as a warning.",
+        definition="to decide that something has a particular meaning and to understand it in this way",
+    )
+    sk_interpret["anchor_type"] = "collocation"
+    entry = proposer._collect_eligible([sk_interpret], "B2")[0]
+    assert entry["syntax_mode"] == "prep", entry
+    assert entry["syntax_prep"] == "as", entry
+
+    surv = proposer._filter_candidates(
+        [
+            {"word": "describe", "role": "valency_trap"},
+            {"word": "judge", "role": "orthogonal"},
+            {"word": "assess", "role": "orthogonal"},
+        ],
+        entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B2",
+    )
+    assert "judge" in surv or "assess" in surv, surv
+    assert "describe" not in surv, surv
+
+

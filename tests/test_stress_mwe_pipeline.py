@@ -291,3 +291,85 @@ def test_stress_mwe_skeleton_and_half_slice_invariants(monkeypatch):
             if len(items) > 10:
                 lines.append(f"    ... (+{len(items) - 10} more)")
         pytest.fail("\n".join(lines))
+
+
+def test_phrasal_particle_double_key_guard_and_pipe_headword_cleanup():
+    res_set = LE.collocation_half_slice(
+        "set out",
+        "After packing their bags, the explorers decided to set out for the mountains at dawn.",
+        pos="phrasal verb",
+    )
+    assert res_set is not None
+    assert res_set["target_slot"] == "out"
+    assert len(res_set["distractors"]) == 3
+    assert "off" not in res_set["distractors"], res_set["distractors"]
+
+    res_fill = LE.collocation_half_slice(
+        "fill in",
+        "Please fill in this form carefully.",
+        pos="phrasal verb",
+    )
+    assert res_fill is not None
+    assert res_fill["target_slot"] == "in"
+    assert len(res_fill["distractors"]) == 3
+    assert "out" not in res_fill["distractors"], res_fill["distractors"]
+
+    item = {
+        "word": "find out (about something) | find out something (about something)",
+        "part_of_speech": "phrasal verb",
+        "definition": "to get some information about something/somebody by asking, reading, etc.",
+        "quote": "The editor instructed him to find out the exact number of steps.",
+        "example": "She didn't want her parents to find out.",
+    }
+    ctx = LE._preprocess_skeleton_target(
+        item,
+        single_word_targets=set(),
+        batch_target_words=set(),
+        nlp=LE.get_spacy(),
+        passage_level="A2",
+    )
+    assert ctx is not None
+    assert "|" not in ctx.w, ctx.w
+    assert ctx.w == "find out", ctx.w
+
+
+def test_l1_uniqueness_gate_disambiguates_distinct_phrasal_verb_particles():
+    from librarian.processor import WikiProcessor
+
+    distinct_quiz = {
+        "questions": [
+            {
+                "target_word": "out",
+                "question": "I need to find ____ what time the train leaves tomorrow.",
+                "options": ["down", "up", "out", "off"],
+                "correct_answer_index": 2,
+            },
+            {
+                "target_word": "out",
+                "question": "The hikers will set ____ at dawn to reach the mountain top.",
+                "options": ["down", "in", "back", "out"],
+                "correct_answer_index": 3,
+            },
+        ]
+    }
+    _, defects_distinct = WikiProcessor.audit_quiz_integrity(distinct_quiz)
+    assert not any("Duplicate target word/lemma" in d for d in defects_distinct), defects_distinct
+
+    dup_quiz = {
+        "questions": [
+            {
+                "target_word": "out",
+                "question": "The hikers will set ____ at dawn to reach the mountain top.",
+                "options": ["down", "in", "back", "out"],
+                "correct_answer_index": 3,
+            },
+            {
+                "target_word": "out",
+                "question": "Every morning she sets ____ early for the harbour.",
+                "options": ["down", "in", "back", "out"],
+                "correct_answer_index": 3,
+            },
+        ]
+    }
+    flagged_dup, defects_dup = WikiProcessor.audit_quiz_integrity(dup_quiz)
+    assert 1 in flagged_dup and any("Duplicate target word/lemma" in d for d in defects_dup), (flagged_dup, defects_dup)

@@ -1074,8 +1074,26 @@ class QuizFramesClauseIsolationMixin:
                     p_end = m_pv.end(3)
                     stem = sentence[:p_start] + "____" + sentence[p_end:]
                     target_tok = sentence[p_start:p_end]
-                    _CONTRAST_PARTICLES = ["down", "up", "off", "away", "out", "in", "back", "over", "ahead", "behind"]
-                    pv_dists = [p for p in _CONTRAST_PARTICLES if p != part_word][:3]
+                    _CONTRAST_PARTICLES = ["down", "up", "off", "away", "out", "in", "back", "over", "aside", "ahead", "behind"]
+                    _pidx = cls._get_phrase_index()
+                    _safe_attested: List[str] = []
+                    _safe_other: List[str] = []
+                    for _p in _CONTRAST_PARTICLES:
+                        if _p == part_word:
+                            continue
+                        if cls.double_key_collision(f"{v_base} {part_word}", f"{v_base} {_p}", pos="phrase")[0]:
+                            continue
+                        if f"{v_base} {_p}" in _pidx:
+                            _safe_attested.append(_p)
+                        else:
+                            _safe_other.append(_p)
+                    pv_dists = (_safe_attested + _safe_other)[:3]
+                    if len(pv_dists) < 3:
+                        for _p in _CONTRAST_PARTICLES:
+                            if _p != part_word and _p not in pv_dists:
+                                pv_dists.append(_p)
+                                if len(pv_dists) >= 3:
+                                    break
                     _has_sb = bool(re.search(r"\b(?:sb|somebody)\b", phrase, re.IGNORECASE))
                     _has_sth = bool(re.search(r"\b(?:sth|something)\b", phrase, re.IGNORECASE))
                     _has_dobj = any(

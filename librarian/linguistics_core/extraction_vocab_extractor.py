@@ -318,10 +318,26 @@ class ExtractionVocabExtractorMixin:
 
         def _canonicalize_oald_phrase(raw_ph: str, passage_item: str) -> str:
             ph = re.sub(r"[’]", "'", str(raw_ph or "")).strip()
+            p_low = passage_item.lower()
+            if "|" in ph:
+                branches: List[str] = []
+                for b in ph.split("|"):
+                    bc = re.sub(r"\([^)]*\)", " ", b)
+                    bc = re.sub(r"^(?:…|\.{2,}|[,;:])+\s*|\s*(?:…|\.{2,}|[,;:])+$", "", bc).strip()
+                    bc = re.sub(r"\s+\b(?:something|somebody|sth|sb)\b\s*$", "", bc, flags=re.IGNORECASE).strip()
+                    bc = re.sub(r"\s+", " ", bc).strip()
+                    if bc:
+                        branches.append(bc)
+                if branches:
+                    matched_b = next(
+                        (b for b in branches if re.search(rf"\b{re.escape(b.lower())}\b", p_low)),
+                        None,
+                    )
+                    ph = matched_b if matched_b else min(branches, key=len)
+            ph = re.sub(r"\([^)]*\)", " ", ph).strip()
             ph = re.sub(r"\b(?:your|my|his|her|their)/(?:somebody's|someone's|one's)\b", "one's", ph, flags=re.IGNORECASE)
             ph = re.sub(r"\b(?:somebody's|someone's)/(?:your|my|his|her|their)\b", "one's", ph, flags=re.IGNORECASE)
             ph = re.sub(r"\b(?:somebody's|someone's|your)\b", "one's", ph, flags=re.IGNORECASE)
-            p_low = passage_item.lower()
 
             def _pick_slash(m: re.Match) -> str:
                 opts = [o.strip() for o in m.group(0).split("/") if o.strip()]
