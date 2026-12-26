@@ -946,3 +946,78 @@ def test_canonicalize_strips_oald_ellipsis_from_phrase_headwords():
     assert "…" not in parsed[0]["word"]
 
 
+def test_rerank_includes_numbered_sentences_and_phrase_candidates_and_resolves_sid_pos():
+    passage = (
+        "The cannon ports were closed tightly during the storm. "
+        "The ship began listing to port as the waves rose. "
+        "The lower gun-ports were below water and the inrush sealed the ship's fate."
+    )
+    cands = [
+        {"word": "port", "part_of_speech": "verb", "quote": "The cannon ports were closed tightly during the storm."},
+        {"word": "seal", "part_of_speech": "verb", "quote": "The lower gun-ports were below water and the inrush sealed the ship's fate."},
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "core_testable": [
+                {
+                    "item": "port",
+                    "headword": "port",
+                    "channel": "word",
+                    "sid": "S2",
+                    "pos": "noun",
+                },
+                {
+                    "item": "seal the ship's fate",
+                    "headword": "seal",
+                    "channel": "free_collocation",
+                    "dict_pattern": "seal somebody's/something's fate",
+                    "sid": "S99",  # invalid/hallucinated -> falls back to _locate_quote_for_term
+                    "pos": "nonexistent_pos",  # unsupported -> ignored
+                },
+            ],
+            "domain_glossary": [],
+        }
+        mock_llm_cls.return_value = mock_inst
+        res = LE._rerank_vocab_candidates_via_llm(
+            passage, cands, target_count=1, passage_cefr="C1", enable_llm_selection=True
+        )
+        user_prompt = mock_inst.chat.call_args[0][0][1]["content"]
+
+    assert "[S-1]" in user_prompt and "[S-2]" in user_prompt
+    assert "WORD CANDIDATES" in user_prompt
+
+    by_w = {c["word"]: c for c in res}
+    # 1. Valid sid S2 normalizes to S-2, overrides default first-occurrence S-1, and validated LLM pos fixes mistagged 'verb' -> 'noun'
+    assert by_w["port"]["sid"] == "S-2"
+    assert "listing to port" in by_w["port"]["quote"]
+    assert by_w["port"]["part_of_speech"] == "noun"
+
+    # 2. free_collocation with valid headword + dict_pattern is NOT dropped; attaches hint_pattern to 'seal'
+    assert "seal" in by_w, res
+    assert by_w["seal"]["hint_pattern"] == "seal somebody's/something's fate"
+    assert by_w["seal"]["part_of_speech"] == "verb"
+    assert "sealed the ship's fate" in by_w["seal"]["quote"]
+
+
+def test_rerank_emits_phrase_and_pattern_candidates_section():
+    passage = (
+        "For nearly three centuries she lay at the bottom of the harbour. "
+        "We must dispose of the old equipment safely."
+    )
+    cands = [
+        {"word": "harbour", "part_of_speech": "noun", "quote": passage},
+        {"word": "equipment", "part_of_speech": "noun", "quote": passage},
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {"core_testable": [], "domain_glossary": []}
+        mock_llm_cls.return_value = mock_inst
+        LE._rerank_vocab_candidates_via_llm(
+            passage, cands, target_count=1, passage_cefr="B2", enable_llm_selection=True
+        )
+        user_prompt = mock_inst.chat.call_args[0][0][1]["content"]
+
+    assert "PHRASE & PATTERN CANDIDATES" in user_prompt
+
+

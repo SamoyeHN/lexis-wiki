@@ -567,17 +567,26 @@ def run_expert_audit_and_cure(
         # Synchronize Pre-Cure vs Post-Cure scores to expert audit log
         try:
             logs_dir = Path(processor.config.get("project_root", ".")).resolve() / "logs"
+            safe_core = re.sub(r'[\\/:*?"<>|\r\n]+', '_', str(core_name or "")).strip('_')
             audit_task = f"{core_name}_audit_{template_name}"
-            matching_logs = sorted(
-                logs_dir.glob(f"*{audit_task}*.log"),
-                key=lambda p: p.stat().st_mtime,
-                reverse=True,
-            )
+            matching_logs = []
+            if safe_core and (logs_dir / safe_core).is_dir():
+                matching_logs = sorted(
+                    (logs_dir / safe_core).glob(f"*_audit_{template_name}*.log"),
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )
+            if not matching_logs:
+                matching_logs = sorted(
+                    logs_dir.rglob(f"*{audit_task}*.log"),
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )
             if not matching_logs:
                 task_prefix = f"expert_audit_{quiz_dict_eval.get('title', 'quiz')[:20]}"
                 safe_prefix = re.sub(r'[\\/:*?"<>|\r\n]+', '_', task_prefix).strip('_')
                 matching_logs = sorted(
-                    logs_dir.glob(f"*_{safe_prefix}*.log"),
+                    logs_dir.rglob(f"*_{safe_prefix}*.log"),
                     key=lambda p: p.stat().st_mtime,
                     reverse=True,
                 )

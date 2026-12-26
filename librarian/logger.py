@@ -1,12 +1,40 @@
+import contextvars
 import os
 import datetime
 import json
 import logging
 import re
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Optional
 from .config import config
 
 logger = logging.getLogger("librarian.llm_logger")
+
+_CURRENT_LOG_UNIT: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
+    "lexis_log_unit", default=None
+)
+
+
+def _sanitize_log_token(val: str) -> str:
+    s = re.sub(r'[\\/:*?"<>|\r\n]+', "_", str(val or "")).strip("_")
+    return re.sub(r"_+", "_", s).strip("_")
+
+
+def get_log_unit() -> Optional[str]:
+    """Return the active unit slug for grouping logs under logs/<unit_slug>/."""
+    return _CURRENT_LOG_UNIT.get()
+
+
+@contextmanager
+def unit_log_context(unit_slug: Optional[str]):
+    """Bind all nested LLM logs to logs/<unit_slug>/ for the duration of the block."""
+    clean = _sanitize_log_token(unit_slug) if unit_slug else None
+    token = _CURRENT_LOG_UNIT.set(clean or None)
+    try:
+        yield clean
+    finally:
+        _CURRENT_LOG_UNIT.reset(token)
 
 def log_task(task_name, system_prompt, user_prompt, response_text, schema=None, status="SUCCESS", failure_category=None, mode=None, api_constraint=None, duration=None, start_time=None, end_time=None, model=None, context_prompt=None):
     """
@@ -17,20 +45,30 @@ def log_task(task_name, system_prompt, user_prompt, response_text, schema=None, 
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     finish_dt = end_time if isinstance(end_time, datetime.datetime) else datetime.datetime.now()
-    timestamp = finish_dt.strftime("%Y%m%d_%H%M%S")
+    timestamp = finish_dt.strftime("%m%d_%H%M%S")
     # Sanitize task_name for filesystem compatibility (eliminate Windows NTFS stream colons ':', slashes, etc.)
-    safe_task_name = re.sub(r'[\\/:*?"<>|\r\n]+', '_', str(task_name)).strip('_')
+    safe_task_name = _sanitize_log_token(task_name)
     # Strip redundant trailing mode annotations from filename (mode is recorded inside the log header)
     safe_task_name = re.sub(r'_(?:JSON_MODE|TEXT_MODE|STRICT_SCHEMA)$', '', safe_task_name)
     safe_task_name = re.sub(r'_+', '_', safe_task_name).strip('_')
 
+    active_unit = get_log_unit()
+    if active_unit:
+        target_dir = logs_dir / active_unit
+        target_dir.mkdir(parents=True, exist_ok=True)
+        unit_prefix = f"{active_unit}_"
+        if safe_task_name.startswith(unit_prefix):
+            safe_task_name = safe_task_name[len(unit_prefix):].strip('_') or safe_task_name
+    else:
+        target_dir = logs_dir
+
     base_name = f"{timestamp}_{safe_task_name}"
     filename = f"{base_name}.log"
     counter = 1
-    while (logs_dir / filename).exists():
+    while (target_dir / filename).exists():
         filename = f"{base_name}_{counter}.log"
         counter += 1
-    log_path = logs_dir / filename
+    log_path = target_dir / filename
 
     actual_model = model or config.get('model') or 'unknown'
 
@@ -152,16 +190,18 @@ def log_wsd_session(unit_name, model, records, duration=None, start_time=None, e
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     finish_dt = end_time if isinstance(end_time, datetime.datetime) else datetime.datetime.now()
-    timestamp = finish_dt.strftime("%Y%m%d_%H%M%S")
-    safe_unit = re.sub(r'[\\/:*?"<>|\r\n]+', '_', str(unit_name or "unit")).strip('_') or "unit"
+    timestamp = finish_dt.strftime("%m%d_%H%M%S")
+    safe_unit = _sanitize_log_token(unit_name or get_log_unit() or "unit") or "unit"
     task_name = f"{safe_unit}_extract_wsd"
-    base_name = f"{timestamp}_{task_name}"
+    target_dir = logs_dir / safe_unit
+    target_dir.mkdir(parents=True, exist_ok=True)
+    base_name = f"{timestamp}_extract_wsd"
     filename = f"{base_name}.log"
     counter = 1
-    while (logs_dir / filename).exists():
+    while (target_dir / filename).exists():
         filename = f"{base_name}_{counter}.log"
         counter += 1
-    log_path = logs_dir / filename
+    log_path = target_dir / filename
 
     actual_model = model or config.get('model') or 'unknown'
     n_total = len(records)

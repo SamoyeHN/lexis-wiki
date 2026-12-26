@@ -98,13 +98,14 @@ class RoutesSystemMixin:
         logs_dir = Path(config.project_root) / "logs"
         logs_list = []
         if logs_dir.exists():
-            for f in logs_dir.iterdir():
+            for f in logs_dir.rglob("*"):
                 if f.is_file() and f.suffix in [".log", ".txt"]:
+                    rel = f.relative_to(logs_dir).as_posix()
                     logs_list.append({
-                        "name": f.name,
+                        "name": rel,
                         "size": f.stat().st_size,
                         "mtime": f.stat().st_mtime,
-                        "path": f"logs/{f.name}"
+                        "path": f"logs/{rel}"
                     })
             # Sort logs by modification time descending (newest first)
             logs_list.sort(key=lambda x: x["mtime"], reverse=True)

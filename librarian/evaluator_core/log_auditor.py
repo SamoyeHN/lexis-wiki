@@ -685,7 +685,7 @@ class LogEvaluator:
             return {"hero_board": [], "audits": []}
 
         entries = []
-        for path in logs_dir.glob("*.log"):
+        for path in logs_dir.rglob("*.log"):
             if path.name == "dashboard.log" or path.name.startswith("dashboard.log."):
                 continue
             try:
@@ -698,7 +698,9 @@ class LogEvaluator:
             return {"hero_board": [], "audits": []}
 
         # Build compact hash-based cache key using sha256 (FIPS compliant)
-        sig_data = f"{logs_dir.as_posix()}:{len(entries)}:" + ":".join(f"{p.name}:{mt}:{sz}" for (p, mt, sz) in entries)
+        sig_data = f"{logs_dir.as_posix()}:{len(entries)}:" + ":".join(
+            f"{p.relative_to(logs_dir).as_posix()}:{mt}:{sz}" for (p, mt, sz) in entries
+        )
         cache_key = hashlib.sha256(sig_data.encode("utf-8")).hexdigest()
 
         with cls._AUDIT_LOCK:

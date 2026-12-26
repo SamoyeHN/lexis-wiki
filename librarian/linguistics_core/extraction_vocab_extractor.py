@@ -88,11 +88,13 @@ class ExtractionVocabExtractorMixin:
             '     * `"idiom"`: fixed idiom under a headword (e.g. "put at the disposal of" -> `headword`: "disposal", `dict_pattern`: "at somebody\'s disposal")\n'
             '     * `"phrasal_verb"`: verb + particle (e.g. "take up" -> `headword`: "take", `dict_pattern`: "take something up")\n'
             '     * `"free_collocation"`: free combination not tied to one dictionary idiom/pattern\n'
+            '   - Optionally include `"sid"` (the exact `[S-#]` sentence ID where the target sense appears) and `"pos"` (`noun|verb|adjective|adverb|phrasal verb|idiom`) to correct POS tagging.\n'
+            '   - From `PHRASE & PATTERN CANDIDATES`, keep ONLY genuinely idiomatic, academic, or high-value expressions whose dictionary gloss matches the passage context; veto literal mismatches (e.g. literal spatial `lie at the bottom of`) or trivial filler phrases (e.g. `of the day`).\n'
             f"{tier_guidance}\n"
             '2. "domain_glossary" (4-8 items): passage-specific technical terms, specialized nouns/adjectives, or proper nouns needed to understand the passage\'s topic (NOT ideal for general proficiency MCQ), each with a concise contextual gloss.\n'
             "3. NEVER invent words outside `candidates` or the passage.\n"
             f"{syllabus_rule}"
-            'Return ONLY JSON: {"core_testable": [{"item": "w1", "headword": "base_w1", "channel": "word|word_pattern|idiom|phrasal_verb|free_collocation", "dict_pattern": "..."}], "domain_glossary": [{"term": "t1", "gloss": "..."}]}'
+            'Return ONLY JSON: {"core_testable": [{"item": "w1", "headword": "base_w1", "channel": "word|word_pattern|idiom|phrasal_verb|free_collocation", "dict_pattern": "...", "sid": "S-1", "pos": "noun"}], "domain_glossary": [{"term": "t1", "gloss": "..."}]}'
         )
         cand_lines = []
         for idx, c in enumerate(rerank_pool, 1):
@@ -118,9 +120,54 @@ class ExtractionVocabExtractorMixin:
                     + "\n".join(f"- {se}" for se in clean_se)
                 )
 
+        _, sent_pool_rr = cls.tokenize_and_index_sentences(text)
+        if sent_pool_rr:
+            numbered_passage = "\n".join(f"[{sid_p}] {s_txt}" for sid_p, s_txt in sent_pool_rr.items())
+        else:
+            numbered_passage = text or ""
+
+        phrase_cand_lines: List[str] = []
+        try:
+            _p_skels = cls.mine_expression_skeletons(text, target_count=18) if hasattr(cls, "mine_expression_skeletons") else []
+            _seen_pc: Set[str] = set()
+            for _sk in (_p_skels or []):
+                _pf = str(_sk.get("word") or _sk.get("phrase") or "").strip()
+                if not _pf:
+                    continue
+                _pfl = _pf.lower()
+                if _pfl in _seen_pc:
+                    continue
+                _seen_pc.add(_pfl)
+                _p_lookup = re.sub(r"\[.*?\]|\(.*?\)", "", _pfl).strip()
+                _p_lookup = re.sub(r"\s+", " ", _p_lookup)
+                _p_ent = cls.get_ldoce_entry(_p_lookup) or cls.get_ldoce_entry(_pfl) or {}
+                _p_senses = _p_ent.get("senses") or []
+                _p_def = ""
+                if _p_senses:
+                    _raw_pd = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", str(_p_senses[0].get("definition") or "").strip())
+                    _pd_words = _raw_pd.split()
+                    _p_def = " ".join(_pd_words[:12]) + ("..." if len(_pd_words) > 12 else "")
+                _p_lvl = str(cls.get_word_cefr(_p_lookup) or "").strip()
+                _p_meta = ", ".join(p for p in (str(_sk.get("part_of_speech") or "phrase").strip(), _p_lvl) if p)
+                if _p_def:
+                    phrase_cand_lines.append(f"{len(phrase_cand_lines) + 1}. {_pf} ({_p_meta}): {_p_def}")
+                else:
+                    phrase_cand_lines.append(f"{len(phrase_cand_lines) + 1}. {_pf} ({_p_meta})")
+                if len(phrase_cand_lines) >= 18:
+                    break
+        except Exception as _pc_err:
+            logger.debug(f"Phrase candidate mining skipped in vocab rerank: {_pc_err}")
+
+        phrase_block = (
+            f"\n\nPHRASE & PATTERN CANDIDATES ({len(phrase_cand_lines)}, with dictionary gloss — veto literal mismatches or trivial phrases):\n"
+            + "\n".join(phrase_cand_lines)
+            if phrase_cand_lines
+            else ""
+        )
+
         user_prompt = (
-            f"PASSAGE (CEFR {cefr_label}):\n{(text or '')[:8000]}\n\n"
-            f"CANDIDATES ({len(rerank_pool)}):\n" + "\n".join(cand_lines) + syl_expr_block
+            f"PASSAGE (CEFR {cefr_label}):\n{numbered_passage[:8000]}\n\n"
+            f"WORD CANDIDATES ({len(rerank_pool)}):\n" + "\n".join(cand_lines) + phrase_block + syl_expr_block
         )
         try:
             from librarian.llm import LLMClient
@@ -155,8 +202,6 @@ class ExtractionVocabExtractorMixin:
             if wl and wl not in by_word:
                 by_word[wl] = c
 
-        _, sent_pool_rr = cls.tokenize_and_index_sentences(text)
-
         def _locate_quote_for_term(term_str: str) -> Tuple[str, str]:
             t_low = re.sub(r"\s*\.\.\.\s*|\s*\[.*?\]\s*", " ", term_str.lower()).strip()
             t_low = re.sub(r"\s+\b(?:something|somebody|sth|sb)\b\s*$", "", t_low, flags=re.IGNORECASE).strip()
@@ -177,6 +222,76 @@ class ExtractionVocabExtractorMixin:
                 ):
                     return sid_s, sent_s
             return "", ""
+
+        def _resolve_sid_quote(raw_sid: str, term_str: str, headword: str = "") -> Tuple[str, str]:
+            sid_norm = str(raw_sid or "").strip().strip("[]").upper()
+            if sid_norm.isdigit():
+                sid_norm = f"S-{sid_norm}" if f"S-{sid_norm}" in sent_pool_rr else f"S{sid_norm}"
+            elif sid_norm not in sent_pool_rr:
+                m_snum = re.match(r"^S-?(\d+)$", sid_norm)
+                if m_snum:
+                    for _alt_sid in (f"S-{m_snum.group(1)}", f"S{m_snum.group(1)}"):
+                        if _alt_sid in sent_pool_rr:
+                            sid_norm = _alt_sid
+                            break
+            if sid_norm and sid_norm in sent_pool_rr:
+                cand_sent = sent_pool_rr[sid_norm]
+                cand_low = cand_sent.lower()
+                _skip_sid = {"something", "somebody", "sth", "sb", "yourself", "oneself"}
+                _check_words = []
+                for _src_s in (term_str, headword):
+                    for _tk in re.findall(r"[a-z]+", str(_src_s or "").lower()):
+                        if len(_tk) >= 3 and _tk not in _skip_sid and _tk not in _check_words:
+                            _check_words.append(_tk)
+                if term_str and term_str.lower() in cand_low:
+                    return sid_norm, cand_sent
+                if _check_words and any(
+                    any(re.search(rf"\b{re.escape(f)}\b", cand_low) for f in (cls.inflected_forms(_w) | {_w}))
+                    for _w in _check_words[:3]
+                ):
+                    return sid_norm, cand_sent
+            return _locate_quote_for_term(term_str)
+
+        def _validated_llm_pos(raw_pos: str, word_str: str) -> Optional[str]:
+            p_raw = str(raw_pos or "").strip().lower()
+            if not p_raw:
+                return None
+            p_map = {
+                "n": "noun", "noun": "noun",
+                "v": "verb", "verb": "verb",
+                "a": "adjective", "adj": "adjective", "adjective": "adjective",
+                "adv": "adverb", "adverb": "adverb",
+                "prep": "preposition", "preposition": "preposition",
+                "conj": "conjunction", "conjunction": "conjunction",
+                "phrasal verb": "phrasal verb", "phrasal_verb": "phrasal verb",
+                "idiom": "idiom",
+                "set phrase": "set phrase", "phrase": "phrase",
+            }
+            p_norm = p_map.get(p_raw)
+            if not p_norm or " " in word_str or p_norm in ("phrasal verb", "idiom", "set phrase", "phrase"):
+                return None
+            ent = cls.get_ldoce_entry(word_str.lower()) or {}
+            if not ent:
+                return None
+            pos_pool: List[str] = []
+            if ent.get("pos"):
+                pos_pool.append(str(ent.get("pos")).lower())
+            if isinstance(ent.get("pos_all"), list):
+                pos_pool.extend(str(p).lower() for p in ent.get("pos_all") if p)
+            elif isinstance(ent.get("pos_all"), str):
+                pos_pool.extend(str(p).lower() for p in re.split(r"[|,;/]", ent.get("pos_all")) if p.strip())
+            if isinstance(ent.get("all_poses"), list):
+                pos_pool.extend(str(p).lower() for p in ent.get("all_poses") if p)
+            for _s in (ent.get("senses") or []):
+                if _s.get("pos"):
+                    pos_pool.append(str(_s.get("pos")).lower())
+            if p_norm == "verb":
+                return "verb" if any("verb" in p and "adverb" not in p for p in pos_pool) else None
+            if p_norm == "adjective":
+                return "adjective" if any("adj" in p for p in pos_pool) else None
+            if p_norm == "adverb":
+                return "adverb" if any("adv" in p for p in pos_pool) else None
+            return p_norm if any(p.startswith(p_norm[:4]) for p in pos_pool) else None
 
         def _match_pedlex_subblock(blocks: List[Dict[str, Any]], query_pat: str, fallback_item: str) -> Optional[Dict[str, Any]]:
             if not blocks:
@@ -233,11 +348,15 @@ class ExtractionVocabExtractorMixin:
                 raw_hw = str(entry.get("headword") or "").strip()
                 channel = str(entry.get("channel") or "").strip().lower()
                 dict_pat = str(entry.get("dict_pattern") or "").strip()
+                raw_sid = str(entry.get("sid") or "").strip()
+                raw_llm_pos = str(entry.get("pos") or "").strip()
             else:
                 raw_w = str(entry or "").strip()
                 raw_hw = ""
                 channel = ""
                 dict_pat = ""
+                raw_sid = ""
+                raw_llm_pos = ""
             wl = raw_w.lower()
             hwl = raw_hw.lower()
             if not wl:
@@ -250,7 +369,7 @@ class ExtractionVocabExtractorMixin:
                     id_ph = _canonicalize_oald_phrase(str(id_blk.get("phrase") or wl), wl)
                     id_low = id_ph.lower()
                     if id_low not in picked_lows:
-                        m_sid, m_quote = _locate_quote_for_term(wl)
+                        m_sid, m_quote = _resolve_sid_quote(raw_sid, wl, hwl)
                         if m_quote:
                             picked_lows.add(id_low)
                             picked_lows.add(hwl)
@@ -272,7 +391,7 @@ class ExtractionVocabExtractorMixin:
                     pv_ph = _canonicalize_oald_phrase(str(pv_blk.get("phrase") or wl), wl)
                     pv_low = pv_ph.lower()
                     if pv_low not in picked_lows:
-                        m_sid, m_quote = _locate_quote_for_term(wl)
+                        m_sid, m_quote = _resolve_sid_quote(raw_sid, wl, hwl)
                         if m_quote:
                             picked_lows.add(pv_low)
                             picked_head_atoms.add(hwl)
@@ -292,7 +411,11 @@ class ExtractionVocabExtractorMixin:
             if channel == "free_collocation":
                 w_norm_fc = re.sub(r"\bone's\b", "somebody's", wl)
                 if not (cls.get_ldoce_entry(wl) or cls.get_ldoce_entry(w_norm_fc)):
-                    continue
+                    if hwl and cls.get_ldoce_entry(hwl) and (dict_pat or hwl in by_word):
+                        if not dict_pat:
+                            dict_pat = raw_w
+                    else:
+                        continue
 
             if (
                 wl in by_word
@@ -303,6 +426,14 @@ class ExtractionVocabExtractorMixin:
                 picked_lows.add(wl)
                 c_copy = dict(by_word[wl])
                 c_copy["quiz_tier"] = "core_testable"
+                if raw_sid:
+                    _s_id, _s_q = _resolve_sid_quote(raw_sid, wl, hwl or wl)
+                    if _s_q:
+                        c_copy["sid"] = _s_id
+                        c_copy["quote"] = _s_q
+                _v_pos = _validated_llm_pos(raw_llm_pos, wl)
+                if _v_pos:
+                    c_copy["part_of_speech"] = _v_pos
                 if dict_pat:
                     c_copy["hint_pattern"] = dict_pat
                 reordered.append(c_copy)
@@ -323,6 +454,14 @@ class ExtractionVocabExtractorMixin:
                         picked_lows.add(_cand_base)
                         c_copy = dict(by_word[_cand_base])
                         c_copy["quiz_tier"] = "core_testable"
+                        if raw_sid:
+                            _s_id, _s_q = _resolve_sid_quote(raw_sid, wl, _cand_base)
+                            if _s_q:
+                                c_copy["sid"] = _s_id
+                                c_copy["quote"] = _s_q
+                        _v_pos = _validated_llm_pos(raw_llm_pos, _cand_base)
+                        if _v_pos:
+                            c_copy["part_of_speech"] = _v_pos
                         if dict_pat:
                             c_copy["hint_pattern"] = dict_pat
                         reordered.append(c_copy)
@@ -346,7 +485,7 @@ class ExtractionVocabExtractorMixin:
                     and w_canon not in picked_head_atoms
                     and not any(cls.are_same_word_family(w_canon, pw) for pw in picked_lows)
                 ):
-                    m_sid, m_quote = _locate_quote_for_term(wl)
+                    m_sid, m_quote = _resolve_sid_quote(raw_sid, wl, hwl)
                     if m_quote:
                         picked_lows.add(w_canon)
                         if " " in w_canon:
@@ -355,11 +494,12 @@ class ExtractionVocabExtractorMixin:
                                 picked_head_atoms.add(_cw_toks[0])
                             if hwl:
                                 picked_head_atoms.add(hwl)
+                        _new_pos = _validated_llm_pos(raw_llm_pos, w_canon) or str(w_ent.get("pos") or ("phrase" if " " in w_canon else "noun"))
                         reordered.append({
                             "sid": m_sid,
                             "quote": m_quote,
                             "word": w_canon,
-                            "part_of_speech": str(w_ent.get("pos") or ("phrase" if " " in w_canon else "noun")),
+                            "part_of_speech": _new_pos,
                             "is_awl": bool(w_ent.get("is_awl")),
                             "quiz_tier": "core_testable",
                         })
@@ -370,7 +510,7 @@ class ExtractionVocabExtractorMixin:
             _hw_pos = str((by_word.get(hwl) or {}).get("part_of_speech") or "").lower()
             _allow_hw_fallback = (
                 len(_wl_toks) == 1
-                or channel == "word_pattern"
+                or channel in ("word_pattern", "free_collocation")
                 or (len(_wl_toks) == 2 and _hw_pos in ("verb", "adjective"))
             )
             if (
