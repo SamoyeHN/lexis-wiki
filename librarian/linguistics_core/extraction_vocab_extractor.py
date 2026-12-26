@@ -216,8 +216,11 @@ class ExtractionVocabExtractorMixin:
                 return opts[0] if opts else ""
 
             ph = re.sub(r"\b[a-zA-Z]+(?:/[a-zA-Z]+)+\b", _pick_slash, ph)
+            # Strip leading/trailing OALD ellipsis ('…' / '...') and trailing clause punctuation
+            ph = re.sub(r"^(?:…|\.{2,}|[,;:])+\s*|\s*(?:…|\.{2,}|[,;:])+$", "", ph).strip()
             # Strip trailing bare object placeholders (e.g. 'by means of something' -> 'by means of')
             ph = re.sub(r"\s+\b(?:something|somebody|sth|sb)\b\s*$", "", ph, flags=re.IGNORECASE)
+            ph = re.sub(r"^(?:…|\.{2,}|[,;:])+\s*|\s*(?:…|\.{2,}|[,;:])+$", "", ph).strip()
             return re.sub(r"\s+", " ", ph).strip()
 
         reordered: List[Dict[str, Any]] = []

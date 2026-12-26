@@ -2046,3 +2046,51 @@ def test_proposer_includes_half_slice_adj_modifier_and_legacy_noun_mechanisms():
     assert "statue" not in by_word, eligible
 
 
+def test_proposer_includes_prepositional_verb_head_and_prep_all_noun():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    proposer = LexicalDistractorProposer(LE)
+
+    sk_dispose = _make_skeleton(
+        "disposed",
+        pos="phrasal verb",
+        frame="... ____ of [something]",
+        quote="He has disposed of his old car.",
+        definition="to get rid of somebody/something",
+        options=["disposed", "removed", "cleared", "shifted"],
+        mechanisms={
+            "removed": "half_slice_prepositional_verb_head",
+            "cleared": "half_slice_prepositional_verb_head",
+            "shifted": "half_slice_prepositional_verb_head",
+        },
+    )
+    sk_dispose["base_headword"] = "dispose of"
+
+    sk_prob = _make_skeleton(
+        "probability",
+        pos="idiom",
+        frame="... in all ____",
+        quote="In all probability, the train will be delayed.",
+        definition="very probably",
+        options=["probability", "innocence", "seriousness", "likelihood"],
+        mechanisms={
+            "innocence": "half_slice_prep_all_noun",
+            "seriousness": "half_slice_prep_all_noun",
+            "likelihood": "half_slice_prep_all_noun",
+        },
+    )
+    sk_prob["base_headword"] = "in all probability"
+
+    eligible = proposer._collect_eligible([sk_dispose, sk_prob], "B2")
+    by_word = {e["target_word"]: e for e in eligible}
+    assert "disposed" in by_word, eligible
+    assert by_word["disposed"]["pos"] == "verb"
+    assert by_word["disposed"]["base_w"] == "dispose"
+    assert by_word["disposed"]["syntax_mode"] == "prep"
+    assert by_word["disposed"]["syntax_prep"] == "of"
+
+    assert "probability" in by_word, eligible
+    assert by_word["probability"]["pos"] == "noun"
+    assert by_word["probability"]["base_w"] == "probability"
+
+

@@ -552,6 +552,18 @@ class LexicalDistractorProposer:
             elif (
                 tw
                 and " " not in tw
+                and any("half_slice_prepositional_verb_head" in str(m_val or "").lower() for m_val in mechs.values())
+            ):
+                pos = "verb"
+            elif (
+                tw
+                and " " not in tw
+                and any("half_slice_prep_all_noun" in str(m_val or "").lower() for m_val in mechs.values())
+            ):
+                pos = "noun"
+            elif (
+                tw
+                and " " not in tw
                 and any("half_slice_compound_noun_modifier" in str(m_val or "").lower() for m_val in mechs.values())
             ):
                 tw_low_probe = tw.lower()
@@ -650,7 +662,13 @@ class LexicalDistractorProposer:
             ):
                 continue
 
-            base_w = str(sk.get("base_headword") or self.engine.lemma_of(tw.lower())).strip().lower()
+            raw_base_w = str(sk.get("base_headword") or "").strip().lower()
+            base_w = (
+                self.engine.lemma_of(tw.lower())
+                if (not raw_base_w or " " in raw_base_w)
+                else raw_base_w
+            )
+            base_w = str(base_w).strip().lower()
             if pos in ("adv", "verb", "prep", "conj") and hasattr(self.engine, "is_function_word") and self.engine.is_function_word(base_w):
                 continue
             if raw_pos == "function_word" and not (

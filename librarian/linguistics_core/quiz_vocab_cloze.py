@@ -469,6 +469,7 @@ class QuizVocabClozeMixin:
                     word = re.sub(r'\s+', ' ', word).strip()
                 else:
                     word = re.sub(r'\s+', ' ', re.sub(r'\[.*?\]|\(.*?\)', '', raw_w_poss)).strip()
+                word = re.sub(r'^(?:…|\.{2,}|[,;:])+\s*|\s*(?:…|\.{2,}|[,;:])+$', '', word).strip()
                 if not word or (
                     not cls.is_pedagogical_target(word)
                     and not (len(vocab_input) <= 5 and word.lower() in ("goody", "goodies", "toothpaste"))
@@ -511,6 +512,7 @@ class QuizVocabClozeMixin:
                     word = re.sub(r'\s+', ' ', word).strip()
                 else:
                     word = re.sub(r'\s+', ' ', re.sub(r'\[.*?\]|\(.*?\)', '', raw_w_poss)).strip()
+                word = re.sub(r'^(?:…|\.{2,}|[,;:])+\s*|\s*(?:…|\.{2,}|[,;:])+$', '', word).strip()
                 m_def = re.search(r'-\s*\*\*Definition\*\*:\s*([^\n]+)', b, re.IGNORECASE)
                 raw_defn_str = m_def.group(1).strip() if m_def else ""
                 if not word or (

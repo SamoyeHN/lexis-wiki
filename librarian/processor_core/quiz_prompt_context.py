@@ -194,11 +194,10 @@ def _build_vocabulary_context(
         selected_targets: List[str] = []
         seen_targets_low: set = set()
         for s_item in ctx.blueprint_specs:
-            for k_name in ("target_word", "base_headword"):
-                val = str(s_item.get(k_name) or "").strip()
-                if val and val.lower() not in seen_targets_low:
-                    seen_targets_low.add(val.lower())
-                    selected_targets.append(val)
+            val = str(s_item.get("target_word") or s_item.get("base_headword") or "").strip()
+            if val and val.lower() not in seen_targets_low:
+                seen_targets_low.add(val.lower())
+                selected_targets.append(val)
         if selected_targets:
             ctx.unit_headwords = selected_targets
 

@@ -314,4 +314,116 @@ class TestPhraseDoubleKeyUnification:
         assert "Murder" not in gb
         assert "Massacre" not in gb
 
+    def test_mwu_core_word_half_slices_families_a_b_c(self):
+        le = LinguisticEngine
+
+        # Family A: prepositional verb (dispose of -> ____ of)
+        hs_dispose = le.collocation_half_slice(
+            "dispose of",
+            "He has disposed of his old car.",
+            pos="phrasal verb",
+        )
+        assert hs_dispose is not None
+        assert hs_dispose["slot_type"] == "prepositional_verb_head"
+        assert hs_dispose["target_slot"].lower() == "disposed"
+        assert "____ of" in hs_dispose["cloze_slot_frame"]
+        assert len(hs_dispose["distractors"]) == 3
+
+        # Family B: Prep + all + Noun (in all probability -> in all ____)
+        hs_prob = le.collocation_half_slice(
+            "in all probability",
+            "In all probability, the train will be delayed.",
+            pos="idiom",
+        )
+        assert hs_prob is not None
+        assert hs_prob["slot_type"] == "prep_all_noun"
+        assert hs_prob["target_slot"].lower() == "probability"
+        assert hs_prob["cloze_slot_frame"] == "... in all ____"
+        assert "weathers" not in [d.lower() for d in hs_prob["distractors"]]
+        assert len(hs_prob["distractors"]) == 3
+
+        # Family C: tripartite phrasal-prepositional verb (put up with -> ____ up with)
+        hs_put = le.collocation_half_slice(
+            "put up with",
+            "I cannot put up with this noise any longer.",
+            pos="phrasal verb",
+        )
+        assert hs_put is not None
+        assert hs_put["slot_type"] == "tripartite_phrasal_verb_head"
+        assert hs_put["target_slot"].lower() == "put"
+        assert "____ up with" in hs_put["cloze_slot_frame"]
+        for bad in ("bound", "fed"):
+            assert bad not in [d.lower() for d in hs_put["distractors"]]
+        assert len(hs_put["distractors"]) == 3
+
+        # Sparse Family C stays whole-phrase (returns None)
+        hs_look_fwd = le.collocation_half_slice(
+            "look forward to",
+            "I look forward to hearing from you.",
+            pos="phrasal verb",
+        )
+        assert hs_look_fwd is None, hs_look_fwd
+
+    def test_vocab_context_unit_headwords_no_duplicate_base_headword(self, monkeypatch):
+        from librarian.processor_core import quiz_prompt_context as qpc
+
+        stub_skeletons = [
+            {
+                "target_word": "disposed",
+                "base_headword": "dispose of",
+                "part_of_speech": "set phrase",
+                "definition": "to get rid of something",
+                "cloze_slot_frame": "... ____ of",
+                "prescribed_options": ["disposed", "retained", "arranged", "arrayed"],
+                "correct_answer_index": 0,
+                "distractor_mechanisms": {},
+                "authentic_example": "He has disposed of his old car.",
+            },
+            {
+                "target_word": "probability",
+                "base_headword": "in all probability",
+                "part_of_speech": "set phrase",
+                "definition": "very likely",
+                "cloze_slot_frame": "... in all ____",
+                "prescribed_options": ["certainty", "frequency", "probability", "impossibility"],
+                "correct_answer_index": 2,
+                "distractor_mechanisms": {},
+                "authentic_example": "In all probability, it will rain.",
+            },
+            {
+                "target_word": "put",
+                "base_headword": "put up with",
+                "part_of_speech": "set phrase",
+                "definition": "to tolerate something unpleasant",
+                "cloze_slot_frame": "... ____ up with",
+                "prescribed_options": ["put", "catch", "come", "follow"],
+                "correct_answer_index": 0,
+                "distractor_mechanisms": {},
+                "authentic_example": "I cannot put up with this noise.",
+            },
+        ]
+        monkeypatch.setattr(
+            LinguisticEngine,
+            "build_precomputed_target_skeletons",
+            classmethod(lambda cls, *a, **kw: [dict(s) for s in stub_skeletons]),
+        )
+
+        class _StubProc:
+            @staticmethod
+            def _sanitize_vocab_for_quiz(_raw):
+                return "", [], []
+
+            @staticmethod
+            def _render_llm_surface_frame(frame_str, _spec):
+                return frame_str, []
+
+        ctx = qpc.QuizPromptContext()
+        qpc._build_vocabulary_context(
+            _StubProc(),
+            {"content": "", "cefr_level": "B2"},
+            count=3,
+            ctx=ctx,
+        )
+        assert ctx.unit_headwords == ["disposed", "probability", "put"]
+
 

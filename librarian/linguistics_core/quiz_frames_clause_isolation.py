@@ -287,6 +287,81 @@ class QuizFramesClauseIsolationMixin:
                     "explanation": f"\"{clean_p}\" is a fixed possessive prepositional idiom. Nouns like \"{poss_dists[0]}\", \"{poss_dists[1]}\", or \"{poss_dists[2]}\" do not form this intended expression.",
                 }
 
+        # 3c. Family B: Prep + "all" + Noun (e.g. 'in all probability', 'by all accounts')
+        _PREP_ALL_PREPS = {"in", "by", "at", "on", "for"}
+        if len(p_words) == 3 and p_words[0] in _PREP_ALL_PREPS and p_words[1] == "all" and p_words[2].isalpha():
+            p0, p2 = p_words[0], p_words[2]
+            m_pa = re.search(
+                rf"\b({re.escape(p0)})\s+all\s+({re.escape(p2)})\b",
+                sentence,
+                re.IGNORECASE,
+            )
+            if m_pa:
+                n_start = m_pa.start(2)
+                n_end = m_pa.end(2)
+                stem = sentence[:n_start] + "____" + sentence[n_end:]
+                target_tok = sentence[n_start:n_end]
+                def _is_pl_pa(w_tok: str) -> bool:
+                    return bool(cls.is_morphological_plural_noun(w_tok)) or (
+                        w_tok.endswith("s")
+                        and not w_tok.endswith(("ss", "us", "is"))
+                        and cls.lemma_of(w_tok) != w_tok
+                    )
+
+                target_is_pl = _is_pl_pa(p2)
+                phrase_index = cls._get_phrase_index()
+                pa_cands: List[str] = []
+                for k_pi in phrase_index:
+                    kp = k_pi.split()
+                    if (
+                        len(kp) == 3
+                        and kp[0] == p0
+                        and kp[1] == "all"
+                        and kp[2].isalpha()
+                        and kp[2] != p2
+                        and _is_pl_pa(kp[2]) == target_is_pl
+                        and kp[2] not in pa_cands
+                    ):
+                        if not cls.is_inappropriate_phrase(k_pi):
+                            pa_cands.append(kp[2])
+                if len(pa_cands) < 6:
+                    for fn in cls.generate_zero_collision_distractors(
+                        target_tok.lower(), pos="n", count=8, context_sentence=sentence
+                    ):
+                        fn_low = str(fn).strip().lower()
+                        if (
+                            fn_low
+                            and fn_low.isalpha()
+                            and fn_low != p2
+                            and fn_low not in pa_cands
+                            and _is_pl_pa(fn_low) == target_is_pl
+                        ):
+                            pa_cands.append(fn_low)
+                pa_dists: List[str] = []
+                for cand_n in pa_cands:
+                    cand_phrase = f"{p0} all {cand_n}"
+                    if (
+                        not cls.double_key_collision(clean_p.lower(), cand_phrase, pos="phrase", quote=sentence)[0]
+                        and not cls.double_key_collision(p2, cand_n, pos="n")[0]
+                    ):
+                        pa_dists.append(cand_n)
+                        if len(pa_dists) >= 3:
+                            break
+                if len(pa_dists) >= 3:
+                    return {
+                        "target_slot": target_tok,
+                        "base_headword": phrase,
+                        "stem": stem,
+                        "slot_type": "prep_all_noun",
+                        "cloze_slot_frame": f"... {p0} all ____",
+                        "distractors": pa_dists[:3],
+                        "explanation": (
+                            f"\"{p0} all {p2}\" is the fixed expression required here. "
+                            f"Nouns like \"{pa_dists[0]}\", \"{pa_dists[1]}\", or \"{pa_dists[2]}\" "
+                            f"do not fit this meaning."
+                        ),
+                    }
+
         # 4. Nominal Genitive Idioms (e.g. 'peace of mind', 'state of mind', 'matter of course', 'line of duty')
         m_ng = re.search(
             r"\b([a-zA-Z]+)\s+of\s+([a-zA-Z]+)\b",
@@ -625,6 +700,205 @@ class QuizFramesClauseIsolationMixin:
         }
         _PV_PLACEHOLDERS = {"sb", "sth", "somebody", "something", "sb/sth", "sth/sb", "somebody/something", "something/somebody", "yourself", "oneself"}
         _pv_core_words = [w for w in p_words if w not in _PV_PLACEHOLDERS]
+
+        # 8b. Family A: Prepositional Verbs (V + prep -> slice core verb, e.g. 'dispose of' -> '____ of')
+        _STRICT_PREPS_PV = {"of", "from", "with", "for", "by", "against", "upon"}
+        _COND_PREPS_PV = {"on", "to"}
+        _ADV_PARTICLES = {"up", "down", "off", "out", "away", "back", "over"}
+        _LIGHT_OR_PARTICLE_VERBS = {
+            "get", "take", "make", "put", "give", "go", "come", "turn", "break", "call",
+            "look", "set", "run", "bring", "keep", "hold", "cut", "pick", "pull", "push",
+            "fall", "stand", "pass", "hang", "carry", "check", "send", "play", "stay",
+            "move", "let", "shut", "tail", "bear",
+        }
+        if len(_pv_core_words) == 2 and _pv_core_words[1] in (_STRICT_PREPS_PV | _COND_PREPS_PV):
+            v_base, part_word = _pv_core_words[0], _pv_core_words[1]
+            _pi_ref = cls._get_phrase_index()
+            _is_cond_ok = (
+                part_word in _STRICT_PREPS_PV
+                or sum(1 for _ap in _ADV_PARTICLES if f"{v_base} {_ap}" in _pi_ref) < 2
+            )
+            if (
+                v_base.isalpha()
+                and v_base not in _LIGHT_OR_PARTICLE_VERBS
+                and _is_cond_ok
+                and (
+                    bool(cls._wordnet_pos(v_base) & {"v"})
+                    or "verb" in str((cls.get_ldoce_entry(v_base) or {}).get("pos_all") or "").lower()
+                )
+            ):
+                _v_forms_a: Set[str] = {v_base}
+                _pvf_a = cls.get_pedlex_verb_forms(v_base) if hasattr(cls, "get_pedlex_verb_forms") else None
+                if isinstance(_pvf_a, dict):
+                    for _fvals_a in _pvf_a.values():
+                        if isinstance(_fvals_a, list):
+                            _v_forms_a.update(str(fv).lower() for fv in _fvals_a if fv)
+                _v_alt_a = "|".join(re.escape(vf) for vf in sorted(_v_forms_a, key=len, reverse=True))
+                m_pva = re.search(
+                    rf"\b({_v_alt_a})\s+{re.escape(part_word)}\b",
+                    sentence,
+                    re.IGNORECASE,
+                )
+                if not m_pva:
+                    # Fallback via spaCy lemma match for inflected verb forms
+                    m_pva_any = re.search(rf"\b([a-zA-Z]+)\s+{re.escape(part_word)}\b", sentence, re.IGNORECASE)
+                    if m_pva_any:
+                        _cv_a = m_pva_any.group(1).lower()
+                        _doc_cv_a = nlp(_cv_a)
+                        if _doc_cv_a and _doc_cv_a[0].lemma_.lower() == v_base:
+                            m_pva = m_pva_any
+                if m_pva:
+                    v_start = m_pva.start(1)
+                    v_end = m_pva.end(1)
+                    stem = sentence[:v_start] + "____" + sentence[v_end:]
+                    target_tok = sentence[v_start:v_end]
+                    _v_low = target_tok.lower()
+                    _v_tag_a = "VB"
+                    for _tk_a in doc:
+                        if _tk_a.idx == v_start and _tk_a.tag_ in ("VBD", "VBG", "VBN", "VBZ"):
+                            _v_tag_a = _tk_a.tag_
+                            break
+                    if _v_tag_a == "VB" and _v_low != v_base:
+                        try:
+                            _mt_a, _ = cls._analyse_word_form_cached(_v_low)
+                            if _mt_a in ("VBD", "VBG", "VBN", "VBZ"):
+                                _v_tag_a = _mt_a
+                        except Exception:
+                            pass
+                    _has_sb_a = bool(re.search(r"\b(?:sb|somebody)\b", phrase, re.IGNORECASE))
+                    _has_sth_a = bool(re.search(r"\b(?:sth|something)\b", phrase, re.IGNORECASE))
+                    _obj_ph_a = (
+                        " [someone/something]" if (_has_sb_a and _has_sth_a)
+                        else (" [someone]" if _has_sb_a else (" [something]" if _has_sth_a else ""))
+                    )
+                    _pv_a_cands: List[str] = []
+                    for _fn_a in cls.generate_zero_collision_distractors(
+                        v_base, pos="v", count=10, context_sentence=sentence
+                    ):
+                        _fl_a = str(_fn_a).strip().lower()
+                        if not _fl_a or not _fl_a.isalpha() or _fl_a == v_base or _fl_a in _pv_a_cands:
+                            continue
+                        if cls.double_key_collision(
+                            clean_p.lower(), f"{_fl_a} {part_word}", pos="phrase", quote=sentence
+                        )[0]:
+                            continue
+                        if cls.double_key_collision(v_base, _fl_a, pos="v")[0]:
+                            continue
+                        _inf_a = _fl_a
+                        if _v_tag_a in ("VBD", "VBG", "VBN", "VBZ"):
+                            try:
+                                _inf_try = cls._inflect_verb(_fl_a, _v_tag_a)
+                                if _inf_try:
+                                    _inf_a = _inf_try.lower()
+                            except Exception:
+                                pass
+                        if _inf_a != _v_low and _inf_a not in _pv_a_cands:
+                            _pv_a_cands.append(_inf_a)
+                            if len(_pv_a_cands) >= 3:
+                                break
+                    if len(_pv_a_cands) >= 3:
+                        return {
+                            "target_slot": target_tok,
+                            "base_headword": phrase,
+                            "stem": stem,
+                            "slot_type": "prepositional_verb_head",
+                            "cloze_slot_frame": f"... ____ {part_word}{_obj_ph_a}",
+                            "distractors": _pv_a_cands[:3],
+                            "explanation": (
+                                f"\"{v_base} {part_word}\" is the required prepositional verb here. "
+                                f"Verbs like \"{_pv_a_cands[0]}\", \"{_pv_a_cands[1]}\", or \"{_pv_a_cands[2]}\" "
+                                f"do not form the intended meaning with \"{part_word}\"."
+                            ),
+                        }
+
+        # 8c. Family C: Tripartite Phrasal-Prepositional Verbs (V + Particle + Prep -> slice core verb, e.g. 'put up with' -> '____ up with')
+        _TRIPARTITE_P1 = {"up", "down", "out", "away", "off", "in", "on", "back", "over", "forward"}
+        _TRIPARTITE_P2 = {"with", "to", "of", "on", "for", "from", "against", "at", "in"}
+        if len(_pv_core_words) == 3 and _pv_core_words[1] in _TRIPARTITE_P1 and _pv_core_words[2] in _TRIPARTITE_P2:
+            v_base, p1, p2 = _pv_core_words[0], _pv_core_words[1], _pv_core_words[2]
+            if v_base.isalpha() and (
+                bool(cls._wordnet_pos(v_base) & {"v"})
+                or "verb" in str((cls.get_ldoce_entry(v_base) or {}).get("pos_all") or "").lower()
+            ):
+                _v_forms_c: Set[str] = {v_base}
+                _pvf_c = cls.get_pedlex_verb_forms(v_base) if hasattr(cls, "get_pedlex_verb_forms") else None
+                if isinstance(_pvf_c, dict):
+                    for _fvals_c in _pvf_c.values():
+                        if isinstance(_fvals_c, list):
+                            _v_forms_c.update(str(fv).lower() for fv in _fvals_c if fv)
+                _v_alt_c = "|".join(re.escape(vf) for vf in sorted(_v_forms_c, key=len, reverse=True))
+                m_pvc = re.search(
+                    rf"\b({_v_alt_c})\s+{re.escape(p1)}\s+{re.escape(p2)}\b",
+                    sentence,
+                    re.IGNORECASE,
+                )
+                if not m_pvc:
+                    m_pvc_any = re.search(
+                        rf"\b([a-zA-Z]+)\s+{re.escape(p1)}\s+{re.escape(p2)}\b",
+                        sentence,
+                        re.IGNORECASE,
+                    )
+                    if m_pvc_any:
+                        _cv_c = m_pvc_any.group(1).lower()
+                        _doc_cv_c = nlp(_cv_c)
+                        if _doc_cv_c and _doc_cv_c[0].lemma_.lower() == v_base:
+                            m_pvc = m_pvc_any
+                if m_pvc:
+                    _pi_c = cls._get_phrase_index()
+                    _suffix_c = f" {p1} {p2}"
+                    _peer_verbs_c: List[str] = []
+                    for _kp_c in _pi_c:
+                        if not _kp_c.endswith(_suffix_c):
+                            continue
+                        _kparts = _kp_c.split()
+                        if len(_kparts) != 3:
+                            continue
+                        _pv_cand = _kparts[0]
+                        if (
+                            not _pv_cand.isalpha()
+                            or _pv_cand == v_base
+                            or _pv_cand in _peer_verbs_c
+                        ):
+                            continue
+                        # Filter out past participles (e.g. 'bound', 'fed') and non-base forms
+                        if cls.lemma_of(_pv_cand) != _pv_cand:
+                            continue
+                        if not (cls._wordnet_pos(_pv_cand) & {"v"}):
+                            continue
+                        if cls.is_inappropriate_phrase(_kp_c):
+                            continue
+                        _cand_lvl_c = cls.get_word_pos_cefr(_pv_cand, "verb") if hasattr(cls, "get_word_pos_cefr") else None
+                        if _cand_lvl_c and str(_cand_lvl_c).strip().upper() not in ("A1", "A2", "B1", "B2"):
+                            continue
+                        if cls.double_key_collision(clean_p.lower(), _kp_c, pos="phrase", quote=sentence)[0]:
+                            continue
+                        _peer_verbs_c.append(_pv_cand)
+                        if len(_peer_verbs_c) >= 6:
+                            break
+                    if len(_peer_verbs_c) >= 3:
+                        v_start = m_pvc.start(1)
+                        v_end = m_pvc.end(1)
+                        stem = sentence[:v_start] + "____" + sentence[v_end:]
+                        _has_sb_c = bool(re.search(r"\b(?:sb|somebody)\b", phrase, re.IGNORECASE))
+                        _has_sth_c = bool(re.search(r"\b(?:sth|something)\b", phrase, re.IGNORECASE))
+                        _obj_ph_c = (
+                            " [someone/something]" if (_has_sb_c and _has_sth_c)
+                            else (" [someone]" if _has_sb_c else (" [something]" if _has_sth_c else ""))
+                        )
+                        return {
+                            "target_slot": v_base,
+                            "base_headword": phrase,
+                            "stem": stem,
+                            "slot_type": "tripartite_phrasal_verb_head",
+                            "cloze_slot_frame": f"... ____ {p1} {p2}{_obj_ph_c}",
+                            "distractors": _peer_verbs_c[:3],
+                            "explanation": (
+                                f"\"{v_base} {p1} {p2}\" is the required phrasal-prepositional verb here. "
+                                f"Verbs like \"{_peer_verbs_c[0]}\", \"{_peer_verbs_c[1]}\", or \"{_peer_verbs_c[2]}\" "
+                                f"form different expressions with \"{p1} {p2}\"."
+                            ),
+                        }
+
         if len(_pv_core_words) == 2 and _pv_core_words[1] in _PARTICLES_AND_PREPS:
             v_base, part_word = _pv_core_words[0], _pv_core_words[1]
             _is_pv_head = (

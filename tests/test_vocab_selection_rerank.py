@@ -907,3 +907,42 @@ def test_over_budget_syllabus_vocab_routes_through_two_bucket_rerank():
         assert "[SYLLABUS]" in user_prompt
         assert "SYLLABUS EXPRESSIONS" in user_prompt
 
+
+def test_canonicalize_strips_oald_ellipsis_from_phrase_headwords():
+    passage = "In all probability, the outdoor festival will be postponed due to snow."
+    cands = [
+        {"word": "festival", "part_of_speech": "noun", "quote": passage},
+        {"word": "postpone", "part_of_speech": "verb", "quote": passage},
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "core_testable": [
+                {
+                    "item": "in all probability",
+                    "headword": "probability",
+                    "channel": "idiom",
+                    "dict_pattern": "in all probability…",
+                }
+            ],
+            "domain_glossary": [],
+        }
+        mock_llm_cls.return_value = mock_inst
+        res = LE._rerank_vocab_candidates_via_llm(
+            passage, cands, target_count=1, passage_cefr="B2", enable_llm_selection=True
+        )
+    words = [c["word"] for c in res]
+    assert "in all probability" in words, words
+    assert all("…" not in w and "..." not in w for w in words), words
+
+    md = (
+        "## [[in all probability…]] set phrase B1\n"
+        "- **Definition**: very likely\n"
+        f"- **Quoted Sentence**: {passage}\n"
+        "- **Example Usage**: In all probability, she will win.\n"
+    )
+    parsed = LE._normalize_vocab_items_input(md, preserve_slash_slots=True)
+    assert parsed and parsed[0]["word"] == "in all probability"
+    assert "…" not in parsed[0]["word"]
+
+
