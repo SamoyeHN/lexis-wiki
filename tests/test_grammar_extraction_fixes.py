@@ -158,3 +158,22 @@ def test_pattern_id_deterministic_profile_routing_immune_to_quote_crosstalk():
             pattern_id=pat_id,
         )
         assert prof.get("profile_key") == expected_pkey, (pat_id, prof.get("profile_key"))
+
+
+def test_mine_grammar_skeletons_preserves_pattern_id_and_blocks_cleft_hijack():
+    sent = (
+        "If we glimpse the unutterable, it is unwise to try to utter it, "
+        "nor should we seek to invest with significance that which we cannot grasp."
+    )
+    sks = LinguisticEngine.mine_grammar_skeletons({"S-1": sent}, cefr_band="C1")
+    pids = {s.get("pattern_id") for s in sks}
+    assert "fronted_negative_inversion" in pids, sks
+    assert "evaluative_dummy_it_subject" in pids, sks
+
+    prof_nor = LinguisticEngine.match_cobuild_grammar_profile(
+        "Nor + [Aux/be] + [Subject] + [VP]",
+        sent,
+        category="Rhetoric & Emphasis",
+        cefr_band="C1",
+    )
+    assert prof_nor.get("profile_key") != "cleft_focus", prof_nor

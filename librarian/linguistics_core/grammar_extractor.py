@@ -773,7 +773,7 @@ class GrammarExtractor:
                             "sid": sid,
                             "quote": sent_clean,
                             "category": cat,
-                            "pattern_id": str(match_item.get("id") or ""),
+                            "pattern_id": str(match_item.get("pattern_id") or match_item.get("id") or ""),
                             "pattern_formula": formula,
                         })
                 if (
@@ -1224,7 +1224,10 @@ class GrammarExtractor:
         if "focal element" in f_lower or "cleft" in f_lower:
             return _resolve_profile("cleft_focus")
         q_no_purpose = re.sub(r"\b(?:so|in\s+order)\s+that\b", " ", q_lower)
-        if re.search(r"\bit(?:'s|\s+(?:was|is))\s+.*?\b(?:that|who)\b", q_no_purpose):
+        if (
+            (not f_lower or f_lower.startswith("it + [be]") or "focal element" in f_lower)
+            and re.search(r"\bit(?:'s|\s+(?:was|is))\s+.*?\b(?:that|who)\b", q_no_purpose)
+        ):
             return _resolve_profile("cleft_focus")
 
         # 2. Correlative Parallelism: not only... but also
