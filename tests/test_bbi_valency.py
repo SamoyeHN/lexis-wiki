@@ -334,7 +334,7 @@ def test_branch_a_symbolic_prep_trap_and_word_takes_prep_alignment():
     f_seeds, _ = proposer._collect_symbolic_branch_a_seeds(facility_entry, set(), Counter(), "B1")
     assert "feature" not in {s.lower() for s in f_seeds}
 
-    # talent + for (non-artifact) recovers 'ability' because 'ability' has positive competing valency (at/in, to_inf)
+    # talent + for (non-artifact): symbolic_prep_trap is retired; no direct synonym injection
     talent_entry = {
         "pos": "noun",
         "base_w": "talent",
@@ -350,10 +350,11 @@ def test_branch_a_symbolic_prep_trap_and_word_takes_prep_alignment():
         "syntax_mode": "prep",
         "syntax_prep": "for",
     }
-    t_seeds, _ = proposer._collect_symbolic_branch_a_seeds(talent_entry, set(), Counter(), "B1")
-    assert "ability" in {s.lower() for s in t_seeds}
+    t_seeds, t_mechs = proposer._collect_symbolic_branch_a_seeds(talent_entry, set(), Counter(), "B1")
+    assert "ability" not in {s.lower() for s in t_seeds}
+    assert all(m == "symbolic_antonym" for m in t_mechs.values())
 
-    # insight + into (B2) yields verified non-'into' synonym valency traps
+    # insight + into (B2): symbolic_prep_trap is retired; only symbolic_antonym seeds are allowed
     insight_entry = {
         "pos": "noun",
         "base_w": "insight",
@@ -370,10 +371,7 @@ def test_branch_a_symbolic_prep_trap_and_word_takes_prep_alignment():
         "syntax_prep": "into",
     }
     i_seeds, i_mechs = proposer._collect_symbolic_branch_a_seeds(insight_entry, set(), Counter(), "B2")
-    assert len(i_seeds) >= 1
-    for sw in i_seeds:
-        if i_mechs.get(sw.lower()) == "symbolic_prep_trap":
-            assert proposer._word_takes_prep(sw.lower(), "noun", "into") is False
+    assert all(m == "symbolic_antonym" for m in i_mechs.values())
 
     # sympathy + for (B2) must NOT co-select same-family 'humanity' and 'inhumanity'
     sympathy_entry = {

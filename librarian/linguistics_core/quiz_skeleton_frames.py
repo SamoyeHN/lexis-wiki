@@ -978,6 +978,41 @@ class QuizSkeletonFramesMixin(QuizSkeletonAssemblyMixin):
                 if cls.validate_cloze_slot_frame_roundtrip(c_frame, final_target, canonical_pos)[0]:
                     return c_frame
 
+        # Tier 2B: Sense-locked OALD `patterns` prepositional frames strictly outrank secondary `collocations["preposition"]`
+        # (e.g. `inadequate for something` beats `collocations.preposition=['at', 'for']`;
+        #  `plea for something` beats `collocations.preposition=['despite a/the plea', 'plea by', 'plea from']`).
+        if canonical_pos in ("adj", "noun"):
+            _pat_pool: List[str] = []
+            if best_pattern:
+                _pat_pool.append(str(best_pattern).strip())
+            for _p_item in (locked_sense.get("patterns") or []):
+                _ps = str(_p_item or "").strip()
+                if _ps and _ps not in _pat_pool:
+                    _pat_pool.append(_ps)
+            _pat_cands: List[str] = []
+            for _ps in _pat_pool:
+                _ps_clean = re.sub(r"\([^)]*\)", " ", _ps)
+                _ps_clean = re.sub(r"\s+", " ", _ps_clean).strip().lower()
+                if canonical_pos == "adj" and not is_attributive_only_adj:
+                    _m_pa = re.match(
+                        rf"^{re.escape(bw_low)}\s+(to|with|from|for|in|on|at|about|of|by)\s+(?:something|somebody|someone|sth|sb)\b",
+                        _ps_clean,
+                    )
+                    if _m_pa:
+                        _pat_cands.append(f"is {ft_low} {_m_pa.group(1)} [something]")
+                elif canonical_pos == "noun":
+                    _m_pn = re.match(
+                        rf"^{re.escape(bw_low)}\s+(to|with|from|for|in|on|at|about|by)\s+(?:something|somebody|someone|sth|sb)\b",
+                        _ps_clean,
+                    )
+                    if _m_pn:
+                        _det_p = "" if (is_plural_noun or is_pure_uncountable) else ("a(n) " if has_mixed_vc_initials else "a ")
+                        _pat_cands.append(f"{_det_p}{ft_low} {_m_pn.group(1)} [something]")
+            if _pat_cands:
+                _pat_hit = _pick_best(_pat_cands)
+                if _pat_hit:
+                    return _pat_hit
+
         # Tier 2C: Informative OALD collocations synthesis (preposition, noun verb_obj / adjective)
         # Never synthesize trivial `very ____` or `be ____` for adjectives.
         # Allow narrow shared sibling-sense clusters (1-3 indices); block wide shared boxes.

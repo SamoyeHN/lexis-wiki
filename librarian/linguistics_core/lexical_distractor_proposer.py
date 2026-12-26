@@ -1611,65 +1611,19 @@ class LexicalDistractorProposer:
         sense_def = entry.get("sense_gloss") or entry.get("definition")
         quote = entry.get("quote") or ""
         try:
-            ped_syns, ped_ants = self.engine.get_pedlex_and_oxford_synonyms_antonyms(
+            _ped_syns, ped_ants = self.engine.get_pedlex_and_oxford_synonyms_antonyms(
                 base_w, pos=pos, definition=sense_def, quote=quote
             )
         except Exception:
             return [], {}
 
-        def _has_other_prep(cand: str) -> bool:
-            if not hasattr(self.engine, "get_valency_profile"):
-                return False
-            try:
-                vp = self.engine.get_valency_profile(cand, pos=pos)
-                return bool(vp and (vp.post_head_preps(mode="recall") - {syntax_prep}))
-            except Exception:
-                return False
-
-        raw_mech_by_word: Dict[str, str] = {}
-        direct_syns: Set[str] = set()
-        prep_trap_cands: List[str] = []
-        seen_pt: Set[str] = set()
-        target_is_adv_prep = bool(pos == "verb" and self._verb_has_adv_prep(base_w))
-
-        def _accept_prep_trap(cand: str) -> bool:
-            cand_ent = self.engine.get_ldoce_entry(cand) if hasattr(self.engine, "get_ldoce_entry") else None
-            if not (cand_ent and (cand_ent.get("core_level") or cand_ent.get("freq_tags"))):
-                return False
-            if self._word_takes_prep(cand, pos, syntax_prep):
-                return False
-            if pos == "noun" and syntax_prep == "for" and not self._has_competing_valency(cand, pos, syntax_prep):
-                return False
-            if pos == "adj" and syntax_prep == "to":
-                return False
-            if pos in ("adj", "verb") and not self._has_competing_valency(cand, pos, syntax_prep):
-                return False
-            if pos == "verb" and self._verb_has_adv_prep(cand):
-                return False
-            if target_is_adv_prep:
-                can_t_c, can_i_c = self._verb_transitivity_flags(cand)
-                if not (can_t_c and not can_i_c):
-                    return False
-            return True
-
-        for s in sorted({str(x).strip().lower() for x in (ped_syns or ()) if x}):
-            if not s.isalpha() or s == base_w or " " in s:
-                continue
-            direct_syns.add(s)
-            if not _accept_prep_trap(s):
-                continue
-            prep_trap_cands.append(s)
-            seen_pt.add(s)
-
-        # Prefer candidates that govern at least one OTHER preposition, and prefer non-direct-synonym
-        # peripheral traps ahead of direct core synonyms to minimize L2 double-key disputes.
-        prep_trap_cands.sort(key=lambda w: (0 if _has_other_prep(w) else 1, 1 if w in direct_syns else 0, w))
-
+        # Retire `symbolic_prep_trap` direct-synonym injection: dictionary preposition lists are
+        # open-world and incomplete (e.g. `inadequate at`/`insufficient at`, `plea by`/`appeal by`),
+        # so injecting direct synonyms on missing-prep evidence creates systematic double-keys.
+        # Keep ONLY zero-double-key `symbolic_antonym` seeds (capped at <= 1) and keep
+        # `_word_takes_prep()` strictly as a negative veto gate against LLM proposals.
         raw_pool: List[Dict[str, Any]] = []
-        for s in prep_trap_cands:
-            raw_pool.append({"word": s, "role": "valency_trap", "_symbolic_prep_trap": True})
-            raw_mech_by_word[s] = "symbolic_prep_trap"
-
+        raw_mech_by_word: Dict[str, str] = {}
         for a in sorted({str(x).strip().lower() for x in (ped_ants or ()) if x}):
             if not a.isalpha() or a == base_w or " " in a or a in raw_mech_by_word:
                 continue
@@ -1679,26 +1633,10 @@ class LexicalDistractorProposer:
         if not raw_pool:
             return [], {}
         joint_surv = self._filter_candidates(raw_pool, entry, banned, batch_used, passage_level, allow_soft_cefr=False)
-        capped_seeds: List[str] = []
-        seed_mech_map: Dict[str, str] = {}
-        seen_buckets: Set[str] = set()
-        for sw in joint_surv:
-            sl = sw.lower()
-            s_lem = (self.engine.lemma_of(sl) or sl).strip().lower()
-            mech = (
-                raw_mech_by_word.get(sl)
-                or raw_mech_by_word.get(s_lem)
-                or "symbolic_prep_trap"
-            )
-            m_bucket = "ant" if mech == "symbolic_antonym" else "trap"
-            if m_bucket in seen_buckets:
-                continue
-            seen_buckets.add(m_bucket)
-            capped_seeds.append(sw)
-            seed_mech_map[sl] = mech
-            if len(capped_seeds) >= 2:
-                break
-        return capped_seeds, seed_mech_map
+        if not joint_surv:
+            return [], {}
+        sw = joint_surv[0]
+        return [sw], {sw.lower(): "symbolic_antonym"}
 
     def _collect_symbolic_branch_b_seeds(
         self,

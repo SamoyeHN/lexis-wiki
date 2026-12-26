@@ -2473,3 +2473,66 @@ def test_fam4_trivalent_symbolic_distractors_quality_and_no_intransitive_leak():
     assert len(c_dep) == 3, c_dep
 
 
+def test_patterns_outrank_collocations_and_no_symbolic_prep_trap_direct_synonyms():
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    proposer = LexicalDistractorProposer(LE)
+
+    # 1. inadequate: pattern `inadequate for something` must beat collocation `at`
+    inad_ent = LE.get_ldoce_entry("inadequate") or {}
+    inad_s0 = inad_ent["senses"][0]
+    inad_frame = LE._project_sense_minimal_slot(
+        locked_sense=inad_s0,
+        final_target="inadequate",
+        base_word="inadequate",
+        canonical_pos="adj",
+        best_pattern="inadequate for something",
+        distractors=["proficient", "acceptable"],
+    )
+    assert inad_frame and " for " in inad_frame and " at " not in inad_frame, inad_frame
+
+    inad_sk = _make_skeleton(
+        "inadequate",
+        pos="adj",
+        frame=inad_frame,
+        quote="The system is inadequate for the tasks.",
+        definition="not enough; not good enough",
+    )
+    inad_sk["anchor_type"] = "prep"
+    inad_sk["context_anchor"] = "for"
+    inad_entry = proposer._collect_eligible([inad_sk], "B2")[0]
+    inad_seeds, inad_mechs = proposer._collect_symbolic_branch_a_seeds(inad_entry, set(), Counter(), "B2")
+    assert "insufficient" not in {s.lower() for s in inad_seeds}, (inad_seeds, inad_mechs)
+    assert all(m == "symbolic_antonym" for m in inad_mechs.values()), inad_mechs
+
+    # 2. pleas: pattern `plea for something` must beat collocation `plea by`
+    plea_ent = LE.get_ldoce_entry("plea") or {}
+    plea_s0 = plea_ent["senses"][0]
+    plea_frame = LE._project_sense_minimal_slot(
+        locked_sense=plea_s0,
+        final_target="pleas",
+        base_word="plea",
+        canonical_pos="noun",
+        is_plural_noun=True,
+        best_pattern="plea for something",
+        distractors=["mandates", "indictments"],
+    )
+    assert plea_frame and " for " in plea_frame and " by " not in plea_frame, plea_frame
+
+    plea_sk = _make_skeleton(
+        "pleas",
+        pos="noun",
+        frame=plea_frame,
+        quote="She made an impassioned plea for help.",
+        definition="a serious emotional request, especially for something needing action now",
+    )
+    plea_sk["base_headword"] = "plea"
+    plea_sk["anchor_type"] = "prep"
+    plea_sk["context_anchor"] = "for"
+    plea_entry = proposer._collect_eligible([plea_sk], "B2")[0]
+    plea_seeds, plea_mechs = proposer._collect_symbolic_branch_a_seeds(plea_entry, set(), Counter(), "B2")
+    assert "appeals" not in {s.lower() for s in plea_seeds} and "appeal" not in {s.lower() for s in plea_seeds}
+    assert all(m == "symbolic_antonym" for m in plea_mechs.values()), plea_mechs
+
+
