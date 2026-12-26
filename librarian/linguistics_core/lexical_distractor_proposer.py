@@ -828,6 +828,18 @@ class LexicalDistractorProposer:
                 item_d["position"] = e["position"]
             elif e["pos"] == "verb":
                 item_d["transitivity"] = e["transitivity"]
+                if e.get("syntax_mode") == "gerund":
+                    _cxn_note = (
+                        "Slot takes V-ing (gerund). For \"valency_trap\", propose verbs that take "
+                        "ONLY \"to + verb\" (never V-ing), e.g. \"refuse\", \"decide\", \"manage\", \"fail\", \"promise\"."
+                    )
+                    item_d["syntax_note"] = f"{item_d['syntax_note']} {_cxn_note}" if item_d.get("syntax_note") else _cxn_note
+                elif e.get("syntax_mode") == "to_inf":
+                    _cxn_note = (
+                        "Slot takes \"to + verb\" (infinitive). For \"valency_trap\", propose verbs that take "
+                        "ONLY \"V-ing\" (never \"to + verb\"), e.g. \"avoid\", \"consider\", \"admit\", \"delay\", \"deny\", \"risk\"."
+                    )
+                    item_d["syntax_note"] = f"{item_d['syntax_note']} {_cxn_note}" if item_d.get("syntax_note") else _cxn_note
             elif e["pos"] in ("prep", "conj"):
                 item_d["syntax_note"] = "Prepositions/conjunctions only (no conjunctive adverbs)."
             if re.search(
@@ -1267,7 +1279,7 @@ class LexicalDistractorProposer:
             ) or quote
             if not is_sym_vi_trap and not is_sym_prep_trap:
                 dk_def = entry.get("sense_gloss") or entry.get("definition")
-                collides, _ = self.engine.double_key_collision(
+                collides, dk_reason = self.engine.double_key_collision(
                     base_w,
                     lookup_w,
                     dk_anchor,
@@ -1277,10 +1289,18 @@ class LexicalDistractorProposer:
                     definition=dk_def,
                 )
                 if collides:
-                    rejected_dk.add(lookup_w)
-                    rejected_dk.add(w_clean)
-                    rejected_dk.add(surf_low)
-                    continue
+                    _allow_cxn_share = (
+                        syntax_mode in ("gerund", "to_inf")
+                        and dk_reason == "double_key_pattern"
+                        and (raw_role in ("opposite", "orthogonal") or lookup_w in target_ants or w_clean in target_ants)
+                        and lookup_w not in target_syns
+                        and base_w not in cand_syns
+                    )
+                    if not _allow_cxn_share:
+                        rejected_dk.add(lookup_w)
+                        rejected_dk.add(w_clean)
+                        rejected_dk.add(surf_low)
+                        continue
 
             if is_verified_valency_trap:
                 eff_role = "valency_trap"
@@ -1362,8 +1382,63 @@ class LexicalDistractorProposer:
         batch_used: Counter,
         passage_level: Optional[str],
     ) -> Tuple[List[str], Dict[str, str]]:
-        """Pre-screen Branch A (`syntax_mode == 'prep'`) symbolic pool: `symbolic_prep_trap` + `symbolic_antonym`."""
-        if entry.get("syntax_mode") != "prep" or entry.get("is_hyphen_target"):
+        """Pre-screen Branch A (`prep`, `gerund`, `to_inf`) symbolic pool: traps + `symbolic_antonym`."""
+        s_mode = entry.get("syntax_mode")
+        if s_mode in ("gerund", "to_inf") and entry.get("pos") == "verb" and not entry.get("is_hyphen_target"):
+            if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
+                return [], {}
+            base_w = entry["base_w"]
+            sense_def = entry.get("sense_gloss") or entry.get("definition")
+            quote = entry.get("quote") or ""
+            ped_syns, ped_ants = (
+                self.engine.get_pedlex_and_oxford_synonyms_antonyms(
+                    base_w, pos="verb", definition=sense_def, quote=quote
+                )
+                if hasattr(self.engine, "get_pedlex_and_oxford_synonyms_antonyms")
+                else ([], [])
+            )
+            rel_syns = {str(x).strip().lower() for x in (ped_syns or ()) if x}
+            if hasattr(self.engine, "_get_ote_thesaurus_entries"):
+                try:
+                    for _ote_blk in (self.engine._get_ote_thesaurus_entries(base_w) or ()):
+                        if not isinstance(_ote_blk, dict):
+                            continue
+                        _bp = str(_ote_blk.get("pos") or "").strip().lower()
+                        if _bp and _bp != "verb":
+                            continue
+                        _senses = _ote_blk.get("senses") or []
+                        if _senses and isinstance(_senses[0], dict):
+                            for _sw in list(_senses[0].get("core_synonyms") or []) + list((_senses[0].get("synonyms") or [])[:10]):
+                                _sw_c = str(_sw).strip().lower()
+                                if _sw_c.isalpha() and " " not in _sw_c:
+                                    rel_syns.add(_sw_c)
+                except Exception:
+                    pass
+            cxn_grp = "V_INF_ONLY" if s_mode == "gerund" else "V_GERUND_ONLY"
+            cxn_trap_set = (
+                {str(x).strip().lower() for x in (self.engine.get_cxn_banned_words([cxn_grp]) or ())}
+                if hasattr(self.engine, "get_cxn_banned_words")
+                else set()
+            )
+            raw_pool_cxn: List[Dict[str, Any]] = []
+            raw_mech_cxn: Dict[str, str] = {}
+            for _tw in sorted(rel_syns & cxn_trap_set):
+                if _tw.isalpha() and _tw != base_w and " " not in _tw:
+                    raw_pool_cxn.append({"word": _tw, "role": "valency_trap"})
+                    raw_mech_cxn[_tw] = "symbolic_cxn_trap"
+            for _aw in sorted({str(x).strip().lower() for x in (ped_ants or ()) if x}):
+                if _aw.isalpha() and _aw != base_w and " " not in _aw and _aw not in raw_mech_cxn:
+                    raw_pool_cxn.append({"word": _aw, "role": "opposite"})
+                    raw_mech_cxn[_aw] = "symbolic_antonym"
+            if not raw_pool_cxn:
+                return [], {}
+            joint_surv_cxn = self._filter_candidates(raw_pool_cxn, entry, banned, batch_used, passage_level)[:3]
+            return joint_surv_cxn, {
+                sw.lower(): raw_mech_cxn.get(sw.lower(), "symbolic_cxn_trap")
+                for sw in joint_surv_cxn
+            }
+
+        if s_mode != "prep" or entry.get("is_hyphen_target"):
             return [], {}
         syntax_prep = str(entry.get("syntax_prep") or "").strip().lower()
         pos = entry.get("pos")
@@ -1760,7 +1835,7 @@ class LexicalDistractorProposer:
         updated = 0
         llm_needed: List[Dict[str, Any]] = []
         for entry in eligible:
-            if entry.get("syntax_mode") == "prep":
+            if entry.get("syntax_mode") in ("prep", "gerund", "to_inf"):
                 sym_seeds, sym_mech_map = self._collect_symbolic_branch_a_seeds(
                     entry, banned, batch_used, passage_level
                 )
@@ -1926,6 +2001,8 @@ class LexicalDistractorProposer:
                     seed_dicts.append({"word": cand_w, "role": "valency_trap", "_symbolic_vi_trap": True})
                 elif mech == "symbolic_prep_trap":
                     seed_dicts.append({"word": sl, "role": "valency_trap", "_symbolic_prep_trap": True})
+                elif mech == "symbolic_cxn_trap":
+                    seed_dicts.append({"word": sl, "role": "valency_trap"})
                 elif mech == "symbolic_synform":
                     seed_dicts.append({"word": sl, "role": "orthogonal"})
                 else:

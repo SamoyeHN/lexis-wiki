@@ -2182,3 +2182,48 @@ def test_proposer_batch_size_10_distinction_veto_and_consolidated_log(tmp_path, 
     assert '{"distinction": "3-6 word contrast in slot", "role": "opposite|orthogonal|valency_trap", "word": "single_word"}' in log_txt
 
 
+def test_branch_a_to_inf_and_gerund_keep_non_synonymous_peers_and_emit_syntax_note():
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    captured = []
+
+    def _cap(messages):
+        captured.append(messages[1]["content"])
+        return {"items": []}
+
+    proposer = LexicalDistractorProposer(LE, llm_client=_cap)
+    entry_refuse = {
+        "id": 1,
+        "pos": "verb",
+        "base_w": "refuse",
+        "target_word": "refuse",
+        "is_plural": False,
+        "transitivity": "transitive",
+        "vtag": "VB",
+        "cefr": "B1",
+        "anchor": "to_inf",
+        "anchor_type": "to_inf",
+        "syntax_mode": "to_inf",
+        "syntax_prep": None,
+        "frame": "... ____ to [verb]",
+        "slot_sentence": "She ____ to accept the offer.",
+        "quote": "She refused to accept the offer.",
+        "sense_gloss": "to say or show that you will not do something",
+    }
+    raw_sibs = [
+        {"word": "agree", "role": "opposite"},
+        {"word": "promise", "role": "orthogonal"},
+        {"word": "avoid", "role": "valency_trap"},
+        {"word": "decline", "role": "valency_trap"},
+    ]
+    surv = proposer._filter_candidates(raw_sibs, entry_refuse, banned=set(), batch_used=Counter(), passage_level="B2")
+    assert "agree" in surv, surv
+    assert "promise" in surv, surv
+    assert "avoid" in surv, surv
+    assert "decline" not in surv, surv
+
+    proposer._call_llm([entry_refuse], passage_level="B2")
+    assert captured and "ONLY \\\"V-ing\\\"" in captured[0] or "V-ing" in captured[0], captured
+
+
