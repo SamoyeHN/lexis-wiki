@@ -63,3 +63,22 @@ flowchart LR
 - Replaced the earlier Muted-Turn Role-Play with a Video-Quiz-style **Interactive Transcript & Key Spoken Expressions** study workbench:
   - Synchronized per-turn audio playback (`Seek` / click-to-play turn) with speaker badges.
   - Inline highlighting and clickable cards for `key_expressions` (`word` / `phrase` / `pattern`), showing contextual meaning and jumping straight to the source turn.
+
+---
+
+## 5. Local CPU Multi-Voice TTS (`ptts` / Phonon 31M) & Future Role-Aware Casting
+
+### Shipped (`2026-12-26`, `3e6a6b3`)
+- **Local CPU `ptts` Engine (`librarian/tts.py`)**: Replaced remote `llama_cpp` Router TTS (which bundled only 1 default voice and triggered GPU LLM reloads) with in-process `ptts` (`gradium/phonon-31m-en`, `quant="q8_0"`, `rewrites="all"`, 0 VRAM, ~5.2x faster than realtime on CPU).
+  - **16 Curated US/UK Voices**: Female default `Harper` (`Harper`, `Zoey`, `Juniper`, `Everly`, `Hadley`, `Maeve` [UK], `Freya` [UK], `Pippa` [UK]); Male default `Easton` (`Easton`, `Trevor`, `Russell`, `Preston`, `Miles`, `Sterling`, `Toby` [UK], `Reuben` [UK]).
+  - **Medial-Zero Number Preprocessing (`_preprocess_ptts_text`)**: Expands `Room/Gate/Flight/Bus/Platform/Suite/Office/Lab/Building + [1-9]0[0-9]` (e.g., `Room 204` → `Room two oh four`) so Phonon does not swallow the medial zero (`*"Room twenty-four"`).
+  - **Legacy Config Auto-Migration**: `_refresh()` automatically migrates legacy `tts_engine: "llama_cpp"` to `"ptts"`.
+- **Collapsed Single-Speaker Guard (`librarian/processor_core/quiz_audio.py`)**: When an LLM labels every turn of a 2-speaker dialogue with the same name (e.g., all 8 turns `"Emma"`), deterministically alternates `speaker_1` / `speaker_2` and writes back to the script so audio and transcript stay synchronized.
+
+### Future Backlog: Role-Aware Persona & Accent Voice Mapping
+- **Goal**: Help learners immediately infer speaker identity, age/authority, and social register directly from voice cues (matching IELTS/TOEFL listening authenticity).
+- **Planned Design**: Map Stage 1 `speaker_1_role` / `speaker_2_role` directly onto the 165-voice `gradium/phonon-voices` catalog (excluding novelty/fantasy voices such as `Fairy Godmother` or `Azgorath`):
+  - **Authority / Academic / Workplace** (`professor`, `manager`, `doctor`, `interviewer`): calm lower-register voices (e.g., `Azucena`, `Delia`, `Hadley`, `Preston`, `Leonel`, `Lucien`).
+  - **Student / Peer / Casual** (`student`, `friend`, `classmate`, `roommate`): bright youthful voices (e.g., `Harper`, `Zoey`, `Brooklyn`, `Easton`, `Micah`).
+  - **Optional Cross-Accent Pairing**: Automatically mix US + UK voices (e.g., `Harper` [US] + `Toby` [UK] or `Maeve` [UK] + `Easton` [US]) for B1+ exposure to natural accent variation.
+
