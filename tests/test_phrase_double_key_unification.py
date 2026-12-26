@@ -453,4 +453,44 @@ class TestPhraseDoubleKeyUnification:
         assert le.get_word_cefr("dispose of", default="B1") in ("C1", "C2")
         assert le.get_word_cefr("in all probability", default="B1") == "B2"
 
+    def test_rule9_relaxes_non_scalar_adj_noun_compounds(self):
+        le = LinguisticEngine
+        hs_maiden = le.collocation_half_slice(
+            "maiden voyage",
+            "The ship sank on her maiden voyage in 1628.",
+            pos="phrase",
+        )
+        assert hs_maiden is not None
+        assert hs_maiden["slot_type"] == "compound_noun_modifier"
+        assert hs_maiden["target_slot"].lower() == "maiden"
+        assert hs_maiden["cloze_slot_frame"] == "... ____ voyage"
+        assert len(hs_maiden["distractors"]) == 3
+
+        hs_plane = le.collocation_half_slice(
+            "passenger plane",
+            "The company purchased a new passenger plane for international routes.",
+            pos="phrase",
+        )
+        assert hs_plane is None
+
+    def test_attributive_only_trap_uses_an_for_vowel_initial(self):
+        traps = LinguisticEngine.get_word_error_traps("imperial", pos="adjective")
+        for t in traps:
+            assert "a imperial" not in str(t.get("good_example") or "").lower(), t
+
+    def test_unless_conditional_does_not_emit_if_only_formula(self):
+        sent = (
+            "The majority of the patients feel that they have not received adequate treatment "
+            "unless they are able to carry home some tangible remedy."
+        )
+        items = LinguisticEngine.extract_deterministic_grammar(
+            sent,
+            sentence_pool={"S-1": sent},
+            target_count=5,
+            enable_llm_review=False,
+        )
+        for it in items:
+            if it.get("profile_id") == "conditional_clause_if":
+                assert it.get("pattern_formula") != "If + [Clause], [Subject] + [VP]", it
+
 

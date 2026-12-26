@@ -477,7 +477,7 @@ class PedlexCxnTrapsMixin:
                             "trap_type": "GRAM_ATTRIBUTIVE_ONLY",
                             "forbidden_frame": f"*be {w_clean}*",
                             "bad_example": f"*The system is {w_clean}.*",
-                            "good_example": ex0 or f"a {w_clean} requirement",
+                            "good_example": ex0 or f"{'an' if w_clean[:1] in 'aeiou' else 'a'} {w_clean} requirement",
                             "rule_note": f"'{w_clean}' is [only before noun] and cannot be used predicatively after 'be'.",
                             "correct_frame": f"{w_clean} + noun",
                             "wrong_frame": f"*be + {w_clean}*",

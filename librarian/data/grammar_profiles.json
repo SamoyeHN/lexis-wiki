@@ -1484,7 +1484,7 @@
     "conditional_clause_if": {
       "name": "Conditional Adverbial Clauses (If-Conditionals)",
       "category": "Logic & Stance",
-      "pattern_formula": "If + [Clause], [Subject] + [VP]",
+      "pattern_formula": "If/Unless + [Clause], [Subject] + [VP]",
       "priority": {
         "A1_A2": 90,
         "B1_B2": 78,

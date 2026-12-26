@@ -2094,3 +2094,11 @@ def test_proposer_includes_prepositional_verb_head_and_prep_all_noun():
     assert by_word["probability"]["base_w"] == "probability"
 
 
+def test_entry_has_pos_does_not_match_verb_inside_adverb():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    proposer = LexicalDistractorProposer(LE)
+    assert proposer._is_ldoce_verb("plain") is False
+    assert proposer._is_ldoce_verb("ornament") is True
+
+

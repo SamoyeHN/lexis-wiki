@@ -280,8 +280,12 @@ class LexicalDistractorProposer:
         pos_val = str(ent.get("pos") or "").strip().lower()
         if pos_val in targets:
             return True
-        pos_all = str(ent.get("pos_all") or "").lower()
-        if any(t in pos_all for t in targets if len(t) > 1):
+        pos_all_raw = ent.get("pos_all")
+        if isinstance(pos_all_raw, list):
+            pos_tokens = {str(p).strip().lower() for p in pos_all_raw if p}
+        else:
+            pos_tokens = set(re.findall(r"[a-z]+", str(pos_all_raw or "").lower()))
+        if any(t in pos_tokens for t in targets if len(t) > 1):
             return True
         for s in ent.get("senses") or []:
             if isinstance(s, dict) and str(s.get("pos") or "").strip().lower() in targets:

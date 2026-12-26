@@ -1654,7 +1654,11 @@ class GrammarExtractor:
             )
             if not self._imitation_instantiates_formula(formula, imitation):
                 prof_formula = str(profile.get("pattern_formula") or "").strip()
-                if prof_formula and self._imitation_instantiates_formula(prof_formula, imitation):
+                if (
+                    prof_formula
+                    and self._imitation_instantiates_formula(prof_formula, imitation)
+                    and self._imitation_instantiates_formula(prof_formula, quote)
+                ):
                     formula = prof_formula
                 elif run_review:
                     continue
