@@ -373,3 +373,57 @@ def test_l1_uniqueness_gate_disambiguates_distinct_phrasal_verb_particles():
     }
     flagged_dup, defects_dup = WikiProcessor.audit_quiz_integrity(dup_quiz)
     assert 1 in flagged_dup and any("Duplicate target word/lemma" in d for d in defects_dup), (flagged_dup, defects_dup)
+
+
+def test_bare_particle_half_slice_restores_base_headword_in_unit_headwords_and_audit(monkeypatch):
+    from librarian.expert_auditor import ExpertAuditor
+    from librarian.processor import WikiProcessor
+    from librarian.processor_core.quiz_prompt_context import QuizPromptContext, _build_vocabulary_context
+
+    specs = [
+        {
+            "target_word": "associate",
+            "base_headword": "associate",
+            "part_of_speech": "verb",
+            "definition": "to make a connection",
+            "prescribed_options": ["associate", "disregard", "dissociate", "differentiate"],
+            "correct_answer_index": 0,
+        },
+        {
+            "target_word": "up",
+            "base_headword": "bring up",
+            "part_of_speech": "phrasal verb",
+            "definition": "to care for a child",
+            "prescribed_options": ["down", "off", "up", "out"],
+            "correct_answer_index": 2,
+        },
+    ]
+    ctx = QuizPromptContext(blueprint_specs=specs)
+    monkeypatch.setattr(LE, "build_precomputed_target_skeletons", classmethod(lambda cls, *a, **kw: specs))
+    _build_vocabulary_context(
+        WikiProcessor,
+        {"cefr_level": "C1", "vocabulary": [{"word": "associate", "part_of_speech": "verb"}, {"word": "bring up", "part_of_speech": "phrasal verb"}]},
+        2,
+        ctx,
+    )
+    assert ctx.unit_headwords == ["associate", "bring up"], ctx.unit_headwords
+
+    prompt_txt = ExpertAuditor.format_quiz_for_blind_audit(
+        source_text="",
+        questions=[
+            {
+                "target_word": "associate",
+                "question": "Many people tend to ____ smell with memory.",
+                "options": ["associate", "disregard", "dissociate", "differentiate"],
+                "correct_answer_index": 0,
+            },
+            {
+                "target_word": "up",
+                "question": "Her grandmother helped bring ____ the children.",
+                "options": ["down", "off", "up", "out"],
+                "correct_answer_index": 2,
+            },
+        ],
+        unit_headwords=ctx.unit_headwords,
+    )
+    assert "Target Word to Assess: bring up (blank: up)" in prompt_txt, prompt_txt

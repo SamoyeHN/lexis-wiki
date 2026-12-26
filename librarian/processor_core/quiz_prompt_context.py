@@ -191,10 +191,20 @@ def _build_vocabulary_context(
     )
 
     if ctx.blueprint_specs:
+        _BARE_PARTICLE_SET = frozenset({
+            "up", "down", "out", "off", "in", "on", "away", "back", "over",
+            "aside", "ahead", "behind", "through", "into", "around", "about",
+        })
         selected_targets: List[str] = []
         seen_targets_low: set = set()
         for s_item in ctx.blueprint_specs:
-            val = str(s_item.get("target_word") or s_item.get("base_headword") or "").strip()
+            tw_s = str(s_item.get("target_word") or "").strip()
+            bh_s = str(s_item.get("base_headword") or "").strip()
+            val = (
+                bh_s
+                if (bh_s and " " in bh_s and tw_s.lower() in _BARE_PARTICLE_SET)
+                else (tw_s or bh_s)
+            )
             if val and val.lower() not in seen_targets_low:
                 seen_targets_low.add(val.lower())
                 selected_targets.append(val)

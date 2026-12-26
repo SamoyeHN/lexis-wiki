@@ -55,7 +55,14 @@ class ExpertAuditor:
         return cand, None
 
     @classmethod
-    def format_quiz_for_blind_audit(cls, source_text: str, questions: List[Dict[str, Any]], is_translation: bool = False, include_source: bool = True) -> str:
+    def format_quiz_for_blind_audit(
+        cls,
+        source_text: str,
+        questions: List[Dict[str, Any]],
+        is_translation: bool = False,
+        include_source: bool = True,
+        unit_headwords: Optional[List[str]] = None,
+    ) -> str:
         """Formats quiz items for expert audit.
         
         For standard reading/vocab/listening quizzes, correct answers are stripped out
@@ -98,7 +105,20 @@ class ExpertAuditor:
                 lines.append(f"Skill Category: {category}")
             tgt_word = q.get("target_word", "")
             if tgt_word and not is_translation:
-                lines.append(f"Target Word to Assess: {tgt_word}")
+                _BARE_PARTICLE_SET = frozenset({
+                    "up", "down", "out", "off", "in", "on", "away", "back", "over",
+                    "aside", "ahead", "behind", "through", "into", "around", "about",
+                })
+                _disp_tgt = tgt_word
+                if str(tgt_word).strip().lower() in _BARE_PARTICLE_SET:
+                    _bh_cand = str(q.get("base_headword") or "").strip()
+                    if not _bh_cand and unit_headwords and idx < len(unit_headwords):
+                        _uh = str(unit_headwords[idx] or "").strip()
+                        if " " in _uh and str(tgt_word).strip().lower() in _uh.lower().split():
+                            _bh_cand = _uh
+                    if _bh_cand and " " in _bh_cand:
+                        _disp_tgt = f"{_bh_cand} (blank: {tgt_word})"
+                lines.append(f"Target Word to Assess: {_disp_tgt}")
                 ctx_sense = q.get("contextual_sense", "")
                 if ctx_sense:
                     lines.append(f"Intended Contextual Sense: {ctx_sense}")
@@ -197,7 +217,8 @@ class ExpertAuditor:
             source_text,
             questions,
             is_translation=is_translation,
-            include_source=not has_separate_source_section
+            include_source=not has_separate_source_section,
+            unit_headwords=unit_headwords,
         )
         if l1_defects:
             cleaned_defects = []
