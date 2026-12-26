@@ -2179,5 +2179,6 @@ def test_proposer_batch_size_10_distinction_veto_and_consolidated_log(tmp_path, 
     assert len(out_logs) == 1
     log_txt = out_logs[0].read_text(encoding="utf-8")
     assert "item0" in log_txt and "item11" in log_txt
+    assert '{"distinction": "3-6 word contrast in slot", "role": "opposite|orthogonal|valency_trap", "word": "single_word"}' in log_txt
 
 

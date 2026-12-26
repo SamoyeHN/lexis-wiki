@@ -163,7 +163,7 @@ Return ONLY valid JSON matching:
       "id": 1,
       "word": "headword",
       "siblings": [
-        {{"word": "single_word", "role": "opposite|orthogonal|valency_trap", "distinction": "3-6 word contrast in slot"}}
+        {{"distinction": "3-6 word contrast in slot", "role": "opposite|orthogonal|valency_trap", "word": "single_word"}}
       ]
     }}
   ]
