@@ -2322,3 +2322,62 @@ def test_hybrid_prep_about_and_symbolic_prep_trap_blocks_non_core_obscure_words(
     assert "carp" not in seeds, (seeds, mech_map)
 
 
+def test_soft_cefr_tier1_backfills_only_when_tier0_short_and_blocks_extreme_jumps():
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    proposer = LexicalDistractorProposer(LE)
+    sk_ev = _make_skeleton(
+        "evidence",
+        pos="noun",
+        frame="... strong ____",
+        quote="There is strong evidence of climate change.",
+        definition="the facts, signs or objects that make you believe that something is true",
+    )
+
+    # A2 passage: C1 words (intuition, guidance) must stay hard-rejected even in Tier 1
+    entry_a2 = proposer._collect_eligible([sk_ev], "A2")[0]
+    surv_a2 = proposer._filter_candidates(
+        [
+            {"word": "intuition", "role": "orthogonal"},
+            {"word": "guidance", "role": "orthogonal"},
+        ],
+        entry_a2,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="A2",
+    )
+    assert surv_a2 == [], surv_a2
+
+    # B1 passage: Tier 0 (<= B2) always comes first; C1 backfills only when Tier 0 < 3
+    entry_b1 = proposer._collect_eligible([sk_ev], "B1")[0]
+    surv_full_t0 = proposer._filter_candidates(
+        [
+            {"word": "intuition", "role": "orthogonal"},
+            {"word": "advice", "role": "orthogonal"},
+            {"word": "progress", "role": "orthogonal"},
+            {"word": "research", "role": "orthogonal"},
+        ],
+        entry_b1,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B1",
+    )
+    assert "intuition" not in surv_full_t0, surv_full_t0
+    assert len(surv_full_t0) == 3, surv_full_t0
+
+    surv_backfill = proposer._filter_candidates(
+        [
+            {"word": "intuition", "role": "orthogonal"},
+            {"word": "advice", "role": "orthogonal"},
+            {"word": "progress", "role": "orthogonal"},
+        ],
+        entry_b1,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B1",
+    )
+    assert len(surv_backfill) == 3, surv_backfill
+    assert surv_backfill[-1] == "intuition", surv_backfill
+
+

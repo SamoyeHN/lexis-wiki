@@ -906,6 +906,55 @@ class LexicalDistractorProposer:
             )
         return resp
 
+    def _soft_cefr_tier1_distance(
+        self,
+        surface: str,
+        lookup_w: str,
+        base_w: str,
+        pos: str,
+        eff_passage: Optional[str],
+    ) -> Optional[int]:
+        """Return CEFR distance for clean Tier-1 soft backfill candidates, or None if hard-rejected."""
+        if pos in ("prep", "conj"):
+            return None
+        if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
+            return None
+        c_low = str(surface or "").strip().lower()
+        t_low = str(base_w or "").strip().lower()
+        if not c_low or len(c_low) > max(11, len(t_low) + 4):
+            return None
+        if c_low in getattr(self.engine, "_REGISTER_BANNED_WORDS", ()):
+            return None
+        if c_low in getattr(self.engine, "_ANCHOR_STOPWORDS", ()):
+            return None
+        if hasattr(self.engine, "_obscure_affix_forms"):
+            for probe in self.engine._obscure_affix_forms(c_low):
+                if probe.endswith(("ableness", "lessness", "icalness", "fulness")):
+                    return None
+        ent = self.engine.get_ldoce_entry(lookup_w) if hasattr(self.engine, "get_ldoce_entry") else None
+        if not (isinstance(ent, dict) and (ent.get("core_level") or ent.get("freq_tags") or ent.get("is_awl"))):
+            return None
+        c_lvl = (
+            self.engine.get_word_pos_cefr(lookup_w, pos)
+            if hasattr(self.engine, "get_word_pos_cefr")
+            else None
+        )
+        if not c_lvl and hasattr(self.engine, "_lexicon_profile"):
+            c_lvl = self.engine._lexicon_profile(lookup_w)[2]
+        c_lvl_u = str(c_lvl or "").strip().upper()
+        if c_lvl_u not in _CEFR_RANK:
+            return None
+        base_rank = _CEFR_RANK.get(str(eff_passage or "B2").strip().upper(), 4)
+        c_rank = _CEFR_RANK[c_lvl_u]
+        if base_rank <= 2:
+            if c_rank >= 5:
+                return None
+            if c_rank == 4 and not (ent.get("core_level") in (1, 2) or ent.get("freq_tags")):
+                return None
+        elif c_rank > min(6, base_rank + 2):
+            return None
+        return abs(c_rank - base_rank)
+
     def _filter_candidates(
         self,
         raw_siblings: List[Any],
@@ -913,6 +962,7 @@ class LexicalDistractorProposer:
         banned: Set[str],
         batch_used: Counter,
         passage_level: Optional[str],
+        allow_soft_cefr: bool = True,
     ) -> List[str]:
         pos = entry["pos"]
         base_w = entry["base_w"]
@@ -1001,6 +1051,7 @@ class LexicalDistractorProposer:
 
         survivors: List[str] = []
         survivor_records: List[Tuple[str, str, str]] = []
+        tier1_records: List[Tuple[int, int, str, str, str, Set[str]]] = []
         rejected_dk: Set[str] = set()
         has_explicit_roles = any(
             isinstance(sib, dict)
@@ -1020,7 +1071,7 @@ class LexicalDistractorProposer:
                     frame_banned.add(lem_ft)
 
         is_hyphen_target = bool(entry.get("is_hyphen_target"))
-        for sib in raw_siblings:
+        for orig_idx, sib in enumerate(raw_siblings):
             raw_w = sib.get("word", "") if isinstance(sib, dict) else str(sib)
             raw_role = str(sib.get("role") or "").strip().lower() if isinstance(sib, dict) else ""
             is_sym_vi_trap = bool(isinstance(sib, dict) and sib.get("_symbolic_vi_trap"))
@@ -1138,6 +1189,7 @@ class LexicalDistractorProposer:
             if surf_low in (base_w, tw_low) or surf_low in banned or surf_low in frame_banned or batch_used[surf_low] >= 2:
                 continue
 
+            soft_dist: Optional[int] = None
             if pos in ("prep", "conj"):
                 if not self._is_prep_conj_cefr_ok(surface, base_w, eff_passage):
                     continue
@@ -1151,7 +1203,13 @@ class LexicalDistractorProposer:
                         surface, base_w, passage_level=eff_passage
                     )
                 if not _cefr_ok:
-                    continue
+                    if not allow_soft_cefr:
+                        continue
+                    soft_dist = self._soft_cefr_tier1_distance(
+                        surface, lookup_w, base_w, pos, eff_passage
+                    )
+                    if soft_dist is None:
+                        continue
 
             is_verified_valency_trap = is_sym_vi_trap or is_sym_prep_trap
             if not is_verified_valency_trap and syntax_mode == "prep" and syntax_prep:
@@ -1311,6 +1369,10 @@ class LexicalDistractorProposer:
             else:
                 eff_role = "orthogonal" if (has_explicit_roles or syntax_mode) else ""
 
+            if soft_dist is not None:
+                tier1_records.append((soft_dist, orig_idx, w_clean, surface, eff_role, sib_syns))
+                continue
+
             seen_norms.add(w_clean)
             survivor_syns.add(w_clean)
             survivor_syns.update(sib_syns)
@@ -1322,9 +1384,48 @@ class LexicalDistractorProposer:
 
         entry["_rejected_dk"] = rejected_dk
 
+        def _append_tier1_backfill(result: List[str]) -> List[str]:
+            if len(result) >= 3 or not tier1_records:
+                return result[:3]
+            if syntax_mode in ("prep", "gerund", "to_inf", "noun_to_inf"):
+                have_roles = {r for _, s, r in survivor_records if s in result}
+                def _role_prio(role: str) -> int:
+                    if role == "valency_trap" and "valency_trap" not in have_roles:
+                        return 0
+                    if role == "opposite" and "opposite" not in have_roles:
+                        return 0
+                    if role == "valency_trap":
+                        return 1
+                    if role == "opposite":
+                        return 2
+                    return 3
+                ordered_t1 = sorted(tier1_records, key=lambda item: (item[0], _role_prio(item[4]), item[1]))
+            else:
+                ordered_t1 = sorted(tier1_records, key=lambda item: (item[0], item[1]))
+            used_res = {s.lower() for s in result}
+            for _dist, _idx, w_c, surf, _r, s_syns in ordered_t1:
+                if len(result) >= 3:
+                    break
+                if surf.lower() in used_res or w_c in seen_norms or w_c in survivor_syns:
+                    continue
+                if s_syns & seen_norms:
+                    continue
+                if any(
+                    self.engine.are_same_word_family(w_c, prev_w)
+                    or self.engine.shares_derivational_root(w_c, prev_w)
+                    for prev_w in seen_norms
+                ):
+                    continue
+                result.append(surf)
+                used_res.add(surf.lower())
+                seen_norms.add(w_c)
+                survivor_syns.add(w_c)
+                survivor_syns.update(s_syns)
+            return result[:3]
+
         # Unified 1+2 Assembly
         # Branch A: Hard syntax/valency slots -> 1 opposite + 2 verified valency_trap (backfill orthogonal -> opposite)
-        if syntax_mode in ("prep", "gerund", "to_inf", "noun_to_inf") and survivors:
+        if syntax_mode in ("prep", "gerund", "to_inf", "noun_to_inf") and (survivors or tier1_records):
             traps = [s for _, s, r in survivor_records if r == "valency_trap"]
             opps = [s for _, s, r in survivor_records if r == "opposite"]
             if syntax_mode == "prep" and syntax_prep:
@@ -1370,10 +1471,10 @@ class LexicalDistractorProposer:
                 blended.append(orthos.pop(0))
             while opps and len(blended) < 3:
                 blended.append(opps.pop(0))
-            return blended[:3]
+            return _append_tier1_backfill(blended[:3])
 
-        # Branch B: Pure semantic slots -> preserve LLM best-to-weakest ranking
-        return survivors[:3]
+        # Branch B: Pure semantic slots -> preserve LLM best-to-weakest ranking, then Tier-1 soft CEFR backfill
+        return _append_tier1_backfill(survivors[:3])
 
     def _collect_symbolic_branch_a_seeds(
         self,
@@ -1416,7 +1517,7 @@ class LexicalDistractorProposer:
                     raw_mech_cxn[_aw] = "symbolic_antonym"
             if not raw_pool_cxn:
                 return [], {}
-            joint_surv_cxn = self._filter_candidates(raw_pool_cxn, entry, banned, batch_used, passage_level)
+            joint_surv_cxn = self._filter_candidates(raw_pool_cxn, entry, banned, batch_used, passage_level, allow_soft_cefr=False)
             capped_cxn: List[str] = []
             capped_cxn_mechs: Dict[str, str] = {}
             seen_cxn_types: Set[str] = set()
@@ -1516,7 +1617,7 @@ class LexicalDistractorProposer:
 
         if not raw_pool:
             return [], {}
-        joint_surv = self._filter_candidates(raw_pool, entry, banned, batch_used, passage_level)
+        joint_surv = self._filter_candidates(raw_pool, entry, banned, batch_used, passage_level, allow_soft_cefr=False)
         capped_seeds: List[str] = []
         seed_mech_map: Dict[str, str] = {}
         seen_buckets: Set[str] = set()
@@ -1575,6 +1676,7 @@ class LexicalDistractorProposer:
                     banned,
                     batch_used,
                     passage_level,
+                    allow_soft_cefr=False,
                 )[:1]
                 for sw in syn_surv:
                     sw_lem = (self.engine.lemma_of(sw.lower()) or sw.lower()).strip().lower()
@@ -1623,7 +1725,7 @@ class LexicalDistractorProposer:
                 if can_i and not can_t:
                     vi_raw.append({"word": sv, "role": "valency_trap", "_symbolic_vi_trap": True})
             if vi_raw:
-                vi_surv = self._filter_candidates(vi_raw, entry, banned, batch_used, passage_level)[:1]
+                vi_surv = self._filter_candidates(vi_raw, entry, banned, batch_used, passage_level, allow_soft_cefr=False)[:1]
                 for vw in vi_surv:
                     vw_low = vw.lower()
                     vw_lem = (self.engine.lemma_of(vw_low) or vw_low).strip().lower()
@@ -1650,7 +1752,7 @@ class LexicalDistractorProposer:
 
         if not raw_pool:
             return [], {}
-        joint_surv = self._filter_candidates(raw_pool, entry, banned, batch_used, passage_level)
+        joint_surv = self._filter_candidates(raw_pool, entry, banned, batch_used, passage_level, allow_soft_cefr=False)
         capped_seeds: List[str] = []
         seed_mech_map: Dict[str, str] = {}
         seen_mechs: Set[str] = set()
