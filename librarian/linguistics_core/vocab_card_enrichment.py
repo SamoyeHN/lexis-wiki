@@ -188,6 +188,12 @@ class VocabCardEnrichmentMixin:
             s = re.sub(r"\bsth\b", "something", s)
             s = re.sub(r"\bsb\b", "somebody", s)
             s = re.sub(
+                r"(\b(?:somebody|something|sb\.?|sth\.?)\s*)\+\s*(?!\[)(adv\./prep\.|prep\./adv\.|adv\.|prep\.)",
+                r"\1+ [\2]",
+                s,
+                flags=re.IGNORECASE,
+            )
+            s = re.sub(
                 r"\s*\b(?:(?:especially|mainly|chiefly|mostly|usually)\s+)?(?:British|American|Australian|Canadian|North American|Scottish|Irish)\s+English\b[,;:\.]*",
                 "",
                 s,

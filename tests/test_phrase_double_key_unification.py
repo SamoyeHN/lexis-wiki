@@ -493,4 +493,49 @@ class TestPhraseDoubleKeyUnification:
             if it.get("profile_id") == "conditional_clause_if":
                 assert it.get("pattern_formula") != "If + [Clause], [Subject] + [VP]", it
 
+    def test_deposit_pattern_brackets_adv_prep_and_trace_no_synthetic_the(self):
+        le = LinguisticEngine
+        enr = le.get_vocab_card_enrichment(
+            "deposit",
+            pos="verb",
+            definition="to put or lay somebody/something down in a particular place",
+        )
+        pat_note = str(enr.get("pattern_note") or "")
+        assert "+ adv./prep." not in pat_note.lower(), pat_note
+        if "adv./prep." in pat_note.lower():
+            assert "+ [adv./prep.]" in pat_note.lower(), pat_note
+
+        sks = le.build_precomputed_target_skeletons(
+            [
+                {
+                    "word": "trace",
+                    "part_of_speech": "noun",
+                    "definition": "a mark, an object or a sign that shows that somebody/something existed or was present",
+                    "quote": "Police searched the area but found no trace of the escaped prisoners.",
+                }
+            ],
+            target_count=1,
+            passage_level="B2",
+        )
+        if sks:
+            frame = str(sks[0].get("cloze_slot_frame") or "")
+            assert frame != "... the ____ of", sks[0]
+
+    def test_plural_noun_subj_verb_keeps_base_form(self):
+        sks = LinguisticEngine.build_precomputed_target_skeletons(
+            [
+                {
+                    "word": "remains",
+                    "part_of_speech": "noun",
+                    "definition": "[formal] the body of a dead person or animal",
+                    "quote": "Her remains lie in an unmarked grave.",
+                }
+            ],
+            target_count=1,
+            passage_level="C1",
+        )
+        assert sks
+        frame = str(sks[0].get("cloze_slot_frame") or "")
+        assert "____ lay" not in frame.lower(), sks[0]
+
 

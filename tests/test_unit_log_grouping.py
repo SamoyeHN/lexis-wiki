@@ -146,3 +146,22 @@ def test_log_wsd_session_defers_generic_placeholder_to_unit_context_and_skips_in
         is None
     )
     assert not (tmp_path / "logs" / "vocabulary").exists()
+
+
+def test_log_auditor_scores_grammar_veto_rerank_without_uniqueness_penalty():
+    ev = LogEvaluator.evaluate_log(
+        {
+            "log_name": "1226_181855_grammar_veto_rerank.log",
+            "task": "grammar_veto_rerank_JSON_MODE",
+            "model": "test-model",
+            "status": "SUCCESS",
+            "mode": "JSON_MODE",
+            "user_prompt": "CANDIDATES (2): ...",
+            "raw_response": '{"vetoed": [{"id": 2, "reason": "duplicate"}], "selected_ids": [1]}',
+            "parsed_json": {"vetoed": [{"id": 2, "reason": "duplicate"}], "selected_ids": [1]},
+        }
+    )
+    assert ev["task_type"] == "grammar_veto_rerank"
+    assert ev["composite_score"] == 100.0
+    assert (ev.get("dimensions") or {}).get("uniqueness") is None
+    assert not any("No items to evaluate for uniqueness" in f for f in ev.get("flags") or [])

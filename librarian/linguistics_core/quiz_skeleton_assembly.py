@@ -1450,8 +1450,7 @@ class QuizSkeletonAssemblyMixin:
                             for s_item in (_sense_pats + _sense_prep_cols)
                         )
                         if _bound_noun_prep:
-                            det_fb = "" if is_pure_uncountable_target else "the "
-                            cloze_slot_frame = f"... {det_fb}____ {anc_low}"
+                            cloze_slot_frame = f"... ____ {anc_low}"
                 elif anchor and anchor_type == "partitive":
                     cloze_slot_frame = f"... {anchor} ____"
                 elif has_uncountable_contrast_foil and not is_plural_noun:

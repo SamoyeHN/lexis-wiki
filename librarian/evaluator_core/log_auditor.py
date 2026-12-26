@@ -235,10 +235,16 @@ class LogEvaluator:
             }
 
         t_low = (task or "").lower()
-        if "distractor_semantic_rerank" in t_low or "vocab_selection_rerank" in t_low or "lexical_distractor_propose" in t_low:
+        if (
+            "distractor_semantic_rerank" in t_low
+            or "vocab_selection_rerank" in t_low
+            or "lexical_distractor_propose" in t_low
+            or "grammar_veto_rerank" in t_low
+        ):
             is_vocab_sel = "vocab_selection_rerank" in t_low
             is_lex_prop = "lexical_distractor_propose" in t_low
-            arr_key = "selected" if is_vocab_sel else "items"
+            is_gram_veto = "grammar_veto_rerank" in t_low
+            arr_key = "selected_ids" if is_gram_veto else ("selected" if is_vocab_sel else "items")
             if is_vocab_sel and isinstance(parsed, dict):
                 rerank_items = (
                     parsed.get("core_testable")
@@ -250,7 +256,11 @@ class LogEvaluator:
             t_type = (
                 "vocab_selection_rerank"
                 if is_vocab_sel
-                else ("lexical_distractor_propose" if is_lex_prop else "distractor_semantic_rerank")
+                else (
+                    "lexical_distractor_propose"
+                    if is_lex_prop
+                    else ("grammar_veto_rerank" if is_gram_veto else "distractor_semantic_rerank")
+                )
             )
             if status == "FAILED" or not isinstance(rerank_items, list):
                 return {
