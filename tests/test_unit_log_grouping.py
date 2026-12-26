@@ -102,3 +102,47 @@ def test_log_auditor_discovers_nested_and_legacy_flat_logs(tmp_path, monkeypatch
     assert any("Legacy_Unit_extract_summary" in n for n in names), names
     assert any("extract_summary" in n and "New_Unit" not in n for n in names) or len(names) == 2, names
     assert len(res["audits"]) == 2
+
+
+def test_log_wsd_session_defers_generic_placeholder_to_unit_context_and_skips_in_pytest(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "project_root", tmp_path)
+    ts = datetime.datetime(2026, 12, 26, 17, 15, 0)
+    records = [
+        {
+            "item_name": "demand",
+            "sentence": "It makes no demands on the taker.",
+            "candidates": [{"definition": "things required"}],
+            "chosen_idx": 0,
+            "raw_reply": "A",
+            "cached": False,
+        }
+    ]
+
+    # Inside a real unit context, generic "vocabulary" defers to the active unit folder
+    with unit_log_context("NCE_Book_4_Lesson_28"):
+        out_path = Path(
+            log_wsd_session(
+                unit_name="vocabulary",
+                model="test-model",
+                records=records,
+                duration=0.5,
+                start_time=ts,
+                end_time=ts,
+            )
+        )
+    assert out_path.parent == tmp_path / "logs" / "NCE_Book_4_Lesson_28"
+    assert not (tmp_path / "logs" / "vocabulary").exists()
+
+    # Outside any unit context during pytest, generic "vocabulary" skips writing to logs/
+    assert (
+        log_wsd_session(
+            unit_name="vocabulary",
+            model="test-model",
+            records=records,
+            duration=0.5,
+            start_time=ts,
+            end_time=ts,
+        )
+        is None
+    )
+    assert not (tmp_path / "logs" / "vocabulary").exists()

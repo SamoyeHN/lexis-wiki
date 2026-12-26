@@ -191,11 +191,27 @@ def log_wsd_session(unit_name, model, records, duration=None, start_time=None, e
 
     finish_dt = end_time if isinstance(end_time, datetime.datetime) else datetime.datetime.now()
     timestamp = finish_dt.strftime("%m%d_%H%M%S")
-    safe_unit = _sanitize_log_token(unit_name or get_log_unit() or "unit") or "unit"
+    _GENERIC_WSD_UNITS = {"", "unit", "vocabulary", "expressions"}
+    raw_u = str(unit_name or "").strip()
+    if raw_u.lower() in _GENERIC_WSD_UNITS:
+        active_u = get_log_unit()
+        if active_u:
+            safe_unit = active_u
+            target_dir = logs_dir / safe_unit
+            target_dir.mkdir(parents=True, exist_ok=True)
+            base_name = f"{timestamp}_extract_wsd"
+        else:
+            if os.environ.get("PYTEST_CURRENT_TEST"):
+                return None
+            safe_unit = _sanitize_log_token(raw_u or "unit") or "unit"
+            target_dir = logs_dir
+            base_name = f"{timestamp}_{safe_unit}_extract_wsd"
+    else:
+        safe_unit = _sanitize_log_token(raw_u) or "unit"
+        target_dir = logs_dir / safe_unit
+        target_dir.mkdir(parents=True, exist_ok=True)
+        base_name = f"{timestamp}_extract_wsd"
     task_name = f"{safe_unit}_extract_wsd"
-    target_dir = logs_dir / safe_unit
-    target_dir.mkdir(parents=True, exist_ok=True)
-    base_name = f"{timestamp}_extract_wsd"
     filename = f"{base_name}.log"
     counter = 1
     while (target_dir / filename).exists():

@@ -770,6 +770,7 @@ def test_proposer_deduplicates_mutually_synonymous_distractors():
 
 
 def test_gate3_runs_after_proposer_so_rescued_items_survive_and_unrescued_drop():
+    from collections import Counter
     from unittest.mock import patch
     from librarian.linguistics import LinguisticEngine as LE
 
@@ -1478,6 +1479,7 @@ def test_one_hop_synonym_overlap_blocks_near_double_key_orthogonal():
 def test_oxbridge_failure_blocks_refusal_using_frame_not_passage_quote():
     """Even when the passage quote separates 'failure' and 'to' ('failure of state schools to achieve'),
     Stage-2 double_key_collision must screen against the actual frame ('... failure to [verb]') and block 'refusal'."""
+    from collections import Counter
     from unittest.mock import patch
     from librarian.linguistics import LinguisticEngine as LE
 
@@ -1710,7 +1712,7 @@ def test_noun_to_inf_and_prep_slots_emit_syntax_note_and_a2_requests_10_candidat
     assert captured
     prompt = captured[0]
     assert "Passage Level: CEFR A2 | Allowed Distractor Band: A1-B1" in prompt
-    assert "EXACTLY 10 single-word British English distractors" in prompt
+    assert "5 to 8 single-word British English distractors" in prompt
     items_block = prompt.split("Items: ", 1)[1].split("\n\nReturn", 1)[0].strip()
     payload = json.loads(items_block)
     assert all("cefr" not in it and "allowed_distractor_cefr" not in it for it in payload)
@@ -1781,7 +1783,7 @@ def test_proposer_chunks_large_batches_by_max_batch_size():
 
     proposer = LexicalDistractorProposer(engine, llm_client=stub_llm)
     proposer.propose_for_skeletons(sks, passage_level="B2", enabled=True)
-    assert chunk_sizes == [5, 5, 2], chunk_sizes
+    assert chunk_sizes == [10, 2], chunk_sizes
 
 
 def test_proposer_salvages_complete_items_from_truncated_json():
@@ -2100,5 +2102,82 @@ def test_entry_has_pos_does_not_match_verb_inside_adverb():
     proposer = LexicalDistractorProposer(LE)
     assert proposer._is_ldoce_verb("plain") is False
     assert proposer._is_ldoce_verb("ornament") is True
+
+
+def test_proposer_batch_size_10_distinction_veto_and_consolidated_log(tmp_path, monkeypatch):
+    from collections import Counter
+    from unittest.mock import patch
+    from librarian.config import config
+    from librarian.logger import unit_log_context
+
+    engine = _StubEngine()
+    engine.ldoce_entries["furniture"] = {"pos": "noun", "pos_all": "noun", "senses": [{"pos": "noun", "grammar": "[uncountable]"}]}
+    engine.cefr_map["furniture"] = "A2"
+    proposer = LexicalDistractorProposer(engine)
+    assert proposer.MAX_BATCH_SIZE == 10
+
+    # 1. Negative self-confession veto drops orthogonal near-key confession, keeps valency_trap
+    entry = {
+        "id": 1,
+        "pos": "noun",
+        "base_w": "clutter",
+        "target_word": "clutter",
+        "is_plural": False,
+        "countability": "uncountable",
+        "cefr": "B1",
+        "anchor": None,
+        "anchor_type": "collocation",
+        "frame": "... clear up ____",
+        "quote": "Please clear up the clutter.",
+    }
+    raw_sibs = [
+        {"word": "equipment", "role": "orthogonal", "distinction": "too broad/synonymous (near-key)"},
+        {"word": "clothing", "role": "orthogonal", "distinction": "worn items, not clutter"},
+    ]
+    surv = proposer._filter_candidates(raw_sibs, entry, banned=set(), batch_used=Counter(), passage_level="B1")
+    assert "equipment" not in surv
+    assert "clothing" in surv
+
+    # Orthogonal self-confession veto also drops 'clothing'
+    surv_confess = proposer._filter_candidates(
+        [{"word": "clothing", "role": "orthogonal", "distinction": "too broad/synonymous (near-key)"}],
+        entry,
+        banned=set(),
+        batch_used=Counter(),
+        passage_level="B1",
+    )
+    assert surv_confess == []
+
+    # 2. 12 items split into 2 chunks (10 + 2) with skip_log=True and emit strictly 1 consolidated log
+    monkeypatch.setattr(config, "project_root", tmp_path)
+    words = [f"item{i}" for i in range(12)]
+    sks = [
+        _make_skeleton(
+            w,
+            pos="noun",
+            frame="... ____",
+            quote=f"Test {w}.",
+            definition="test definition",
+        )
+        for w in words
+    ]
+    # Stub engine allows all words and skips symbolic fastpath
+    monkeypatch.setattr(proposer, "_collect_symbolic_branch_b_seeds", lambda *a, **kw: ([], {}))
+    monkeypatch.setattr(proposer, "_is_ldoce_pos", lambda *a, **kw: True)
+    seen_calls = []
+
+    def _mock_chat(messages, **kwargs):
+        seen_calls.append((messages, kwargs))
+        return {"items": []}
+
+    with unit_log_context("Test_Batch10"), patch("librarian.llm.LLMClient.chat", side_effect=_mock_chat):
+        proposer.propose_for_skeletons(sks, passage_level="B2", enabled=True)
+
+    assert len(seen_calls) == 2
+    assert all(kw.get("skip_log") is True for _, kw in seen_calls)
+    out_logs = list((tmp_path / "logs" / "Test_Batch10").glob("*lexical_distractor_propose*.log"))
+    assert len(out_logs) == 1
+    log_txt = out_logs[0].read_text(encoding="utf-8")
+    assert "item0" in log_txt and "item11" in log_txt
 
 

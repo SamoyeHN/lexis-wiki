@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import logging
 import os
@@ -130,9 +131,14 @@ _SYSTEM_PROMPT = (
     "zero-double-key noun, adjective, adverb, and verb distractors calibrated strictly to CEFR bands, syntax, and sentence context."
 )
 
+_DISTINCTION_SELF_CONFESS_RE = re.compile(
+    r"\b(?:synonym(?:ous)?|near[- ]?key|double[- ]?key|interchangeable|same\s+meaning|also\s+fits|fits\s+equally)\b",
+    re.IGNORECASE,
+)
+
 _USER_PROMPT_TEMPLATE = """Passage Level: CEFR {passage_level} | Allowed Distractor Band: {batch_band}
 
-For each item (`id`, `word`, `pos`, grammar attribute, `sense_gloss`, `slot_sentence`), propose EXACTLY {cand_count} single-word British English distractors of the same `pos` and thematic domain, ordered from best to weakest.
+For each item (`id`, `word`, `pos`, grammar attribute, `sense_gloss`, `slot_sentence`), propose 5 to {cand_count} single-word British English distractors of the same `pos` and thematic domain, ordered from best to weakest (quality over quantity — stop early rather than padding with near-synonyms).
 
 Core Rules:
 1. Form & Level: One single word only (no phrases, phrasal verbs, or hyphens unless `syntax_note` asks for hyphenated compounds), strictly within the Allowed Distractor Band above.
@@ -167,7 +173,7 @@ Return ONLY valid JSON matching:
 class LexicalDistractorProposer:
     """Proposes context- and syntax-aligned lexical distractors in bounded batched LLM calls."""
 
-    MAX_BATCH_SIZE: int = 5
+    MAX_BATCH_SIZE: int = 10
 
     @staticmethod
     def _parse_or_salvage_json(raw: str) -> Dict[str, Any]:
@@ -790,7 +796,13 @@ class LexicalDistractorProposer:
             eligible.append(entry)
         return eligible
 
-    def _call_llm(self, eligible: List[Dict[str, Any]], passage_level: Optional[str] = None) -> Any:
+    def _call_llm(
+        self,
+        eligible: List[Dict[str, Any]],
+        passage_level: Optional[str] = None,
+        skip_log: bool = False,
+        capture_trace: Optional[List[Dict[str, Any]]] = None,
+    ) -> Any:
         eff_p_lvl = str(passage_level or "").strip().upper()
         if eff_p_lvl not in _CEFR_RANK:
             valid_lvls = [str(e.get("cefr") or "").strip().upper() for e in eligible if str(e.get("cefr") or "").strip().upper() in _CEFR_RANK]
@@ -841,7 +853,7 @@ class LexicalDistractorProposer:
             + ",\n".join("  " + json.dumps(it, ensure_ascii=False) for it in payload_items)
             + "\n]"
         )
-        cand_count = 10 if (eff_p_lvl in ("A1", "A2") or any(e.get("allowed_distractor_cefr") == "A1-B1" for e in eligible)) else 8
+        cand_count = 8
         messages = [
             {"role": "system", "content": _SYSTEM_PROMPT},
             {
@@ -863,9 +875,19 @@ class LexicalDistractorProposer:
                 messages,
                 task_name="lexical_distractor_propose",
                 json_mode=True,
+                skip_log=skip_log,
             )
         if isinstance(resp, str):
             resp = self._parse_or_salvage_json(resp)
+        if capture_trace is not None:
+            capture_trace.append(
+                {
+                    "payload_items": payload_items,
+                    "response": resp,
+                    "passage_level": eff_p_lvl,
+                    "batch_band": batch_band,
+                }
+            )
         return resp
 
     def _filter_candidates(
@@ -989,6 +1011,12 @@ class LexicalDistractorProposer:
             is_sym_prep_trap = bool(isinstance(sib, dict) and sib.get("_symbolic_prep_trap"))
             if raw_role not in ("opposite", "orthogonal", "valency_trap"):
                 raw_role = ""
+            if (
+                isinstance(sib, dict)
+                and raw_role != "valency_trap"
+                and _DISTINCTION_SELF_CONFESS_RE.search(str(sib.get("distinction") or ""))
+            ):
+                continue
             w_raw = str(raw_w).strip().lower()
             if is_hyphen_target:
                 if not re.fullmatch(r"[a-z]+-[a-z]+(?:-[a-z]+)*", w_raw):
@@ -1764,12 +1792,19 @@ class LexicalDistractorProposer:
 
         by_id: Dict[int, List[Any]] = {}
         chunk_errors: List[str] = []
-        chunk_size = max(1, int(getattr(self, "MAX_BATCH_SIZE", 5)))
+        chunk_traces: List[Dict[str, Any]] = []
+        chunk_size = max(1, int(getattr(self, "MAX_BATCH_SIZE", 10)))
         chunks = [llm_needed[i : i + chunk_size] for i in range(0, len(llm_needed), chunk_size)]
         saw_dict = False
+        t_start = datetime.datetime.now()
         for chunk in chunks:
             try:
-                resp = self._call_llm(chunk, passage_level=passage_level)
+                resp = self._call_llm(
+                    chunk,
+                    passage_level=passage_level,
+                    skip_log=(self.llm_client is None),
+                    capture_trace=chunk_traces,
+                )
             except Exception as exc:
                 chunk_errors.append(str(exc))
                 continue
@@ -1783,6 +1818,45 @@ class LexicalDistractorProposer:
                         by_id[int(row["id"])] = list(row.get("siblings") or [])
                     except (TypeError, ValueError):
                         continue
+
+        if self.llm_client is None and chunk_traces:
+            t_end = datetime.datetime.now()
+            try:
+                from librarian.logger import log_task
+
+                merged_payload = [
+                    it for tr in chunk_traces for it in (tr.get("payload_items") or [])
+                ]
+                merged_items: List[Any] = []
+                for tr in chunk_traces:
+                    tr_resp = tr.get("response")
+                    if isinstance(tr_resp, dict):
+                        merged_items.extend(tr_resp.get("items") or [])
+                tr0 = chunk_traces[0]
+                items_json_merged = (
+                    "[\n"
+                    + ",\n".join("  " + json.dumps(it, ensure_ascii=False) for it in merged_payload)
+                    + "\n]"
+                )
+                merged_user_prompt = _USER_PROMPT_TEMPLATE.format(
+                    passage_level=tr0.get("passage_level") or "B2",
+                    batch_band=tr0.get("batch_band") or ALLOWED_BAND_MAP["B2"],
+                    items_json=items_json_merged,
+                    cand_count=8,
+                )
+                log_task(
+                    task_name="lexical_distractor_propose",
+                    system_prompt=_SYSTEM_PROMPT,
+                    user_prompt=merged_user_prompt,
+                    response_text=json.dumps({"items": merged_items}, ensure_ascii=False, indent=2),
+                    status="SUCCESS" if saw_dict else "FAILED",
+                    mode="JSON_MODE",
+                    duration=(t_end - t_start).total_seconds(),
+                    start_time=t_start,
+                    end_time=t_end,
+                )
+            except Exception as log_exc:
+                logger.debug("Could not write consolidated lexical_distractor_propose log: %s", log_exc)
 
         if not saw_dict:
             fb_words = [str(e.get("target_word") or "") for e in llm_needed]
