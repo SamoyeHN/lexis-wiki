@@ -86,6 +86,38 @@ class QuizFramesClauseIsolationMixin:
             "full": ["short", "empty", "bare"],
         }
 
+        _PARTICLE_GUARD_EARLY = {
+            "in", "off", "up", "down", "away", "back", "over", "into", "through",
+            "on", "to", "for", "out", "with", "from", "around", "about",
+            "by", "at", "under", "between", "against", "after", "before",
+            "along", "across", "behind", "beyond", "aside", "apart", "ahead", "of",
+        }
+        _NON_NOUN_SLOT_WORDS = {
+            "all", "once", "least", "most", "out", "up", "down", "as", "so", "no", "even",
+            "after", "above", "below", "under", "over", "well", "far", "it", "one", "this",
+            "that", "these", "those", "them", "us", "me", "you", "him", "her", "my", "your",
+            "his", "its", "our", "their", "yourself", "oneself", "myself", "himself",
+            "herself", "themselves", "ourselves", "nothing", "anything", "something",
+            "everything", "none", "both", "each", "much", "more", "a", "an", "the", "and",
+            "or", "but", "if", "not", "thin", "damn", "bloody", "fucking",
+        }
+
+        def _is_real_noun(w_tok: str) -> bool:
+            wl = str(w_tok or "").strip().lower()
+            if not wl or not wl.isalpha() or wl in _NON_NOUN_SLOT_WORDS or wl in _PARTICLE_GUARD_EARLY:
+                return False
+            if cls.is_function_word(wl):
+                return False
+            ent_n = cls.get_ldoce_entry(wl) or {}
+            pos_raw = ent_n.get("pos_all")
+            if isinstance(pos_raw, list):
+                p_toks = {str(p).strip().lower() for p in pos_raw if p}
+            else:
+                p_toks = set(re.findall(r"[a-z]+", str(pos_raw or "").lower()))
+            if ent_n.get("pos"):
+                p_toks.add(str(ent_n.get("pos")).strip().lower())
+            return "noun" in p_toks
+
         # 1. Copular / Passive + Participle/Adjective + Preposition (e.g. 'be filled with', 'be new to', 'be proud of')
         m_cop = re.search(
             r"(?:\b(?:is|was|are|were|be|been|being)|'(?:re|s|m))\s+([a-zA-Z'-]+)\s+([a-zA-Z]+)\b",
@@ -159,7 +191,7 @@ class QuizFramesClauseIsolationMixin:
 
         # 3. Prepositional Phrase / Set Phrase (e.g. 'at ease', 'in advance', 'on purpose', 'by accident')
         _PREP_SET = {"at", "in", "on", "by", "for", "under", "with"}
-        if p_words[0] in _PREP_SET and len(p_words) == 2:
+        if p_words[0] in _PREP_SET and len(p_words) == 2 and _is_real_noun(p_words[1]):
             p0, p1 = p_words[0], p_words[1]
             m_pp = re.search(rf"\b{re.escape(p0)}\s+{re.escape(p1)}\b", sentence, re.IGNORECASE)
             if m_pp:
@@ -167,6 +199,7 @@ class QuizFramesClauseIsolationMixin:
                 noun_end = noun_start + len(p1)
                 stem = sentence[:noun_start] + "____" + sentence[noun_end:]
                 target_tok = sentence[noun_start:noun_end]
+                phrase_index = cls._get_phrase_index()
                 dists: List[str] = []
                 if hasattr(cls, "get_pedlex_phrase_slot_peers"):
                     slot_peers = cls.get_pedlex_phrase_slot_peers(f"{p0} {{slot}}", exclude_words={p1})
@@ -177,6 +210,9 @@ class QuizFramesClauseIsolationMixin:
                             not sp_l
                             or sp_l == p1
                             or not sp_l.isalpha()
+                            or not _is_real_noun(sp_l)
+                            or cls.is_inappropriate_phrase(sp_l)
+                            or cls.is_inappropriate_phrase(f"{p0} {sp_l}")
                             or not cls.is_exact_pedlex_headword(sp_l)
                             or cls.are_same_word_family(sp_l, p1)
                             or cls.is_morphological_negation_pair(p1, sp_l)
@@ -195,8 +231,8 @@ class QuizFramesClauseIsolationMixin:
                             break
                         if rp not in dists:
                             dists.append(rp)
-                if len(dists) < 3:
-                    for fb_d in _PREP_NOUN_DISTRACTORS.get(p1, []):
+                if len(dists) < 3 and p1 in _PREP_NOUN_DISTRACTORS:
+                    for fb_d in _PREP_NOUN_DISTRACTORS[p1]:
                         if fb_d not in dists:
                             dists.append(fb_d)
                             if len(dists) >= 3:
@@ -205,7 +241,6 @@ class QuizFramesClauseIsolationMixin:
                     # Dynamically harvest Oxford near-synonyms with PedLex zero-collocation check
                     ox_entries = cls.get_oxford_thesaurus_entries(p1)
                     ox_syns = []
-                    phrase_index = cls._get_phrase_index()
                     for ent in ox_entries:
                         if ent.get("pos") in ("noun", ""):
                             for s in ent.get("senses", []):
@@ -217,6 +252,8 @@ class QuizFramesClauseIsolationMixin:
                             s_low != p1
                             and len(s_low.split()) == 1
                             and s_low.isalpha()
+                            and _is_real_noun(s_low)
+                            and not cls.is_inappropriate_phrase(s_low)
                             and s_low not in dists
                             and s_low not in ("chance", "mistake")
                             and f"{p0} {s_low}" not in phrase_index
@@ -226,16 +263,33 @@ class QuizFramesClauseIsolationMixin:
                             if len(dists) >= 3:
                                 break
                 if len(dists) < 3:
-                    dists = _PREP_NOUN_DISTRACTORS.get(p1, ["rest", "peace", "comfort"])
-                return {
-                    "target_slot": target_tok,
-                    "base_headword": phrase,
-                    "stem": stem,
-                    "slot_type": "fixed_noun_slot",
-                    "cloze_slot_frame": f"... {p0} ____",
-                    "distractors": dists[:3],
-                    "explanation": f"\"{clean_p}\" is a fixed prepositional set phrase. Nouns like \"{dists[0]}\", \"{dists[1]}\", or \"{dists[2]}\" do not form this standard idiom.",
-                }
+                    for fn in cls.generate_zero_collision_distractors(
+                        p1, pos="n", count=8, context_sentence=sentence
+                    ):
+                        fn_l = str(fn or "").strip().lower()
+                        if (
+                            fn_l
+                            and fn_l != p1
+                            and fn_l.isalpha()
+                            and _is_real_noun(fn_l)
+                            and not cls.is_inappropriate_phrase(fn_l)
+                            and fn_l not in dists
+                            and f"{p0} {fn_l}" not in phrase_index
+                            and not cls.double_key_collision(clean_p.lower(), f"{p0} {fn_l}", pos="phrase")[0]
+                        ):
+                            dists.append(fn_l)
+                            if len(dists) >= 3:
+                                break
+                if len(dists) >= 3:
+                    return {
+                        "target_slot": target_tok,
+                        "base_headword": phrase,
+                        "stem": stem,
+                        "slot_type": "fixed_noun_slot",
+                        "cloze_slot_frame": f"... {p0} ____",
+                        "distractors": dists[:3],
+                        "explanation": f"\"{clean_p}\" is a fixed prepositional set phrase. Nouns like \"{dists[0]}\", \"{dists[1]}\", or \"{dists[2]}\" do not form this standard idiom.",
+                    }
 
         # 3b. Possessive Prepositional Idioms (e.g. 'at one's disposal', 'at somebody's mercy', 'on one's behalf')
         _PREPS_3 = {"at", "in", "on", "by", "for", "with", "under", "to", "out", "of"}
@@ -363,15 +417,16 @@ class QuizFramesClauseIsolationMixin:
                     }
 
         # 4. Nominal Genitive Idioms (e.g. 'peace of mind', 'state of mind', 'matter of course', 'line of duty')
-        m_ng = re.search(
-            r"\b([a-zA-Z]+)\s+of\s+([a-zA-Z]+)\b",
-            sentence,
-            re.IGNORECASE,
+        _is_ng_len = len(p_words) == 3 or (len(p_words) == 4 and p_words[0] in ("a", "an", "the"))
+        m_ng = (
+            re.search(r"\b([a-zA-Z]+)\s+of\s+([a-zA-Z]+)\b", sentence, re.IGNORECASE)
+            if _is_ng_len and " of " in clean_p.lower()
+            else None
         )
-        if m_ng and (" of " in clean_p.lower()):
+        if m_ng:
             ng_n1 = m_ng.group(1).lower()
             ng_n2 = m_ng.group(2).lower()
-            if ng_n1 in p_words and ng_n2 in p_words:
+            if ng_n1 in p_words and ng_n2 in p_words and _is_real_noun(ng_n1) and _is_real_noun(ng_n2):
                 n1_start = s_lower.find(ng_n1, m_ng.start())
                 n1_end = n1_start + len(ng_n1)
                 stem = sentence[:n1_start] + "____" + sentence[n1_end:]
@@ -393,6 +448,8 @@ class QuizFramesClauseIsolationMixin:
                         s_low != ng_n1
                         and len(s_low.split()) == 1
                         and s_low.isalpha()
+                        and _is_real_noun(s_low)
+                        and not cls.is_inappropriate_phrase(s_low)
                         and s_low not in ng_dists
                         and f"{s_low} of {ng_n2}" not in phrase_index
                         and not cls.is_attested_phrase(f"{s_low} of {ng_n2}")
@@ -404,12 +461,17 @@ class QuizFramesClauseIsolationMixin:
                 if len(ng_dists) < 3:
                     fb_n = cls.generate_zero_collision_distractors(target_tok.lower(), pos="n", count=6, context_sentence=sentence)
                     for fn in fb_n:
+                        fn_l = str(fn or "").strip().lower()
                         if (
-                            fn != ng_n1
-                            and fn not in ng_dists
-                            and f"{fn} of {ng_n2}" not in phrase_index
+                            fn_l
+                            and fn_l != ng_n1
+                            and fn_l.isalpha()
+                            and _is_real_noun(fn_l)
+                            and not cls.is_inappropriate_phrase(fn_l)
+                            and fn_l not in ng_dists
+                            and f"{fn_l} of {ng_n2}" not in phrase_index
                         ):
-                            ng_dists.append(fn)
+                            ng_dists.append(fn_l)
                             if len(ng_dists) >= 3:
                                 break
 
@@ -546,7 +608,15 @@ class QuizFramesClauseIsolationMixin:
 
         # 6c. Verb + "the" + Slot + Preposition (e.g. 'make the most of', 'run the risk of', 'pave the way for', 'bear the brunt of')
         _V_THE_PREPS = {"of", "for", "to", "on", "in", "with", "at", "from", "by", "about"}
-        if len(p_words) == 4 and p_words[1] == "the" and p_words[2].isalpha() and p_words[3] in _V_THE_PREPS:
+        if (
+            len(p_words) == 4
+            and p_words[1] == "the"
+            and p_words[2].isalpha()
+            and p_words[3] in _V_THE_PREPS
+            and p_words[0] not in _V_THE_PREPS
+            and p_words[0] not in _PARTICLE_GUARD_EARLY
+            and not cls.is_function_word(p_words[0])
+        ):
             v_raw, mid_slot, p_prep = p_words[0], p_words[2], p_words[3]
             doc_v0 = nlp(v_raw)
             v_base = (doc_v0[0].lemma_.lower() if doc_v0 else v_raw) or v_raw
@@ -586,19 +656,21 @@ class QuizFramesClauseIsolationMixin:
                     excl_set = _SUPERLATIVE_EXCLUSIONS.get(mid_slot, set())
                     vtsp_cands: List[str] = []
                     phrase_index = cls._get_phrase_index()
-                    for k_pi in phrase_index:
-                        kp = k_pi.split()
-                        if (
-                            len(kp) == 4
-                            and kp[0] == v_base
-                            and kp[1] == "the"
-                            and kp[3] == p_prep
-                            and kp[2].isalpha()
-                            and kp[2] != mid_slot
-                            and kp[2] not in excl_set
-                        ):
-                            if kp[2] not in vtsp_cands:
-                                vtsp_cands.append(kp[2])
+                    if not is_superlative_slot:
+                        for k_pi in phrase_index:
+                            kp = k_pi.split()
+                            if (
+                                len(kp) == 4
+                                and kp[0] == v_base
+                                and kp[1] == "the"
+                                and kp[3] == p_prep
+                                and kp[2].isalpha()
+                                and kp[2] != mid_slot
+                                and kp[2] not in excl_set
+                                and not cls.is_inappropriate_phrase(k_pi)
+                            ):
+                                if kp[2] not in vtsp_cands:
+                                    vtsp_cands.append(kp[2])
                     if is_superlative_slot:
                         for sc in _SUPERLATIVE_PEERS[mid_slot]:
                             if sc not in vtsp_cands and sc != mid_slot and sc not in excl_set:
@@ -633,6 +705,79 @@ class QuizFramesClauseIsolationMixin:
                                 f"do not express the intended meaning in this frame."
                             ),
                         }
+
+        # 6d. Prep + "the" + Noun + Prep (e.g. 'on the verge of', 'in the wake of', 'at the expense of')
+        _PREP_THE_PREPS = {"on", "in", "at", "by", "under", "to", "for", "with", "after", "from", "of"}
+        if (
+            len(p_words) == 4
+            and p_words[0] in _PREP_THE_PREPS
+            and p_words[1] == "the"
+            and _is_real_noun(p_words[2])
+            and p_words[3] in _V_THE_PREPS
+        ):
+            p0, mid_n, p3 = p_words[0], p_words[2], p_words[3]
+            m_ptnp = re.search(
+                rf"\b({re.escape(p0)})\s+the\s+({re.escape(mid_n)})\s+{re.escape(p3)}\b",
+                sentence,
+                re.IGNORECASE,
+            )
+            if m_ptnp:
+                s_start = m_ptnp.start(2)
+                s_end = m_ptnp.end(2)
+                stem = sentence[:s_start] + "____" + sentence[s_end:]
+                target_tok = sentence[s_start:s_end]
+                phrase_index = cls._get_phrase_index()
+                ptnp_cands: List[str] = []
+                for k_pi in phrase_index:
+                    kp = k_pi.split()
+                    if (
+                        len(kp) == 4
+                        and kp[0] == p0
+                        and kp[1] == "the"
+                        and kp[3] == p3
+                        and kp[2] != mid_n
+                        and _is_real_noun(kp[2])
+                        and not cls.is_inappropriate_phrase(k_pi)
+                        and kp[2] not in ptnp_cands
+                    ):
+                        ptnp_cands.append(kp[2])
+                if len(ptnp_cands) < 6:
+                    for fn in cls.generate_zero_collision_distractors(
+                        mid_n, pos="n", count=6, context_sentence=sentence
+                    ):
+                        fn_l = str(fn or "").strip().lower()
+                        if (
+                            fn_l
+                            and fn_l != mid_n
+                            and _is_real_noun(fn_l)
+                            and not cls.is_inappropriate_phrase(fn_l)
+                            and fn_l not in ptnp_cands
+                        ):
+                            ptnp_cands.append(fn_l)
+                ptnp_dists: List[str] = []
+                for cand_n in ptnp_cands:
+                    cand_ph = f"{p0} the {cand_n} {p3}"
+                    if (
+                        not cls.double_key_collision(clean_p.lower(), cand_ph, pos="phrase", quote=sentence)[0]
+                        and not cls.double_key_collision(mid_n, cand_n, pos="n")[0]
+                    ):
+                        ptnp_dists.append(cand_n)
+                        if len(ptnp_dists) >= 3:
+                            break
+                if len(ptnp_dists) >= 3:
+                    return {
+                        "target_slot": target_tok,
+                        "base_headword": phrase,
+                        "stem": stem,
+                        "slot_type": "prep_the_noun_prep",
+                        "cloze_slot_frame": f"... {p0} the ____ {p3}",
+                        "distractors": ptnp_dists[:3],
+                        "explanation": (
+                            f"\"{p0} the {mid_n} {p3}\" is the fixed prepositional idiom required here. "
+                            f"Nouns like \"{ptnp_dists[0]}\", \"{ptnp_dists[1]}\", or \"{ptnp_dists[2]}\" "
+                            f"do not fit this meaning."
+                        ),
+                    }
 
         # Determine any trailing preposition from the phrase
         trailing_prep = ""
@@ -955,7 +1100,14 @@ class QuizFramesClauseIsolationMixin:
                     }
 
         # 9. Guarded 2-Word Compound Noun / Modifier Half-Slice
-        if len(p_words) == 2 and p_words[1] not in _PARTICLES_AND_PREPS:
+        if (
+            len(p_words) == 2
+            and p_words[0] not in _PARTICLES_AND_PREPS
+            and p_words[0] not in _NON_NOUN_SLOT_WORDS
+            and not cls.is_function_word(p_words[0])
+            and p_words[1] not in _PARTICLES_AND_PREPS
+            and _is_real_noun(p_words[1])
+        ):
             w0, w1 = p_words[0], p_words[1]
             m_2w = re.search(rf"\b({re.escape(w0)})\s+({re.escape(w1)})\b", sentence, re.IGNORECASE)
             if m_2w:
@@ -968,6 +1120,10 @@ class QuizFramesClauseIsolationMixin:
                     and k.split()[0] != w0
                     and k.split()[0].isalpha()
                     and k.split()[0] not in _PARTICLES_AND_PREPS
+                    and k.split()[0] not in _NON_NOUN_SLOT_WORDS
+                    and not cls.is_function_word(k.split()[0])
+                    and not cls.is_inappropriate_phrase(k.split()[0])
+                    and not cls.is_inappropriate_phrase(k)
                     and phrase_index.get(k) != "pattern"
                 ]
                 _SCALAR_MOD_SKIP = {

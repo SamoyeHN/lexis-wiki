@@ -538,4 +538,40 @@ class TestPhraseDoubleKeyUnification:
         frame = str(sks[0].get("cloze_slot_frame") or "")
         assert "____ lay" not in frame.lower(), sks[0]
 
+    def test_half_slice_guards_function_phrases_and_adds_prep_the_noun_prep(self):
+        le = LinguisticEngine
+        for ph, sent in (
+            ("after all", "After all, he tried his best."),
+            ("above all", "Above all, keep calm."),
+            ("as well", "She speaks French as well."),
+            ("at once", "He left the room at once."),
+            ("at least", "It will take at least two hours."),
+            ("out of date", "This passport is out of date."),
+            ("all of a sudden", "All of a sudden, the lights went out."),
+            ("a fish out of water", "He felt like a fish out of water."),
+        ):
+            assert le.collocation_half_slice(ph, sent, pos="set phrase") is None, ph
+
+        hs_ab = le.collocation_half_slice("in abundance", "Food grew in abundance there.", pos="set phrase")
+        if hs_ab is not None:
+            assert hs_ab["distractors"] != ["rest", "peace", "comfort"], hs_ab
+
+        hs_most = le.collocation_half_slice(
+            "make the most of",
+            "We should make the most of this opportunity.",
+            pos="collocation",
+        )
+        assert hs_most is not None
+        assert "acquaintance" not in [d.lower() for d in hs_most["distractors"]], hs_most
+
+        hs_verge = le.collocation_half_slice(
+            "on the verge of",
+            "The company was on the verge of collapse.",
+            pos="idiom",
+        )
+        assert hs_verge is not None
+        assert hs_verge["slot_type"] == "prep_the_noun_prep"
+        assert hs_verge["cloze_slot_frame"] == "... on the ____ of"
+        assert len(hs_verge["distractors"]) == 3
+
 

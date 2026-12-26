@@ -233,6 +233,7 @@ def test_stress_mwe_skeleton_and_half_slice_invariants(monkeypatch):
         _ALLOWED_PROPOSER_HALF_SLICES = (
             "half_slice_prepositional_verb_head",
             "half_slice_prep_all_noun",
+            "half_slice_prep_the_noun_prep",
             "half_slice_compound_noun_modifier",
         )
         _is_routed_half_slice = any(

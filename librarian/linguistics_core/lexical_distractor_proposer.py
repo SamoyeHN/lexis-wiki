@@ -568,7 +568,11 @@ class LexicalDistractorProposer:
             elif (
                 tw
                 and " " not in tw
-                and any("half_slice_prep_all_noun" in str(m_val or "").lower() for m_val in mechs.values())
+                and any(
+                    frag in str(m_val or "").lower()
+                    for m_val in mechs.values()
+                    for frag in ("half_slice_prep_all_noun", "half_slice_prep_the_noun_prep")
+                )
             ):
                 pos = "noun"
             elif (
