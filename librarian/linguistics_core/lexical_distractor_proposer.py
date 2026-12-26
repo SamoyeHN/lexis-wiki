@@ -47,7 +47,7 @@ ALLOWED_BAND_MAP: Dict[str, str] = {
 
 _CEFR_RANK: Dict[str, int] = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
 
-_HYBRID_ELIGIBLE_ANCHOR_TYPES = frozenset({"gerund", "to_inf"})
+_HYBRID_ELIGIBLE_ANCHOR_TYPES = frozenset({"gerund", "to_inf", "v_obj_pp"})
 
 _PROTECTED_ANCHOR_TYPES = (
     (frozenset(CXN_ANCHOR_TYPES) - _HYBRID_ELIGIBLE_ANCHOR_TYPES)
@@ -79,6 +79,11 @@ _POST_BLANK_PREP_ONLY_RE = re.compile(
 
 _POST_BLANK_OBJ_PREP_RE = re.compile(
     r"_{2,}\s+\[[^\]]+\]\s+(to|into|upon|against|with|from|for|of|in|on|at|over|about|by|as)\b(?!\s+(?:\[verb\]|do\b))",
+    re.IGNORECASE,
+)
+
+_VERB_OBJ_OBJ_RE = re.compile(
+    r"_{2,}\s+\[[^\]]+\]\s+\[[^\]]+\]",
     re.IGNORECASE,
 )
 
@@ -632,7 +637,7 @@ class LexicalDistractorProposer:
                 or (anc_type == "discourse" and not is_sparse_discourse_adv)
             ):
                 continue
-            if pos == "verb" and anc_type in ("v_obj_pp", "v_obj_to_inf"):
+            if pos == "verb" and anc_type == "v_obj_to_inf":
                 continue
 
             syntax_mode: Optional[str] = None
@@ -661,9 +666,21 @@ class LexicalDistractorProposer:
                         if anc_cand in _HYBRID_PREPS:
                             syntax_prep = anc_cand
             elif pos == "verb":
-                if frame and _VERB_OBJ_TO_INF_RE.search(frame):
+                if frame and (
+                    _VERB_OBJ_TO_INF_RE.search(frame)
+                    or _VERB_OBJ_OBJ_RE.search(frame)
+                ):
                     continue
-                if anc_type == "gerund" or (frame and _VERB_GERUND_RE.search(frame)):
+                m_obj_prep = _POST_BLANK_OBJ_PREP_RE.search(frame) if frame else None
+                if anc_type == "v_obj_pp" or m_obj_prep:
+                    syntax_mode = "v_obj_pp"
+                    if m_obj_prep:
+                        syntax_prep = m_obj_prep.group(1).lower()
+                    else:
+                        anc_cand = str(sk.get("context_anchor") or "").strip().lower()
+                        if anc_cand in _HYBRID_PREPS:
+                            syntax_prep = anc_cand
+                elif anc_type == "gerund" or (frame and _VERB_GERUND_RE.search(frame)):
                     syntax_mode = "gerund"
                 elif anc_type == "to_inf":
                     syntax_mode = "to_inf"
@@ -672,10 +689,7 @@ class LexicalDistractorProposer:
                         continue
                     syntax_mode = "to_inf"
                 else:
-                    m_prep = (
-                        _POST_BLANK_PREP_ONLY_RE.search(frame)
-                        or _POST_BLANK_OBJ_PREP_RE.search(frame)
-                    ) if frame else None
+                    m_prep = _POST_BLANK_PREP_ONLY_RE.search(frame) if frame else None
                     if anc_type == "prep" or m_prep:
                         syntax_mode = "prep"
                         if m_prep:
@@ -686,7 +700,7 @@ class LexicalDistractorProposer:
                                 syntax_prep = anc_cand
 
             mechs = sk.get("distractor_mechanisms") or {}
-            is_hybrid_syntax = pos in ("verb", "adj") and syntax_mode in ("prep", "gerund", "to_inf")
+            is_hybrid_syntax = pos in ("verb", "adj") and syntax_mode in ("prep", "gerund", "to_inf", "v_obj_pp")
             prot_frags = (
                 _PROTECTED_MECHANISM_FRAGMENTS
                 if is_hybrid_syntax
@@ -860,6 +874,15 @@ class LexicalDistractorProposer:
                     _cxn_note = (
                         "Slot takes \"to + verb\" (infinitive). For \"valency_trap\", propose verbs that take "
                         "ONLY \"V-ing\" (never \"to + verb\"), e.g. \"avoid\", \"consider\", \"admit\", \"delay\", \"deny\", \"risk\"."
+                    )
+                    item_d["syntax_note"] = f"{item_d['syntax_note']} {_cxn_note}" if item_d.get("syntax_note") else _cxn_note
+                elif e.get("syntax_mode") == "v_obj_pp" and e.get("syntax_prep"):
+                    _vp = e["syntax_prep"]
+                    _cxn_note = (
+                        f"Slot is a 3-argument verb frame (V + [object] + '{_vp}'). Propose ONLY semantic opposites "
+                        f"or same-domain verbs that take a DIFFERENT complement structure (e.g., V + [sb] + [sth], "
+                        f"or V + [obj] + another preposition). Do NOT propose near-synonyms of '{e['base_w']}' and "
+                        f"NEVER propose verbs that can take '{_vp}' after an object."
                     )
                     item_d["syntax_note"] = f"{item_d['syntax_note']} {_cxn_note}" if item_d.get("syntax_note") else _cxn_note
             elif e["pos"] in ("prep", "conj"):
@@ -1233,7 +1256,23 @@ class LexicalDistractorProposer:
                     if soft_dist is None:
                         continue
 
+            if (
+                pos == "verb"
+                and syntax_mode == "v_obj_pp"
+                and syntax_prep
+                and (
+                    (hasattr(self.engine, "is_ditransitive_prep_verb") and self.engine.is_ditransitive_prep_verb(lookup_w, syntax_prep))
+                    or self._word_takes_prep(lookup_w, "verb", syntax_prep)
+                )
+            ):
+                rejected_dk.add(lookup_w)
+                rejected_dk.add(w_clean)
+                rejected_dk.add(surf_low)
+                continue
+
             is_verified_valency_trap = is_sym_vi_trap or is_sym_prep_trap
+            if syntax_mode == "v_obj_pp":
+                is_verified_valency_trap = False
             if not is_verified_valency_trap and syntax_mode == "prep" and syntax_prep:
                 if target_is_adv_prep_verb:
                     can_t_vt, can_i_vt = self._verb_transitivity_flags(lookup_w)

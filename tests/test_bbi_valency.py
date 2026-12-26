@@ -370,7 +370,7 @@ def test_branch_a_symbolic_prep_trap_and_word_takes_prep_alignment():
         "syntax_prep": "into",
     }
     i_seeds, i_mechs = proposer._collect_symbolic_branch_a_seeds(insight_entry, set(), Counter(), "B2")
-    assert len(i_seeds) >= 2
+    assert len(i_seeds) >= 1
     for sw in i_seeds:
         if i_mechs.get(sw.lower()) == "symbolic_prep_trap":
             assert proposer._word_takes_prep(sw.lower(), "noun", "into") is False

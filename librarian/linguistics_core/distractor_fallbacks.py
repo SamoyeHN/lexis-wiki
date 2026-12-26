@@ -1060,6 +1060,155 @@ class DistractorFallbacksMixin:
                 }
                 return contrast_candidates[:target_count], synth_spec
 
+        # Special handler 5: Dynamic FAM4 Trivalent Verbs (`V + [sb/sth] + <prep>`, incl. `as`, `of`, `with`, `to`, `from`, `into`, `for`)
+        _FAM4_PREPS = ("to", "with", "from", "into", "for", "of", "as", "on", "about", "against")
+        _FAM4_GROUPS = (
+            "V_OBJ_PREP_TO",
+            "V_OBJ_PREP_WITH",
+            "V_OBJ_PREP_FROM",
+            "V_OBJ_PREP_INTO",
+            "V_OBJ_PREP_FOR",
+            "V_OBJ_PREP_OF",
+            "V_DITRANS_NP_NP_ONLY",
+        )
+        if cls._pos_code(pos) == "v" and " " not in w_clean:
+            w_base = (cls.lemma_of(w_clean) or w_clean).lower()
+            prep = str(context_anchor or "").strip().lower()
+            if prep in _FAM4_PREPS:
+                q_str = str(quote or "")
+                is_bare_adjacent = bool(
+                    q_str and re.search(rf"\b{re.escape(w_base)}[a-z]*\s+{re.escape(prep)}\b", q_str, re.IGNORECASE)
+                )
+                is_passive_prep = bool(
+                    q_str and re.search(
+                        rf"\b(?:be|am|is|are|was|were|been|being|get|got|gotten)\s+[a-z]+\s+{re.escape(prep)}\b",
+                        q_str,
+                        re.IGNORECASE,
+                    )
+                )
+                is_trivalent_ctx = (
+                    anchor_type == "v_obj_pp"
+                    or (
+                        cls.is_ditransitive_prep_verb(w_base, prep)
+                        and (not is_bare_adjacent or is_passive_prep)
+                    )
+                )
+                if is_trivalent_ctx:
+                    ban_group = f"V_OBJ_PREP_{prep.upper()}"
+                    contrast_groups = [g for g in _FAM4_GROUPS if g != ban_group]
+                    ban_groups = [ban_group] if ban_group in _FAM4_GROUPS else []
+                    raw_fam4 = cls.query_cxn_contrast_distractors(
+                        contrast_groups=contrast_groups,
+                        ban_groups=ban_groups,
+                        pos="verb",
+                        exclude_words=excl | {w_base},
+                        limit=150,
+                    )
+                    target_syns: Set[str] = set()
+                    target_ants: Set[str] = set()
+                    try:
+                        target_syns.update(
+                            str(s).strip().lower() for s in (cls.get_synonyms(w_base, pos="verb") or ()) if s
+                        )
+                    except Exception:
+                        pass
+                    try:
+                        target_ants.update(
+                            str(a).strip().lower() for a in (cls.get_antonyms(w_base, pos="verb") or ()) if a
+                        )
+                    except Exception:
+                        pass
+                    if hasattr(cls, "get_pedlex_and_oxford_synonyms_antonyms"):
+                        try:
+                            _ps, _pa = cls.get_pedlex_and_oxford_synonyms_antonyms(w_base, pos="verb", quote=quote)
+                            target_syns.update(str(s).strip().lower() for s in (_ps or ()) if s)
+                            target_ants.update(str(a).strip().lower() for a in (_pa or ()) if a)
+                        except Exception:
+                            pass
+                    target_thes: Set[str] = set()
+                    if hasattr(cls, "get_ldoce_thesaurus"):
+                        try:
+                            for _th in (cls.get_ldoce_thesaurus(w_base, pos="verb") or ()):
+                                if isinstance(_th, dict):
+                                    _tw_s = str(_th.get("word") or "").strip().lower()
+                                    if _tw_s and " " not in _tw_s:
+                                        target_thes.add(_tw_s)
+                        except Exception:
+                            pass
+
+                    # Cache WordNet verb synsets for semantic proximity ranking
+                    wn_base_syns: List[Any] = []
+                    try:
+                        from nltk.corpus import wordnet as _wn
+                        wn_base_syns = _wn.synsets(w_base, pos="v")[:5]
+                    except Exception:
+                        _wn = None
+
+                    strict_cands: List[str] = []
+                    soft_cands: List[str] = []
+                    for c in raw_fam4:
+                        c_low = str(c or "").strip().lower()
+                        if not c_low or c_low == w_base or c_low in excl or " " in c_low:
+                            continue
+                        if cls.are_same_word_family(w_base, c_low) or cls.shares_derivational_root(w_base, c_low):
+                            continue
+                        if cls.is_ditransitive_prep_verb(c_low, prep):
+                            continue
+                        if prep == "as" and (c_low in target_syns or c_low in ("explain", "clarify", "frame", "describe", "regard", "define", "view", "assess", "identify")):
+                            continue
+                        if cls.double_key_collision(w_base, c_low, prep, "prep", pos="verb", quote=quote)[0]:
+                            continue
+                        if cls.is_cefr_compliant_distractor(c_low, w_base, pos="verb"):
+                            strict_cands.append(c_low)
+                        else:
+                            soft_cands.append(c_low)
+
+                    pool_to_rank = strict_cands if len(strict_cands) >= target_count else (strict_cands + soft_cands)
+
+                    def _fam4_rank_key(cand: str) -> Tuple[int, float, int]:
+                        tier = 0 if cand in target_ants else (1 if cand in target_thes else 2)
+                        sim = 0.0
+                        if _wn is not None and wn_base_syns:
+                            try:
+                                c_syns = _wn.synsets(cand, pos="v")[:4]
+                                for bs in wn_base_syns:
+                                    for cs in c_syns:
+                                        val = bs.wup_similarity(cs)
+                                        if val and val > sim:
+                                            sim = val
+                            except Exception:
+                                pass
+                        tie = zlib.crc32(f"{w_base}:{cand}".encode("utf-8")) & 0xFFFFFFFF
+                        return (tier, -round(sim, 4), tie)
+
+                    pool_to_rank.sort(key=_fam4_rank_key)
+                    selected: List[str] = []
+                    for c_low in pool_to_rank:
+                        if any(
+                            cls.are_same_word_family(c_low, prev) or cls.shares_derivational_root(c_low, prev)
+                            for prev in selected
+                        ):
+                            continue
+                        selected.append(c_low)
+                        if len(selected) >= target_count:
+                            break
+                    if selected:
+                        if w_clean != w_base:
+                            selected = [
+                                cls.inflect_verb_like_target(cand_base=cv, target_word=w_clean, base_verb=w_base)
+                                for cv in selected
+                            ]
+                        synth_spec = {
+                            "word": w_clean,
+                            "pos": "verb",
+                            "family_id": "FAM4_TRIVALENT_V_OBJ_PREP",
+                            "subcat_group": ban_group,
+                            "canonical_blank": w_clean,
+                            "contrast_groups": contrast_groups,
+                            "ban_groups": ban_groups,
+                        }
+                        return selected[:target_count], synth_spec
+
         specs = cls.get_word_cxn_specs(w_clean, sense_idx=sense_idx)
         if not specs:
             return [], None
@@ -1087,6 +1236,8 @@ class DistractorFallbacksMixin:
             return [], None
 
         contrast_groups = list(chosen_spec.get("contrast_groups") or [])
+        if chosen_spec.get("family_id") == "FAM4_TRIVALENT_V_OBJ_PREP":
+            contrast_groups = [g for g in contrast_groups if g != "V_INF_ONLY"]
         ban_groups = list(chosen_spec.get("ban_groups") or [])
         if not contrast_groups:
             return [], chosen_spec

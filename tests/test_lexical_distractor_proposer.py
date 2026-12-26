@@ -607,7 +607,7 @@ def test_proposer_handles_pure_semantic_verbs_transitivity_inflection_and_guards
     sk_vbg["base_headword"] = "decline"
     sk_vbg["verb_form_tag"] = "VBG"
 
-    # Object-control / passive-purpose / v_obj_pp stay skipped while prep verbs become hybrid-eligible
+    # Object-control / passive-purpose stay skipped while v_obj_pp and prep verbs become hybrid-eligible
     sk_vobjpp = _make_skeleton("accuse", pos="verb", frame="... ____ [sb] of", anchor_type="v_obj_pp")
     sk_trust = _make_skeleton("trusted", pos="verb", frame="... ____ [someone] to [verb]")
     sk_comm = _make_skeleton("commercialized", pos="verb", frame="... will be ____ to [verb]")
@@ -621,11 +621,12 @@ def test_proposer_handles_pure_semantic_verbs_transitivity_inflection_and_guards
         ("sterilize", "transitive", None, None),
         ("smash", "transitive", None, None),
         ("decline", "intransitive", None, None),
+        ("accuse", "transitive", "v_obj_pp", "of"),
         ("beware", "intransitive", "prep", "of"),
     ]
 
     updated = proposer.propose_for_skeletons(
-        [sk_vb, sk_vbn, sk_vbg, sk_vobjpp, sk_trust, sk_comm],
+        [sk_vb, sk_vbn, sk_vbg, sk_trust, sk_comm],
         passage_level="B2",
         enabled=True,
     )
@@ -634,7 +635,6 @@ def test_proposer_handles_pure_semantic_verbs_transitivity_inflection_and_guards
     assert sk_vbn["prescribed_options"] == ["smashed", "repaired", "restored", "polished"]
     assert sk_vbg["prescribed_options"] == ["declining", "improving", "recovering", "advancing"]
     assert all(m == "llm_verb_taxonomy" for m in sk_vbg["distractor_mechanisms"].values())
-    assert sk_vobjpp["prescribed_options"] == ["accuse", "refusal", "margin", "debt"]
     assert sk_trust["prescribed_options"] == ["trusted", "refusal", "margin", "debt"]
     assert sk_comm["prescribed_options"] == ["commercialized", "refusal", "margin", "debt"]
     assert "llm_verb_taxonomy" in quiz_distractor_rerank._PROTECTED_MECHANISM_FRAGMENTS
@@ -2388,30 +2388,88 @@ def test_verb_obj_prep_branch_a_and_transitivity_flags_for_homograph_verbs():
     proposer = LexicalDistractorProposer(LE)
     assert proposer._verb_transitivity_flags("state")[0] is True
 
-    sk_interpret = _make_skeleton(
+    sk_interp = _make_skeleton(
         "interpret",
         pos="verb",
         frame="... ____ [something] as [something]",
         quote="The data can be interpreted as a warning.",
         definition="to decide that something has a particular meaning and to understand it in this way",
     )
-    sk_interpret["anchor_type"] = "collocation"
-    entry = proposer._collect_eligible([sk_interpret], "B2")[0]
-    assert entry["syntax_mode"] == "prep", entry
-    assert entry["syntax_prep"] == "as", entry
+    sk_help = _make_skeleton(
+        "help",
+        pos="verb",
+        frame="... ____ [someone] with [something]",
+        quote="She helped him with his homework.",
+        definition="to make it easier or possible for somebody to do something",
+    )
+    sk_grant = _make_skeleton(
+        "grant",
+        pos="verb",
+        frame="... ____ [someone] [something]",
+        quote="The committee granted them a loan.",
+        definition="to agree to give somebody what they ask for",
+    )
+    for sk in (sk_interp, sk_help, sk_grant):
+        sk["anchor_type"] = "collocation"
+    eligible = proposer._collect_eligible([sk_interp, sk_help, sk_grant], "B2")
+    by_w = {e["base_w"]: e for e in eligible}
+    assert "grant" not in by_w
+    assert by_w["interpret"]["syntax_mode"] == "v_obj_pp"
+    assert by_w["interpret"]["syntax_prep"] == "as"
+    assert by_w["help"]["syntax_mode"] == "v_obj_pp"
+    assert by_w["help"]["syntax_prep"] == "with"
 
     surv = proposer._filter_candidates(
         [
             {"word": "describe", "role": "valency_trap"},
-            {"word": "judge", "role": "orthogonal"},
+            {"word": "explain", "role": "valency_trap"},
+            {"word": "clarify", "role": "valency_trap"},
             {"word": "assess", "role": "orthogonal"},
+            {"word": "attribute", "role": "orthogonal"},
+            {"word": "grant", "role": "orthogonal"},
         ],
-        entry,
+        by_w["interpret"],
         banned=set(),
         batch_used=Counter(),
         passage_level="B2",
     )
-    assert "judge" in surv or "assess" in surv, surv
-    assert "describe" not in surv, surv
+    for bad in ("describe", "explain", "clarify", "assess"):
+        assert bad not in surv, (bad, surv)
+    assert "attribute" in surv and "grant" in surv, surv
+
+
+def test_fam4_trivalent_symbolic_distractors_quality_and_no_intransitive_leak():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    c_interp, sp_interp = LE.get_construction_contrast_distractors(
+        "interpret",
+        pos="verb",
+        context_anchor="as",
+        anchor_type="v_obj_pp",
+        quote="The data can be interpreted as a warning.",
+    )
+    assert len(c_interp) == 3, c_interp
+    assert sp_interp and sp_interp.get("family_id") == "FAM4_TRIVALENT_V_OBJ_PREP"
+    for bad in ("describe", "assess", "regard", "define", "explain", "clarify", "frame"):
+        assert bad not in c_interp, (bad, c_interp)
+
+    c_prev, _ = LE.get_construction_contrast_distractors(
+        "prevent",
+        pos="verb",
+        context_anchor="from",
+        anchor_type="v_obj_pp",
+        quote="Rules prevent people from entering.",
+    )
+    assert len(c_prev) == 3, c_prev
+    assert "appear" not in c_prev, c_prev
+
+    c_dep, _ = LE.get_construction_contrast_distractors(
+        "deprive",
+        pos="verb",
+        context_anchor="of",
+        anchor_type="v_obj_pp",
+        quote="They were deprived of their basic rights.",
+    )
+    assert len(c_dep) == 3, c_dep
 
 
