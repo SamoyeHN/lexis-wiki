@@ -525,39 +525,60 @@ class PedlexCxnTrapsMixin:
                         })
                     elif pats and s_pos in ("verb", "adjective"):
                         var_lead_pat = r"^(?:" + "|".join(re.escape(v) for v in q_vars) + r")"
+                        # Collect all patterns across all senses sharing this POS so dual-pattern verbs
+                        # (e.g. 'cease to do' AND 'cease doing') do not emit false exclusivity traps.
+                        all_pos_pats: List[str] = list(pats)
+                        for _s_other in (entry.get("senses") or []):
+                            _so_pos = str(_s_other.get("pos") or entry.get("pos") or "other").lower()
+                            if _so_pos == s_pos:
+                                all_pos_pats.extend(_s_other.get("patterns") or [])
+                        attests_to_do = any(
+                            re.search(rf"{var_lead_pat}\s+to\s+do\b", re.sub(r"\s+\betc\.?\b", "", str(_ap)).strip().lower())
+                            for _ap in all_pos_pats
+                        )
+                        attests_doing = any(
+                            re.search(rf"{var_lead_pat}\s+doing\b", re.sub(r"\s+\betc\.?\b", "", str(_ap)).strip().lower())
+                            for _ap in all_pos_pats
+                        )
                         for raw_p in pats:
                             p0 = re.sub(r"\s+\betc\.?\b", "", str(raw_p)).strip()
                             if not p0 or len(p0.split()) > 5 or "/" in p0:
                                 continue
                             p0_low = p0.lower()
                             if re.search(rf"{var_lead_pat}\s+to\s+do\b", p0_low):
+                                if attests_doing:
+                                    continue
                                 norm_p0 = var_alt_re.sub(w_clean, p0)
+                                ex_to = next((e for e in exs if re.search(r"\bto\s+[a-z]+\b", str(e), re.I)), ex0)
                                 out.append({
                                     "word": w_clean, "pos": s_pos, "sense_idx": s_idx,
                                     "trap_type": "SYNTAX_COMP_TRAP",
                                     "forbidden_frame": f"*{w_clean} + V-ing (gerund)*",
                                     "bad_example": f"*{w_clean} doing something*",
-                                    "good_example": ex0 or norm_p0,
+                                    "good_example": ex_to or norm_p0,
                                     "rule_note": f"'{w_clean}' governs a 'to'-infinitive ('{norm_p0}'), never a bare '-ing' gerund (*{w_clean} doing*).",
                                     "correct_frame": norm_p0,
                                     "wrong_frame": f"*{w_clean} + V-ing* (using an `-ing` gerund instead of `to` + base verb)",
                                     "warning_note": f"Required frame: {norm_p0} (never *{w_clean} + V-ing*)",
-                                    "authentic_example": ex0,
+                                    "authentic_example": ex_to,
                                 })
                                 break
                             elif re.search(rf"{var_lead_pat}\s+doing\b", p0_low):
+                                if attests_to_do:
+                                    continue
                                 norm_p0 = var_alt_re.sub(w_clean, p0)
+                                ex_ing = next((e for e in exs if re.search(r"\b[a-z]+ing\b", str(e), re.I)), ex0)
                                 out.append({
                                     "word": w_clean, "pos": s_pos, "sense_idx": s_idx,
                                     "trap_type": "SYNTAX_COMP_TRAP",
                                     "forbidden_frame": f"*{w_clean} + to-infinitive*",
                                     "bad_example": f"*{w_clean} to do something*",
-                                    "good_example": ex0 or norm_p0,
+                                    "good_example": ex_ing or norm_p0,
                                     "rule_note": f"'{w_clean}' governs an '-ing' gerund complement ('{norm_p0}'), never a 'to'-infinitive (*{w_clean} to do*).",
                                     "correct_frame": norm_p0,
                                     "wrong_frame": f"*{w_clean} + to-infinitive* (using `to` + base verb instead of `-ing` gerund)",
                                     "warning_note": f"Required frame: {norm_p0} (never *{w_clean} to do*)",
-                                    "authentic_example": ex0,
+                                    "authentic_example": ex_ing,
                                 })
                                 break
                             else:

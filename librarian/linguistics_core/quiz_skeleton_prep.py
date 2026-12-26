@@ -353,7 +353,12 @@ class QuizSkeletonPrepMixin:
             elif lv_triad_frame:
                 canonical_pos = "noun"
             else:
-                resolved = cls.resolve_item_pos(w_lower, it.get("quote"), manual_pos=raw_pos)
+                resolved = cls.resolve_item_pos(
+                    w_lower,
+                    it.get("quote"),
+                    manual_pos=raw_pos,
+                    definition=str(it.get("definition") or ""),
+                )
                 if (
                     cls.is_function_word(w_lower)
                     or resolved == "function_word"

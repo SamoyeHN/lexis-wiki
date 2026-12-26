@@ -550,7 +550,10 @@ class QuizFramesClauseIsolationMixin:
             v_raw, mid_slot, p_prep = p_words[0], p_words[2], p_words[3]
             doc_v0 = nlp(v_raw)
             v_base = (doc_v0[0].lemma_.lower() if doc_v0 else v_raw) or v_raw
-            if bool(cls._wordnet_pos(v_base) & {"v"}) or cls.get_ldoce_entry(v_base, pos="verb"):
+            if (
+                bool(cls._wordnet_pos(v_base) & {"v"})
+                or "verb" in str((cls.get_ldoce_entry(v_base) or {}).get("pos_all") or "").lower()
+            ):
                 v_forms: Set[str] = {v_raw, v_base}
                 _pvf = cls.get_pedlex_verb_forms(v_base) if hasattr(cls, "get_pedlex_verb_forms") else None
                 if isinstance(_pvf, dict):

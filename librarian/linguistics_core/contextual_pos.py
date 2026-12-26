@@ -1430,11 +1430,26 @@ class ContextualPosMixin:
                 if _def_toks:
                     _man_score = 0
                     _ctx_score = 0
-                    for _pos_key, _is_man in ((norm_manual, True), (contextual_pos, False)):
-                        _pe = cls.get_ldoce_entry(w_clean, pos=_pos_key)
-                        if not _pe:
-                            continue
+                    _pe = cls.get_ldoce_entry(w_clean)
+                    if _pe:
+                        def _sense_matches_pos(sp_raw: str, target_p: str) -> bool:
+                            sp = str(sp_raw or "").strip().lower()
+                            if not sp or not target_p:
+                                return False
+                            if target_p == "verb":
+                                return "verb" in sp and "adverb" not in sp
+                            if target_p == "adjective":
+                                return "adj" in sp
+                            if target_p == "adverb":
+                                return "adv" in sp
+                            return sp.startswith(target_p[:4])
+
                         for _s in (_pe.get("senses") or []):
+                            _sp = _s.get("pos") or _pe.get("pos") or ""
+                            _is_man = _sense_matches_pos(_sp, norm_manual)
+                            _is_ctx = _sense_matches_pos(_sp, contextual_pos)
+                            if not _is_man and not _is_ctx:
+                                continue
                             _sd = str(_s.get("definition") or "").lower()
                             _st = {t for t in re.findall(r"[a-z]{4,}", _sd) if t != w_clean}
                             if not _st:
@@ -1442,7 +1457,7 @@ class ContextualPosMixin:
                             _ov = len(_def_toks & _st)
                             if _is_man:
                                 _man_score = max(_man_score, _ov)
-                            else:
+                            if _is_ctx:
                                 _ctx_score = max(_ctx_score, _ov)
                     if _man_score >= 2 and _man_score > _ctx_score:
                         return norm_manual

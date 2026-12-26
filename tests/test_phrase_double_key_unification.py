@@ -426,4 +426,31 @@ class TestPhraseDoubleKeyUnification:
         )
         assert ctx.unit_headwords == ["disposed", "probability", "put"]
 
+    def test_cease_dual_pattern_no_false_gerund_trap(self):
+        traps = LinguisticEngine.get_word_error_traps("cease", pos="v")
+        for t in traps:
+            assert "never a bare '-ing' gerund" not in str(t.get("rule_note") or "").lower(), t
+            assert "cease doing something" not in str(t.get("bad_example") or "").lower(), t
+
+    def test_demand_pos_locked_and_cross_ref_stripped(self):
+        le = LinguisticEngine
+        quote = (
+            "The great advantage of taking medicine is that it makes no demands on the taker "
+            "beyond that of putting up for a moment with a disgusting taste, and that is what "
+            "all patients demand of their doctors -- to be cured at no inconvenience to themselves."
+        )
+        defn = "things that somebody/something makes you do, especially things that are difficult, make you tired, worried, etc."
+        assert le.resolve_item_pos("demand", quote, manual_pos="noun", definition=defn) == "noun"
+
+        enr = le.get_vocab_card_enrichment("demand", pos="noun", definition=defn, quote=quote)
+        gb = str(enr.get("grammar_box_note") or "")
+        assert "see note at" not in gb.lower(), gb
+        assert "⇨" not in gb, gb
+
+    def test_phrase_cefr_fallback_floor_b1(self):
+        le = LinguisticEngine
+        assert le.get_word_cefr("put up with", default="B1") == "B1"
+        assert le.get_word_cefr("dispose of", default="B1") in ("C1", "C2")
+        assert le.get_word_cefr("in all probability", default="B1") == "B2"
+
 

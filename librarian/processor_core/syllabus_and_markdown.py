@@ -791,16 +791,7 @@ class SyllabusAndMarkdownMixin:
                     derived_cefr = ""
                     if not has_cefr and primary_key == "word":
                         clean_target_word = re.sub(r'\[.*?\]|\(.*?\)', '', str(header_entry[1])).strip().lower()
-                        # If multi-word expression, take first core content word (skipping determiners, prepositions, and articles)
-                        STOP_WORDS_FOR_CEFR = {
-                            'a', 'an', 'the', 'any', 'some', 'this', 'that', 'these', 'those', 'all',
-                            'of', 'to', 'in', 'on', 'at', 'by', 'for', 'with', 'about', 'toward', 'towards',
-                            'into', 'through', 'over', 'under', 'from', 'as'
-                        }
-                        tokens = [tok for tok in clean_target_word.split() if tok]
-                        content_tokens = [tok for tok in tokens if tok not in STOP_WORDS_FOR_CEFR]
-                        lookup_w = content_tokens[0] if content_tokens else (tokens[0] if tokens else clean_target_word)
-                        derived_cefr = LinguisticEngine.get_word_cefr(lookup_w, default="B1")
+                        derived_cefr = LinguisticEngine.get_word_cefr(clean_target_word, default="B1")
                     else:
                         derived_cefr = str(next((v for k, v in body_entries if k.lower() == "word_cefr_level" and v), "") or "").strip()
 

@@ -489,6 +489,8 @@ class CefrCalibrationMixin:
             if lvl and cls.CEFR_ORDER.get(lvl, 0) > best_rank:
                 best_rank = cls.CEFR_ORDER[lvl]
                 best_lvl = lvl
+        if best_lvl in ("A1", "A2"):
+            return "B1"
         return best_lvl or default
 
     @classmethod

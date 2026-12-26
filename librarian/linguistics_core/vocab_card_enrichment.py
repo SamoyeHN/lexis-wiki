@@ -861,6 +861,9 @@ class VocabCardEnrichmentMixin:
                     t0 = min(_filtered_traps, key=_trap_rank)
                     trap_parts: List[str] = []
                     r_note = str(t0.get("rule_note") or "").strip()
+                    r_note = re.sub(r"(?i)\bsee\s+note\s+at\s+[^|.;\n]+", "", r_note)
+                    r_note = re.sub(r"[⇨➔➜→]\s*\S+", "", r_note)
+                    r_note = re.sub(r"\s{2,}", " ", r_note).strip(" |;:-")
                     if len(r_note) > 320:
                         _cut = r_note[:320]
                         _dot = max(_cut.rfind(". "), _cut.rfind("? "), _cut.rfind("! "))
