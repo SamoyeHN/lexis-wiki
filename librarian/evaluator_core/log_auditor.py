@@ -240,11 +240,32 @@ class LogEvaluator:
             or "vocab_selection_rerank" in t_low
             or "lexical_distractor_propose" in t_low
             or "grammar_veto_rerank" in t_low
+            or "grammar_open_discovery" in t_low
+            or "grammar_span_classify" in t_low
         ):
             is_vocab_sel = "vocab_selection_rerank" in t_low
             is_lex_prop = "lexical_distractor_propose" in t_low
             is_gram_veto = "grammar_veto_rerank" in t_low
-            arr_key = "selected_ids" if is_gram_veto else ("selected" if is_vocab_sel else "items")
+            is_gram_open = "grammar_open_discovery" in t_low
+            is_gram_cls = "grammar_span_classify" in t_low
+            if is_gram_open:
+                arr_key = "grammar_items"
+                t_type = "grammar_open_discovery"
+            elif is_gram_cls:
+                arr_key = "mappings"
+                t_type = "grammar_span_classify"
+            elif is_gram_veto:
+                arr_key = "selected_ids"
+                t_type = "grammar_veto_rerank"
+            elif is_vocab_sel:
+                arr_key = "selected"
+                t_type = "vocab_selection_rerank"
+            elif is_lex_prop:
+                arr_key = "items"
+                t_type = "lexical_distractor_propose"
+            else:
+                arr_key = "items"
+                t_type = "distractor_semantic_rerank"
             if is_vocab_sel and isinstance(parsed, dict):
                 rerank_items = (
                     parsed.get("core_testable")
@@ -253,15 +274,6 @@ class LogEvaluator:
                 )
             else:
                 rerank_items = parsed.get(arr_key) if isinstance(parsed, dict) else None
-            t_type = (
-                "vocab_selection_rerank"
-                if is_vocab_sel
-                else (
-                    "lexical_distractor_propose"
-                    if is_lex_prop
-                    else ("grammar_veto_rerank" if is_gram_veto else "distractor_semantic_rerank")
-                )
-            )
             if status == "FAILED" or not isinstance(rerank_items, list):
                 return {
                     "log_name": log_name,

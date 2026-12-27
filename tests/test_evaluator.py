@@ -350,6 +350,23 @@ class TestPedagogyEvaluation(unittest.TestCase):
         self.assertGreaterEqual(res["composite_score"], 60.0)
         self.assertLessEqual(res["composite_score"], 79.0)
 
+    def test_grammar_open_discovery_and_span_classify_auxiliary_audit(self):
+        for task_name, payload in (
+            ("grammar_open_discovery_JSON_MODE", {"grammar_items": [{"id": 1}]}),
+            ("grammar_span_classify_JSON_MODE", {"mappings": [{"id": 1, "profile_id": "cleft_focus"}]}),
+        ):
+            res = LogEvaluator.evaluate_log({
+                "log_name": f"{task_name}.log",
+                "task": task_name,
+                "model": "test_model",
+                "status": "SUCCESS",
+                "parsed_json": payload,
+                "raw_response": "{}",
+            })
+            self.assertEqual(res["composite_score"], 100.0, (task_name, res))
+            self.assertEqual(res["flags"], [], (task_name, res))
+            self.assertEqual(res["status"], "SUCCESS", (task_name, res))
+
 
 class TestNormalizedScoringAndLogAudit(unittest.TestCase):
     def test_composite_score_normalized_for_quiz(self):
