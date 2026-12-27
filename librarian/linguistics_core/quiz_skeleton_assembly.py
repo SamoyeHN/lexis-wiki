@@ -2149,7 +2149,7 @@ class QuizSkeletonAssemblyMixin:
                 if cloze_slot_frame and "____" in cloze_slot_frame
                 else (ldoce_pattern_example or best_pattern or _ls_ex_eval or "")
             )
-            for _dk_pass in range(2):
+            for _dk_pass in range(3):
                 _colliding_dk = []
                 for d in dist_list:
                     if _is_passive_vbn_frame:
@@ -2188,7 +2188,7 @@ class QuizSkeletonAssemblyMixin:
                     _cd_lem = (cls.lemma_of(_cd_low) or "").strip().lower()
                     if _cd_lem:
                         _dk_excluded.add(_cd_lem)
-                if _dk_pass == 0:
+                if _dk_pass < 2:
                     _kept_base = [
                         d for d in distractors
                         if d.lower() not in _dk_excluded
@@ -2213,9 +2213,45 @@ class QuizSkeletonAssemblyMixin:
                     _form_remap = {b: f for b, f in zip(_base_options, final_options)}
                     dist_meta = {_form_remap.get(k, k): v for k, v in dist_meta.items()}
                 else:
-                    # Final pass: drop any remaining un-replaceable colliding distractors rather than shipping a double-key
+                    # Final pass: drop any remaining colliding distractors and backfill to 4 options
                     _drop_set = {d.lower() for d in _colliding_dk}
-                    final_options = [o for o in final_options if o.lower() not in _drop_set]
+                    _kept_dist = [
+                        o for o in final_options
+                        if o.lower() != final_target.lower() and o.lower() not in _drop_set
+                    ]
+                    if len(_kept_dist) < 3:
+                        _pos_ch = "v" if canonical_pos == "verb" else ("a" if canonical_pos == "adj" else ("r" if canonical_pos == "adv" else "n"))
+                        _fb_excl = _dk_excluded | {w_lower, final_target.lower()} | {o.lower() for o in _kept_dist} | {str(u).lower() for u in used_distractors}
+                        for _cand in cls.get_corpus_fallback_candidates(
+                            target_word=w_lower,
+                            pos=_pos_ch,
+                            target_count=12,
+                            exclude_words=_fb_excl,
+                            prefer_initial_vowel=None,
+                        ):
+                            if len(_kept_dist) >= 3:
+                                break
+                            _c_low = _cand.lower()
+                            if _c_low in _fb_excl:
+                                continue
+                            _dk_fb, _ = cls.double_key_collision(
+                                w_lower, _c_low, anchor=anchor, anchor_type=anchor_type, pos=canonical_pos, quote=_s2_eval_q
+                            )
+                            if _dk_fb:
+                                continue
+                            _kept_dist.append(_cand)
+                            _fb_excl.add(_c_low)
+                    _kept_dist = _kept_dist[:3]
+                    _base_fb = _kept_dist[:slot] + [slot_target] + _kept_dist[slot:]
+                    inflection_desc, final_options, final_target, verb_form_tag = cls._reconcile_prescribed_inflection(
+                        base_options=_base_fb,
+                        target_index=min(slot, len(_kept_dist)),
+                        target_word=slot_target,
+                        canonical_pos=canonical_pos,
+                        inflection_desc=_orig_inflection_desc,
+                        authentic_example=ldoce_pattern_example,
+                        quote=it.get("quote") or it.get("raw_quote"),
+                    )
                 if final_options:
                     correct_answer_index = next(
                         (i for i, o in enumerate(final_options) if o.lower() == final_target.lower()),

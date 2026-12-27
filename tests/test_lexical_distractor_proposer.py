@@ -1712,7 +1712,7 @@ def test_noun_to_inf_and_prep_slots_emit_syntax_note_and_a2_requests_10_candidat
     assert captured
     prompt = captured[0]
     assert "Passage Level: CEFR A2 | Allowed Distractor Band: A1-B1" in prompt
-    assert "6 to 8 single-word British English distractors" in prompt
+    assert "up to 8 (aim for 6-8) single-word British English distractors" in prompt
     items_block = prompt.split("Items: ", 1)[1].split("\n\nReturn", 1)[0].strip()
     payload = json.loads(items_block)
     assert all("cefr" not in it and "allowed_distractor_cefr" not in it for it in payload)

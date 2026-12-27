@@ -138,7 +138,7 @@ _COLLECTIVE_DEF_RE = re.compile(
 
 _SYSTEM_PROMPT = (
     "You are an expert ESL lexicographer and psychometrician designing high-discrimination, "
-    "zero-double-key noun, adjective, adverb, and verb distractors calibrated strictly to CEFR bands, syntax, and sentence context."
+    "zero-double-key lexical and function-word distractors calibrated strictly to CEFR bands, syntax, and sentence context."
 )
 
 _DISTINCTION_SELF_CONFESS_RE = re.compile(
@@ -148,7 +148,7 @@ _DISTINCTION_SELF_CONFESS_RE = re.compile(
 
 _USER_PROMPT_TEMPLATE = """Passage Level: CEFR {passage_level} | Allowed Distractor Band: {batch_band}
 
-For each item (`id`, `word`, `pos`, grammar attribute, `sense_gloss`, `slot_sentence`), propose 6 to {cand_count} single-word British English distractors of the same `pos` and thematic domain, ordered from best to weakest (quality over quantity — stop early rather than padding with near-synonyms).
+For each item (`id`, `word`, `pos`, grammar attribute, `sense_gloss`, `slot_sentence`), propose up to {cand_count} (aim for 6-{cand_count}) single-word British English distractors of the same `pos` and thematic domain, ordered from best to weakest (quality over quantity — stop early if fewer genuinely distinct candidates exist).
 
 Core Rules:
 1. Form & Level: One single word only (no phrases, phrasal verbs, or hyphens unless `syntax_note` asks for hyphenated compounds), strictly within the Allowed Distractor Band above.
@@ -156,13 +156,13 @@ Core Rules:
    - `noun`: match `countability` (`countable` / `uncountable` / `collective` = group/organization noun, never an individual). NEVER propose countability-clash distractors (e.g., never output countable nouns for an uncountable target or uncountable nouns for a plural target).
    - `adj`: match `position` (`attributive` must work before a noun; `predicative` must work after a linking verb).
    - `adv`: match adverbial class, slot position, and gradability (no ordinary degree adverbs with extreme adjectives).
-   - `verb`: output BASE form (`VB`) only, matching `transitivity`.
+   - `verb`: output BASE form (`VB`) only (even when `slot_sentence` shows an inflected slot), matching `transitivity`.
    - `prep`/`conj`: vary genuine logical or NP-vs-clause complement contrasts; avoid repeating generic defaults.
 3. Zero Double-Key & Roles (label each `"opposite"`, `"orthogonal"`, or `"valency_trap"`; no fixed quotas):
-   - Every distractor must fit the same realistic scenario while making `slot_sentence` clearly false or ungrammatical — NO same-syntax synonyms, broader umbrella terms (hypernyms), narrower subtypes (hyponyms), or out-of-domain giveaways.
+   - Every distractor must fit the realistic scenario while making `slot_sentence` clearly false or ungrammatical — NO hypernyms, hyponyms, out-of-domain giveaways, or words that naturally complete the same slot collocation.
    - `"opposite"`: for evaluative/degree words, prefer clear polarity opposites (avoid same-polarity praises or criticisms); never force awkward opposites for neutral concepts.
-   - `"orthogonal"`: plausible same-domain peers with a clearly different core meaning that make the specific collocation or context in `slot_sentence` factually false or unidiomatic (NEVER near-synonyms or another word that naturally completes the exact same slot collocation).
-   - `"valency_trap"`: ONLY when `____` is directly followed by a required preposition, `to [verb]`, or `V-ing` — a near-synonym that clashes with that pattern (e.g. `communicate with` -> `mention`).
+   - `"orthogonal"`: plausible same-domain peers with a clearly different core meaning (NEVER synonyms or near-synonyms) that make `slot_sentence` factually false or unidiomatic.
+   - `"valency_trap"`: ONLY when `slot_sentence` requires a specific preposition/particle (directly or after `[something]`/`[somebody]`, e.g. `explain ____ [sth] to [sb]`, `favourable to`, `venture out`), `to [verb]`, or `V-ing` — a near-synonym is allowed here ONLY if it is ungrammatical in that exact pattern (e.g. `communicate with` -> `mention`; `explain [sth] to` -> `tell`).
 
 Items: {items_json}
 
@@ -1870,6 +1870,93 @@ class LexicalDistractorProposer:
 
         return final_dists, new_mechs
 
+    def _ensure_four_options(
+        self,
+        sk: Dict[str, Any],
+        entry: Dict[str, Any],
+        batch_used: Counter,
+        rejected_dk: Optional[Set[str]] = None,
+    ) -> None:
+        """Backfill `sk['prescribed_options']` to 4 items if survivor/old filtering left < 3 distractors."""
+        tw = str(entry.get("target_word") or sk.get("target_word") or "").strip()
+        if not tw:
+            return
+        tw_low = tw.lower()
+        opts = [str(o).strip() for o in (sk.get("prescribed_options") or [tw]) if str(o).strip()]
+        final_dists = [o for o in opts if o.lower() != tw_low]
+        if len(final_dists) >= 3 or not hasattr(self.engine, "get_corpus_fallback_candidates"):
+            return
+
+        pos = str(entry.get("pos") or "noun").strip().lower()
+        base_w = str(entry.get("base_w") or tw_low).strip().lower()
+        pos_ch = "v" if pos == "verb" else ("a" if pos == "adj" else ("r" if pos == "adv" else "n"))
+        excl: Set[str] = (
+            {tw_low, base_w}
+            | {d.lower() for d in final_dists}
+            | {str(x).lower() for x in (rejected_dk or ())}
+            | {k for k, v in batch_used.items() if v > 0}
+        )
+        mechs = dict(sk.get("distractor_mechanisms") or {})
+        fb_cands = self.engine.get_corpus_fallback_candidates(
+            target_word=base_w,
+            pos=pos_ch,
+            target_count=16,
+            exclude_words=excl,
+            prefer_initial_vowel=None,
+        )
+        for cand in fb_cands:
+            if len(final_dists) >= 3:
+                break
+            c_low = str(cand or "").strip().lower()
+            if not c_low or c_low in excl:
+                continue
+            if entry.get("_target_is_adv_prep_verb") and self._verb_has_adv_prep(c_low):
+                continue
+            dk, _ = self.engine.double_key_collision(
+                base_w,
+                c_low,
+                anchor=entry.get("anchor"),
+                anchor_type=entry.get("anchor_type") or "collocation",
+                pos=pos,
+                quote=str(entry.get("quote") or ""),
+            )
+            if dk:
+                continue
+            surf = cand
+            try:
+                if pos == "verb":
+                    v_tag = str(sk.get("verb_form_tag") or "").strip().upper()
+                    if v_tag in ("VBD", "VBN", "VBG", "VBZ"):
+                        surf = (
+                            self.engine.verb_form_for_tag(c_low, v_tag)
+                            or self.engine._inflect_verb(c_low, v_tag)
+                            or cand
+                        )
+                    elif tw_low != base_w:
+                        surf = self.engine.inflect_verb_like_target(c_low, tw, base_w) or cand
+                elif pos == "noun" and tw_low != base_w:
+                    surf = self.engine.pluralize_noun(c_low) or cand
+            except Exception:
+                surf = cand
+            s_low = surf.lower()
+            if not s_low or s_low in excl:
+                continue
+            final_dists.append(surf)
+            excl.add(s_low)
+            excl.add(c_low)
+            batch_used[s_low] += 1
+            mechs[surf] = "symbolic_fallback"
+
+        sk["prescribed_options"] = [tw] + final_dists[:3]
+        sk["correct_answer_index"] = 0
+        sk["distractor_mechanisms"] = mechs
+        if isinstance(sk.get("micro_task"), str):
+            sk["micro_task"] = re.sub(
+                r"(-\s*Prescribed Options:\s*)\[[^\]]*\]",
+                rf"\1[{', '.join(sk['prescribed_options'])}]",
+                sk["micro_task"],
+            )
+
     def propose_for_skeletons(
         self,
         skeletons: List[Dict[str, Any]],
@@ -2034,6 +2121,9 @@ class LexicalDistractorProposer:
                         rejected_dk=e.get("_rejected_dk"),
                         symbolic_mech_map=sym_mech_map,
                     )
+                    self._ensure_four_options(
+                        sk, e, batch_used, rejected_dk=e.get("_rejected_dk")
+                    )
                     stats["partial_fallback_words"].append(str(e.get("target_word") or ""))
                     sk["distractor_proposer_status"] = "llm_partial"
                     updated += 1
@@ -2133,6 +2223,9 @@ class LexicalDistractorProposer:
                 rejected_dk=entry.get("_rejected_dk"),
                 symbolic_mech_map=sym_mech_map if sym_mech_map else None,
                 skip_old_dist_fn=_skip_old_fn,
+            )
+            self._ensure_four_options(
+                sk, entry, batch_used, rejected_dk=entry.get("_rejected_dk")
             )
             clean_cnt = sum(
                 1

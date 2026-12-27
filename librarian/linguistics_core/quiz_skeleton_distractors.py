@@ -700,7 +700,7 @@ class QuizSkeletonDistractorsMixin:
                     fb_cands = cls.get_corpus_fallback_candidates(
                         target_word=w_lower,
                         pos=pos_char,
-                        target_count=needed,
+                        target_count=max(needed * 4, 8),
                         exclude_words=excl_set | set(cleared_list) | {w_lower},
                         prefer_initial_vowel=pref_vowel,
                     )
@@ -714,7 +714,7 @@ class QuizSkeletonDistractorsMixin:
                     fb_cands = cls.get_corpus_fallback_candidates(
                         target_word=w_lower,
                         pos=pos_char,
-                        target_count=needed,
+                        target_count=max(needed * 4, 8),
                         exclude_words=excl_set | set(cleared_list) | {w_lower},
                         prefer_initial_vowel=None,
                     )
