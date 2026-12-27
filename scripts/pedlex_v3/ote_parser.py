@@ -179,9 +179,96 @@ def parse_ote_subentries(html: str) -> List[Tuple[str, Dict[str, Any]]]:
     return out
 
 
+LPV_MDX_PATH = Path(
+    "/mnt/d/English/Dictionary/mdx/Longman/"
+    "Longman Phrasal Verbs Dictionary 2nd Edition/"
+    "[英-英] Longman Phrasal Verbs Dictionary 2nd Edition.mdx"
+)
+
+_LPV_LABEL_RE = re.compile(
+    r"↑|\b(?:formal|informal|BrE|AmE|spoken|written|literary|old-fashioned|"
+    r"humorous|especially|also|slang|taboo|technical|medical|business|law)\b",
+    re.I,
+)
+_LPV_PLACEHOLDER_RE = re.compile(r"\b(?:sb|sth|somebody|something|oneself)\b", re.I)
+_LPV_SIM_RE = re.compile(r"SIMILAR TO:\s*([^■▪]+?)(?=\s*(?:\d+\.|■|▪|$))")
+_LPV_OPP_RE = re.compile(r"OPPOSITE:\s*([^■▪]+?)(?=\s*(?:\d+\.|■|▪|$))")
+_LPV_TRAIL_SLASH_RE = re.compile(r"^(.+?)\s+([a-z]+)/([a-z]+)$")
+
+
+def _clean_lpv_term(raw: str, headword: str) -> List[str]:
+    """Clean one Longman Phrasal Verbs SIMILAR TO / OPPOSITE item, expanding trailing slashes."""
+    txt = _LPV_LABEL_RE.sub("", _PUNCT_CLEAN_RE.sub(" ", raw))
+    txt = _WS_RE.sub(" ", txt).strip(" .,:;!?()[]").lower()
+    if not txt or not txt.isascii() or _LPV_PLACEHOLDER_RE.search(txt):
+        return []
+    if len(txt.split()) > 5:
+        return []
+    if "/" in txt:
+        m = _LPV_TRAIL_SLASH_RE.match(txt)
+        if not m:
+            return []
+        prefix, p1, p2 = m.group(1), m.group(2), m.group(3)
+        cands = [f"{prefix} {p1}", f"{prefix} {p2}"]
+    else:
+        cands = [txt]
+    return [c for c in cands if c and c != headword and len(c.split()) <= 5]
+
+
+def parse_lpv_mdx(
+    mdx_path: Path = LPV_MDX_PATH,
+    only_words: Optional[Set[str]] = None,
+) -> Dict[str, Dict[str, List[str]]]:
+    """Parse multi-word phrasal verb SIMILAR TO / OPPOSITE links from Longman Phrasal Verbs MDX."""
+    if not mdx_path.exists():
+        return {}
+    mdx = MDX(str(mdx_path))
+    wanted = {w.lower() for w in only_words} if only_words else None
+    agg: Dict[str, Dict[str, List[str]]] = {}
+
+    for kb, vb in mdx.items():
+        kl = kb.decode("utf-8", errors="ignore").strip().lower()
+        if not kl or not kl.isascii() or " " not in kl or "/" in kl or "(" in kl or ")" in kl:
+            continue
+        if wanted is not None and kl not in wanted:
+            continue
+        v = vb.decode("utf-8", errors="ignore")
+        if not v or v.startswith("@@@LINK="):
+            continue
+        v_low = v.lower()
+        if "similar to:" not in v_low and "opposite:" not in v_low:
+            continue
+        txt = BeautifulSoup(v, "html.parser").get_text(" ", strip=True)
+        syns: List[str] = []
+        ants: List[str] = []
+        if "similar to:" in v_low:
+            for m in _LPV_SIM_RE.finditer(txt):
+                for part in re.split(r"[,;]+", m.group(1)):
+                    for c in _clean_lpv_term(part, kl):
+                        if c not in syns and len(syns) < 24:
+                            syns.append(c)
+        if "opposite:" in v_low:
+            for m in _LPV_OPP_RE.finditer(txt):
+                for part in re.split(r"[,;]+", m.group(1)):
+                    for c in _clean_lpv_term(part, kl):
+                        if c not in ants and len(ants) < 12:
+                            ants.append(c)
+        if not syns and not ants:
+            continue
+        bucket = agg.setdefault(kl, {"synonyms": [], "antonyms": []})
+        for c in syns:
+            if c not in bucket["synonyms"] and len(bucket["synonyms"]) < 24:
+                bucket["synonyms"].append(c)
+        for c in ants:
+            if c not in bucket["antonyms"] and len(bucket["antonyms"]) < 12:
+                bucket["antonyms"].append(c)
+    return agg
+
+
 def parse_ote_mdx(
     mdx_path: Path = OTE_MDX_PATH,
     only_words: Optional[Set[str]] = None,
+    lpv_mdx_path: Optional[Path] = LPV_MDX_PATH,
 ) -> Dict[str, List[Dict[str, Any]]]:
     """Parse the full OTE MDX archive, merging homographs by `(word, pos)`."""
     mdx = MDX(str(mdx_path))
@@ -226,6 +313,24 @@ def parse_ote_mdx(
                 s_copy = dict(s)
                 s_copy["sense_num"] = len(merged[phrase]["phrase"]) + 1
                 merged[phrase]["phrase"].append(s_copy)
+
+    if lpv_mdx_path is not None and lpv_mdx_path.exists():
+        for phrase, lpv_data in parse_lpv_mdx(lpv_mdx_path, only_words=wanted).items():
+            syns = lpv_data["synonyms"]
+            ants = lpv_data["antonyms"]
+            sig = ("", tuple(syns), tuple(ants))
+            if sig in seen_sigs[(phrase, "phrase")]:
+                continue
+            seen_sigs[(phrase, "phrase")].add(sig)
+            merged[phrase]["phrase"].append(
+                {
+                    "sense_num": len(merged[phrase]["phrase"]) + 1,
+                    "example": "",
+                    "core_synonyms": [],
+                    "synonyms": syns,
+                    "antonyms": ants,
+                }
+            )
 
     out: Dict[str, List[Dict[str, Any]]] = {}
     for w, pos_map in sorted(merged.items()):

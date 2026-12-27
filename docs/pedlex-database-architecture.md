@@ -775,7 +775,7 @@ PedLex v3 (`schema_version=3`, `224.9 MB`, promoted to production `librarian/dat
 | `ldoce_sense_cue_index` | **1,367,006** | Inverted cue-to-sense WSD index built from OALD definitions, examples, patterns, and sense-locked collocations |
 | `ldoce_phrase_index` | **41,516** | Multi-word phrasal verbs (`pv-g`), idioms (`idm-g`), and sense-pattern phrase index |
 | `oxford_thesaurus` | **8,223** (`12,680` records) | Canonical HK OUP OLECT (`Oxford-Learner-s-Thesaurus-English-Chinese-edition.mdx`), 99.80% POS agreement vs `ldoce`, with `opposites`, `group_opposites`, `opp_groups` |
-| `pedlex_ote_thesaurus` | **16,202** (`14,660` ant senses) | Oxford Thesaurus of English (`Oxford-Thesaurus-of-English.mdx`), sense-level `antonyms` across `8,269` headwords & register-neutral `core_synonyms` |
+| `pedlex_ote_thesaurus` | **20,588** (`15,675` ant senses) | Oxford Thesaurus of English (`Oxford-Thesaurus-of-English.mdx`, incl. `2,797` `span.subEntry` phrases) + Longman Phrasal Verbs 2nd Ed. (`SIMILAR TO:` / `OPPOSITE:`), sense-level `antonyms` across `9,151` headwords & register-neutral `core_synonyms`, wired into `double_key_collision(pos="phrase")` |
 | `pedlex_oxford_topics` | **29,917** | Oxford Topics semantic-field peer index |
 | `pedlex_oald_pos_cefr` | **64,779** | Sense/POS-level CEFR calibration table (`57,067` rows backfilled with OALD 10 `fkcefr` tags) |
 | `pedlex_collocation_peers` | **162,582** | Distributional collocation bipartite graph peers |
@@ -813,6 +813,18 @@ PedLex v3 (`schema_version=3`, `224.9 MB`, promoted to production `librarian/dat
 
 3. **Known Legacy Test-Suite Stratification & Recalibration Debt**:
    - Full `pytest` baseline against PedLex v3 records `1075 passed, 276 failed` (across 49 files), primarily due to legacy LDOCE6-specific hardcoded sense indices (`sense_idx == 0`) and LDOCE6-only definition strings/examples. As of `2026-12-19`, all **42 words** in `librarian/data/pedlex_cxn_sense_whitelist.json` have been recalibrated to OALD v3 sense indices (e.g. `mind.V_GERUND_ONLY: [5, 6]`, `device.N_SHELL_TO_DO: [4]`), though legacy rows in the offline `pedlex_cxn_index` SQLite table (e.g. `device`) still await table rebuild. Dedicated v3 compatibility and golden suites (`tests/test_pedlex_v3_compat.py`, `tests/test_golden_set_e2e.py`, `tests/test_oald_frame_slot_golden.py`) serve as the active PedLex v3 regression gate.
+
+### 10.4 Deferred Lexicon Enrichments (Offline Local-LLM Extraction Backlog)
+
+- **Confusable Word Pairs from `Collins English Usage (En-En).mdx` & `PEU4.E.mdx` (Audited `2026-12-27`, Deferred)**:
+  - **Existing Baseline (`pedlex_error_traps`)**: `3,216` `translation_ready=1` minimal-pair traps (`2,594` `COMMON_ERROR_CORPUS` + `622` `GRAMBOX_RULE_TRAP`).
+  - **Right/Wrong Contrast Sentences (Low ROI — Keep in GoldenDict-ng)**: `PEU4.E.mdx` yields only `~183` inline `(not ...)` pairs and `Collins English Usage` yields `1,583` prose-embedded negative-rule sentences (`You do not say/use ...`) with substantial overlap against `COMMON_ERROR_CORPUS` and high regex extraction noise.
+  - **Raw Confusable Word Groups (`361` single-word groups from Collins `X - Y` ∪ PEU4 `X and Y`)**:
+    - `216` same-POS `double_key_collision` groups (~60%): mixes true synonyms (`afraid/frightened`, `almost/nearly`) with valency-contrasting pairs (`accuse of` vs. `charge with`, `accept` vs. `agree`).
+    - `101` same-POS non-double-key groups (~28%): mixes clean pairs (`borrow/lend`, `beat/win`, `beside/besides`, `chef/chief`, `aural/oral`) with function-word synonyms (`although/though`, `anybody/anyone`) and minor-POS misclassifications (`beach/coast/shore`, `bus/coach`).
+    - `38` clean cross-POS traps (~10%): `advice/advise`, `breath/breathe`, `device/devise`, `confidant/confident`, `athletic/athletics`.
+    - `6` dropped grammar-meta topics (~2%): e.g., `adverbs/adverbials`.
+  - **Planned Future Extraction Design**: Do **not** ingest via headword-only heuristics. When prioritized, run a one-time offline local-LLM classification pass reading the full Collins/PEU4 entry prose to tag each group into `drop_synonym` / `valency_pair` / `semantic_paronym` / `cross_pos_trap`, writing a declarative `librarian/data/confusable_pairs.json` to feed `symbolic_synform` seeds in `LexicalDistractorProposer` and `confused_with` fallback traps in `quiz_translation.py`.
 
 
 

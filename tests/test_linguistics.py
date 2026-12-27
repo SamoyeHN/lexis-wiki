@@ -4216,7 +4216,7 @@ def test_contextual_pos_stranded_modal_and_nominal_head_invariants():
 
 
 def test_ote_phrase_synonyms_and_double_key_guard():
-    """OTE phrase subentries (`span.subEntry`) must resolve synonyms and block double-key collisions."""
+    """OTE `span.subEntry` and Longman Phrasal Verbs `SIMILAR TO`/`OPPOSITE` must resolve synonyms, antonyms, and block double-keys."""
     v_syns = LinguisticEngine.get_ote_phrase_synonyms("by virtue of")
     m_syns = LinguisticEngine.get_ote_phrase_synonyms("by means of")
     assert "by means of" in v_syns
@@ -4226,6 +4226,20 @@ def test_ote_phrase_synonyms_and_double_key_guard():
     assert LinguisticEngine.double_key_collision("by means of", "by force of", pos="phrase")[0] is False
     assert LinguisticEngine.double_key_collision("in accordance with", "in compliance with", pos="phrase")[0] is True
     assert LinguisticEngine.double_key_collision("in terms of", "in respect of", pos="phrase")[0] is True
+    # Longman Phrasal Verbs 2nd Ed. SIMILAR TO / OPPOSITE merged into pedlex_ote_thesaurus
+    assert "mix in" in LinguisticEngine.get_ote_phrase_synonyms("stir in")
+    abide_syns = LinguisticEngine.get_ote_phrase_synonyms("abide by")
+    assert "stick to" in abide_syns
+    assert "keep to" in abide_syns
+    assert LinguisticEngine.double_key_collision("add up to", "amount to", pos="phrase")[0] is True
+    assert LinguisticEngine.double_key_collision("ache for", "long for", pos="phrase")[0] is True
+    approve_ants = {
+        a
+        for pb in LinguisticEngine._get_ote_thesaurus_entries("approve of")
+        for s in (pb.get("senses") or [])
+        for a in (s.get("antonyms") or [])
+    }
+    assert "disapprove of" in approve_ants
 
 
 
