@@ -4240,6 +4240,13 @@ def test_ote_phrase_synonyms_and_double_key_guard():
         for a in (s.get("antonyms") or [])
     }
     assert "disapprove of" in approve_ants
+    # distractor_phrases.py seeds at most 1 strictly gated multi-word antonym
+    approve_dists = LinguisticEngine.generate_phrase_distractors("approve of", pos="phrasal_verb", count=3)
+    assert len(approve_dists) == 3 and "disapprove of" in approve_dists, approve_dists
+    check_in_dists = LinguisticEngine.generate_phrase_distractors("check in", pos="phrasal_verb", count=3)
+    assert len(check_in_dists) == 3 and "check out" in check_in_dists, check_in_dists
+    act_on_dists = LinguisticEngine.generate_phrase_distractors("act on", pos="phrasal_verb", count=3)
+    assert "have no effect on" not in act_on_dists, act_on_dists
 
 
 

@@ -307,7 +307,7 @@ class DistractorPhrasesMixin:
 
         target_phrase_def_text = cls._get_phrase_def_text(phrase_clean) if n_words == 2 else ""
 
-        def ships(cand: str, allow_tail_overlap: bool = False, tail_len: int = 0) -> bool:
+        def ships(cand: str, allow_tail_overlap: bool = False, tail_len: int = 0, allow_pattern: bool = False) -> bool:
             if (cand == phrase_clean or _norm_poss(cand) == target_norm_poss
                     or (n_words >= 3 and _norm_det_poss(cand) == target_norm_det_poss)
                     or cand in _target_frame_syn_set
@@ -319,7 +319,7 @@ class DistractorPhrasesMixin:
                     or bool(re.search(r"\b(?:from|with|for|by|into|upon|against)\s+of\b", cand))
                     or bool(re.search(r"\ban\s+[bcdfgjklmnpqrstvwxyz]", cand))
                     or bool(re.search(r"\ba\s+(?!(?:uni|use|usu|urol|utens|eul|eup|eur|one)\w*)[aeiou][a-z]+\b", cand))
-                    or phrase_index.get(cand) == "pattern"
+                    or (not allow_pattern and phrase_index.get(cand) == "pattern")
                     or (cls.is_inappropriate_phrase(cand) and not cls.is_inappropriate_phrase(phrase_clean))
                     or not (cand in phrase_index or cls.is_attested_phrase(cand))):
                 return False
@@ -581,6 +581,24 @@ class DistractorPhrasesMixin:
         # 0. Declarative Collocation & Prepositional Frames
         # (Verb + Prep, Adjective + Prep, Noun + Prep, 3/4-Part Prepositional Frames)
         # -------------------------------------------------------------
+        # Seed at most 1 strictly gated multi-word antonym from pedlex_ote_thesaurus (OTE + LPV OPPOSITE)
+        ote_ant_seed: Optional[str] = None
+        for _ant_cand in cls.get_ote_phrase_antonyms(phrase_clean):
+            _ant_ws = _ant_cand.split()
+            if len(_ant_ws) != n_words:
+                continue
+            if target_head_is_verb and words[-1] in _PARTICLES_AND_PREPS and _ant_ws[-1] not in _PARTICLES_AND_PREPS:
+                continue
+            if ships(_ant_cand, allow_pattern=True):
+                ote_ant_seed = _ant_cand
+                break
+
+        def _with_ant_seed(cands: List[str]) -> List[str]:
+            if not ote_ant_seed:
+                return cands[:count]
+            merged = [ote_ant_seed] + [c for c in cands if c != ote_ant_seed]
+            return merged[:count]
+
         try:
             from librarian.expression_patterns import (
                 COLLOCATION_VERB_PREPS,
@@ -604,7 +622,7 @@ class DistractorPhrasesMixin:
                     if ships(c) and c not in verb_cands:
                         verb_cands.append(c)
             if len(verb_cands) >= count:
-                return verb_cands[:count]
+                return _with_ant_seed(verb_cands)
             distractors.extend(verb_cands)
 
         elif n_words == 2 and (
@@ -639,7 +657,7 @@ class DistractorPhrasesMixin:
                     if ships(c) and c not in adj_cands:
                         adj_cands.append(c)
             if len(adj_cands) >= count:
-                return adj_cands[:count]
+                return _with_ant_seed(adj_cands)
             distractors.extend(adj_cands)
 
         elif n_words == 2 and words[0] in NOUN_DEPENDENT_PREPS:
@@ -658,7 +676,7 @@ class DistractorPhrasesMixin:
                     if ships(c) and c not in noun_cands:
                         noun_cands.append(c)
             if len(noun_cands) >= count:
-                return noun_cands[:count]
+                return _with_ant_seed(noun_cands)
             distractors.extend(noun_cands)
 
         elif (n_words in (3, 4) and any(w in FRAME_PREPOSITION_NOUNS for w in words)
@@ -683,7 +701,7 @@ class DistractorPhrasesMixin:
                 if f != phrase_clean and len(f.split()) == n_words and ships(f) and f not in frame_cands:
                     frame_cands.append(f)
             if len(frame_cands) >= count:
-                return frame_cands[:count]
+                return _with_ant_seed(frame_cands)
             distractors.extend(frame_cands)
 
         # -------------------------------------------------------------
@@ -901,7 +919,7 @@ class DistractorPhrasesMixin:
                     if not cls.double_key_collision(words[1], ps_w[1], pos="noun")[0]:
                         prep_state_cands.append(ps)
             if len(prep_state_cands) >= count:
-                return prep_state_cands[:count]
+                return _with_ant_seed(prep_state_cands)
             distractors.extend(prep_state_cands)
 
         # -------------------------------------------------------------
@@ -1464,6 +1482,8 @@ class DistractorPhrasesMixin:
                     if len(distractors) >= count:
                         break
 
+        if ote_ant_seed:
+            distractors = [ote_ant_seed] + [d for d in distractors if d != ote_ant_seed]
         res = distractors[:count]
         if "one's" in words:
             res = [re.sub(r"\byour\b", "one's", d) for d in res]

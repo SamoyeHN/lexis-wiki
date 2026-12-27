@@ -524,6 +524,26 @@ class PedlexThesaurusMixin:
         return syns
 
     @classmethod
+    def get_ote_phrase_antonyms(cls, phrase: str) -> List[str]:
+        """Return normalized multi-word OTE/LPV antonyms for a phrase (from `pedlex_ote_thesaurus`)."""
+        p_clean = re.sub(r"\s+", " ", re.sub(r"\[.*?\]|\(.*?\)", "", str(phrase or ""))).strip().lower()
+        if not p_clean:
+            return []
+        entries = cls._get_ote_thesaurus_entries(p_clean)
+        if not entries:
+            return []
+        ants: List[str] = []
+        for pb in entries:
+            for s_blk in (pb.get("senses") or []):
+                if not isinstance(s_blk, dict):
+                    continue
+                for tok in (s_blk.get("antonyms") or []):
+                    t_norm = re.sub(r"\s+", " ", str(tok or "")).strip().lower()
+                    if t_norm and " " in t_norm and t_norm != p_clean and t_norm not in ants:
+                        ants.append(t_norm)
+        return ants
+
+    @classmethod
     def get_oxford_opposites(
         cls,
         word: str,

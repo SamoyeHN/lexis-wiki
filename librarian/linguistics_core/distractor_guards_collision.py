@@ -279,22 +279,25 @@ class DistractorGuardsCollisionMixin:
                     is_h_col, _ = cls.double_key_collision(h_t, h_d, anchor=tail_p, anchor_type="prep", pos=head_pos, quote=quote)
                     if is_h_col:
                         return True, "double_key_prep"
-                    t_def_text = cls._get_phrase_def_text(t)
-                    d_def_text = cls._get_phrase_def_text(d)
-                    c_forms = cls.inflected_forms(h_d) | {h_d}
-                    t_forms = cls.inflected_forms(h_t) | {h_t}
-                    if t_def_text:
-                        for cf in c_forms:
-                            if re.search(rf"\b{re.escape(cf)}\s+{re.escape(tail_p)}\b", t_def_text):
-                                return True, "double_key_slot"
-                            if h_d not in cls._DEFINING_GENUS_VERBS and re.search(rf"\b{re.escape(cf)}\b", t_def_text):
-                                return True, "double_key_slot"
-                    if d_def_text:
-                        for tf in t_forms:
-                            if re.search(rf"\b{re.escape(tf)}\s+{re.escape(tail_p)}\b", d_def_text):
-                                return True, "double_key_slot"
-                            if h_t not in cls._DEFINING_GENUS_VERBS and re.search(rf"\b{re.escape(tf)}\b", d_def_text):
-                                return True, "double_key_slot"
+                    # Verified OTE/LPV phrase antonyms (e.g. 'approve of' vs 'disapprove of') are routinely
+                    # defined as 'not <target>' / 'opposite of <target>'; skip substring def check for them.
+                    if d not in cls.get_ote_phrase_antonyms(t) and t not in cls.get_ote_phrase_antonyms(d):
+                        t_def_text = cls._get_phrase_def_text(t)
+                        d_def_text = cls._get_phrase_def_text(d)
+                        c_forms = cls.inflected_forms(h_d) | {h_d}
+                        t_forms = cls.inflected_forms(h_t) | {h_t}
+                        if t_def_text:
+                            for cf in c_forms:
+                                if re.search(rf"\b{re.escape(cf)}\s+{re.escape(tail_p)}\b", t_def_text):
+                                    return True, "double_key_slot"
+                                if h_d not in cls._DEFINING_GENUS_VERBS and re.search(rf"\b{re.escape(cf)}\b", t_def_text):
+                                    return True, "double_key_slot"
+                        if d_def_text:
+                            for tf in t_forms:
+                                if re.search(rf"\b{re.escape(tf)}\s+{re.escape(tail_p)}\b", d_def_text):
+                                    return True, "double_key_slot"
+                                if h_t not in cls._DEFINING_GENUS_VERBS and re.search(rf"\b{re.escape(tf)}\b", d_def_text):
+                                    return True, "double_key_slot"
 
         # Light-Verb Collocation Double-Key Guard:
         # If target verb occupies a light-verb collocation, dictionary idiom validation is the sole arbiter:
