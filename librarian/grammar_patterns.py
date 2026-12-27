@@ -792,6 +792,10 @@ class GrammarPatternEngine:
                         and doc[neg_conj.i + 2].pos_ in ("PRON", "PROPN", "NOUN", "DET")
                     ):
                         continue
+                    inv_end = neg_conj.i + 2
+                    if inv_end + 1 < len(doc) and doc[inv_end + 1].pos_ in ("VERB", "AUX", "NOUN", "PROPN"):
+                        inv_end += 1
+                    token_indices = list(range(neg_conj.i, inv_end + 1))
                 else:
                     neg_adv = next((t for t in tokens if t.dep_ in ("advmod", "neg") and t.lower_ in ("hardly", "scarcely", "seldom", "never", "rarely", "barely", "only", "not", "no")), None)
                     subj = next((t for t in tokens if t.dep_ in ("nsubj", "nsubjpass")), None)
@@ -1510,6 +1514,10 @@ class GrammarPatternEngine:
             # Resolve dynamic slots based on actual tokens in the sentence
             resolved_formula = self._resolve_formula(string_id, base_formula, doc, token_indices)
             seen_ids.add(string_id)
+            matched_span = ""
+            if token_indices:
+                span_txt = re.sub(r"\s+", " ", doc[min(token_indices) : max(token_indices) + 1].text).strip()
+                matched_span = span_txt[:137] + "..." if len(span_txt) > 140 else span_txt
 
             matched_results.append({
                 "pattern_id": string_id,
@@ -1518,7 +1526,8 @@ class GrammarPatternEngine:
                 "name": pattern_meta.get("name", "Syntactic Pattern"),
                 "formula": resolved_formula,
                 "token_indices": token_indices,
-                "matched_tokens": [doc[i].text for i in token_indices]
+                "matched_tokens": [doc[i].text for i in token_indices],
+                "matched_span": matched_span,
             })
 
         # Suppress subordinate relative_clause matches whose relcl verb or antecedent is part of

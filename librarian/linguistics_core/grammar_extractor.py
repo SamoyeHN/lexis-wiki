@@ -775,6 +775,7 @@ class GrammarExtractor:
                             "category": cat,
                             "pattern_id": str(match_item.get("pattern_id") or match_item.get("id") or ""),
                             "pattern_formula": formula,
+                            "matched_span": str(match_item.get("matched_span") or ""),
                         })
                 if (
                     re.search(r"\b(?:so\s+[a-z-]{2,}(?:\s+[a-z-]{2,}){0,2}\s+that|neither\b.*?\bnor)\b", sent_norm, re.I)
@@ -1512,20 +1513,24 @@ class GrammarExtractor:
         """Approach [C]: 1-call lightweight LLM veto of syntactic false positives + duplicate pruning + top-K rerank."""
         if not items or not self._should_run_llm_grammar_review(enable_llm_review):
             return items[:target_count]
-        cand_lines = [
-            f"{idx}. [{it.get('profile_id') or ''}] ({it.get('category') or ''}) "
-            f"Formula: {it.get('pattern_formula') or ''} | Quote: {it.get('quote') or ''}"
-            for idx, it in enumerate(items, 1)
-        ]
+        cand_lines = []
+        for idx, it in enumerate(items, 1):
+            ms = str(it.get("matched_span") or "").strip()
+            match_part = f' | Match: "{ms}"' if ms else ""
+            cand_lines.append(
+                f"{idx}. [{it.get('profile_id') or ''}] ({it.get('category') or ''}) "
+                f"Formula: {it.get('pattern_formula') or ''}{match_part} | Quote: {it.get('quote') or ''}"
+            )
         sys_prompt = (
             f"You are an expert English syntactician auditing candidate grammar items extracted from a CEFR {cefr_band} passage.\n"
-            "1. VETO any candidate whose Quote is a genuine syntactic false positive for its labeled profile_id "
-            "(e.g. referential \"It is a word that...\" mislabeled as cleft_focus, or a plain adjective phrase mislabeled as participial_adjunct) "
-            "or duplicates another candidate sentence. When two candidates share the same Quote, keep the higher-value one and veto ONLY the redundant duplicate (never veto both).\n"
-            "   Do NOT veto candidates merely for minor source-text OCR typos.\n"
-            f"2. From the strictly valid candidates, select up to {target_count} most pedagogically valuable and diverse items "
-            f"for CEFR {cefr_band} learners (one distinct Quote per item).\n"
-            'Return ONLY JSON: {"vetoed": [{"id": 5, "reason": "..."}], "selected_ids": [1, 2, 3, 4, 6]}'
+            "1. VETO candidates only for:\n"
+            '   - "false_positive": NO clause or span in the Quote (check Match first) genuinely instantiates the labeled profile_id and Formula. '
+            "A candidate is VALID if any part of the Quote cleanly fits the Formula, even when another clause uses a different structure or the text has minor OCR/capitalization quirks.\n"
+            '   - "low_fit": only an archaic, fragmentary, or marginal match that is unsuitable as a model pattern.\n'
+            '   - "duplicate_quote": shares the same Quote with another candidate; compare strict Formula fit first, then CEFR '
+            f"{cefr_band} pedagogical value, and veto ONLY the weaker duplicate.\n"
+            f"2. From the remaining valid candidates, select up to {target_count} distinct-Quote items maximizing structural diversity and pedagogical value for CEFR {cefr_band} learners.\n"
+            'Return ONLY JSON: {"vetoed": [{"id": 5, "type": "duplicate_quote", "reason": "..."}], "selected_ids": [1, 2, 3]}'
         )
         user_prompt = f"CANDIDATES ({len(items)}):\n" + "\n".join(cand_lines)
         try:
@@ -1552,7 +1557,10 @@ class GrammarExtractor:
         for v in (resp.get("vetoed") or []):
             if isinstance(v, dict) and isinstance(v.get("id"), int):
                 vetoed_ids.add(v["id"])
-                logger.info("🚫 Grammar vetoed #%d (%s): %s", v["id"], items[v["id"] - 1].get("profile_id") if 1 <= v["id"] <= len(items) else "?", v.get("reason", ""))
+                v_type = str(v.get("type") or "vetoed").strip().lower()
+                icon = "♻️" if v_type == "duplicate_quote" else ("⚠️" if v_type == "low_fit" else "🚫")
+                prof_lbl = items[v["id"] - 1].get("profile_id") if 1 <= v["id"] <= len(items) else "?"
+                logger.info("%s Grammar [%s] #%d (%s): %s", icon, v_type, v["id"], prof_lbl, v.get("reason", ""))
             elif isinstance(v, int):
                 vetoed_ids.add(v)
 
@@ -1721,6 +1729,7 @@ class GrammarExtractor:
             results.append({
                 "quote": quote,
                 "pattern_formula": formula,
+                "matched_span": str(s.get("matched_span") or ""),
                 "category": prof_cat,
                 "syntax_topic": prof_name,
                 "profile_id": str(profile.get("profile_key") or ""),
