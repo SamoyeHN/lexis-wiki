@@ -714,11 +714,39 @@ class MorphologyEngineMixin:
         return cls._inflect_verb(base_verb, tag)
 
     @classmethod
-    def lemma_of(cls, word: Optional[str]) -> str:
+    def lemma_of(cls, word: Optional[str], pos: Optional[str] = None) -> str:
         """
         Lemma for a single word form, preferring a verbal parse and falling back to the input.
+        When `pos` starts with `'v'`, also tries verbal carrier frames for ambiguous noun/verb
+        inflections (e.g. `'lives'` -> `'live'` instead of `'life'`).
         """
-        return cls._analyse_word_form(word)[1]
+        tag, lem = cls._analyse_word_form(word)
+        if pos and str(pos).strip().lower().startswith("v") and not tag and word:
+            w = word.strip().lower()
+            if w and " " not in w and "-" not in w and cls.get_spacy():
+                for frame in cls._LEMMA_CARRIERS[1:]:
+                    try:
+                        doc = cls._tag_only_doc(frame.format(w=w))
+                    except Exception:
+                        continue
+                    tok = next((t for t in doc if t.text.lower() == w), None)
+                    if tok is not None and tok.pos_ == "VERB":
+                        cand_lem = (tok.lemma_ or w).lower()
+                        if (
+                            cls._is_base_verb_lemma(cand_lem)
+                            and (
+                                cand_lem == w
+                                or cls._inflect_verb(cand_lem, tok.tag_) == w
+                                or w in cls._IRREGULAR_VERB_FORMS.get(cand_lem, ())
+                            )
+                        ):
+                            return cand_lem
+                # Fallback for 3rd-person singular `-s` verbs tagged NOUN in transitive carriers (e.g. 'lives')
+                if w.endswith("s") and not w.endswith("ss") and len(w) >= 4:
+                    cand_s = w[:-1]
+                    if cls._is_base_verb_lemma(cand_s):
+                        return cand_s
+        return lem
 
     _LEMMA_CARRIERS = (
         "{w}",
@@ -825,6 +853,7 @@ class MorphologyEngineMixin:
                 and "v" not in cls._wordnet_pos(w)
                 and cls._wordnet_pos(w)
                 and cls._inflect_verb(bare_lemma, bare_tag) != w
+                and not (bare_lemma == "lie" and w == "lied" and bare_tag in ("VBD", "VBN"))
             ):
                 bare_tag = None
                 bare_lemma = w

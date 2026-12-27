@@ -4249,6 +4249,27 @@ def test_ote_phrase_synonyms_and_double_key_guard():
     assert "have no effect on" not in act_on_dists, act_on_dists
 
 
+def test_exam2900_lemma_and_double_key_overblocking_fixes():
+    """Regression tests for blind spots surfaced by Exam2900.mdx offline benchmark."""
+    assert LinguisticEngine.lemma_of("lied") == "lie"
+    assert LinguisticEngine.lemma_of("lives", pos="verb") == "live"
+    assert LinguisticEngine.double_key_collision(
+        "object", "accommodation", pos="noun", quote="What was the motive, what was the object of it?"
+    )[0] is False
+    assert LinguisticEngine.double_key_collision(
+        "remain", "set", pos="verb", quote="Will you allow me to remain with you?"
+    )[0] is False
+    assert LinguisticEngine.double_key_collision(
+        "remain", "go", pos="verb", quote="I remain where I was."
+    )[0] is False
+    assert LinguisticEngine.double_key_collision(
+        "spend", "have", pos="verb", quote="She used to spend the whole day with me."
+    )[0] is False
+    assert LinguisticEngine.double_key_collision(
+        "recognise", "hear", pos="verb", quote="He recognised the voice!"
+    )[0] is False
+
+
 
 
 

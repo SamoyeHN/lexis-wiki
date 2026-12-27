@@ -479,10 +479,26 @@ class DistractorGuardsCollisionMixin:
         # If candidate `d_lem` is an explicit content word defining `t_lem`
         # (e.g. 'ability' in freedom: 'the right or ability to choose...'),
         # or `t_lem` defines `d_lem`, treat them as near-synonyms to prevent double keys.
+        # Exclude high-frequency LDV genus nouns (e.g. 'object', 'place', 'act') that appear
+        # across unrelated dictionary definitions (e.g. 'accommodation' vs 'object').
+        _GENERIC_DEF_GENUS_NOUNS = frozenset({
+            "object", "thing", "person", "people", "place", "part", "way", "time",
+            "act", "action", "event", "area", "state", "form", "type", "kind",
+            "group", "system", "point", "case", "fact", "result", "effect", "change",
+            "process", "use", "work", "life", "body", "hand", "head", "eye",
+            "sound", "word", "number", "amount", "level", "size", "side", "end",
+            "line", "surface", "space", "matter", "material", "substance", "quality",
+            "condition", "situation", "period", "day", "year", "money", "power",
+            "force", "order", "position", "direction", "distance", "movement",
+            "feeling", "thought", "idea", "mind",
+        })
         if (not pos or str(pos).lower().startswith("n")) and " " not in t_lem and " " not in d_lem:
             t_def_c = cls._get_def_content_words(t_lem, "n")
             d_def_c = cls._get_def_content_words(d_lem, "n")
-            if d_lem in t_def_c or t_lem in d_def_c:
+            if (
+                (d_lem in t_def_c and d_lem not in _GENERIC_DEF_GENUS_NOUNS)
+                or (t_lem in d_def_c and t_lem not in _GENERIC_DEF_GENUS_NOUNS)
+            ):
                 near.add(d)
                 near.add(d_lem)
 
@@ -721,9 +737,28 @@ class DistractorGuardsCollisionMixin:
                 if active_slot not in d_slots or active_slot in d_prof.get("forbidden_frames", set()):
                     # Distractor cannot occupy target's syntactic complement slot -> single-fit discriminated!
                     return False, "none"
-                elif d in near or d_lem in near or (cls.semantic_fields(t_lem, pos="v")[0] & cls.semantic_fields(d_lem, pos="v")[0]):
-                    # Both share the non-finite/clausal complement slot and are semantic neighbors -> double-key collision!
-                    return True, "double_key_pattern"
+                elif d not in antonyms and d_lem not in antonyms:
+                    if d in near or d_lem in near:
+                        # Both share the non-finite/clausal complement slot and are verified near-synonyms
+                        return True, "double_key_pattern"
+                    if anchor_type in ("to_inf", "gerund", "that_clause", "sb_to_do"):
+                        _generic_pat_verbs = {
+                            "be", "have", "do", "make", "get", "go", "come", "take", "give", "put",
+                            "set", "keep", "hold", "turn", "run", "move", "work", "use", "find",
+                            "see", "look", "feel", "seem", "become", "stay", "remain", "start",
+                            "stop", "begin", "end", "try", "let", "allow", "cause", "show",
+                            "tell", "say", "ask", "call", "think", "know", "want", "need", "like",
+                        }
+                        _t_pat_syns = {
+                            w for w in cls.semantic_fields(t_lem, pos="v")[0]
+                            if " " not in w and w not in _generic_pat_verbs
+                        }
+                        _d_pat_syns = {
+                            w for w in cls.semantic_fields(d_lem, pos="v")[0]
+                            if " " not in w and w not in _generic_pat_verbs
+                        }
+                        if len(_t_pat_syns & _d_pat_syns) >= 2:
+                            return True, "double_key_pattern"
 
         t_preps = (
             cls.get_valency_profile(t, pos=pos).post_head_preps(mode="recall")
