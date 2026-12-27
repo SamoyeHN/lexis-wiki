@@ -645,12 +645,18 @@ class LogEvaluator:
 
         # Fatal QA Flag Gate: If fatal pedagogical flags are detected, composite score cannot claim passing (>=80%)
         # Automatically cap composite score below 60.0 to reflect failed/review status
-        has_fatal_flags = any(
-            any(fatal in f for fatal in FATAL_QA_FLAGS)
-            for f in flags
+        fatal_flag_count = sum(
+            1 for f in flags
+            if any(fatal in f for fatal in FATAL_QA_FLAGS)
         )
+        has_fatal_flags = fatal_flag_count > 0
         if has_fatal_flags:
-            composite_score = min(composite_score, 59.0)
+            if len(items) >= 4 and fatal_flag_count < len(items) / 2:
+                # Minority fatal defects in a multi-item batch -> REPAIR tier (60.0-79.0) instead of crushing to REWRITE (59.0)
+                repair_score = max(60.0, round(composite_score - 10.0 * fatal_flag_count, 1))
+                composite_score = min(composite_score, repair_score, 79.0)
+            else:
+                composite_score = min(composite_score, 59.0)
             if status == "SUCCESS":
                 status = "REVIEW_NEEDED"
                 if not failure_category:

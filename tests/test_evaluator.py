@@ -315,6 +315,41 @@ class TestPedagogyEvaluation(unittest.TestCase):
         self.assertLessEqual(res["composite_score"], 59.0)
         self.assertEqual(res["status"], "REVIEW_NEEDED")
 
+    def test_quiz_stem_leakage_deduped_and_minority_fatal_caps_at_repair_tier(self):
+        leak_item = {
+            "target_word": "challenged",
+            "question": "The legal ____ was challenged by the opposing party during the hearing.",
+            "options": ["challenged", "tempted", "ordered", "disputed"],
+            "correct_answer_index": 0,
+            "explanation": "Challenged fits the legal dispute context clearly.",
+        }
+        _score, flags = _score_pedagogy([leak_item], "quiz")
+        leak_flags = [f for f in flags if "Target word leaks" in f]
+        self.assertEqual(len(leak_flags), 1, leak_flags)
+
+        clean_items = [
+            {
+                "target_word": f"word{i}",
+                "question": f"The researcher noted a clear ____ in experiment number {i} yesterday.",
+                "options": [f"word{i}", f"alpha{i}", f"bravo{i}", f"charlie{i}"],
+                "correct_answer_index": 0,
+                "explanation": "This option matches the context of the sentence.",
+            }
+            for i in range(9)
+        ]
+        log_data = {
+            "log_name": "test_minority_leak.log",
+            "task": "quiz",
+            "model": "test_model",
+            "status": "SUCCESS",
+            "parsed_json": {"questions": clean_items + [leak_item]},
+            "raw_response": "{}",
+        }
+        res = LogEvaluator.evaluate_log(log_data)
+        self.assertEqual(res["status"], "REVIEW_NEEDED")
+        self.assertGreaterEqual(res["composite_score"], 60.0)
+        self.assertLessEqual(res["composite_score"], 79.0)
+
 
 class TestNormalizedScoringAndLogAudit(unittest.TestCase):
     def test_composite_score_normalized_for_quiz(self):

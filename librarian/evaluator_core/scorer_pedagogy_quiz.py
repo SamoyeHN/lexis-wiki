@@ -29,6 +29,7 @@ def validate_quiz_item(
 ) -> Tuple[bool, List[str]]:
     """Validate a single quiz question item against SLA and psychometric criteria."""
     flags: List[str] = []
+    recorded_defect_keys: Set[Tuple[str, str]] = set()
     if src_passage_words is None:
         src_passage_words = set()
 
@@ -40,6 +41,11 @@ def validate_quiz_item(
         code: str = "",
         repairable: bool = True,
     ) -> None:
+        if code:
+            _dkey = (field, code)
+            if _dkey in recorded_defect_keys:
+                return
+            recorded_defect_keys.add(_dkey)
         flags.append(msg)
         if defects is not None:
             resolved_hint = hint or rule_for_flag(msg)[1]

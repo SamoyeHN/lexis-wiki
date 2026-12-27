@@ -772,7 +772,11 @@ class ChatExecutorMixin:
                 # 6.4. QA EVALUATION & RETRY LOOP (Max 1 Retry with Structured Surgical Feedback)
                 retry_count = kwargs.pop("_qa_retry_count", 0)
                 max_qa_retries = 1
-                if retry_count < max_qa_retries and not kwargs.get("_disable_qa_retry", False):
+                _t_low = str(t_name or "").lower()
+                _is_quiz_task = ("quiz_" in _t_low) or _t_low.startswith("quiz")
+                _l2_audit_enabled = bool(config.get("enable_expert_audit", False))
+                _skip_l1_quiz_retry = _is_quiz_task and _l2_audit_enabled
+                if retry_count < max_qa_retries and not kwargs.get("_disable_qa_retry", False) and not _skip_l1_quiz_retry:
                     try:
                         from ..evaluator import LogEvaluator
                         dict_to_eval = data if isinstance(data, dict) else (dataclasses.asdict(result_obj) if dataclasses.is_dataclass(result_obj) else None)
