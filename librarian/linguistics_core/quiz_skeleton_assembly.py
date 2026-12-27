@@ -1602,10 +1602,23 @@ class QuizSkeletonAssemblyMixin:
         non_base_verb_slot_hint = ""
         if canonical_pos in ("verb", "phrase") and not is_base_verb_slot and not is_be_led_phrase:
             if verb_form_tag == "VBN" and not _frame_has_vbn_aux:
-                non_base_verb_slot_hint = (
-                    f" (Past participle verb slot required for '{final_target}': place 'has/have/had' or "
-                    "passive 'is/are/was/were' immediately before '____')."
+                _vbn_frame_has_direct_obj = bool(
+                    cloze_slot_frame
+                    and re.search(
+                        r"_{2,}\s+(?:\[(?:someone|somebody|something|sb|sth|someone/something|something/someone|person/group|noun)[^\]]*\]|(?:a|an|the|his|her|their|its|our|my|your)\s+[a-z])",
+                        cloze_slot_frame.lower(),
+                    )
                 )
+                if _vbn_frame_has_direct_obj:
+                    non_base_verb_slot_hint = (
+                        f" (Active past participle verb slot required for '{final_target}': place 'has/have/had' "
+                        "immediately before '____' — NEVER use passive 'is/are/was/were/been' before a direct object)."
+                    )
+                else:
+                    non_base_verb_slot_hint = (
+                        f" (Past participle verb slot required for '{final_target}': place active 'has/have/had' "
+                        "or passive 'is/are/was/were' (without a following direct object) immediately before '____')."
+                    )
             elif verb_form_tag == "VBD":
                 non_base_verb_slot_hint = (
                     f" (Simple past-tense verb slot required for '{final_target}': place '____' directly after the subject "

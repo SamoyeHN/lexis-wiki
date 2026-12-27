@@ -4270,6 +4270,25 @@ def test_exam2900_lemma_and_double_key_overblocking_fixes():
     )[0] is False
 
 
+def test_vbn_hint_disallows_passive_before_direct_object():
+    """VBN frames with a direct object after ____ must forbid passive auxiliaries."""
+    res = LinguisticEngine.build_precomputed_target_skeletons(
+        [
+            {
+                "word": "tempt",
+                "part_of_speech": "verb",
+                "definition": "to attract somebody or make somebody want to do or have something, even if they know it is wrong",
+                "quote": "It was a momentary cowardice that had tempted her to yield to her fatigue.",
+            }
+        ],
+        target_count=1,
+        passage_level="B2",
+    )
+    assert res
+    skeleton = res[0]
+    assert "NEVER use passive 'is/are/was/were/been' before a direct object" in skeleton["micro_task"]
+
+
 
 
 
