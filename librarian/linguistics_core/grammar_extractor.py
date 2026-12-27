@@ -1611,6 +1611,228 @@ class GrammarExtractor:
 
         return picked if picked else items[:target_count]
 
+    def _discover_and_classify_grammar_via_llm(
+        self,
+        sentence_pool: Dict[str, str],
+        target_count: int,
+        *,
+        cefr_band: str,
+        full_text: str = "",
+    ) -> List[Dict[str, Any]]:
+        """2-stage decoupled discovery (abstract, catalog-free) -> span-only profile classification."""
+        if not sentence_pool:
+            return []
+        try:
+            from librarian.llm import LLMClient
+        except Exception as exc:
+            logger.warning("2-stage grammar discovery unavailable (%s); falling back to symbolic.", exc)
+            return []
+
+        disc_count = min(max(target_count + 1, 6), len(sentence_pool))
+        numbered_lines = [f"[{sid}] {sent}" for sid, sent in sentence_pool.items()]
+        stage1_sys = (
+            f"You are an expert English syntactician selecting the {disc_count} highest-pedagogical-value, "
+            f"structurally distinctive syntactic constructions from a passage for CEFR {cefr_band} learners.\n"
+            "Prioritize marked, non-canonical, or complex clause-packaging constructions over basic simple clauses.\n"
+            "Rules:\n"
+            "- Select distinct sentences only.\n"
+            "- Copy `quote` verbatim from the passage and `matched_span` verbatim from inside `quote`.\n"
+            "- Provide a concise `syntax_topic`, reusable `pattern_formula`, `pedagogical_function`, "
+            "a fresh `imitation_example` instantiating the formula, a concise `common_mistakes` warning, "
+            "and `category` (one of: Rhetoric & Emphasis, Logic & Stance, Cohesion & Framing, Information Packaging).\n"
+            'Return ONLY valid JSON: {"grammar_items": [{"id": 1, "sid": "S-1", "quote": "...", '
+            '"matched_span": "...", "syntax_topic": "...", "pattern_formula": "...", '
+            '"pedagogical_function": "...", "imitation_example": "...", "common_mistakes": "...", "category": "..."}]}'
+        )
+        try:
+            client = LLMClient()
+            r1 = client.chat(
+                [
+                    {"role": "system", "content": stage1_sys},
+                    {"role": "user", "content": "PASSAGE:\n" + "\n".join(numbered_lines)},
+                ],
+                task_name="grammar_open_discovery",
+                json_mode=True,
+            )
+            if isinstance(r1, str):
+                r1 = json.loads(r1)
+        except Exception as exc:
+            logger.warning("Stage-1 grammar_open_discovery failed (%s); falling back to symbolic.", exc)
+            return []
+
+        raw_items = r1.get("grammar_items") if isinstance(r1, dict) else None
+        if not isinstance(raw_items, list) or not raw_items:
+            return []
+
+        def _norm_ws(s: str) -> str:
+            return re.sub(r"\s+", " ", (s or "").strip())
+
+        pool_norm_map = {_norm_ws(v).lower(): (k, v) for k, v in sentence_pool.items() if v}
+        grounded: List[Dict[str, Any]] = []
+        used_quotes: Set[str] = set()
+        for idx, it in enumerate(raw_items, 1):
+            if not isinstance(it, dict):
+                continue
+            sid_raw = str(it.get("sid") or "").strip()
+            q_raw = _norm_ws(str(it.get("quote") or ""))
+            span_raw = _norm_ws(str(it.get("matched_span") or ""))
+            if not span_raw:
+                continue
+
+            resolved_sid = ""
+            resolved_quote = ""
+            if sid_raw and sid_raw in sentence_pool:
+                cand_q = sentence_pool[sid_raw]
+                if not q_raw or q_raw.lower() == _norm_ws(cand_q).lower() or q_raw.lower() in _norm_ws(cand_q).lower():
+                    resolved_sid = sid_raw
+                    resolved_quote = cand_q
+            if not resolved_quote and q_raw:
+                hit = pool_norm_map.get(q_raw.lower())
+                if hit:
+                    resolved_sid, resolved_quote = hit
+                else:
+                    for norm_sent, (k_sid, orig_sent) in pool_norm_map.items():
+                        if q_raw.lower() in norm_sent:
+                            resolved_sid, resolved_quote = k_sid, orig_sent
+                            break
+            if not resolved_quote:
+                continue
+            q_key = _norm_ws(resolved_quote).lower()
+            if q_key in used_quotes:
+                continue
+            if span_raw.lower() not in q_key:
+                continue
+            used_quotes.add(q_key)
+            grounded.append({
+                "id": it.get("id", idx),
+                "sid": resolved_sid or sid_raw or "S-1",
+                "quote": resolved_quote,
+                "matched_span": span_raw,
+                "syntax_topic": str(it.get("syntax_topic") or "").strip(),
+                "pattern_formula": str(it.get("pattern_formula") or "").strip(),
+                "pedagogical_function": str(it.get("pedagogical_function") or "").strip(),
+                "imitation_example": str(it.get("imitation_example") or "").strip(),
+                "common_mistakes": str(it.get("common_mistakes") or "").strip(),
+                "category": str(it.get("category") or "").strip(),
+            })
+
+        if not grounded:
+            return []
+
+        pdata = self.get_grammar_profiles_data() or {}
+        profiles = pdata.get("profiles") or {}
+        fallbacks = pdata.get("fallbacks") or {}
+        valid_pids = set(profiles.keys()) | {"custom_syntax"}
+        valid_cats = {
+            "Rhetoric & Emphasis",
+            "Logic & Stance",
+            "Cohesion & Framing",
+            "Information Packaging",
+        }
+
+        catalog_lines = [
+            f"- {pid}: {str((prof or {}).get('pattern_formula') or (prof or {}).get('name') or '').strip()}"
+            for pid, prof in profiles.items()
+            if isinstance(prof, dict)
+        ]
+        stage2_sys = (
+            "You are an expert English syntactician mapping extracted grammar spans to a closed catalog.\n"
+            f"CATALOG OF {len(catalog_lines)} PROFILE IDs:\n" + "\n".join(catalog_lines) + "\n\n"
+            "For each item, pick the SINGLE best matching `profile_id` from the catalog based strictly on its "
+            "`matched_span`, `syntax_topic`, and `pattern_formula`. If NONE of the catalog profiles genuinely "
+            "matches that construction, output \"custom_syntax\" — do NOT force-fit a different construction.\n"
+            'Return ONLY valid JSON: {"mappings": [{"id": 1, "profile_id": "..."}]}'
+        )
+        span_payload = [
+            {
+                "id": g["id"],
+                "matched_span": g["matched_span"],
+                "syntax_topic": g["syntax_topic"],
+                "pattern_formula": g["pattern_formula"],
+            }
+            for g in grounded
+        ]
+        map_by_id: Dict[Any, str] = {}
+        try:
+            r2 = client.chat(
+                [
+                    {"role": "system", "content": stage2_sys},
+                    {"role": "user", "content": json.dumps({"items": span_payload}, ensure_ascii=False, indent=2)},
+                ],
+                task_name="grammar_span_classify",
+                json_mode=True,
+            )
+            if isinstance(r2, str):
+                r2 = json.loads(r2)
+            if isinstance(r2, dict):
+                for m in (r2.get("mappings") or []):
+                    if isinstance(m, dict):
+                        map_by_id[m.get("id")] = str(m.get("profile_id") or "").strip()
+        except Exception as exc:
+            logger.warning("Stage-2 grammar_span_classify failed (%s); keeping custom_syntax.", exc)
+
+        results: List[Dict[str, Any]] = []
+        used_imitations: Set[str] = set()
+        used_mistakes: Set[str] = set()
+        for g in grounded:
+            pid = map_by_id.get(g["id"], "custom_syntax")
+            if pid not in valid_pids:
+                pid = "custom_syntax"
+
+            formula = g["pattern_formula"] or "[Subject] + [VP]"
+            if pid in profiles:
+                prof_raw = profiles[pid]
+                tier_map = prof_raw.get("tiers") or {}
+                tier_data = (
+                    tier_map.get(cefr_band)
+                    or tier_map.get("B1_B2")
+                    or tier_map.get("C1_C2")
+                    or tier_map.get("A1_A2")
+                    or {}
+                )
+                prof_hydrated = dict(prof_raw)
+                prof_hydrated.update(tier_data)
+                prof_cat = str(prof_hydrated.get("category") or g["category"] or "Information Packaging")
+                if prof_cat not in valid_cats:
+                    prof_cat = "Information Packaging"
+                prof_name = str(prof_hydrated.get("name") or g["syntax_topic"] or "Syntactic Pattern")
+                formula = g["pattern_formula"] or str(prof_hydrated.get("pattern_formula") or formula)
+                ped_func = str(prof_hydrated.get("pedagogical_function") or g["pedagogical_function"] or f"Synthesizes discourse via {prof_cat.lower()} syntax.")
+                imitation, common_mistake = self._select_profile_variant(
+                    prof_hydrated,
+                    quote=g["quote"],
+                    full_text=full_text,
+                    used_imitations=used_imitations,
+                    used_mistakes=used_mistakes,
+                    formula=formula,
+                )
+            else:
+                prof_cat = g["category"] if g["category"] in valid_cats else "Information Packaging"
+                fb_raw = fallbacks.get(prof_cat) or {}
+                fb_tiers = fb_raw.get("tiers") or {}
+                fb_tier = fb_tiers.get(cefr_band) or fb_tiers.get("B1_B2") or {}
+                prof_name = g["syntax_topic"] or "Distinctive Syntactic Construction"
+                ped_func = g["pedagogical_function"] or str(fb_tier.get("pedagogical_function") or f"Synthesizes discourse via {prof_cat.lower()} syntax.")
+                imitation = g["imitation_example"] or str(fb_tier.get("imitation_example") or g["quote"])
+                common_mistake = g["common_mistakes"] or str(fb_tier.get("common_mistakes") or "Grammar Warning (Syntax): Learners frequently misapply structural boundaries.")
+
+            used_imitations.add(imitation)
+            used_mistakes.add(common_mistake)
+            results.append({
+                "quote": g["quote"],
+                "pattern_formula": formula,
+                "matched_span": g["matched_span"],
+                "category": prof_cat,
+                "syntax_topic": prof_name,
+                "profile_id": pid,
+                "pedagogical_function": ped_func,
+                "imitation_example": imitation,
+                "common_mistakes": common_mistake,
+                "cefr_band": cefr_band,
+                "design_audit": f"AUDIT: [{g['sid']}] -> [{formula}] -> [BAND:{cefr_band}] -> [VERBATIM_CONFIRMED]",
+            })
+        return results
+
     def extract_deterministic_grammar(
         self,
         text: str,
@@ -1624,15 +1846,27 @@ class GrammarExtractor:
         Deterministically extracts grammar patterns from the text at 0 token cost,
         calibrating pattern priority, pedagogical functions, imitation examples, and
         empirical common mistakes to the passage's 3-Band CEFR level ('A1_A2', 'B1_B2', 'C1_C2').
-        When `enable_llm_review` is active (default outside pytest), runs Approach [C]:
-        recalls a wider symbolic pool, then performs 1 lightweight LLM veto/dedupe/top-K rerank.
+        When `enable_llm_review` is active (default outside pytest), runs 2-stage decoupled
+        abstract open discovery -> span-only profile classification, backfilling from symbolic
+        extraction when short and falling back to symbolic + veto/rerank on LLM failure.
         """
         if not sentence_pool:
             _, sentence_pool = self._tokenize_sentences(text)
 
         resolved_band = cefr_band or self.resolve_grammar_cefr_band(text if text else sentence_pool)
         run_review = self._should_run_llm_grammar_review(enable_llm_review) and not syllabus_grammar
-        recall_count = max(target_count * 3, 15) if run_review else target_count
+        llm_results: List[Dict[str, Any]] = []
+        if run_review:
+            llm_results = self._discover_and_classify_grammar_via_llm(
+                sentence_pool,
+                target_count=target_count,
+                cefr_band=resolved_band,
+                full_text=text,
+            )
+            if len(llm_results) >= target_count:
+                return llm_results[:target_count]
+
+        recall_count = max(target_count * 3, 15) if (run_review and not llm_results) else target_count
 
         skeletons = self.mine_grammar_skeletons(
             sentence_pool,
@@ -1641,7 +1875,7 @@ class GrammarExtractor:
             cefr_band=resolved_band
         )
         if not skeletons:
-            return []
+            return llm_results
 
         results: List[Dict[str, Any]] = []
         used_imitations: Set[str] = set()
@@ -1752,6 +1986,18 @@ class GrammarExtractor:
                 "cefr_band": resolved_band,
                 "design_audit": f"AUDIT: [{sid}] -> [{formula}] -> [BAND:{resolved_band}] -> [VERBATIM_CONFIRMED]"
             })
+
+        if llm_results:
+            seen_q = {re.sub(r"\s+", " ", str(r.get("quote") or "").strip().lower()) for r in llm_results}
+            merged = list(llm_results)
+            for cand in results:
+                if len(merged) >= target_count:
+                    break
+                cq = re.sub(r"\s+", " ", str(cand.get("quote") or "").strip().lower())
+                if cq and cq not in seen_q:
+                    seen_q.add(cq)
+                    merged.append(cand)
+            return merged[:target_count]
 
         if run_review and results:
             results = self._veto_and_rerank_grammar_via_llm(

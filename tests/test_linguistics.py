@@ -4386,6 +4386,85 @@ def test_correlative_temporal_no_sooner_than():
     ), r
 
 
+def test_two_stage_decoupled_grammar_discovery_and_classification():
+    """Stage 1 must be catalog-free; Stage 2 must see only matched_span; ungrounded quotes drop."""
+    from unittest.mock import patch
+
+    s1 = "It is possible that upon such an occasion a battle ensued, with the sharks being driven away or killed."
+    s2 = "Whether it be bird, fish or beast, the porpoise is intrigued with anything that is alive."
+    s3 = "He no sooner recovers his equilibrium than the next porpoise comes along and hits him another crack."
+    pool = {"S-1": s1, "S-2": s2, "S-3": s3}
+    calls = []
+
+    def _mock_chat(messages, **kwargs):
+        calls.append((kwargs.get("task_name"), messages[0]["content"], messages[1]["content"]))
+        if kwargs.get("task_name") == "grammar_open_discovery":
+            return {
+                "grammar_items": [
+                    {
+                        "id": 1,
+                        "sid": "S-1",
+                        "quote": s1,
+                        "matched_span": "with the sharks being driven away or killed",
+                        "syntax_topic": "With Absolute Construction",
+                        "pattern_formula": "with + [NP] + [being + V-ed]",
+                        "category": "Information Packaging",
+                    },
+                    {
+                        "id": 2,
+                        "sid": "S-2",
+                        "quote": s2,
+                        "matched_span": "Whether it be bird, fish or beast",
+                        "syntax_topic": "Subjunctive Concessive Clause",
+                        "pattern_formula": "Whether + [Subject] + be + [Complement]",
+                        "pedagogical_function": "Expresses unconditional concession.",
+                        "imitation_example": "Whether it be rain or shine, the festival continues.",
+                        "common_mistakes": "Avoid adding 'if' after 'whether'.",
+                        "category": "Logic & Stance",
+                    },
+                    {
+                        "id": 3,
+                        "sid": "S-99",
+                        "quote": "This hallucinated sentence is not in the passage.",
+                        "matched_span": "hallucinated sentence",
+                        "syntax_topic": "Fake",
+                        "pattern_formula": "Fake",
+                        "category": "Logic & Stance",
+                    },
+                ]
+            }
+        return {
+            "mappings": [
+                {"id": 1, "profile_id": "with_absolute_adjunct"},
+                {"id": 2, "profile_id": "nonexistent_hallucinated_profile"},
+            ]
+        }
+
+    with patch("librarian.llm.LLMClient.chat", side_effect=_mock_chat):
+        res = LinguisticEngine.extract_deterministic_grammar(
+            f"{s1} {s2} {s3}",
+            sentence_pool=pool,
+            target_count=3,
+            enable_llm_review=True,
+        )
+
+    assert len(calls) == 2
+    assert calls[0][0] == "grammar_open_discovery"
+    assert "with_absolute_adjunct" not in calls[0][1]
+    assert "subordinate_concessive" not in calls[0][1]
+    assert calls[1][0] == "grammar_span_classify"
+    assert "the porpoise is intrigued" not in calls[1][2]
+    assert "Whether it be bird, fish or beast" in calls[1][2]
+
+    by_span = {r["matched_span"]: r for r in res}
+    assert "hallucinated sentence" not in by_span
+    assert by_span["with the sharks being driven away or killed"]["profile_id"] == "with_absolute_adjunct"
+    assert by_span["Whether it be bird, fish or beast"]["profile_id"] == "custom_syntax"
+    assert by_span["Whether it be bird, fish or beast"]["syntax_topic"] == "Subjunctive Concessive Clause"
+    assert len(res) == 3
+    assert len({r["quote"] for r in res}) == 3
+
+
 
 
 
