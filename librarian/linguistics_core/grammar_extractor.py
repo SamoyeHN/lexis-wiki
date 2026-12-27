@@ -1131,6 +1131,7 @@ class GrammarExtractor:
                 "inanimate_causation_enablement": "inanimate_causation_enablement",
                 "purpose_clausal": "purpose_infinitive_adjunct",
                 "mandative_subjunctive": "epistemic_stance_hedging",
+                "correlative_temporal_no_sooner": "temporal_correlative_clause",
             }
             resolved_key = _PATTERN_ID_TO_PROFILE.get(pid_clean)
             if resolved_key is None:
@@ -1175,7 +1176,7 @@ class GrammarExtractor:
         if f_lower.startswith("[np] + [v-ing") or f_lower.startswith("[np] + [v-ed") or "nominative absolute" in f_lower:
             if "absolute_construction" in profiles:
                 return _resolve_profile("absolute_construction")
-        if any(f_lower.startswith(p) for p in ("although +", "though +", "even though +", "even if +", "while +", "whereas +", "despite +", "in spite of +", "much as +", "albeit +", "notwithstanding +")):
+        if any(f_lower.startswith(p) for p in ("although +", "though +", "even though +", "even if +", "while +", "whereas +", "despite +", "in spite of +", "much as +", "albeit +", "notwithstanding +", "whether +", "however +")):
             return _resolve_profile("subordinate_concessive")
         if any(f_lower.startswith(p) for p in ("because +", "since +", "because/since", "because/since/as")):
             if "explanatory_causal_clause" in profiles:

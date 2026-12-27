@@ -215,7 +215,7 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
                 {"RIGHT_ID": "main_verb", "RIGHT_ATTRS": {"POS": {"IN": ["VERB", "AUX"]}}},
                 {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "sub_verb", "RIGHT_ATTRS": {"DEP": "advcl"}},
                 {"LEFT_ID": "sub_verb", "REL_OP": ">", "RIGHT_ID": "concessive_marker", "RIGHT_ATTRS": {
-                    "LEMMA": {"IN": ["although", "though", "while", "whereas"]},
+                    "LEMMA": {"IN": ["although", "though", "while", "whereas", "whether"]},
                     "DEP": {"IN": ["mark", "advmod"]}
                 }},
             ],
@@ -225,7 +225,35 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
                 {"LEFT_ID": "matter_tok", "REL_OP": ">", "RIGHT_ID": "no_tok", "RIGHT_ATTRS": {"LOWER": "no"}},
                 {"LEFT_ID": "matter_tok", "REL_OP": ">", "RIGHT_ID": "wh_clause", "RIGHT_ATTRS": {"DEP": {"IN": ["ccomp", "advcl", "acl"]}}},
             ],
+            [
+                {"RIGHT_ID": "sub_verb", "RIGHT_ATTRS": {"POS": {"IN": ["VERB", "AUX"]}, "DEP": {"IN": ["advcl", "ccomp"]}}},
+                {"LEFT_ID": "sub_verb", "REL_OP": ">", "RIGHT_ID": "head_mod", "RIGHT_ATTRS": {"POS": {"IN": ["ADJ", "ADV"]}}},
+                {"LEFT_ID": "head_mod", "REL_OP": ">", "RIGHT_ID": "concessive_marker", "RIGHT_ATTRS": {"LOWER": "however", "DEP": "advmod"}},
+                {"LEFT_ID": "sub_verb", "REL_OP": ">", "RIGHT_ID": "sub_subj", "RIGHT_ATTRS": {"DEP": {"IN": ["nsubj", "nsubjpass"]}}},
+            ],
         ]
+    },
+    {
+        "id": "correlative_temporal_no_sooner",
+        "category": "Logic & Stance",
+        "priority": 88,
+        "name": "Immediate Sequence Correlative Clause (No sooner ... than / Hardly ... when)",
+        "formula": "[Subject] + no sooner + [VP] + than + [Clause]",
+        "tree_patterns": [
+            [
+                {"RIGHT_ID": "main_verb", "RIGHT_ATTRS": {"POS": {"IN": ["VERB", "AUX"]}}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "sooner_tok", "RIGHT_ATTRS": {"LOWER": "sooner", "DEP": "advmod"}},
+                {"LEFT_ID": "sooner_tok", "REL_OP": ">", "RIGHT_ID": "no_tok", "RIGHT_ATTRS": {"LOWER": "no", "DEP": {"IN": ["neg", "advmod", "det"]}}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "sub_verb", "RIGHT_ATTRS": {"DEP": "advcl"}},
+                {"LEFT_ID": "sub_verb", "REL_OP": ">", "RIGHT_ID": "than_tok", "RIGHT_ATTRS": {"LOWER": "than", "DEP": {"IN": ["mark", "prep"]}}},
+            ],
+            [
+                {"RIGHT_ID": "main_verb", "RIGHT_ATTRS": {"POS": {"IN": ["VERB", "AUX"]}}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "neg_adv", "RIGHT_ATTRS": {"LOWER": {"IN": ["hardly", "scarcely"]}, "DEP": "advmod"}},
+                {"LEFT_ID": "main_verb", "REL_OP": ">", "RIGHT_ID": "sub_verb", "RIGHT_ATTRS": {"DEP": "advcl"}},
+                {"LEFT_ID": "sub_verb", "REL_OP": ">", "RIGHT_ID": "when_tok", "RIGHT_ATTRS": {"LOWER": "when", "DEP": {"IN": ["advmod", "mark"]}}},
+            ],
+        ],
     },
     {
         "id": "conditional_clausal",
@@ -645,7 +673,7 @@ DECLARATIVE_GRAMMAR_PATTERNS: List[Dict[str, Any]] = [
                     "TAG": {"IN": ["VBG", "VBN", "JJ"]}
                 }},
                 {"LEFT_ID": "part_pred", "REL_OP": ">", "RIGHT_ID": "obj_subj", "RIGHT_ATTRS": {
-                    "DEP": "nsubj"
+                    "DEP": {"IN": ["nsubj", "nsubjpass"]}
                 }},
             ]
         ]
@@ -963,6 +991,38 @@ class GrammarPatternEngine:
                             and doc[matter_tok.i + 1].lower_ in ("how", "what", "where", "when", "who", "which")
                         ):
                             continue
+                    if mark_tok and mark_tok.lemma_.lower() == "whether":
+                        if not sub_v or not any(t.lower_ == "or" for t in sub_v.subtree):
+                            continue
+                    hov_tok = next((t for t in tokens if t.lower_ == "however"), None)
+                    if hov_tok:
+                        mod_tok = next((t for t in tokens if t.pos_ in ("ADJ", "ADV") and t != hov_tok), None)
+                        subj_tok = next((t for t in tokens if t.dep_ in ("nsubj", "nsubjpass")), None)
+                        if not (mod_tok and subj_tok and hov_tok.i + 1 == mod_tok.i and mod_tok.i < subj_tok.i):
+                            continue
+
+            if string_id == "correlative_temporal_no_sooner":
+                tokens = [doc[i] for i in token_indices]
+                no_tok = next((t for t in tokens if t.lower_ == "no"), None)
+                sooner_tok = next((t for t in tokens if t.lower_ == "sooner"), None)
+                than_tok = next((t for t in tokens if t.lower_ == "than"), None)
+                neg_adv = next((t for t in tokens if t.lower_ in ("hardly", "scarcely")), None)
+                when_tok = next((t for t in tokens if t.lower_ == "when"), None)
+                sub_v = next((t for t in tokens if t.dep_ == "advcl"), None)
+                if no_tok and sooner_tok:
+                    if not (no_tok.i > 0 and no_tok.i + 1 == sooner_tok.i and than_tok and sooner_tok.i < than_tok.i):
+                        continue
+                elif neg_adv:
+                    if not (
+                        neg_adv.i > 0
+                        and when_tok
+                        and neg_adv.i < when_tok.i
+                        and sub_v
+                        and any(c.dep_ in ("nsubj", "nsubjpass", "expl") for c in sub_v.children)
+                    ):
+                        continue
+                else:
+                    continue
 
             if string_id == "purpose_clausal":
                 tokens = [doc[i] for i in token_indices]
@@ -1590,7 +1650,11 @@ class GrammarPatternEngine:
                 if no_tok and matter_tok and matter_tok.i + 1 < len(doc):
                     wh_w = doc[matter_tok.i + 1].lower_
                     return f"No matter {wh_w} + [Clause], [Subject] + [VP]"
+                if any(t.lower_ == "however" for t in tokens):
+                    return "However + [Adj/Adv] + [Subject] + [VP], [Main Clause]"
                 marker = next((t for t in tokens if t.dep_ in ("mark", "advmod")), tokens[0])
+                if marker.lower_ == "whether":
+                    return "Whether + [Clause A] + or + [B], [Main Clause]"
                 sub_v = next((t for t in tokens if t != marker and t.dep_ == "advcl"), None)
                 main_v = next((t for t in tokens if t != marker and t != sub_v), None)
                 next_tok = doc[marker.i + 1].lower_ if marker.i + 1 < len(doc) else ""
@@ -1604,6 +1668,10 @@ class GrammarPatternEngine:
                 if main_v and marker.i > main_v.i and marker.lemma_.lower() in ("while", "whereas"):
                     return f"[Subject] + [VP], {marker.lower_} + [Clause]"
                 return f"{m_str} + [Clause], [Subject] + [VP]"
+            elif pattern_id == "correlative_temporal_no_sooner":
+                if any(t.lower_ == "sooner" for t in tokens):
+                    return "[Subject] + no sooner + [VP] + than + [Clause]"
+                return "[Subject] + hardly/scarcely + [VP] + when + [Clause]"
             elif pattern_id == "conditional_clausal":
                 doc_text_low = doc.text.lower()
                 if "so long as" in doc_text_low:

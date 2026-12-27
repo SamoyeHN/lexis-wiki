@@ -2059,6 +2059,33 @@
         "constraint_note": "subordinate the first action into a fronted participial clause 'V-ing / Having V-ed..., Subject + V2 and V3' (NO flat coordinate verb stacking 'Subject + V1 and V2 and V3')",
         "zh_cue": "……（动作一），……（动作二）并……（动作三）"
       }
+    },
+    "temporal_correlative_clause": {
+      "name": "Immediate Sequence Correlative Clauses (No sooner ... than / Hardly ... when)",
+      "category": "Logic & Stance",
+      "pattern_formula": "[Subject] + no sooner + [VP] + than + [Clause]",
+      "priority": {
+        "A1_A2": 72,
+        "B1_B2": 86,
+        "C1_C2": 92
+      },
+      "tiers": {
+        "A1_A2": {
+          "pedagogical_function": "Shows that one event happens immediately after another using 'no sooner ... than ...' or 'hardly ... when ...'.",
+          "imitation_example": "She no sooner opened the window than a cool breeze filled the room.",
+          "common_mistakes": "Grammar Warning (Correlative Pairing): Learners frequently mix up the paired conjunctions: \"She no sooner opened the door [INCORRECT: when -> CORRECT: than] the phone rang.\" (Note: Pair 'no sooner' strictly with 'than', and 'hardly/scarcely' strictly with 'when')."
+        },
+        "B1_B2": {
+          "pedagogical_function": "Emphasizes instantaneous succession between two events via correlative temporal framing ('no sooner ... than ...' / 'hardly ... when ...').",
+          "imitation_example": "The team had no sooner resolved the initial bottleneck than a secondary supply delay emerged.",
+          "common_mistakes": "Grammar Warning (Mismatched Correlative Conjunctions): Learners frequently pair 'no sooner' with 'when' or 'hardly/scarcely' with 'than': \"He no sooner recovers his balance [INCORRECT: when -> CORRECT: than] the next wave strikes.\" (Note: 'No sooner' requires comparative 'than'; 'hardly/scarcely' requires temporal 'when')."
+        },
+        "C1_C2": {
+          "pedagogical_function": "Compresses rapid causal-temporal sequence into a single emphatic correlative clause without losing aspectual precision.",
+          "imitation_example": "The committee had no sooner ratified the provisional protocol than critics challenged its regulatory scope.",
+          "common_mistakes": "Grammar Warning (Correlative Pairing & Fronted Inversion): Learners frequently mix 'no sooner ... when' or 'hardly ... than', or omit auxiliary inversion when fronting the negative operator: \"No sooner [INCORRECT: the announcement was released than -> CORRECT: was the announcement released than] markets reacted sharply.\" (Note: Mid-position keeps canonical order; sentence-initial fronting triggers Subject-Auxiliary inversion)."
+        }
+      }
     }
   },
   "fallbacks": {

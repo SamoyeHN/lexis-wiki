@@ -4334,6 +4334,58 @@ def test_uncountable_plural_noun_tissue_not_pruned_and_domain_gloss_disambiguate
     assert re.search(r"\buncountable\b", s_gram) and re.search(r"\bplural\b", s_gram)
 
 
+def test_nce4_l18_with_passive_whether_and_however_concessive():
+    """Verify with+NP+being V-ed, Whether...or..., and However+Adj/Adv+S+V recognition."""
+    r_with = LinguisticEngine.extract_deterministic_grammar(
+        "It is possible that upon such an occasion a battle ensued, with the sharks being driven away or killed.",
+        target_count=5,
+        enable_llm_review=False,
+    )
+    assert any(r.get("profile_id") == "with_absolute_adjunct" for r in r_with), r_with
+
+    r_whether = LinguisticEngine.extract_deterministic_grammar(
+        "Whether it be bird, fish or beast, the porpoise is intrigued with anything that is alive.",
+        target_count=5,
+        enable_llm_review=False,
+    )
+    assert any(
+        r.get("profile_id") == "subordinate_concessive" and "Whether" in str(r.get("pattern_formula") or "")
+        for r in r_whether
+    ), r_whether
+
+    r_however = LinguisticEngine.extract_deterministic_grammar(
+        "Marine Studio biologists have pointed out that, however intelligent they may be, it is probably a mistake to credit dolphins with any motive of lifesaving.",
+        target_count=5,
+        enable_llm_review=False,
+    )
+    assert any(
+        r.get("profile_id") == "subordinate_concessive" and "However + [Adj/Adv]" in str(r.get("pattern_formula") or "")
+        for r in r_however
+    ), r_however
+
+    r_neg = LinguisticEngine.extract_deterministic_grammar(
+        "However, they arrived late.",
+        target_count=5,
+        enable_llm_review=False,
+    )
+    assert all("However + [Adj/Adv]" not in str(r.get("pattern_formula") or "") for r in r_neg), r_neg
+
+
+def test_correlative_temporal_no_sooner_than():
+    """Verify non-fronted 'no sooner ... than ...' temporal correlative clause recognition."""
+    r = LinguisticEngine.extract_deterministic_grammar(
+        "He no sooner recovers his equilibrium than the next porpoise comes along and hits him another crack.",
+        target_count=5,
+        enable_llm_review=False,
+    )
+    assert any(
+        x.get("profile_id") == "temporal_correlative_clause"
+        and "no sooner" in str(x.get("pattern_formula") or "")
+        and "than" in str(x.get("pattern_formula") or "")
+        for x in r
+    ), r
+
+
 
 
 
