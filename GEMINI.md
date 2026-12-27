@@ -22,7 +22,7 @@
 
 ---
 
-## 2. Core Engineering & Linguistic Principles (6 Non-Negotiable Invariants)
+## 2. Core Engineering & Linguistic Principles (7 Non-Negotiable Invariants)
 
 1. **Zero Band-Aid Bloat & First-Principles Escalation**: Never accumulate brittle word-specific regex hacks, hardcoded example/sense dicts, or ad-hoc `if-else` patches. Escalate linguistic edge cases to clean neuro-symbolic mechanisms (declarative JSON/SQLite rules + Top-$K$ symbolic filtering + 1-token arbitration).
 2. **Direct-over-Instruct Principle (`代码保真 + 极简 Direct + 门禁拦真双解`)**:
@@ -36,6 +36,9 @@
    - **Dual-Track CEFR & Psychometric Screening**: Distractors are gated by `is_cefr_compliant_distractor` (`core_level`, `freq_tags`, `is_awl`) and screened post-assembly via `double_key_collision` + `evaluate_syntactic_slot_clash`.
 5. **Theory-First Mandatory Correction (`违背常识与既有学科理论的方法必须主动纠偏`)**: Never blindly execute requests violating SLA, Conversation Analysis (Three-Part Turn Micro-Structure, Light/Heavy Alternation, `Bait -> Real Key`), cognitive load, or psychometric validity.
 6. **Benchmark → Error Analysis → Structural Invariant → Regression Gate**: Validate pipelines on real textbook/exam benchmarks (`Exam2900`, `NCE 3–4`, `Book 1–4` A1–C1), perform differential error analysis, abstract fixes into general invariants, and lock them in `tests/`.
+7. **Single-Task Local LLM Calls & Discovery/Classification Decoupling (`单次调用只让小参数本地模型干一件纯粹的事`)**:
+   - Never ask a single local LLM call (e.g., 27B–31B) to optimize competing objectives simultaneously (such as open discovery + closed-set taxonomy matching, or semantic nomination + CEFR/double-key enforcement).
+   - **Anti-Anchoring Law**: During open discovery (e.g., `grammar_open_discovery`), keep prompts **abstract, catalog-free, and example-free** — injecting a large closed taxonomy or concrete examples upfront induces **Taxonomy Anchoring Bias**, where easy literal matches hijack high-value long-tail constructions. Decouple into Stage-1 abstract discovery → deterministic verbatim grounding gate → Stage-2 span-only classification (`grammar_span_classify`, masking surrounding clauses) with `custom_syntax` fallback.
 
 ---
 
@@ -51,7 +54,7 @@
 
 - **Lexicon & Vocabulary Engine**: [vocabulary-selection-and-distractor-methodology.md](docs/vocabulary-selection-and-distractor-methodology.md) | [language-activator-and-valency-distractor-methodology.md](docs/language-activator-and-valency-distractor-methodology.md) | [multi-word-units-slicing-and-distractor-architecture.md](docs/multi-word-units-slicing-and-distractor-architecture.md) | [pedlex-database-architecture.md](docs/pedlex-database-architecture.md) | [cumulative-lexical-ledger-and-cross-book-ancestry.md](docs/cumulative-lexical-ledger-and-cross-book-ancestry.md) | [cloze-slot-slicing-and-anti-copy-lessons.md](docs/cloze-slot-slicing-and-anti-copy-lessons.md)
 - **Assessment Modalities**: [reading-discourse-architecture.md](docs/reading-discourse-architecture.md) | [cloze-discourse-architecture.md](docs/cloze-discourse-architecture.md) | [translation-minimal-pair-and-error-trap-architecture.md](docs/translation-minimal-pair-and-error-trap-architecture.md) | [listening-functional-dialogue-architecture.md](docs/listening-functional-dialogue-architecture.md)
-- **CLI, QA & Active Roadmap**: [cli.md](docs/cli.md) | [audit-scores-guide.md](docs/audit-scores-guide.md) | [project-evaluation-and-improvement-roadmap.md](docs/project-evaluation-and-improvement-roadmap.md)
+- **CLI, QA & Active Roadmap**: [cli.md](docs/cli.md) | [audit-scores-guide.md](docs/audit-scores-guide.md) | [project-evaluation-and-improvement-roadmap.md](docs/project-evaluation-and-improvement-roadmap.md) | [grammar-discovery-taxonomy-anchoring-and-decoupled-architecture.md](docs/grammar-discovery-taxonomy-anchoring-and-decoupled-architecture.md) | [exam2900-benchmark-and-generation-comparison.md](docs/exam2900-benchmark-and-generation-comparison.md)
 
 ---
 
