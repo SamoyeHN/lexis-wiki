@@ -361,6 +361,12 @@ class GrammarExtractor:
         _OBJ_VING_VERBS = {"have", "find", "spend", "waste", "get", "catch", "keep", "leave", "start", "stop", "prevent", "busy"}
         for token in doc:
             if token.dep_ == "advcl" and token.tag_ in ("VBG", "VBN"):
+                if any(
+                    c.dep_ == "mark"
+                    or (c.dep_ == "advmod" and c.lemma_.lower() in ("why", "how", "when", "where"))
+                    for c in token.children
+                ):
+                    continue
                 if any(c.dep_ in ("aux", "auxpass") and c.lower_ not in ("having", "being") for c in token.children):
                     continue
                 # Exclude 'have trouble/difficulty/time V-ing' and 'spend/waste time V-ing' complement frames
@@ -653,6 +659,12 @@ class GrammarExtractor:
             # Participial adjunct (strictly requiring non-subject participle, comma boundary when post-positioned, verbal dependents, and actual main subject)
             for token in doc:
                 if token.dep_ == "advcl" and token.tag_ in ("VBG", "VBN"):
+                    if any(
+                        c.dep_ == "mark"
+                        or (c.dep_ == "advmod" and c.lemma_.lower() in ("why", "how", "when", "where"))
+                        for c in token.children
+                    ):
+                        continue
                     if any(c.dep_ in ("aux", "auxpass") and c.lower_ not in ("having", "being") for c in token.children):
                         continue
                     if token.tag_ == "VBG" and token.head and token.head.lemma_.lower() == "be":

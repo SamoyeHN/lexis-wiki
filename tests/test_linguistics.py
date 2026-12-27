@@ -4308,6 +4308,16 @@ def test_two_word_verb_noun_and_scalar_prep_phrase_distractors():
     assert all(d.split()[-1] not in particles for d in rush_hour_dists), rush_hour_dists
 
 
+def test_reduced_subordinator_clause_not_labeled_participial_adjunct():
+    """Reduced clauses like 'When woken...' must not fall back to participial_adjunct."""
+    res = LinguisticEngine.extract_deterministic_grammar(
+        "When woken at other times they reported no dreams.",
+        target_count=5,
+        enable_llm_review=False,
+    )
+    assert all(r.get("profile_id") != "participial_adjunct" for r in res), res
+
+
 
 
 
