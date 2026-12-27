@@ -4215,6 +4215,19 @@ def test_contextual_pos_stranded_modal_and_nominal_head_invariants():
     assert LinguisticEngine.determine_contextual_pos("abstract", "Young learners often struggle with highly abstract concepts.") == "adjective"
 
 
+def test_ote_phrase_synonyms_and_double_key_guard():
+    """OTE phrase subentries (`span.subEntry`) must resolve synonyms and block double-key collisions."""
+    v_syns = LinguisticEngine.get_ote_phrase_synonyms("by virtue of")
+    m_syns = LinguisticEngine.get_ote_phrase_synonyms("by means of")
+    assert "by means of" in v_syns
+    assert "with the help of" in v_syns
+    assert "by virtue of" in m_syns
+    assert LinguisticEngine.double_key_collision("by means of", "with the help of", pos="phrase")[0] is True
+    assert LinguisticEngine.double_key_collision("by means of", "by force of", pos="phrase")[0] is False
+    assert LinguisticEngine.double_key_collision("in accordance with", "in compliance with", pos="phrase")[0] is True
+    assert LinguisticEngine.double_key_collision("in terms of", "in respect of", pos="phrase")[0] is True
+
+
 
 
 

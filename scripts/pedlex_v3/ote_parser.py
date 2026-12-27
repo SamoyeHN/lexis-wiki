@@ -113,6 +113,72 @@ def parse_ote_entry(word: str, html: str) -> List[Dict[str, Any]]:
     return [{"pos": p, "senses": s_list} for p, s_list in by_pos.items() if s_list]
 
 
+def parse_ote_subentries(html: str) -> List[Tuple[str, Dict[str, Any]]]:
+    """Parse OTE `span.subEntry` phrase/idiom subentries (e.g. `by virtue of`, `by means of`)."""
+    if not html or "subEntry" not in html:
+        return []
+
+    soup = BeautifulSoup(html, "html.parser")
+    out: List[Tuple[str, Dict[str, Any]]] = []
+
+    for sub in soup.select("span.subEntry"):
+        l_el = sub.select_one("span.l")
+        if l_el is None:
+            continue
+        raw_p = _PUNCT_CLEAN_RE.sub(" ", l_el.get_text(" "))
+        phrase = _TRAIL_PUNCT_RE.sub("", _WS_RE.sub(" ", raw_p).strip()).strip().lower()
+        if not phrase or not phrase.isascii():
+            continue
+
+        ms_nodes = sub.select(".msThes") or [sub]
+        for ms in ms_nodes:
+            ex_txt = _clean_example(ms.select_one(".ex"))
+
+            core_syns: List[str] = []
+            for st in ms.select(".syn-true"):
+                tok = _clean_span_text(st)
+                if tok and tok.isascii() and tok != phrase and tok not in core_syns:
+                    core_syns.append(tok)
+
+            synonyms: List[str] = []
+            for sg in ms.select(".synGroup"):
+                if sg.select_one(".reg") is not None:
+                    continue
+                for sp in sg.select(".syn-true, .syn"):
+                    tok = _clean_span_text(sp)
+                    if tok and tok.isascii() and tok != phrase and tok not in synonyms:
+                        synonyms.append(tok)
+                        if len(synonyms) >= 24:
+                            break
+                if len(synonyms) >= 24:
+                    break
+
+            antonyms: List[str] = []
+            for ant_el in ms.select(".antList .ant"):
+                raw_ant = _clean_span_text(ant_el)
+                for part in re.split(r"[,;/]+", raw_ant):
+                    tok = _TRAIL_PUNCT_RE.sub("", part.strip()).strip().lower()
+                    if tok and tok.isascii() and tok != phrase and tok not in antonyms:
+                        antonyms.append(tok)
+
+            if not antonyms and not core_syns and not synonyms:
+                continue
+
+            out.append(
+                (
+                    phrase,
+                    {
+                        "example": ex_txt,
+                        "core_synonyms": core_syns,
+                        "synonyms": synonyms,
+                        "antonyms": antonyms,
+                    },
+                )
+            )
+
+    return out
+
+
 def parse_ote_mdx(
     mdx_path: Path = OTE_MDX_PATH,
     only_words: Optional[Set[str]] = None,
@@ -127,25 +193,39 @@ def parse_ote_mdx(
         kl = kb.decode("utf-8", errors="ignore").strip().lower()
         if not kl or not kl.isascii():
             continue
-        if wanted is not None and kl not in wanted:
-            continue
         v = vb.decode("utf-8", errors="ignore")
         if not v or v.startswith("@@@LINK="):
             continue
-        for pos_blk in parse_ote_entry(kl, v):
-            p = pos_blk["pos"]
-            for s in pos_blk["senses"]:
+        if wanted is None or kl in wanted:
+            for pos_blk in parse_ote_entry(kl, v):
+                p = pos_blk["pos"]
+                for s in pos_blk["senses"]:
+                    sig = (
+                        s.get("example", ""),
+                        tuple(s.get("core_synonyms") or ()),
+                        tuple(s.get("antonyms") or ()),
+                    )
+                    if sig in seen_sigs[(kl, p)]:
+                        continue
+                    seen_sigs[(kl, p)].add(sig)
+                    s_copy = dict(s)
+                    s_copy["sense_num"] = len(merged[kl][p]) + 1
+                    merged[kl][p].append(s_copy)
+        if "subEntry" in v:
+            for phrase, s in parse_ote_subentries(v):
+                if wanted is not None and phrase not in wanted:
+                    continue
                 sig = (
                     s.get("example", ""),
                     tuple(s.get("core_synonyms") or ()),
                     tuple(s.get("antonyms") or ()),
                 )
-                if sig in seen_sigs[(kl, p)]:
+                if sig in seen_sigs[(phrase, "phrase")]:
                     continue
-                seen_sigs[(kl, p)].add(sig)
+                seen_sigs[(phrase, "phrase")].add(sig)
                 s_copy = dict(s)
-                s_copy["sense_num"] = len(merged[kl][p]) + 1
-                merged[kl][p].append(s_copy)
+                s_copy["sense_num"] = len(merged[phrase]["phrase"]) + 1
+                merged[phrase]["phrase"].append(s_copy)
 
     out: Dict[str, List[Dict[str, Any]]] = {}
     for w, pos_map in sorted(merged.items()):

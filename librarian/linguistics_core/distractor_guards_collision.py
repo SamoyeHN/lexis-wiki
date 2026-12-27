@@ -199,6 +199,19 @@ class DistractorGuardsCollisionMixin:
             ):
                 return True, "double_key_slot"
 
+            t_variants = {x for x in (t, t_norm_poss, t_base, t_base_norm_poss) if x}
+            d_variants = {x for x in (d, d_norm_poss, d_base, d_base_norm_poss) if x}
+            ote_t_syns: Set[str] = set()
+            for tv in t_variants:
+                ote_t_syns.update(cls.get_ote_phrase_synonyms(tv))
+            if ote_t_syns & d_variants:
+                return True, "double_key_slot"
+            ote_d_syns: Set[str] = set()
+            for dv in d_variants:
+                ote_d_syns.update(cls.get_ote_phrase_synonyms(dv))
+            if ote_d_syns & t_variants:
+                return True, "double_key_slot"
+
             for f_grp in cls._FRAME_PREP_SYNONYM_GROUPS:
                 t_in_grp = any(x in f_grp for x in (t, t_norm_poss, t_base, t_base_norm_poss))
                 d_in_grp = any(x in f_grp for x in (d, d_norm_poss, d_base, d_base_norm_poss))
