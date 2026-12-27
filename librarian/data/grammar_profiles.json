@@ -2085,6 +2085,12 @@
           "imitation_example": "The committee had no sooner ratified the provisional protocol than critics challenged its regulatory scope.",
           "common_mistakes": "Grammar Warning (Correlative Pairing & Fronted Inversion): Learners frequently mix 'no sooner ... when' or 'hardly ... than', or omit auxiliary inversion when fronting the negative operator: \"No sooner [INCORRECT: the announcement was released than -> CORRECT: was the announcement released than] markets reacted sharply.\" (Note: Mid-position keeps canonical order; sentence-initial fronting triggers Subject-Auxiliary inversion)."
         }
+      },
+      "translation_trap": {
+        "flaw_label": "Correlative Temporal Pairing Trap (mismatched 'no sooner ... when' or 'hardly ... than')",
+        "corruption_step": "replacing 'than' after 'no sooner' with 'when' (or replacing 'when' after 'hardly/scarcely' with 'than') while keeping every other word identical",
+        "constraint_note": "pair 'no sooner' strictly with 'than' (and 'hardly/scarcely' strictly with 'when') — NEVER mix '*no sooner ... when*' or '*hardly ... than*'",
+        "zh_cue": "一……就……"
       }
     }
   },

@@ -4465,6 +4465,42 @@ def test_two_stage_decoupled_grammar_discovery_and_classification():
     assert len({r["quote"] for r in res}) == 3
 
 
+def test_translation_trap_temporal_correlative_and_custom_syntax_priority():
+    """Curated temporal_correlative_clause trap resolves cleanly and curated traps rank ahead of custom_syntax."""
+    trap = LinguisticEngine._resolve_translation_syntactic_trap({
+        "profile_id": "temporal_correlative_clause",
+        "name": "Immediate Sequence Correlative Clauses",
+        "formula": "[Subject] + no sooner + [VP] + than + [Clause]",
+    })
+    assert trap["zh_cue"] == "一……就……"
+    assert "than" in trap["constraint_note"]
+
+    vocab = [
+        {"word": "equilibrium", "part_of_speech": "noun", "definition": "a state of balance"},
+        {"word": "surface", "part_of_speech": "noun", "definition": "the outside or top layer of something"},
+    ]
+    gram = [
+        {
+            "profile_id": "custom_syntax",
+            "syntax_topic": "Hypothetical Imperative",
+            "pattern_formula": "Suppose + [Subject] + [Past Modal]",
+            "common_mistakes": "Grammar Warning (Subjunctive): Avoid using present tense 'can' instead of 'could'.",
+        },
+        {
+            "profile_id": "with_absolute_adjunct",
+            "syntax_topic": "With Absolute Construction",
+            "pattern_formula": "[S] + [VP], with + [NP] + [Participle/Adj/PrepP]",
+            "common_mistakes": "Grammar Warning (Voice): Match active/passive participle to the noun.",
+        },
+    ]
+    bps = LinguisticEngine.build_translation_micro_task_blueprints(
+        vocab, gram, target_count=2, cefr_level="B2"
+    )
+    assert len(bps) == 2
+    assert "with_absolute_adjunct" in str(bps[0].get("target_grammar_profile_id") or bps[0].get("target_grammar") or "") or "With Absolute" in str(bps[0].get("target_grammar") or "")
+    assert "Hypothetical Imperative" in str(bps[1].get("target_grammar") or "")
+
+
 
 
 

@@ -1342,6 +1342,19 @@ class QuizTranslationMixin:
                     "profile_id": prof_id,
                 })
 
+        # Prioritize formal profiles with curated translation_trap ahead of custom_syntax/unmapped items
+        if grammar_items:
+            _profiles_map = cls.get_grammar_profiles_data().get("profiles", {})
+            def _gram_trap_rank(g_it: Dict[str, str]) -> int:
+                _pid = str(g_it.get("profile_id") or "").strip()
+                if _pid and _pid in _profiles_map:
+                    _tr = _profiles_map[_pid].get("translation_trap")
+                    if isinstance(_tr, dict) and _tr.get("flaw_label") and _tr.get("corruption_step"):
+                        return 0
+                    return 1
+                return 2
+            grammar_items.sort(key=_gram_trap_rank)
+
         # Fallback grammar pool if none provided
         if not grammar_items:
             grammar_items = [
