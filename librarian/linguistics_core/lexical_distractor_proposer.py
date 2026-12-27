@@ -70,6 +70,18 @@ _HYBRID_SENSITIVE_MECHANISM_FRAGMENTS = (
 
 _HYBRID_PREPS = ("to", "into", "upon", "against", "with", "from", "for", "of", "in", "on", "at", "over", "about", "by", "as")
 
+_PREP_PHRASE_HEADS = frozenset({
+    "in", "on", "at", "by", "for", "with", "from", "to", "of",
+    "under", "over", "out", "beyond", "within", "without", "above",
+    "below", "behind", "beside", "beneath", "through", "against",
+    "after", "before",
+})
+
+_DANGLING_TAIL_PREPS = frozenset({
+    "of", "to", "with", "from", "for", "in", "on", "at", "by",
+    "about", "against", "into", "upon",
+})
+
 _ADJ_TO_INF_RE = re.compile(r"_{2,}\s+to\s+\[verb\]", re.IGNORECASE)
 
 _POST_BLANK_PREP_ONLY_RE = re.compile(
@@ -625,10 +637,26 @@ class LexicalDistractorProposer:
                     pos = "noun"
                 else:
                     continue
+            elif (
+                raw_pos in ("phrase", "collocation", "set phrase", "expression", "idiom")
+                and tw
+                and " " in tw
+            ):
+                _tw_toks = tw.lower().split()
+                if (
+                    2 <= len(_tw_toks) <= 4
+                    and _tw_toks[0] in _PREP_PHRASE_HEADS
+                    and _tw_toks[-1] not in _DANGLING_TAIL_PREPS
+                    and not (len(_tw_toks) == 3 and _tw_toks[1] in ("and", "or"))
+                    and not any("phrase_slot_peer" in str(m_val or "").lower() for m_val in mechs.values())
+                ):
+                    pos = "prep_phrase"
+                else:
+                    continue
             else:
                 continue
 
-            if not tw or " " in tw:
+            if not tw or (" " in tw and pos != "prep_phrase"):
                 continue
 
             frame = str(sk.get("cloze_slot_frame") or "").strip()
@@ -645,7 +673,7 @@ class LexicalDistractorProposer:
                 and anc_type == "discourse"
                 and len(sk.get("prescribed_options") or []) < 4
             )
-            if anc_type in _PROTECTED_ANCHOR_TYPES and not is_appositive_of_noun and not is_sparse_discourse_adv:
+            if pos != "prep_phrase" and anc_type in _PROTECTED_ANCHOR_TYPES and not is_appositive_of_noun and not is_sparse_discourse_adv:
                 continue
             if pos == "adj" and anc_type == "gradability":
                 continue
@@ -730,11 +758,14 @@ class LexicalDistractorProposer:
                 continue
 
             raw_base_w = str(sk.get("base_headword") or "").strip().lower()
-            base_w = (
-                self.engine.lemma_of(tw.lower())
-                if (not raw_base_w or " " in raw_base_w)
-                else raw_base_w
-            )
+            if pos == "prep_phrase":
+                base_w = tw.strip().lower()
+            else:
+                base_w = (
+                    self.engine.lemma_of(tw.lower())
+                    if (not raw_base_w or " " in raw_base_w)
+                    else raw_base_w
+                )
             base_w = str(base_w).strip().lower()
             if pos in ("adv", "verb", "prep", "conj") and hasattr(self.engine, "is_function_word") and self.engine.is_function_word(base_w):
                 continue
@@ -767,7 +798,9 @@ class LexicalDistractorProposer:
             quote = str(sk.get("authentic_example") or "").strip()
 
             t_lvl = None
-            if (
+            if pos == "prep_phrase":
+                t_lvl = default_lvl
+            elif (
                 pos in ("noun", "verb", "adj", "adv")
                 and hasattr(self.engine, "get_word_pos_cefr")
                 and not (hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled())
@@ -854,6 +887,8 @@ class LexicalDistractorProposer:
                     if syntax_mode in ("gerund", "to_inf")
                     else self._infer_verb_transitivity(anc_type, vtag, frame)
                 )
+            if pos == "prep_phrase":
+                entry["word_count"] = len(tw.split())
             entry["is_hyphen_target"] = "-" in tw
             eligible.append(entry)
         return eligible
@@ -909,6 +944,15 @@ class LexicalDistractorProposer:
                     item_d["syntax_note"] = f"{item_d['syntax_note']} {_cxn_note}" if item_d.get("syntax_note") else _cxn_note
             elif e["pos"] in ("prep", "conj"):
                 item_d["syntax_note"] = "Prepositions/conjunctions only (no conjunctive adverbs)."
+            elif e["pos"] == "prep_phrase":
+                item_d["pos"] = "phrase"
+                wc = int(e.get("word_count") or len(str(e.get("base_w") or "").split()))
+                item_d["syntax_note"] = (
+                    f"Target is a {wc}-word preposition-headed English phrase/idiom. EVERY candidate 'word' MUST be a "
+                    f"real, standard {wc}-word preposition-headed English phrase (starting with a preposition, NOT ending "
+                    f"with a dangling preposition like 'of/to/with/for/in/on/at/by') that fits the EXACT syntactic slot "
+                    f"in slot_sentence with a mutually exclusive meaning (never a synonym)."
+                )
             if re.search(
                 r"\b(?:cannot|can't|couldn't|could\s+not|not|never)\s+_{2,}",
                 str(e.get("slot_sentence") or ""),
@@ -1022,6 +1066,83 @@ class LexicalDistractorProposer:
             return None
         return abs(c_rank - base_rank)
 
+    def _filter_prep_phrase_candidates(
+        self,
+        raw_siblings: List[Any],
+        entry: Dict[str, Any],
+        banned: Set[str],
+        passage_level: Optional[str],
+    ) -> List[str]:
+        tw_low = str(entry.get("target_word") or entry.get("base_w") or "").strip().lower()
+        target_wc = int(entry.get("word_count") or len(tw_low.split()))
+        quote = str(entry.get("quote") or entry.get("slot_sentence") or "")
+        eff_passage = str(passage_level or entry.get("cefr") or "B2").strip().upper()
+        p_rank = _CEFR_RANK.get(eff_passage, 4)
+        phrase_index = (
+            self.engine._get_phrase_index()
+            if hasattr(self.engine, "_get_phrase_index")
+            else {}
+        )
+        seen_norms: Set[str] = set()
+        opp_survivors: List[str] = []
+        orth_survivors: List[str] = []
+        rejected_dk: Set[str] = set()
+
+        for sib in raw_siblings:
+            raw_w = sib.get("word", "") if isinstance(sib, dict) else str(sib)
+            raw_role = str(sib.get("role") or "").strip().lower() if isinstance(sib, dict) else ""
+            if isinstance(sib, dict) and _DISTINCTION_SELF_CONFESS_RE.search(str(sib.get("distinction") or "")):
+                continue
+            w_clean = re.sub(r"\s+", " ", str(raw_w).strip().lower())
+            if not re.fullmatch(r"[a-z]+(?:[ '\-][a-z]+)+", w_clean):
+                continue
+            c_words = w_clean.split()
+            if len(c_words) != target_wc:
+                continue
+            if w_clean in seen_norms or w_clean == tw_low or w_clean in banned:
+                continue
+            seen_norms.add(w_clean)
+
+            # Head preposition symmetry + no dangling trailing preposition
+            if c_words[0] not in _PREP_PHRASE_HEADS:
+                continue
+            if c_words[-1] in _DANGLING_TAIL_PREPS:
+                continue
+
+            # Dictionary attestation gate
+            attested = bool(
+                w_clean in phrase_index
+                or (hasattr(self.engine, "is_attested_phrase") and self.engine.is_attested_phrase(w_clean))
+                or (hasattr(self.engine, "get_ldoce_entry") and self.engine.get_ldoce_entry(w_clean) is not None)
+                or (hasattr(self.engine, "_get_ote_thesaurus_entries") and bool(self.engine._get_ote_thesaurus_entries(w_clean)))
+            )
+            if not attested:
+                continue
+
+            if hasattr(self.engine, "is_inappropriate_phrase") and self.engine.is_inappropriate_phrase(w_clean):
+                continue
+
+            if p_rank <= 3 and hasattr(self.engine, "get_word_cefr"):
+                if any(
+                    cw.isalpha() and _CEFR_RANK.get(str(self.engine.get_word_cefr(cw) or "A1").upper(), 1) >= 5
+                    for cw in c_words
+                ):
+                    continue
+
+            if hasattr(self.engine, "double_key_collision"):
+                hit, _reason = self.engine.double_key_collision(tw_low, w_clean, pos="phrase", quote=quote)
+                if hit:
+                    rejected_dk.add(w_clean)
+                    continue
+
+            if raw_role == "opposite":
+                opp_survivors.append(w_clean)
+            else:
+                orth_survivors.append(w_clean)
+
+        entry["_rejected_dk"] = rejected_dk
+        return (opp_survivors + orth_survivors)[:3]
+
     def _filter_candidates(
         self,
         raw_siblings: List[Any],
@@ -1032,6 +1153,8 @@ class LexicalDistractorProposer:
         allow_soft_cefr: bool = True,
     ) -> List[str]:
         pos = entry["pos"]
+        if pos == "prep_phrase":
+            return self._filter_prep_phrase_candidates(raw_siblings, entry, banned, passage_level)
         base_w = entry["base_w"]
         tw_low = entry["target_word"].lower()
         is_plural = entry["is_plural"]
@@ -1576,6 +1699,8 @@ class LexicalDistractorProposer:
         passage_level: Optional[str],
     ) -> Tuple[List[str], Dict[str, str]]:
         """Pre-screen Branch A (`prep`, `gerund`, `to_inf`) symbolic pool: traps + `symbolic_antonym`."""
+        if entry.get("pos") == "prep_phrase":
+            return [], {}
         s_mode = entry.get("syntax_mode")
         if s_mode in ("gerund", "to_inf") and entry.get("pos") == "verb" and not entry.get("is_hyphen_target"):
             if hasattr(self.engine, "_is_ldoce_disabled") and self.engine._is_ldoce_disabled():
@@ -1677,7 +1802,7 @@ class LexicalDistractorProposer:
         passage_level: Optional[str],
     ) -> Tuple[List[str], Dict[str, str]]:
         """Pre-screen unified Branch B symbolic pool: platinum synform (<=1), vi-only traps (<=2), antonyms."""
-        if entry.get("syntax_mode") or entry.get("is_hyphen_target"):
+        if entry.get("pos") == "prep_phrase" or entry.get("syntax_mode") or entry.get("is_hyphen_target"):
             return [], {}
         pos = entry.get("pos")
         if pos not in ("adj", "noun", "verb", "adv"):
@@ -1858,6 +1983,7 @@ class LexicalDistractorProposer:
             "verb": "llm_verb_taxonomy",
             "prep": "llm_func_taxonomy",
             "conj": "llm_func_taxonomy",
+            "prep_phrase": "llm_phrase_taxonomy",
         }.get(pos, "llm_noun_taxonomy")
         surv_lows = {s.lower() for s in survivors}
         sym_map = {k.lower(): v for k, v in (symbolic_mech_map or {}).items()}
@@ -1915,7 +2041,24 @@ class LexicalDistractorProposer:
         tw_low = tw.lower()
         opts = [str(o).strip() for o in (sk.get("prescribed_options") or [tw]) if str(o).strip()]
         final_dists = [o for o in opts if o.lower() != tw_low]
-        if len(final_dists) >= 3 or not hasattr(self.engine, "get_corpus_fallback_candidates"):
+        if len(final_dists) >= 3:
+            return
+        if entry.get("pos") == "prep_phrase":
+            if hasattr(self.engine, "generate_phrase_distractors"):
+                used_lows = {tw_low} | {d.lower() for d in final_dists} | {str(x).lower() for x in (rejected_dk or ())}
+                mechs = dict(sk.get("distractor_mechanisms") or {})
+                for pd in self.engine.generate_phrase_distractors(tw, pos="phrase", count=6, exclude_words=used_lows):
+                    if pd.lower() not in used_lows:
+                        final_dists.append(pd)
+                        used_lows.add(pd.lower())
+                        mechs[pd] = "symbolic_phrase_fallback"
+                        if len(final_dists) >= 3:
+                            break
+                sk["prescribed_options"] = [tw] + final_dists[:3]
+                sk["correct_answer_index"] = 0
+                sk["distractor_mechanisms"] = mechs
+            return
+        if not hasattr(self.engine, "get_corpus_fallback_candidates"):
             return
 
         pos = str(entry.get("pos") or "noun").strip().lower()
@@ -2228,8 +2371,11 @@ class LexicalDistractorProposer:
                     _old_payload = []
                     for _oc in _old_cands:
                         _oc_low = _oc.lower()
-                        _oc_lem = (self.engine.lemma_of(_oc_low) or _oc_low).strip().lower()
-                        _old_payload.append({"word": _oc_lem, "role": "orthogonal"})
+                        if entry["pos"] == "prep_phrase":
+                            _old_payload.append({"word": _oc_low, "role": "orthogonal"})
+                        else:
+                            _oc_lem = (self.engine.lemma_of(_oc_low) or _oc_low).strip().lower()
+                            _old_payload.append({"word": _oc_lem, "role": "orthogonal"})
                     _screened_old = {
                         s.lower()
                         for s in self._filter_candidates(

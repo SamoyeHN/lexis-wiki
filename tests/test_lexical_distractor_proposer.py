@@ -2656,3 +2656,118 @@ def test_dual_countability_noun_allows_uncountable_peers_in_the_slot():
     assert "stillness" not in surv_a, surv_a
 
 
+def test_prep_phrase_hybrid_nomination_and_gates():
+    """Open-semantic preposition-headed phrases ride in LexicalDistractorProposer with hard gates."""
+    from librarian.linguistics import LinguisticEngine as LE
+
+    if not LE._ensure_ldoce_conn():
+        return
+
+    sk_for_good = _make_skeleton(
+        "for good",
+        pos="phrase",
+        frame="This time she's leaving ____.",
+        quote="This time she's leaving for good.",
+        definition="permanently",
+        options=["for good", "by far", "at most", "in part"],
+    )
+    sk_in_short = _make_skeleton(
+        "in short",
+        pos="phrase",
+        frame="They are, ____, the most influential works of the century.",
+        quote="They are, in short, the most influential works of the century.",
+        definition="in a few words",
+        options=["in short", "after all", "in fact", "in addition"],
+    )
+    sk_in_short["anchor_type"] = "discourse"
+    sk_long_run = _make_skeleton(
+        "in the long run",
+        pos="phrase",
+        frame="Cutting corners may save money now, but it costs more ____.",
+        quote="Cutting corners may save money now, but it costs more in the long run.",
+        definition="at a later time in the future; eventually",
+        options=["in the long run", "in the last analysis", "in the box seat", "in the same breath"],
+    )
+    sk_in_terms_of = _make_skeleton(
+        "in terms of",
+        pos="phrase",
+        frame="Measured ____ quality, this model leads.",
+        quote="Measured in terms of quality, this model leads.",
+        definition="used to indicate the aspect of something being considered",
+        options=["in terms of", "by means of", "in favor of", "in spite of"],
+    )
+    sk_take_place = _make_skeleton(
+        "take place",
+        pos="phrase",
+        frame="The symposium will ____ in Geneva.",
+        quote="The symposium will take place in Geneva.",
+        definition="to happen, especially after previously being arranged or planned",
+        options=["take place", "take flight", "take form", "take note"],
+    )
+
+    def stub_llm(_msgs):
+        return {
+            "items": [
+                {
+                    "id": 1,
+                    "word": "for good",
+                    "siblings": [
+                        {"word": "by little", "role": "orthogonal"},
+                        {"word": "so far", "role": "orthogonal"},
+                        {"word": "for now", "role": "opposite"},
+                        {"word": "for sure", "role": "orthogonal"},
+                        {"word": "for once", "role": "orthogonal"},
+                    ],
+                },
+                {
+                    "id": 2,
+                    "word": "in short",
+                    "siblings": [
+                        {"word": "in essence", "role": "orthogonal"},
+                        {"word": "in depth", "role": "opposite"},
+                        {"word": "in general", "role": "orthogonal"},
+                        {"word": "in theory", "role": "orthogonal"},
+                    ],
+                },
+                {
+                    "id": 3,
+                    "word": "in the long run",
+                    "siblings": [
+                        {"word": "in the middle of", "role": "orthogonal"},
+                        {"word": "in the short term", "role": "opposite"},
+                        {"word": "in the first place", "role": "orthogonal"},
+                    ],
+                },
+            ]
+        }
+
+    proposer = LexicalDistractorProposer(LE, llm_client=stub_llm)
+    eligible = proposer._collect_eligible(
+        [sk_for_good, sk_in_short, sk_long_run, sk_in_terms_of, sk_take_place],
+        passage_level="B2",
+    )
+    by_tw = {e["target_word"]: e for e in eligible}
+    assert set(by_tw.keys()) == {"for good", "in short", "in the long run"}, by_tw
+    assert all(e["pos"] == "prep_phrase" for e in by_tw.values())
+
+    updated = proposer.propose_for_skeletons(
+        [sk_for_good, sk_in_short, sk_long_run, sk_in_terms_of, sk_take_place],
+        passage_level="B2",
+        enabled=True,
+    )
+    assert updated == 3
+
+    assert sk_for_good["prescribed_options"] == ["for good", "for now", "for sure", "for once"]
+    assert all(v == "llm_phrase_taxonomy" for v in sk_for_good["distractor_mechanisms"].values())
+
+    assert sk_in_short["prescribed_options"] == ["in short", "in depth", "in general", "in theory"]
+    assert "in essence" not in sk_in_short["prescribed_options"]
+    assert all(v == "llm_phrase_taxonomy" for v in sk_in_short["distractor_mechanisms"].values())
+
+    assert "in the middle of" not in sk_long_run["prescribed_options"]
+    assert "in the short term" in sk_long_run["prescribed_options"]
+    assert "in the first place" in sk_long_run["prescribed_options"]
+    assert len(sk_long_run["prescribed_options"]) == 4
+
+
+
