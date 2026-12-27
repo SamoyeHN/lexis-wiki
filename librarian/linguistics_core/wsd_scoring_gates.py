@@ -104,13 +104,17 @@ class WsdScoringGatesMixin:
         # Guard invariant -s / -ics nouns ('electronics', 'physics', 'economics', 'news', 'means', 'species')
         # where spaCy tags Number=Plur on morphologically invariant -s headwords.
         s_gram = (s.get("grammar") or "").lower()
+        _g_has_u = bool(re.search(r"\buncountable\b", s_gram))
+        _g_has_c = bool(re.search(r"\bcountable\b", s_gram))
+        _g_has_p = bool(re.search(r"\bplural\b", s_gram))
+        _g_has_sg = bool(re.search(r"\bsingular\b", s_gram))
         if target_tok_morph_number and "Plur" in target_tok_morph_number and not target_w_clean.endswith("s"):
-            if "[uncountable]" in s_gram and "[countable]" not in s_gram:
+            if _g_has_u and not _g_has_c and not _g_has_p:
                 score -= 60
-            if "[singular]" in s_gram and "[countable]" not in s_gram and "[plural]" not in s_gram:
+            if _g_has_sg and not _g_has_c and not _g_has_p:
                 score -= 60
         elif target_tok_morph_number and "Sing" in target_tok_morph_number:
-            if "[plural]" in s_gram and "[singular]" not in s_gram and "[countable]" not in s_gram:
+            if _g_has_p and not _g_has_sg and not _g_has_c and not _g_has_u:
                 score -= 60
         # For -ics nouns ('electronics', 'mechanics', 'statistics', 'politics', 'ethics', 'acoustics'),
         # disambiguate between [uncountable] academic discipline/industry/science vs [plural] concrete objects/facts

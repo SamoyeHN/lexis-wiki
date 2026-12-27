@@ -4318,6 +4318,22 @@ def test_reduced_subordinator_clause_not_labeled_participial_adjunct():
     assert all(r.get("profile_id") != "participial_adjunct" for r in res), res
 
 
+def test_uncountable_plural_noun_tissue_not_pruned_and_domain_gloss_disambiguates():
+    """[uncountable, plural] senses like tissue (cells) must not be pruned as pure uncountable."""
+    quote = (
+        "The body's tissues are self-repairing and self-restoring to a degree, "
+        "and function best when more or less continuously active."
+    )
+    cands = LinguisticEngine.build_top_k_vocab_candidates("tissue", quote, k=4)
+    defs = [str(c.get("definition") or "").lower() for c in cands]
+    assert any("collection of cells" in d for d in defs), defs
+
+    # Word-boundary grammar check in wsd_scoring_gates must handle '[uncountable, plural]'
+    import re
+    s_gram = "[uncountable, plural]"
+    assert re.search(r"\buncountable\b", s_gram) and re.search(r"\bplural\b", s_gram)
+
+
 
 
 

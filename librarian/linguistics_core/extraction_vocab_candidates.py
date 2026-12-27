@@ -1171,7 +1171,11 @@ class ExtractionVocabCandidatesMixin:
                         and all(st != target_w_clean_p and st.endswith("s") for st in matched_surf_toks)
                     ):
                         s_gram_c = str(s_c.get("grammar") or "").lower()
-                        if "[uncountable]" in s_gram_c and "[countable]" not in s_gram_c and "[plural]" not in s_gram_c:
+                        if (
+                            re.search(r"\buncountable\b", s_gram_c)
+                            and not re.search(r"\bcountable\b", s_gram_c)
+                            and not re.search(r"\bplural\b", s_gram_c)
+                        ):
                             return True
 
                     return False

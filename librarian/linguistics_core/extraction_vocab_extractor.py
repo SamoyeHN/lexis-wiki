@@ -1367,9 +1367,46 @@ class ExtractionVocabExtractorMixin:
                 d_def = ""
                 d_ex = ""
                 d_pos = "domain term"
-                d_top = cls.build_top_k_vocab_candidates(dw, d_sent, k=1) if d_sent else []
+                d_top = cls.build_top_k_vocab_candidates(dw, d_sent, k=4) if d_sent else []
                 if d_top:
                     tc = d_top[0]
+                    if len(d_top) > 1 and d_gloss:
+                        _g_stop = {
+                            "the", "and", "for", "with", "that", "from", "into", "used", "very",
+                            "such", "this", "they", "their", "them", "have", "has", "been", "are",
+                            "was", "were", "who", "which", "when", "where", "what", "how", "any",
+                        }
+                        _g_toks = {
+                            tok for tok in re.findall(r"[a-z]{3,}", d_gloss.lower())
+                            if tok not in _g_stop
+                        }
+                        _g_lems = set(_g_toks) | {
+                            (cls.lemma_of(tok) or tok).lower() for tok in _g_toks
+                        }
+                        if _g_lems:
+                            _best_tc = tc
+                            _best_ov = 0
+                            for _cand_tc in d_top:
+                                _c_def_toks = {
+                                    tok for tok in re.findall(r"[a-z]{3,}", str(_cand_tc.get("definition") or "").lower())
+                                    if tok not in _g_stop
+                                }
+                                _c_def_lems = set(_c_def_toks) | {
+                                    (cls.lemma_of(tok) or tok).lower() for tok in _c_def_toks
+                                }
+                                _c_ex_toks = {
+                                    tok for tok in re.findall(r"[a-z]{3,}", " ".join(str(x) for x in (_cand_tc.get("examples") or [])).lower())
+                                    if tok not in _g_stop
+                                }
+                                _c_ex_lems = set(_c_ex_toks) | {
+                                    (cls.lemma_of(tok) or tok).lower() for tok in _c_ex_toks
+                                }
+                                _ov = len(_g_lems & _c_def_lems) * 3 + len(_g_lems & _c_ex_lems)
+                                if _ov > _best_ov:
+                                    _best_ov = _ov
+                                    _best_tc = _cand_tc
+                            if _best_ov > 0:
+                                tc = _best_tc
                     cand_def_d = str(tc.get("definition") or "").strip()
                     cand_ex_d = str((tc.get("examples") or [""])[0] or "").strip()
                     if cand_def_d and not cls.is_boilerplate_definition(cand_def_d):
