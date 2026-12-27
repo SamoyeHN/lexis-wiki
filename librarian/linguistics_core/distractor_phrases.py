@@ -32,7 +32,7 @@ class DistractorPhrasesMixin:
         {"in light of", "in view of", "in the light of"},
         {"for the sake of", "for the good of", "for the benefit of"},
         {"on the brink of", "on the verge of", "on the edge of"},
-        {"by means of", "by way of", "by dint of"},
+        {"by means of", "by way of", "by dint of", "by virtue of"},
         {"with regard to", "with respect to", "in regard to", "as regards"},
         {"in terms of", "in respect of"},
         {"at the expense of", "at the cost of"},
