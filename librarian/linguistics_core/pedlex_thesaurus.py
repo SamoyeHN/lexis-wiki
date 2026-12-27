@@ -1435,6 +1435,8 @@ class PedlexThesaurusMixin:
             if tok not in w_ortho_set
         }
         matched_sense_syns: Set[str] = set()
+        any_sense_matched_def = False
+        unmatched_opps: Set[str] = set()
 
         if entry:
             # Bare gloss extraction (e.g. "[formal] lunch" -> "lunch" is a direct synonym)

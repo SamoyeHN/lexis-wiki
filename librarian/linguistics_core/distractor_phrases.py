@@ -217,6 +217,10 @@ class DistractorPhrasesMixin:
                 pos_norm = "phrasal_verb"
             elif words and words[0] in _PARTICLES_AND_PREPS:
                 pos_norm = "preposition"
+            elif n_words == 2 and t_pos_top == "noun":
+                pos_norm = "noun"
+            elif n_words == 2 and cls.is_primary_verb_head(words[0]):
+                pos_norm = "verb"
             elif n_words == 2 and (
                 bool(cls._wordnet_pos(words[1]) & {"n"})
                 or str((cls.get_ldoce_entry(words[1]) or {}).get("pos") or "").strip().lower() == "noun"
@@ -742,6 +746,10 @@ class DistractorPhrasesMixin:
             "by the way", "as a rule", "for that matter", "in any case",
             "all the same", "at any rate",
         ]
+        _SCALAR_2W = [
+            "by far", "at most", "in part", "at best", "at worst",
+            "in full", "for good", "for once", "for sure",
+        ]
         _DISCOURSE_SYN_CLUSTERS = (
             {"all in all", "on the whole", "in short", "in the end"},
             {"in addition", "as well", "not to mention", "for that matter"},
@@ -749,10 +757,14 @@ class DistractorPhrasesMixin:
             {"for instance", "for example"},
             {"by contrast", "on the contrary"},
             {"at all", "in all"},
+            {"by far", "at least", "so far"},
+            {"at best", "at most"},
+            {"for sure", "of course", "in fact"},
         )
         _disc_pool = (
-            _DISCOURSE_2W if phrase_clean in _DISCOURSE_2W
-            else (_DISCOURSE_3W if phrase_clean in _DISCOURSE_3W else None)
+            _SCALAR_2W if phrase_clean in _SCALAR_2W
+            else (_DISCOURSE_2W if phrase_clean in _DISCOURSE_2W
+            else (_DISCOURSE_3W if phrase_clean in _DISCOURSE_3W else None))
         )
         if _disc_pool and not distractors:
             _disc_excl: Set[str] = set()
@@ -906,7 +918,16 @@ class DistractorPhrasesMixin:
         # -------------------------------------------------------------
         # 0c. Two-word Prepositional State Phrases (e.g. 'at ease', 'at risk', 'on guard', 'in danger')
         # -------------------------------------------------------------
-        if n_words == 2 and not distractors and target_head_is_prep and words[1] not in _PARTICLES_AND_PREPS:
+        _w1_ldoce_pos = str((cls.get_ldoce_entry(words[1]) or {}).get("pos") or "").strip().lower() if n_words == 2 else ""
+        if (
+            n_words == 2
+            and not distractors
+            and target_head_is_prep
+            and words[1] not in _PARTICLES_AND_PREPS
+            and words[1] not in _ADV_OR_ADJ_COMPLEMENTS
+            and _w1_ldoce_pos not in ("adverb", "adjective", "determiner", "pronoun")
+            and bool(cls._wordnet_pos(words[1]) & {"n"})
+        ):
             canonical_prep_states = [
                 "on guard", "at risk", "in danger", "on duty", "under pressure",
                 "by chance", "on purpose", "in vain", "at fault", "in charge",
@@ -1069,20 +1090,38 @@ class DistractorPhrasesMixin:
                     if len(distractors) >= count:
                         break
             else:
-                # Verb + Complement/Adjective/Adverb Collocation (e.g. 'make possible', 'fare better', 'go wrong')
+                # Verb + Complement/Noun/Adjective/Adverb Collocation (e.g. 'take place', 'make possible', 'fare better', 'go wrong')
+                p_ldoce_pos = str((cls.get_ldoce_entry(p) or {}).get("pos") or "").strip().lower()
                 p_is_adj = bool(cls._wordnet_pos(p) & {"a", "s"})
                 p_is_adv = p in _ADV_OR_ADJ_COMPLEMENTS or bool(cls._wordnet_pos(p) & {"r"})
+                p_is_noun = (p_ldoce_pos == "noun") or (not p_is_adj and not p_is_adv and bool(cls._wordnet_pos(p) & {"n"}))
+                _PRONOUN_OBJS = {"it", "me", "him", "her", "us", "them", "you", "one", "oneself", "nothing", "something", "anything"}
                 diff_comp: List[str] = []
                 for k in phrase_index:
                     kw = k.split()
                     if len(kw) == 2 and kw[0] == v and kw[1] != p and kw[1] not in particles:
-                        if p_is_adv and str((cls.get_ldoce_entry(kw[1]) or {}).get("pos") or "").strip().lower() == "noun":
+                        if p_is_noun:
+                            if (
+                                kw[1] in _PRONOUN_OBJS
+                                or not (cls._wordnet_pos(kw[1]) & {"n"})
+                                or str((cls.get_ldoce_entry(kw[1]) or {}).get("pos") or "").strip().lower() in ("adjective", "adverb")
+                            ):
+                                continue
+                        elif p_is_adv and str((cls.get_ldoce_entry(kw[1]) or {}).get("pos") or "").strip().lower() == "noun":
                             continue
-                        if p_is_adj:
+                        elif p_is_adj:
                             if not (cls._wordnet_pos(kw[1]) & {"a", "s"}):
                                 continue
                         if ships(k) and k not in diff_comp:
                             diff_comp.append(k)
+                if p_is_noun and len(diff_comp) < count:
+                    for _vn_col in (
+                        "take effect", "take shape", "take part", "take care", "take root", "take turns",
+                        "make sense", "make progress", "pay attention", "lose ground", "lose touch",
+                        "give way", "keep pace", "catch fire",
+                    ):
+                        if _vn_col != phrase_clean and ships(_vn_col) and _vn_col not in diff_comp:
+                            diff_comp.append(_vn_col)
                 if p_is_adv and len(diff_comp) < count:
                     for k in phrase_index:
                         kw = k.split()
@@ -1095,7 +1134,10 @@ class DistractorPhrasesMixin:
                         if _adv_col != phrase_clean and ships(_adv_col) and _adv_col not in diff_comp:
                             diff_comp.append(_adv_col)
                 if diff_comp:
-                    diff_comp.sort(key=lambda c: (strength(c), c))
+                    if p_is_noun:
+                        diff_comp.sort(key=lambda c: (strength(c), cls.CEFR_ORDER.get(cls.get_word_cefr(c.split()[1]) or "B2", 4), c))
+                    else:
+                        diff_comp.sort(key=lambda c: (strength(c), c))
                     for item in diff_comp:
                         if item not in distractors:
                             distractors.append(item)

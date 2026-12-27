@@ -4289,6 +4289,25 @@ def test_vbn_hint_disallows_passive_before_direct_object():
     assert "NEVER use passive 'is/are/was/were/been' before a direct object" in skeleton["micro_task"]
 
 
+def test_two_word_verb_noun_and_scalar_prep_phrase_distractors():
+    """2-word verb+bare-noun and prep+scalar-adj/adv phrases must not fall back to compound-noun or prep-state pools."""
+    bad_noun_heads = {"rush", "heart", "side"}
+    for ph in ("take place", "make sense", "pay attention"):
+        dists = LinguisticEngine.generate_phrase_distractors(ph, pos="phrase", count=3)
+        assert len(dists) == 3, (ph, dists)
+        assert all(d.split()[0] not in bad_noun_heads for d in dists), (ph, dists)
+        assert all("v" in LinguisticEngine._wordnet_pos(d.split()[0]) for d in dists), (ph, dists)
+
+    by_far_dists = LinguisticEngine.generate_phrase_distractors("by far", pos="phrase", count=3)
+    assert len(by_far_dists) == 3, by_far_dists
+    assert not (set(by_far_dists) & {"at risk", "under pressure", "on purpose"}), by_far_dists
+
+    rush_hour_dists = LinguisticEngine.generate_phrase_distractors("rush hour", pos="phrase", count=3)
+    assert len(rush_hour_dists) == 3, rush_hour_dists
+    particles = {"in", "off", "up", "down", "away", "back", "over", "into", "through", "on", "out"}
+    assert all(d.split()[-1] not in particles for d in rush_hour_dists), rush_hour_dists
+
+
 
 
 
