@@ -1071,13 +1071,26 @@ class ExtractionVocabExtractorMixin:
                             alt_p_code = cls._pos_code(alt_p)
                             if alt_p_code == cls._pos_code(pos) or alt_p_code not in compat_alt_pos_codes:
                                 continue
+                            is_participle_verb_alt = (
+                                alt_p_code == "v"
+                                and w.endswith(("ing", "ed"))
+                                and " " not in w
+                            )
+                            alt_k = 3 if is_participle_verb_alt else 1
+                            base_v_alt = ""
+                            if is_participle_verb_alt:
+                                _bv_cand = (cls.lemma_of(w) or "").strip().lower()
+                                if _bv_cand and _bv_cand != w and cls.get_pedlex_entry(_bv_cand):
+                                    base_v_alt = _bv_cand
                             alt_top = cls.build_top_k_vocab_candidates(
-                                w, matching_sent, pos=alt_p, k=1, discourse_context=discourse_ctx
+                                w, matching_sent, pos=alt_p, k=alt_k, discourse_context=discourse_ctx
                             )
                             for ac in alt_top:
                                 sig = (str(ac.get("pos") or "").strip().lower(), str(ac.get("definition") or "").strip().lower())
                                 if sig not in seen_sigs:
                                     seen_sigs.add(sig)
+                                    if base_v_alt and not ac.get("_promoted_headword"):
+                                        ac = dict(ac, _promoted_headword=base_v_alt)
                                     cross_cands.append(ac)
                         if cross_cands:
                             cand_pool = cand_pool[:8] + cross_cands

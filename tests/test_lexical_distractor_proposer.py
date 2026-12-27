@@ -2574,3 +2574,85 @@ def test_realm_old_dist_backfill_screens_territory_double_key():
     assert "territory" not in sk_partial["prescribed_options"], sk_partial["prescribed_options"]
 
 
+def test_all_valency_trap_mislabeled_peers_demoted_not_dropped():
+    """When the LLM labels every sibling as 'valency_trap', demote unverified ones to 'orthogonal'
+    so clean peers survive while true synonym double-keys (e.g. 'conflict') are still blocked."""
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    if not LE._ensure_ldoce_conn():
+        return
+
+    entry = {
+        "id": 1,
+        "sk_idx": 0,
+        "pos": "noun",
+        "target_word": "collision",
+        "base_w": "collision",
+        "is_plural": False,
+        "countability": "countable",
+        "def": "an accident in which two vehicles or people crash into each other",
+        "quote": "There was a collision with a bus.",
+        "frame": "... ____ with [someone/something]",
+        "anchor": "with",
+        "anchor_type": "prep",
+        "syntax_mode": "prep",
+        "syntax_prep": "with",
+        "symbolic_valency_traps": [],
+    }
+    raw = [
+        {"word": w, "role": "valency_trap"}
+        for w in ("encounter", "argument", "agreement", "overlap", "conflict", "merger")
+    ]
+    proposer = LexicalDistractorProposer(LE)
+    survivors = proposer._filter_candidates(raw, entry, banned=set(), batch_used=Counter(), passage_level="B2")
+    assert "conflict" not in survivors, survivors
+    assert len(survivors) == 3, survivors
+    assert set(survivors) <= {"encounter", "argument", "agreement", "overlap", "merger"}, survivors
+
+
+def test_dual_countability_noun_allows_uncountable_peers_in_the_slot():
+    """Dual-countability nouns (e.g. trembling/tremble: [countable, uncountable]) allow uncountable
+    peers in 'the ____' slots, while 'a ____' singular-determiner slots still reject them."""
+    from collections import Counter
+    from librarian.linguistics import LinguisticEngine as LE
+
+    if not LE._ensure_ldoce_conn():
+        return
+
+    proposer = LexicalDistractorProposer(LE)
+    assert proposer._noun_allows_uncountable("trembling") is True
+
+    raw = [
+        {"word": "stillness", "role": "opposite"},
+        {"word": "stability", "role": "opposite"},
+        {"word": "numbness", "role": "orthogonal"},
+    ]
+
+    sk_the = _make_skeleton(
+        "trembling",
+        pos="noun",
+        frame="She tried to control the ____ in her legs.",
+        quote="She tried to control the trembling in her legs.",
+        definition="a feeling, movement or sound of trembling",
+        options=["trembling", "steadiness", "feeling", "cognition"],
+    )
+    eligible_the = proposer._collect_eligible([sk_the], passage_level="B2")
+    assert eligible_the and eligible_the[0]["allows_uncountable"] is True
+    surv_the = proposer._filter_candidates(raw, eligible_the[0], banned=set(), batch_used=Counter(), passage_level="B2")
+    assert "stillness" in surv_the and "stability" in surv_the and "numbness" in surv_the, surv_the
+
+    sk_a = _make_skeleton(
+        "trembling",
+        pos="noun",
+        frame="She felt a ____ in her legs.",
+        quote="She felt a trembling in her legs.",
+        definition="a feeling, movement or sound of trembling",
+        options=["trembling", "steadiness", "feeling", "cognition"],
+    )
+    eligible_a = proposer._collect_eligible([sk_a], passage_level="B2")
+    assert eligible_a and eligible_a[0]["allows_uncountable"] is False
+    surv_a = proposer._filter_candidates(raw, eligible_a[0], banned=set(), batch_used=Counter(), passage_level="B2")
+    assert "stillness" not in surv_a, surv_a
+
+

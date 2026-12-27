@@ -162,7 +162,7 @@ Core Rules:
    - Every distractor must fit the realistic scenario while making `slot_sentence` clearly false or ungrammatical — NO hypernyms, hyponyms, out-of-domain giveaways, or words that naturally complete the same slot collocation.
    - `"opposite"`: for evaluative/degree words, prefer clear polarity opposites (avoid same-polarity praises or criticisms); never force awkward opposites for neutral concepts.
    - `"orthogonal"`: plausible same-domain peers with a clearly different core meaning (NEVER synonyms or near-synonyms) that make `slot_sentence` factually false or unidiomatic.
-   - `"valency_trap"`: ONLY when `slot_sentence` requires a specific preposition/particle (directly or after `[something]`/`[somebody]`, e.g. `explain ____ [sth] to [sb]`, `favourable to`, `venture out`), `to [verb]`, or `V-ing` — a near-synonym is allowed here ONLY if it is ungrammatical in that exact pattern (e.g. `communicate with` -> `mention`; `explain [sth] to` -> `tell`).
+   - `"valency_trap"` (optional): ONLY for a near-synonym that is genuinely ungrammatical with the required preposition/particle (directly or after `[something]`/`[somebody]`, e.g. `communicate with` -> `mention`; `explain [sth] to` -> `tell`), `to [verb]`, or `V-ing`. Words that CAN take the same preposition with a clearly different meaning belong under `"opposite"` or `"orthogonal"` — never output only `"valency_trap"` candidates; always include `"opposite"`/`"orthogonal"` peers first.
 
 Items: {items_json}
 
@@ -242,6 +242,23 @@ class LexicalDistractorProposer:
         if self.engine._is_primarily_uncountable_noun(base_w):
             return "uncountable"
         return "countable"
+
+    def _noun_allows_uncountable(self, base_w: str) -> bool:
+        """Return True if `base_w` has any noun sense tagged uncountable in PedLex."""
+        if self.engine._is_primarily_uncountable_noun(base_w):
+            return True
+        ent = self.engine.get_ldoce_entry(base_w) if hasattr(self.engine, "get_ldoce_entry") else None
+        if not isinstance(ent, dict):
+            return False
+        for s in ent.get("senses") or []:
+            if not isinstance(s, dict):
+                continue
+            s_pos = str(s.get("pos") or "").strip().lower()
+            if s_pos and not s_pos.startswith("n"):
+                continue
+            if "uncountable" in str(s.get("grammar") or "").lower():
+                return True
+        return False
 
     @staticmethod
     def _infer_verb_transitivity(anc_type: str, vtag: str, frame: str) -> str:
@@ -799,6 +816,11 @@ class LexicalDistractorProposer:
             }
             if pos == "noun":
                 entry["countability"] = self._infer_countability(base_w, is_plural, frame, defn)
+                entry["allows_uncountable"] = bool(
+                    not is_plural
+                    and not (frame and _SG_DETERMINER_RE.search(frame))
+                    and self._noun_allows_uncountable(base_w)
+                )
             elif pos == "adj":
                 pos_text = frame if (frame and "____" in frame) else slot_sent
                 adj_pos = self._infer_adj_position(anc_type, pos_text)
@@ -1103,6 +1125,12 @@ class LexicalDistractorProposer:
             and str(sib.get("role") or "").strip().lower() in ("opposite", "orthogonal", "valency_trap")
             for sib in raw_siblings
         )
+        llm_roles = [
+            str(sib.get("role") or "").strip().lower()
+            for sib in raw_siblings
+            if isinstance(sib, dict) and not sib.get("_symbolic_vi_trap") and not sib.get("_symbolic_prep_trap")
+        ]
+        all_llm_valency_trap = bool(llm_roles) and all(r == "valency_trap" for r in llm_roles)
         seen_norms: Set[str] = set()
         survivor_syns: Set[str] = set()
 
@@ -1179,7 +1207,7 @@ class LexicalDistractorProposer:
                 is_c = bool(self.engine._is_primarily_countable_noun(lookup_w))
                 if countability == "uncountable" and is_c and not is_u:
                     continue
-                if countability == "countable" and is_u and not is_c:
+                if countability == "countable" and not entry.get("allows_uncountable") and is_u and not is_c:
                     continue
                 if is_plural and not self.engine.can_pluralize_noun_distractor(lookup_w):
                     continue
@@ -1302,10 +1330,13 @@ class LexicalDistractorProposer:
             # if PedLex shows it actually takes the slot's preposition/construction (e.g. 'associate' on
             # 'interlink ... with'), it is a guaranteed double-key and must be dropped unconditionally.
             if raw_role == "valency_trap" and not is_verified_valency_trap:
-                rejected_dk.add(lookup_w)
-                rejected_dk.add(w_clean)
-                rejected_dk.add(surf_low)
-                continue
+                if all_llm_valency_trap:
+                    raw_role = "orthogonal"
+                else:
+                    rejected_dk.add(lookup_w)
+                    rejected_dk.add(w_clean)
+                    rejected_dk.add(surf_low)
+                    continue
 
             try:
                 cand_syns = {str(s).strip().lower() for s in (self.engine.get_synonyms(lookup_w, pos=pos) or ())}
