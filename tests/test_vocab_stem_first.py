@@ -96,6 +96,28 @@ def test_assemble_round_robin_rejects_wrong_pos_distractor():
     assert picked == ["insolvent", "prolific", "philanthropic"]
     assert gates["pos_rejected"] == 1
 
+    # UK/US spelling variants of the target must be rejected, while US-spelled distractors pass POS check
+    from librarian.linguistics_core.vocab_stem_first_pipeline import _matches_target_pos
+
+    assert _matches_target_pos("analyze", "verb") is True
+    picked_var, gates_var = assemble_round_robin_distractors(
+        target_word="color",
+        surface_form="color",
+        pos="noun",
+        stem="She chose a bright ____ for the living room wall.",
+        raw_distractors=[
+            {"word": "colour", "angle": "opposite"},
+            {"word": "texture", "angle": "opposite"},
+            {"word": "shape", "angle": "orthogonal"},
+            {"word": "pattern", "angle": "valency_trap"},
+        ],
+        avoid_synonyms=set(),
+        cefr_level="B1",
+    )
+    assert "colour" not in picked_var
+    assert picked_var == ["texture", "shape", "pattern"]
+    assert gates_var["family_rejected"] == 1
+
 
 def test_assemble_phrase_round_robin_gates_and_soft_pedlex_priority(monkeypatch):
     import librarian.linguistics_core.vocab_stem_first_pipeline as vsp

@@ -229,7 +229,15 @@ def _matches_target_pos(cand_word: str, target_pos: str) -> bool:
     attested_pos: Set[str] = set()
     try:
         lem = (LE.lemma_of(wl) or wl).strip().lower()
-        for form in ({wl, lem} if lem else {wl}):
+        forms: Set[str] = {wl}
+        if lem:
+            forms.add(lem)
+        if hasattr(LE, "get_uk_spelling"):
+            for f in list(forms):
+                uk_f = (LE.get_uk_spelling(f) or "").strip().lower()
+                if uk_f:
+                    forms.add(uk_f)
+        for form in forms:
             entry = LE.get_ldoce_entry(form)
             if not entry:
                 continue
@@ -300,6 +308,11 @@ def assemble_round_robin_distractors(
             return None
         seen.add(wl)
         if LE.are_same_word_family(target_word, w) or LE.are_same_word_family(surface_form, w):
+            gates["family_rejected"] += 1
+            return None
+        if hasattr(LE, "are_spelling_variants") and (
+            LE.are_spelling_variants(target_word, w) or LE.are_spelling_variants(surface_form, w)
+        ):
             gates["family_rejected"] += 1
             return None
         if re.search(rf"\b{re.escape(wl)}\b", stem_no_blank):
@@ -698,12 +711,12 @@ def generate_stem_first_vocab_quiz(
             r2_in.append(entry_r2)
         sys_r2 = (
             f"You are an expert ESL Psychometrician executing an explicit distractor plan. "
-            f"Output British English distractors strictly in CEFR {band} for single words, "
-            "and complete, self-contained, established British English multi-word phrases/idioms for phrase items."
+            f"Output English distractors strictly in CEFR {band} for single words, "
+            "and complete, self-contained, established English multi-word phrases/idioms for phrase items."
         )
         user_r2 = (
-            "For each item, follow `distractor_plan` to output 6 ranked British English distractors (2 per angle), matching the exact tense/inflection of `answer`.\n"
-            "Strictly forbid any item in `avoid_synonyms` or any synonym/near-synonym that fits `question`.\n\n"
+            "For each item, follow `distractor_plan` to output 6 ranked English distractors (2 per angle), matching the exact tense/inflection of `answer`.\n"
+            "Strictly forbid any item in `avoid_synonyms`, any synonym/near-synonym that fits `question`, or any British/American variant of `answer`.\n\n"
             f"- `is_phrase: false` (single words, CEFR {band}): match `pos`, `grammar_tag`, and noun countability. Output single words only (1–2 word prepositions allowed for `preposition` items).\n"
             "- `is_phrase: true` (phrases/idioms): output complete, self-contained, established phrases/idioms (2–5 words) matching the grammatical role of `answer`, without forcing literal word-for-word templates.\n\n"
             f"ITEMS:\n{json.dumps(r2_in, ensure_ascii=False, indent=2)}\n\n"
