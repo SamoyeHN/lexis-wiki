@@ -103,9 +103,9 @@ def test_vocab_selection_rerank_formats_pos_cefr_and_full_target_quote():
             long_sent, cands, target_count=1, passage_cefr="B1", enable_llm_selection=True
         )
         user_msg = mock_inst.chat.call_args[0][0][1]["content"]
-        assert "1. impoverished (adjective" in user_msg, user_msg
+        assert "PASSAGE:" in user_msg, user_msg
+        assert "WORD CANDIDATES" not in user_msg, user_msg
         assert "tended to be impoverished settlements" in user_msg, user_msg
-        assert '1. impoverished (adjective, C2) | "' not in user_msg, user_msg
 
 
 def _ldoce_prep_fallback(orig_get):
@@ -204,19 +204,17 @@ def test_vocab_selection_rerank_keeps_connectives_and_adapts_prompt_by_cefr():
         )
         msgs_c1 = mock_inst.chat.call_args[0][0]
         sys_c1, user_c1 = msgs_c1[0]["content"], msgs_c1[1]["content"]
-        assert "1. given (preposition, connective)" in user_c1, user_c1
-        assert "2. barring (preposition, connective)" in user_c1, user_c1
-        assert "given (preposition, A2)" not in user_c1, user_c1
-        assert "simple" not in user_c1, user_c1
-        assert "B2-C2" in sys_c1 and "participial prepositions" in sys_c1, sys_c1
+        assert "WORD CANDIDATES" not in user_c1, user_c1
+        assert "B2-C2" not in sys_c1, sys_c1
+        assert "CEFR" not in sys_c1, sys_c1
         assert res_c1[0]["word"] == "given"
 
         LE._rerank_vocab_candidates_via_llm(
             "Sample A2 passage.", cands, target_count=1, passage_cefr="A2", enable_llm_selection=True
         )
         sys_a2 = mock_inst.chat.call_args[0][0][0]["content"]
-        assert "B2-C2" not in sys_a2, sys_a2
-        assert "CEFR A2" in sys_a2 and "spatial/temporal/logical prepositions" in sys_a2, sys_a2
+        assert "WORD CANDIDATES" not in mock_inst.chat.call_args[0][0][1]["content"]
+        assert "CEFR" not in sys_a2, sys_a2
 
 
 def test_phrasal_particles_and_like_excluded_from_preposition_recall():
@@ -595,7 +593,8 @@ def test_cefr_rescue_for_passage_and_b1_i_plus_one_guidance():
             enable_llm_selection=True,
         )
     assert len(captured_sys) == 1
-    assert "B1-B2" in captured_sys[0] and "i+1" in captured_sys[0], captured_sys[0]
+    assert "CEFR" not in captured_sys[0] and "B1-B2" not in captured_sys[0], captured_sys[0]
+    assert "core_testable" in captured_sys[0] and "domain_glossary" in captured_sys[0], captured_sys[0]
 
     if LE._is_ldoce_disabled() or not LE._ensure_ldoce_conn():
         return
@@ -904,8 +903,8 @@ def test_over_budget_syllabus_vocab_routes_through_two_bucket_rerank():
             syllabus_expressions=["pursue new ideas"],
         )
         user_prompt = mock_inst.chat.call_args[0][0][1]["content"]
-        assert "[SYLLABUS]" in user_prompt
-        assert "SYLLABUS EXPRESSIONS" in user_prompt
+        assert "SYLLABUS WORDS:" in user_prompt
+        assert "SYLLABUS EXPRESSIONS:" in user_prompt
 
 
 def test_canonicalize_strips_oald_ellipsis_from_phrase_headwords():
@@ -985,7 +984,7 @@ def test_rerank_includes_numbered_sentences_and_phrase_candidates_and_resolves_s
         user_prompt = mock_inst.chat.call_args[0][0][1]["content"]
 
     assert "[S-1]" in user_prompt and "[S-2]" in user_prompt
-    assert "WORD CANDIDATES" in user_prompt
+    assert "WORD CANDIDATES" not in user_prompt
 
     by_w = {c["word"]: c for c in res}
     # 1. Valid sid S2 normalizes to S-2, overrides default first-occurrence S-1, and validated LLM pos fixes mistagged 'verb' -> 'noun'
@@ -1018,7 +1017,8 @@ def test_rerank_emits_phrase_and_pattern_candidates_section():
         )
         user_prompt = mock_inst.chat.call_args[0][0][1]["content"]
 
-    assert "PHRASE & PATTERN CANDIDATES" in user_prompt
+    assert "PHRASE & PATTERN CANDIDATES" not in user_prompt
+    assert "PASSAGE:" in user_prompt
 
 
 def test_domain_glossary_canonicalizes_plural_nouns_to_dictionary_headword():
@@ -1049,5 +1049,43 @@ def test_domain_glossary_canonicalizes_plural_nouns_to_dictionary_headword():
     assert "intimation" in words and "intimations" not in words, words
     assert "whimsy" in words and "whimsies" not in words, words
     assert "Darwin" in words, words
+
+
+def test_vocab_selection_open_discovery_symbolic_phrase_grounding():
+    """Open discovery outputs converge via 0-token pedlex.db grounding without leaking broad fragments."""
+    passage = (
+        "The mosquito passed it on to the rabbits. "
+        "By far the more dangerous toxin affects the nerves. "
+        "This variety was susceptible to a fatal virus. "
+        "The model fails on a day one month away."
+    )
+    cands = [
+        {"word": "susceptible", "part_of_speech": "adjective", "quote": "This variety was susceptible to a fatal virus."},
+        {"word": "fatal", "part_of_speech": "adjective", "quote": "This variety was susceptible to a fatal virus."},
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "core_testable": [
+                {"item": "passed it on", "sid": "S-1"},
+                {"item": "by far the more", "sid": "S-2"},
+                {"item": "susceptible to", "sid": "S-3"},
+                {"item": "on a day one month away", "sid": "S-4"},
+            ],
+            "domain_glossary": [],
+        }
+        mock_llm_cls.return_value = mock_inst
+        res = LE._rerank_vocab_candidates_via_llm(
+            passage, cands, target_count=1, passage_cefr="C1", enable_llm_selection=True
+        )
+        msgs = mock_inst.chat.call_args[0][0]
+        assert "WORD CANDIDATES" not in msgs[1]["content"]
+        assert "CEFR" not in msgs[0]["content"]
+
+    by_w = {r["word"]: r for r in res}
+    assert "pass on" in by_w and by_w["pass on"]["part_of_speech"] == "phrasal verb", by_w
+    assert "by far" in by_w, by_w
+    assert "susceptible" in by_w and by_w["susceptible"].get("hint_pattern") == "susceptible to", by_w
+    assert "on a day one month away" not in by_w, by_w
 
 

@@ -37,138 +37,45 @@ class ExtractionVocabExtractorMixin:
             if not bool(config.get("enable_llm_vocab_selection", True)):
                 return candidates
 
-        cefr_label = str(passage_cefr or cls.calculate_text_cefr(text) or "B1").upper()
         want_n = min(len(candidates), target_count + 5)
-        rerank_pool = list(candidates)
-        if cefr_label in ("B2", "C1", "C2"):
-            filtered_pool = [
-                c
-                for c in candidates
-                if c.get("is_syllabus")
-                or c.get("is_connective")
-                or str(c.get("cefr") or cls.get_word_cefr(str(c.get("word") or "")) or "").upper()
-                not in ("A1", "A2")
-            ]
-            if len(filtered_pool) >= want_n:
-                rerank_pool = filtered_pool
-        if cefr_label in ("A1", "A2"):
-            tier_guidance = (
-                f"2. Match the passage's CEFR {cefr_label} difficulty tier (prioritize core verbs, "
-                "descriptive adjectives, key thematic nouns, and high-utility spatial/temporal/logical "
-                f"prepositions or connectives at CEFR {cefr_label}-B1 evenly across all paragraphs)."
-            )
-        elif cefr_label == "B1":
-            tier_guidance = (
-                "2. Match the passage's CEFR B1 difficulty tier with an i+1 pedagogical horizon "
-                "(prioritize central thematic vocabulary and high-utility verbs, descriptive adjectives, "
-                "key thematic nouns, AWL academic words, and connectives at CEFR B1-B2 — including "
-                "higher-level thematic words essential to the passage's argument — evenly across all "
-                "paragraphs, over trivial A1/A2 everyday words)."
-            )
-        else:
-            tier_guidance = (
-                f"2. Match the passage's CEFR {cefr_label} difficulty tier (prioritize B2-C2 core verbs, "
-                "descriptive adjectives, key thematic nouns, AWL academic words, and high-value "
-                "discourse/participial prepositions or subordinating conjunctions such as 'given', "
-                "'pending', 'barring', 'notwithstanding', 'whereas', 'albeit', or 'lest' evenly "
-                "across all paragraphs over trivial A1/A2 or generic B1 adverbs/nouns)."
-            )
-        syllabus_rule = (
-            "4. Prioritize `[SYLLABUS]` words and `SYLLABUS EXPRESSIONS` for `core_testable` when they are high-utility general vocabulary; route passage-specific technical or proper-noun `[SYLLABUS]` items into `domain_glossary`.\n"
-            if syllabus_priority
-            else ""
-        )
-        sys_prompt = (
-            f"You are an experienced ESL curriculum designer curating vocabulary from a CEFR {cefr_label} reading passage for BOTH a study Wiki and a proficiency Quiz.\n"
-            f"Classify the most valuable items into TWO distinct buckets:\n"
-            f'1. "core_testable" (up to {want_n} items, mixing high-value single words from CANDIDATES AND idiomatic/academic phrases or verb+prep collocations verbatim from the passage):\n'
-            '   - For each item, specify `"channel"` using Oxford Advanced Learner\'s Dictionary (OALD 10) structure:\n'
-            '     * `"word"`: single word from CANDIDATES (`headword` = word)\n'
-            '     * `"word_pattern"`: verb/adj/noun + required pattern (e.g. "associated with" -> `headword`: "associate", `dict_pattern`: "associate somebody/something with somebody/something"; "worthy of" -> `headword`: "worthy")\n'
-            '     * `"idiom"`: fixed idiom under a headword (e.g. "put at the disposal of" -> `headword`: "disposal", `dict_pattern`: "at somebody\'s disposal")\n'
-            '     * `"phrasal_verb"`: verb + particle (e.g. "take up" -> `headword`: "take", `dict_pattern`: "take something up")\n'
-            '     * `"free_collocation"`: free combination not tied to one dictionary idiom/pattern\n'
-            '   - Optionally include `"sid"` (the exact `[S-#]` sentence ID where the target sense appears) and `"pos"` (`noun|verb|adjective|adverb|phrasal verb|idiom`) to correct POS tagging.\n'
-            '   - From `PHRASE & PATTERN CANDIDATES`, keep ONLY genuinely idiomatic, academic, or high-value expressions whose dictionary gloss matches the passage context; veto literal mismatches (e.g. literal spatial `lie at the bottom of`) or trivial filler phrases (e.g. `of the day`).\n'
-            f"{tier_guidance}\n"
-            '2. "domain_glossary" (4-8 items): passage-specific technical terms, specialized nouns/adjectives, or proper nouns needed to understand the passage\'s topic (NOT ideal for general proficiency MCQ), each with a concise contextual gloss.\n'
-            "3. NEVER invent words outside `candidates` or the passage.\n"
-            f"{syllabus_rule}"
-            'Return ONLY JSON: {"core_testable": [{"item": "w1", "headword": "base_w1", "channel": "word|word_pattern|idiom|phrasal_verb|free_collocation", "dict_pattern": "...", "sid": "S-1", "pos": "noun"}], "domain_glossary": [{"term": "t1", "gloss": "..."}]}'
-        )
-        cand_lines = []
-        for idx, c in enumerate(rerank_pool, 1):
-            w = str(c.get("word") or "").strip()
-            pos = str(c.get("part_of_speech") or c.get("pos") or "").strip()
-            lvl = str(c.get("cefr") or cls.get_word_cefr(w) or "").strip()
-            is_pedlex_awl = bool((cls.get_ldoce_entry(w) or {}).get("is_awl"))
-            display_lvl = (
-                "connective"
-                if (cefr_label in ("B2", "C1", "C2") and c.get("is_connective") and lvl.upper() in ("A1", "A2", ""))
-                else lvl
-            )
-            meta_str = ", ".join(p for p in (pos, display_lvl, "AWL" if is_pedlex_awl else "") if p)
-            syl_tag = " [SYLLABUS]" if (syllabus_priority and c.get("is_syllabus")) else ""
-            cand_lines.append(f"{idx}. {w} ({meta_str}){syl_tag}" if meta_str else f"{idx}. {w}{syl_tag}")
-
-        syl_expr_block = ""
-        if syllabus_priority and syllabus_expressions:
-            clean_se = [str(x).strip() for x in syllabus_expressions if str(x).strip()]
-            if clean_se:
-                syl_expr_block = (
-                    f"\n\nSYLLABUS EXPRESSIONS ({len(clean_se)}):\n"
-                    + "\n".join(f"- {se}" for se in clean_se)
-                )
-
         _, sent_pool_rr = cls.tokenize_and_index_sentences(text)
         if sent_pool_rr:
             numbered_passage = "\n".join(f"[{sid_p}] {s_txt}" for sid_p, s_txt in sent_pool_rr.items())
         else:
             numbered_passage = text or ""
 
-        phrase_cand_lines: List[str] = []
-        try:
-            _p_skels = cls.mine_expression_skeletons(text, target_count=18) if hasattr(cls, "mine_expression_skeletons") else []
-            _seen_pc: Set[str] = set()
-            for _sk in (_p_skels or []):
-                _pf = str(_sk.get("word") or _sk.get("phrase") or "").strip()
-                if not _pf:
-                    continue
-                _pfl = _pf.lower()
-                if _pfl in _seen_pc:
-                    continue
-                _seen_pc.add(_pfl)
-                _p_lookup = re.sub(r"\[.*?\]|\(.*?\)", "", _pfl).strip()
-                _p_lookup = re.sub(r"\s+", " ", _p_lookup)
-                _p_ent = cls.get_ldoce_entry(_p_lookup) or cls.get_ldoce_entry(_pfl) or {}
-                _p_senses = _p_ent.get("senses") or []
-                _p_def = ""
-                if _p_senses:
-                    _raw_pd = re.sub(r"^(?:\[[^\]]+\]\s*)+", "", str(_p_senses[0].get("definition") or "").strip())
-                    _pd_words = _raw_pd.split()
-                    _p_def = " ".join(_pd_words[:12]) + ("..." if len(_pd_words) > 12 else "")
-                _p_lvl = str(cls.get_word_cefr(_p_lookup) or "").strip()
-                _p_meta = ", ".join(p for p in (str(_sk.get("part_of_speech") or "phrase").strip(), _p_lvl) if p)
-                if _p_def:
-                    phrase_cand_lines.append(f"{len(phrase_cand_lines) + 1}. {_pf} ({_p_meta}): {_p_def}")
-                else:
-                    phrase_cand_lines.append(f"{len(phrase_cand_lines) + 1}. {_pf} ({_p_meta})")
-                if len(phrase_cand_lines) >= 18:
-                    break
-        except Exception as _pc_err:
-            logger.debug(f"Phrase candidate mining skipped in vocab rerank: {_pc_err}")
+        syllabus_block = ""
+        syllabus_rule = ""
+        if syllabus_priority:
+            syl_words = [
+                str(c.get("word") or "").strip()
+                for c in candidates
+                if c.get("is_syllabus") and str(c.get("word") or "").strip()
+            ]
+            clean_se = [str(x).strip() for x in (syllabus_expressions or []) if str(x).strip()]
+            parts_s = []
+            if syl_words:
+                parts_s.append("SYLLABUS WORDS:\n" + ", ".join(syl_words))
+            if clean_se:
+                parts_s.append("SYLLABUS EXPRESSIONS:\n" + "\n".join(f"- {se}" for se in clean_se))
+            if parts_s:
+                syllabus_block = "\n\n" + "\n\n".join(parts_s)
+                syllabus_rule = (
+                    "- Prioritize SYLLABUS WORDS and SYLLABUS EXPRESSIONS for `core_testable` when they are high-utility general vocabulary; "
+                    "route passage-specific technical or proper-noun syllabus items into `domain_glossary`.\n"
+                )
 
-        phrase_block = (
-            f"\n\nPHRASE & PATTERN CANDIDATES ({len(phrase_cand_lines)}, with dictionary gloss — veto literal mismatches or trivial phrases):\n"
-            + "\n".join(phrase_cand_lines)
-            if phrase_cand_lines
-            else ""
+        sys_prompt = (
+            "You are an experienced ESL curriculum designer curating vocabulary from a reading passage for BOTH a study Wiki and a proficiency Quiz.\n"
+            "Classify the most pedagogically valuable items verbatim from the passage into TWO distinct buckets:\n"
+            f'1. "core_testable" (up to {want_n} items): the highest-utility words, collocations, phrasal verbs, and idiomatic expressions in the passage. '
+            'For each item, give `"item"` (verbatim from the passage) and `"sid"` (the `[S-#]` sentence ID where it appears).\n'
+            '2. "domain_glossary" (4-8 items): passage-specific technical terms, specialized nouns/adjectives, or proper nouns needed to understand the topic (NOT ideal for general proficiency MCQ), each with a concise contextual `"gloss"`.\n'
+            f"{syllabus_rule}"
+            "- NEVER invent words or phrases that do not appear in the passage.\n"
+            'Return ONLY valid JSON: {"core_testable": [{"item": "...", "sid": "S-1"}], "domain_glossary": [{"term": "...", "gloss": "..."}]}'
         )
-
-        user_prompt = (
-            f"PASSAGE (CEFR {cefr_label}):\n{numbered_passage[:8000]}\n\n"
-            f"WORD CANDIDATES ({len(rerank_pool)}):\n" + "\n".join(cand_lines) + phrase_block + syl_expr_block
-        )
+        user_prompt = f"PASSAGE:\n{numbered_passage[:8000]}{syllabus_block}"
         try:
             from librarian.llm import LLMClient
 
@@ -376,6 +283,10 @@ class ExtractionVocabExtractorMixin:
                     return lem
             return t_str
 
+        phrase_index = cls._get_phrase_index() if hasattr(cls, "_get_phrase_index") else {}
+        _SEP_PRONS = {"it", "them", "him", "her", "me", "us", "you", "one", "oneself", "yourself", "myself", "himself", "herself", "themselves"}
+        _PATTERN_PREPS = {"to", "with", "of", "as", "for", "in", "on", "from", "at", "about", "into", "by", "upon", "against", "over"}
+
         reordered: List[Dict[str, Any]] = []
         picked_lows: Set[str] = set()
         picked_head_atoms: Set[str] = set()
@@ -543,8 +454,101 @@ class ExtractionVocabExtractorMixin:
                         })
                         continue
 
-            # Only fall back to headword when the item is a single word, word_pattern, or 2-word verb/adj+prep
+            # 0-token symbolic phrase/pattern grounding when LLM emits a multi-word span not directly keyed in pedlex.db
             _wl_toks = wl.split()
+            if " " in wl and not w_ent and not channel:
+                # (a) Separable phrasal verb: 'passed it on' -> 'pass on'
+                if len(_wl_toks) == 3 and _wl_toks[1] in _SEP_PRONS:
+                    _pv_head = (cls.lemma_of(_wl_toks[0]) or _wl_toks[0]).strip().lower()
+                    _pv_cand = f"{_pv_head} {_wl_toks[2]}"
+                    if (_pv_cand in phrase_index or cls.get_ldoce_entry(_pv_cand)) and _pv_cand not in picked_lows:
+                        m_sid, m_quote = _resolve_sid_quote(raw_sid, wl, _pv_cand)
+                        if m_quote:
+                            picked_lows.add(_pv_cand)
+                            picked_head_atoms.add(_pv_head)
+                            reordered.append({
+                                "sid": m_sid,
+                                "quote": m_quote,
+                                "word": _pv_cand,
+                                "part_of_speech": "phrasal verb",
+                                "quiz_tier": "core_testable",
+                            })
+                            continue
+                # (b) Attested sub-phrase convergence: 'by far the more' -> 'by far', 'within the confines of' -> attested phrase
+                _matched_sub = ""
+                _matched_pos = "phrase"
+                for _n_len in range(min(4, len(_wl_toks)), 1, -1):
+                    for _s_i in range(0, len(_wl_toks) - _n_len + 1):
+                        _sub_toks = _wl_toks[_s_i : _s_i + _n_len]
+                        _sub_raw = " ".join(_sub_toks)
+                        _sub_lem_h = (cls.lemma_of(_sub_toks[0]) or _sub_toks[0]).strip().lower()
+                        _sub_lem = " ".join([_sub_lem_h] + _sub_toks[1:])
+                        for _cand_sub in (_sub_raw, _sub_lem):
+                            if _cand_sub in phrase_index or cls.get_ldoce_entry(_cand_sub) is not None:
+                                _matched_sub = _cand_sub
+                                _matched_pos = "phrasal verb" if phrase_index.get(_cand_sub) == "phrasal_verb" else "phrase"
+                                break
+                        if _matched_sub:
+                            break
+                    if _matched_sub:
+                        break
+                if _matched_sub and _matched_sub not in picked_lows:
+                    m_sid, m_quote = _resolve_sid_quote(raw_sid, wl, _matched_sub)
+                    if m_quote:
+                        picked_lows.add(_matched_sub)
+                        picked_head_atoms.add(_matched_sub.split()[0])
+                        reordered.append({
+                            "sid": m_sid,
+                            "quote": m_quote,
+                            "word": _matched_sub,
+                            "part_of_speech": _matched_pos,
+                            "quiz_tier": "core_testable",
+                        })
+                        continue
+                # (c) word_pattern verb/adj/noun + prep: 'susceptible to' -> 'susceptible', 'regarded as' -> 'regard'
+                if 2 <= len(_wl_toks) <= 4 and _wl_toks[-1] in _PATTERN_PREPS:
+                    _h0_raw = _wl_toks[0]
+                    _h0 = (cls.lemma_of(_h0_raw) or _h0_raw).strip().lower()
+                    for _hb in (_h0_raw, _h0):
+                        if (
+                            _hb
+                            and _hb not in picked_lows
+                            and _hb not in picked_head_atoms
+                            and not any(cls.are_same_word_family(_hb, pw) for pw in picked_lows)
+                        ):
+                            if _hb in by_word:
+                                picked_lows.add(_hb)
+                                c_copy = dict(by_word[_hb])
+                                c_copy["quiz_tier"] = "core_testable"
+                                c_copy["hint_pattern"] = raw_w
+                                _s_id, _s_q = _resolve_sid_quote(raw_sid, wl, _hb)
+                                if _s_q:
+                                    c_copy["sid"] = _s_id
+                                    c_copy["quote"] = _s_q
+                                reordered.append(c_copy)
+                                _hb = "__DONE__"
+                                break
+                            _hb_ent = cls.get_ldoce_entry(_hb)
+                            if _hb_ent:
+                                m_sid, m_quote = _resolve_sid_quote(raw_sid, wl, _hb)
+                                if m_quote:
+                                    picked_lows.add(_hb)
+                                    reordered.append({
+                                        "sid": m_sid,
+                                        "quote": m_quote,
+                                        "word": _hb,
+                                        "part_of_speech": str(_hb_ent.get("pos") or ""),
+                                        "hint_pattern": raw_w,
+                                        "quiz_tier": "core_testable",
+                                    })
+                                    _hb = "__DONE__"
+                                    break
+                    if _hb == "__DONE__":
+                        continue
+                # (d) Drop over-broad unattested multi-word fragments (e.g. 'on a day one month away')
+                continue
+
+            # Only fall back to headword when the item is a single word, word_pattern, or 2-word verb/adj+prep
             _hw_pos = str((by_word.get(hwl) or {}).get("part_of_speech") or "").lower()
             _allow_hw_fallback = (
                 len(_wl_toks) == 1
