@@ -177,8 +177,94 @@ def _sanitize_accepted_answers(raw_accepted: Any, verbatim_word: str) -> List[st
     return out
 
 
+def _build_masked_passage_for_blind_fill(doc_text: str, ordered_cands: List[Any]) -> str:
+    """Replace selected candidate spans with numbered blanks `[1] ____` hiding original words."""
+    out: List[str] = []
+    cursor = 0
+    for idx, cand in enumerate(ordered_cands, 1):
+        out.append(doc_text[cursor : cand.char_start])
+        out.append(f"[{idx}] ____")
+        cursor = cand.char_end
+    out.append(doc_text[cursor:])
+    return "".join(out)
+
+
 class SlimClozeProposer:
     """Stateless 1-batch LLM Open Cloze proposer gated by deterministic Python invariants."""
+
+    @classmethod
+    def enrich_accepted_answers_blind_fill(
+        cls,
+        selected: List[Any],
+        sents: List[Any],
+        cefr_level: str,
+        llm_caller: Optional[Callable[[str], Any]] = None,
+    ) -> List[Any]:
+        """Stage 2 masked blind-fill: hide target words and recall all natural single-word answers."""
+        if not selected or not sents:
+            return selected
+        doc = getattr(sents[0], "doc", None)
+        doc_text = getattr(doc, "text", "") if doc is not None else ""
+        if not doc_text:
+            return selected
+
+        ordered = sorted(selected, key=lambda c: c.char_start)
+        masked_passage = _build_masked_passage_for_blind_fill(doc_text, ordered)
+        n_blanks = len(ordered)
+
+        prompt = (
+            f"You are an expert Cambridge Open Cloze solver. You ONLY see the masked passage below "
+            f"(CEFR {cefr_level}, {n_blanks} numbered blanks).\n\n"
+            f"MASKED PASSAGE:\n{masked_passage}\n\n"
+            f"For each blank `index` (1 to {n_blanks}), list up to 6 genuinely natural, idiomatic, "
+            "grammatically and contextually valid SINGLE alphabetic English words that fit that exact blank "
+            "(no spaces, hyphens, contractions, or punctuation).\n"
+            'Return ONLY valid JSON: {"blanks": [{"index": 1, "all_valid_single_words": ["..."]}]}'
+        )
+
+        try:
+            if llm_caller is not None:
+                raw_resp = llm_caller(prompt)
+            else:
+                from librarian.llm import llm
+
+                raw_resp = llm.chat(
+                    [
+                        {
+                            "role": "system",
+                            "content": "You are an expert ESL Open Cloze lexicographer. Return strict JSON only.",
+                        },
+                        {"role": "user", "content": prompt},
+                    ],
+                    json_format=True,
+                    task_name="cloze_blind_fill",
+                    think=False,
+                    temperature=0.2,
+                )
+            if isinstance(raw_resp, str):
+                raw_resp = json.loads(raw_resp)
+        except Exception as exc:
+            logger.warning(f"Stage 2 cloze_blind_fill skipped (keeping Stage 1 accepted_answers): {exc}")
+            return selected
+
+        if not isinstance(raw_resp, dict) or not isinstance(raw_resp.get("blanks"), list):
+            return selected
+
+        by_idx: Dict[int, List[Any]] = {}
+        for item in raw_resp["blanks"]:
+            if isinstance(item, dict) and isinstance(item.get("index"), int):
+                words = item.get("all_valid_single_words")
+                if isinstance(words, list):
+                    by_idx[item["index"]] = words
+
+        for idx, cand in enumerate(ordered, 1):
+            extra = by_idx.get(idx)
+            if not extra:
+                continue
+            merged = list(cand.accepted_answers or [cand.raw_text]) + [str(w) for w in extra]
+            cand.accepted_answers = _sanitize_accepted_answers(merged, cand.raw_text)[:6]
+
+        return selected
 
     @classmethod
     def propose_and_filter(
@@ -194,6 +280,8 @@ class SlimClozeProposer:
         candidate_cls: Any,
         enable_llm: bool = True,
         llm_caller: Optional[Callable[[str], Any]] = None,
+        enable_blind_fill: bool = True,
+        blind_fill_caller: Optional[Callable[[str], Any]] = None,
     ) -> List[Any]:
         """Request ranked Open Cloze blanks from 1 LLM call and filter via hard symbolic gates."""
         if not enable_llm or effective_target <= 0:
@@ -374,5 +462,16 @@ class SlimClozeProposer:
                 seen_prep_collocs.add((tok_low, prev_lem))
             if len(selected) >= effective_target:
                 break
+
+        if selected and enable_blind_fill:
+            if blind_fill_caller is not None or (
+                llm_caller is None and not os.environ.get("PYTEST_CURRENT_TEST")
+            ):
+                cls.enrich_accepted_answers_blind_fill(
+                    selected,
+                    sents,
+                    cefr_level,
+                    llm_caller=blind_fill_caller,
+                )
 
         return selected

@@ -245,6 +245,7 @@ class LogEvaluator:
             or "listening_dialogue_script" in t_low
             or "listening_quiz_mcq" in t_low
             or "listening_key_expressions" in t_low
+            or "cloze_blind_fill" in t_low
         ):
             is_vocab_sel = "vocab_selection_rerank" in t_low
             is_lex_prop = "lexical_distractor_propose" in t_low
@@ -254,7 +255,11 @@ class LogEvaluator:
             is_listen_script = "listening_dialogue_script" in t_low
             is_listen_mcq = "listening_quiz_mcq" in t_low
             is_listen_expr = "listening_key_expressions" in t_low
-            if is_listen_script:
+            is_cloze_bf = "cloze_blind_fill" in t_low
+            if is_cloze_bf:
+                arr_key = "blanks"
+                t_type = "cloze_blind_fill"
+            elif is_listen_script:
                 arr_key = "script"
                 t_type = "listening_dialogue_script"
             elif is_listen_mcq:
