@@ -82,8 +82,57 @@ def _lookup_reference_example(word: str, ref_map: Dict[str, str]) -> str:
     return ""
 
 
+_VALENCY_PREP_RE = re.compile(
+    r"\b(?:of|with|from|to|into|about|for|on|in|at|against|as|out\s+of)\b",
+    re.IGNORECASE,
+)
+
+
+def _rank_valency_patterns(pats: List[str], limit: int = 3) -> List[str]:
+    """Select up to `limit` diverse, high-information valency patterns (doing/to do > that > prep > bare)."""
+    cleaned = [str(p).strip() for p in pats if str(p).strip()]
+    if not cleaned:
+        return []
+    non_stub = [p for p in cleaned if p.lower() != "+ speech"]
+    pool = non_stub or cleaned
+
+    def _tier(pat: str) -> int:
+        pl = pat.lower()
+        if "doing" in pl or "to do" in pl:
+            return 0
+        if "that" in pl or any(k in pl for k in ("whether", "how/", "how,", "what/")):
+            return 1
+        if _VALENCY_PREP_RE.search(pl):
+            return 2
+        return 3
+
+    def _norm_key(pat: str) -> str:
+        # Collapse possessive duplicates like "somebody's/something's doing" vs "somebody/something doing".
+        return re.sub(r"'s\b", "", pat.lower()).strip()
+
+    buckets: Dict[int, List[str]] = {0: [], 1: [], 2: [], 3: []}
+    seen_keys: Set[str] = set()
+    for p in pool:
+        nk = _norm_key(p)
+        if nk in seen_keys:
+            continue
+        seen_keys.add(nk)
+        buckets[_tier(p)].append(p)
+
+    picked: List[str] = []
+    # Pass 1: pick 1 from each distinct tier (0 -> 1 -> 2 -> 3) for maximum syntactic diversity.
+    for t in (0, 1, 2, 3):
+        if buckets[t] and len(picked) < limit:
+            picked.append(buckets[t].pop(0))
+    # Pass 2: backfill remaining slots from highest tiers first.
+    for t in (0, 1, 2, 3):
+        while buckets[t] and len(picked) < limit:
+            picked.append(buckets[t].pop(0))
+    return picked
+
+
 def _extract_grammar_tag(word: str, pos: str, definition: str) -> str:
-    """Pull concise OALD grammar & pattern tags for the matching sense from `pedlex.db`."""
+    """Pull concise OALD grammar & highest-value valency pattern tags from `pedlex.db`."""
     w_low = (word or "").strip().lower()
     p_low = (pos or "").strip().lower()
     d_low = (definition or "").strip().lower()
@@ -111,8 +160,8 @@ def _extract_grammar_tag(word: str, pos: str, definition: str) -> str:
         if not chosen:
             return ""
         gram = str(chosen.get("grammar") or "").strip()
-        pats = [str(p).strip() for p in (chosen.get("patterns") or []) if str(p).strip()]
-        return " | ".join(x for x in [gram, "; ".join(pats[:2])] if x)
+        pats = _rank_valency_patterns(list(chosen.get("patterns") or []), limit=3)
+        return " | ".join(x for x in [gram, "; ".join(pats)] if x)
     except Exception:
         return ""
 

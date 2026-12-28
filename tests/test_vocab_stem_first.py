@@ -168,6 +168,29 @@ def test_generate_stem_first_vocab_quiz_dual_track_and_fallback():
     assert generate_stem_first_vocab_quiz(specs, cefr_level="C1", llm_client=_FakeLLM(fail_r1=True)) is None
 
 
+def test_extract_grammar_tag_prioritizes_valency_constructions():
+    from librarian.linguistics import LinguisticEngine as LE
+    from librarian.linguistics_core.vocab_stem_first_pipeline import _extract_grammar_tag
+
+    def _tag(w: str) -> str:
+        e = LE.get_ldoce_entry(w)
+        s0 = next((s for s in (e.get("senses") or []) if "verb" in str(s.get("pos") or e.get("pos") or "").lower()), {})
+        return _extract_grammar_tag(w, "verb", s0.get("definition", ""))
+
+    t_suggest = _tag("suggest")
+    assert "doing" in t_suggest and "that" in t_suggest
+    t_mind = _tag("mind")
+    assert "doing" in t_mind and ("that" in t_mind or "how" in t_mind)
+    t_admit = _tag("admit")
+    assert "+ speech" not in t_admit and "doing" in t_admit and "that" in t_admit
+    t_deny = _tag("deny")
+    assert "doing" in t_deny and "that" in t_deny
+    t_insist = _tag("insist")
+    assert "doing" in t_insist and "that" in t_insist
+    t_forbid = _tag("forbid")
+    assert "doing" in t_forbid and "to do" in t_forbid
+
+
 def test_log_auditor_whitelists_stem_first_vocab_tasks():
     for task in ("vocab_stem_and_plan", "vocab_plan_distractors", "vocab_explanations"):
         payload: Dict[str, Any] = {"items": [{"id": 1}]}
