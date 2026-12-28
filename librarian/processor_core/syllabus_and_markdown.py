@@ -1335,6 +1335,18 @@ class SyllabusAndMarkdownMixin:
                 "grammar_list": grammar_out,
             }
 
+        elif quiz_type in ("grammar", "grammar_quiz"):
+            if json_grammar is None and not grammar_path.exists():
+                logger.warning(
+                    f"[PREREQUISITE_GATE] Missing required grammar extraction for unit '{core_name}' at {grammar_path}."
+                )
+                return None
+            grammar_out: Any = json_grammar if json_grammar is not None else grammar_path.read_text(encoding="utf-8")
+            unit_cefr = json_cefr or (
+                _extract_cefr_from_md(grammar_out, fallback=cefr) if isinstance(grammar_out, str) else cefr
+            )
+            return {"grammar_list": grammar_out, "cefr_level": unit_cefr}
+
         elif quiz_type == "translation":
             vocab_out: Any = json_vocab if json_vocab is not None else vocab_path.read_text(encoding="utf-8")
             grammar_out: Any = (

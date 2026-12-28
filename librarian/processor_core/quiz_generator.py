@@ -55,7 +55,7 @@ class QuizGeneratorMixin(
         Optional audit_callback(stage, progress, message, extra=None) for live dashboard progress.
         """
         if isinstance(count, str) and count.strip().lower() in (
-            "vocabulary", "cloze", "reading", "translation", "listening", "video"
+            "vocabulary", "grammar", "cloze", "reading", "translation", "listening", "video"
         ):
             template_name = count.strip().lower()
             count = 10 if template_name in ("vocabulary", "cloze") else 5
@@ -153,6 +153,17 @@ class QuizGeneratorMixin(
                         f"⚡ [0-TOKEN CODE GENERATION] Successfully synthesized {len(cloze_res['blanks'])} "
                         f"authentic discourse cloze blanks via 100% pure symbolic pipeline."
                     )
+                elif template_name == "grammar":
+                    from ..linguistics_core.quiz_grammar_mcq import generate_grammar_mcq_quiz
+
+                    cefr_g = str(data.get("cefr_level") or prompt_ctx.kwargs.get("cefr_level") or "B2").upper()
+                    quiz_obj = generate_grammar_mcq_quiz(
+                        data.get("grammar_list"),
+                        cefr_level=cefr_g,
+                        target_count=count,
+                    )
+                    if not quiz_obj:
+                        return f"Error: No MCQ-suitable grammar patterns found for unit '{core_name}'."
                 else:
                     quiz_obj = None
                     if (

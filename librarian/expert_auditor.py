@@ -192,7 +192,8 @@ class ExpertAuditor:
         is_video = (quiz_type == "video") or any("timestamp" in q for q in questions if isinstance(q, dict))
         is_translation = (quiz_type == "translation") or any("translated_sentence" in q for q in questions if isinstance(q, dict))
         is_listening = (quiz_type == "listening")
-        is_vocab = (quiz_type in ("vocabulary", "cloze")) or (not is_translation and not is_video and not is_listening and any("target_word" in q for q in questions if isinstance(q, dict)))
+        is_grammar = (quiz_type == "grammar")
+        is_vocab = (quiz_type in ("vocabulary", "cloze")) or (not is_translation and not is_video and not is_listening and not is_grammar and any("target_word" in q for q in questions if isinstance(q, dict)))
         is_reading = (quiz_type == "reading")
 
         # Select specialized prompt template by modality
@@ -202,6 +203,8 @@ class ExpertAuditor:
             template_name = "expert_audit_listening"
         elif is_translation:
             template_name = "expert_audit_translation"
+        elif is_grammar:
+            template_name = "expert_audit_grammar"
         elif is_vocab:
             template_name = "expert_audit_vocabulary"
         elif is_reading:

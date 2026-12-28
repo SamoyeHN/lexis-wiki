@@ -21,7 +21,7 @@ def register_subparser(subparsers: argparse._SubParsersAction) -> None:
     reaudit_parser = subparsers.add_parser("re-audit", help="Re-run audit assessment over existing handouts or extraction artifacts")
     reaudit_parser.add_argument("units", nargs="*", help="Specific unit(s) to re-audit (accepts UnitName or wiki/UnitName; default: all units)")
     reaudit_parser.add_argument("--target", choices=["quiz", "extraction", "all"], default="quiz", help="Target artifacts to re-audit: 'quiz', 'extraction', or 'all' (default: quiz)")
-    reaudit_parser.add_argument("--template", "-t", choices=["vocabulary", "cloze", "reading", "translation", "listening", "video"], help="Only re-audit this quiz type")
+    reaudit_parser.add_argument("--template", "-t", choices=["vocabulary", "grammar", "cloze", "reading", "translation", "listening", "video"], help="Only re-audit this quiz type")
     reaudit_parser.add_argument("--workers", "-w", type=int, default=2, help="Concurrent audit workers (default: 2)")
     reaudit_parser.add_argument("--llm", action="store_true", help="Enable Level-2 LLM semantic evaluation (e.g. WSD sense alignment for extractions)")
     reaudit_parser.add_argument("--fix", action="store_true", help="Automatically repair detected defects (e.g. in-place WSD sense cures)")

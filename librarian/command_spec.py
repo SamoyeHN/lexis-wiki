@@ -22,6 +22,13 @@ QUIZ_TEMPLATES: Tuple[Dict[str, Any], ...] = (
         "requires_media": False,
     },
     {
+        "key": "grammar",
+        "label": "Grammar",
+        "icon": "bi-diagram-3",
+        "default_count": 5,
+        "requires_media": False,
+    },
+    {
         "key": "cloze",
         "label": "Cloze",
         "icon": "bi-input-cursor-text",

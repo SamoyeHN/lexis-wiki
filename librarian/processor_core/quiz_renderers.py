@@ -30,7 +30,7 @@ class QuizRendererMixin:
 
     def _render_handout(self, quiz_obj, template_name, audio_url=None, language=None):
         """Renders HTML templates with injected data."""
-        tmpl_file = f"{template_name}.html"
+        tmpl_file = "vocabulary.html" if template_name == "grammar" else f"{template_name}.html"
         template_path = Path(__file__).resolve().parent.parent / "templates" / tmpl_file
         
         # 1. Convert to dict if it's a dataclass

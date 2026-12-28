@@ -72,6 +72,10 @@ lexis quiz Book_4_Unit_1 --template reading --count 5
 # Target-collocation blanking and part-of-speech trap options
 lexis quiz Book_4_Unit_1 --template vocabulary --count 20
 
+# 2b. Pure Grammar MCQ Quiz (5 questions)
+# Minimal-pair 4-option syntax MCQs with suitability gate (filters punctuation/stylistic items)
+lexis quiz Book_4_Unit_1 --template grammar --count 5
+
 # 3. Comparative Translation Quiz (15 questions)
 # Idiomatic translation appraisal & contrastive defect analysis
 lexis quiz Book_4_Unit_1 --template translation --count 15

@@ -247,6 +247,21 @@ def _verify_cure_level1(
         )
         return bool(cure_l1_flagged)
 
+    if template_name == "grammar":
+        h_stem = str(healed_item.get("question") or "").strip()
+        h_opts = [str(o or "").strip() for o in (healed_item.get("options") or [])]
+        h_idx = healed_item.get("correct_answer_index")
+        if (
+            h_stem.count("____") == 1
+            and len(h_opts) == 4
+            and all(h_opts)
+            and len({o.lower() for o in h_opts}) == 4
+            and isinstance(h_idx, int)
+            and 0 <= h_idx <= 3
+        ):
+            return healed_item
+        return None
+
     candidate_batch = list(cured_questions)
     candidate_batch[item_slot] = healed_item
     cure_l1_flagged, _ = processor.audit_quiz_integrity(
@@ -351,6 +366,23 @@ def run_expert_audit_and_cure(
                 enforce_minimal_pair=bool(prompt_ctx.blueprint_specs),
                 passage_text=source_context,
             )
+        elif template_name == "grammar":
+            # Minimal-pair grammar MCQs intentionally share verb roots/function words across options,
+            # so skip the vocabulary root-leak check and enforce structural invariants only.
+            l1_defects = []
+            for gi, gq in enumerate(quiz_dict_eval.get("questions") or [], 1):
+                if not isinstance(gq, dict):
+                    l1_defects.append(f"Grammar Item #{gi}: Invalid question object.")
+                    continue
+                g_stem = str(gq.get("question") or "").strip()
+                g_opts = [str(o or "").strip() for o in (gq.get("options") or [])]
+                g_idx = gq.get("correct_answer_index")
+                if g_stem.count("____") != 1:
+                    l1_defects.append(f"Grammar Item #{gi}: Stem must contain exactly one '____' blank.")
+                if len(g_opts) != 4 or any(not o for o in g_opts) or len({o.lower() for o in g_opts}) != 4:
+                    l1_defects.append(f"Grammar Item #{gi}: Must have exactly 4 distinct non-empty options.")
+                if not isinstance(g_idx, int) or not (0 <= g_idx <= 3):
+                    l1_defects.append(f"Grammar Item #{gi}: Invalid correct_answer_index {g_idx}.")
         else:
             _, l1_defects = processor.audit_quiz_integrity(
                 quiz_dict_eval,

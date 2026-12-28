@@ -620,6 +620,15 @@ def build_quiz_prompt_context(
 
     if template_name == "vocabulary":
         _build_vocabulary_context(processor, data, count, ctx, core_name=core_name)
+    elif template_name == "grammar":
+        from ..linguistics_core.quiz_grammar_mcq import parse_grammar_items_for_mcq
+
+        g_items = parse_grammar_items_for_mcq(data.get("grammar_list"))
+        ctx.kwargs["cefr_level"] = str(data.get("cefr_level") or "B2").upper()
+        ctx.kwargs["count"] = min(count, len(g_items)) if g_items else 0
+        ctx.unit_grammar_patterns = [it["syntax_topic"] for it in g_items]
+        ctx.unit_headwords = [it["syntax_topic"] for it in g_items]
+        ctx.banned_quiz_sentences = [it["quote"] for it in g_items if it.get("quote")]
     elif template_name == "reading":
         _build_reading_context(data, count, ctx)
     elif template_name == "translation":

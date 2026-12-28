@@ -212,3 +212,27 @@ flowchart TD
   1. **领域术语分流**：无 `domain_glossary` 分桶时会混入 `dust devils`、`squalls`、`eddies`、`carnivores`、`vertebrates` 等学科词；
   2. **过宽自由片语收敛**：如 `by far the more`、`on a day one month away`，需由符号层查 `pedlex.db` 标准化截齐至词典词条。
 - **后续重构方向**：照搬语法 2-Stage 范式——**Stage 1 纯净 `Open Discovery`（无候选表、无 CEFR/AWL 标签，~`4.7s`）→ Stage 2 0-token 符号层查 `pedlex.db` 完成原文校验、词条对齐、短语标准化、`channel` 归类与 `domain_glossary` 分流**。
+
+---
+
+## 7. Pure Grammar 4-Option MCQ 消融实验与 `-t grammar` 落地（2026-12-28）
+
+为验证本地 31B 模型（`gemma-4-31B-it-qat`）生成纯语法 4 选 1 MCQ 的能力边界，在 **14 项硬句法**（非谓语/语态、连接词/关系词/关联结构、倒装/虚拟/强调、比较/对比）+ **2 项负样本**（破折号插入语、尾随同位语修辞）上执行了对照实验，并由独立裁判 **`Qwen3.8-27B`** 盲解评审：
+
+| 方案 | 输入字段 / 架构 | `PASS` | `single_fit` | 盲解一致 | L2 均分 | 干扰项 (`high / med / weak`) | 耗时 (14 题) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`A`（胜出，已接入）** | `topic + pattern_formula + common_mistakes`（单次直出） | **`14 / 14`** | **`14 / 14`** | **`14 / 14`** | **`89.9`** | **`9 / 5 / 0`** | `21.8s` |
+| **`A0`** | `topic + pattern_formula`（去 `common_mistakes`） | `13 / 14` | `14 / 14` | `13 / 14` | `88.0` | `10 / 3 / 1` | `18.0s` |
+| **`A00`** | `topic ONLY`（去 `formula` 与 `mistakes`） | `12 / 14` | `14 / 14` | `14 / 14` | `84.1` | `3 / 9 / 2` | `18.2s` |
+| **`B`** | 分流 + `gram_plan` + 最小对立拆解 | `13 / 14` | `13 / 14` | `14 / 14` | `84.5` | — | `36.3s` |
+
+### 关键结论
+
+1. **可测性分流门禁准确率 `16 / 16`（100%）**：`Parenthetical Emdash Interruption`（纯标点）与 `Appositive Noun Phrase`（修辞偏好）被精准拒绝，14 项硬句法全部放行。
+2. **封闭句法空间 vs. 开放语义空间的架构分工**：
+   - **开放语义（Vocabulary MCQ）**：需用 **Stem-First + 抽象 `distractor_plan` + `avoid_synonyms`** 抑制近义词双解；
+   - **封闭句法（Pure Grammar MCQ）**：天然零语义近义词双解，**单次直出（`Arm A`）** 比多层拆解（`Arm B`）更快（`21.8s` vs `36.3s`）、更稳（`14/14` vs `13/14`）。
+3. **三字段各司其职**：
+   - 去掉 `pattern_formula`：`high` 干扰项从 **`10` 暴跌至 `3`**，退化为 `believing/believed/believe/to believe`、`so/such/too/very` 等送分题，甚至出现双空违反物理不变量。
+   - 去掉 `common_mistakes`：语序类考点失去挖空锚点，`Fronted Negative Inversion` 从 **95 分 `high`** 跌至 **45 分 `REWRITE` 双解**（误挖情态动词 `should/will/can/do`）。
+4. **生产落地**：新增独立题型 **`lexis quiz <Unit> -t grammar`**（[quiz_grammar_mcq.py](file:///home/byteuser/projects/lexis-wiki/librarian/linguistics_core/quiz_grammar_mcq.py) + [expert_audit_grammar.md](file:///home/byteuser/projects/lexis-wiki/librarian/prompts/expert_audit_grammar.md)），复用 `vocabulary.html` 4 选 1 讲义模板与 `Qwen3.8-27B` 盲解审计。
