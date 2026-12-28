@@ -65,18 +65,33 @@ def _extract_reference_examples(vocab_content: Any) -> Dict[str, str]:
     return out
 
 
-def _lookup_reference_example(word: str, ref_map: Dict[str, str]) -> str:
+def _lookup_reference_example(
+    word: str,
+    ref_map: Dict[str, str],
+    pos: str = "",
+    definition: str = "",
+) -> str:
     w_low = (word or "").strip().lower()
     if w_low in ref_map:
         return ref_map[w_low]
     lem = (LE.lemma_of(w_low) or "").strip().lower()
     if lem and lem in ref_map:
         return ref_map[lem]
+    d_low = (definition or "").strip().lower()
+    p_low = (pos or "").strip().lower()
+    if not d_low:
+        return ""
     try:
         entry = LE.get_ldoce_entry(w_low) or (LE.get_ldoce_entry(lem) if lem else None)
         if entry:
-            for s in (entry.get("senses") or []):
-                if isinstance(s, dict):
+            senses = [s for s in (entry.get("senses") or []) if isinstance(s, dict)]
+            pos_senses = [
+                s for s in senses
+                if not p_low or p_low[:3] in str(s.get("pos") or entry.get("pos") or "").lower()
+            ] or senses
+            for s in pos_senses:
+                sd = str(s.get("definition") or "").strip().lower()
+                if sd and (sd == d_low or sd[:40] in d_low or d_low[:40] in sd):
                     exs = s.get("examples") or []
                     if exs and str(exs[0]).strip():
                         return str(exs[0]).strip()
@@ -581,7 +596,11 @@ def generate_stem_first_vocab_quiz(
             "correct_answer_index": int(sp.get("correct_answer_index") or 0) % 4,
             "cloze_slot_frame": str(sp.get("cloze_slot_frame") or "... ____ ..."),
         }
-        card["reference_example"] = _lookup_reference_example(bw, ref_map) or _lookup_reference_example(tw, ref_map)
+        card["reference_example"] = (
+            str(sp.get("authentic_example") or "").strip()
+            or _lookup_reference_example(bw, ref_map, pos=pos, definition=defn)
+            or _lookup_reference_example(tw, ref_map, pos=pos, definition=defn)
+        )
         if is_phrase:
             phrase_cards.append(card)
         else:

@@ -387,7 +387,7 @@ class ExtractionVocabExamplesMixin:
         u_blocks = cls._unit_blocks(u_key) if is_multi else []
         u_rows = cls._unit_phrase_rows(u_key) if is_multi else []
         has_dedicated_unit = bool(u_rows or u_blocks or (entry and len(entry_senses) == 1))
-        has_poly_block = any(len(cls._unit_senses(b, u_key)) > 1 for b in u_blocks)
+        has_poly_block = (len(u_blocks) > 1) or any(len(cls._unit_senses(b, u_key)) > 1 for b in u_blocks)
         is_monosemous_multi = is_multi and has_dedicated_unit and not has_poly_block and len(u_rows) <= 1
         # Check if a copular/prepositional multi-word expression ('be exhausted from', 'be smart about')
         # is grounded in a host entry where only 1 sense owns that headword + preposition pattern.

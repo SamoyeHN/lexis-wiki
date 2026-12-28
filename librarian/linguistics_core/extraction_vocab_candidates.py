@@ -801,6 +801,39 @@ class ExtractionVocabCandidatesMixin:
         """
         w_low_clean = (word or "").strip().lower()
         entry = cls.get_pedlex_entry(word)
+        if " " in w_low_clean:
+            u_blocks_wsd = cls._unit_blocks(w_low_clean)
+            block_senses: List[Dict[str, Any]] = []
+            for ub in u_blocks_wsd:
+                for us in cls._unit_senses(ub, w_low_clean):
+                    if isinstance(us, dict) and str(us.get("definition") or "").strip():
+                        block_senses.append(dict(us, pos=pos or us.get("pos") or "verb"))
+            if block_senses:
+                existing_senses = (entry.get("senses") or []) if isinstance(entry, dict) else []
+                # Drop redirect senses from `entry` whose patterns explicitly name a different
+                # phrasal verb (e.g. `pass away` returned by `get_pedlex_entry("pass on")`).
+                kept_existing: List[Dict[str, Any]] = []
+                for es in existing_senses:
+                    if not isinstance(es, dict):
+                        continue
+                    es_pats = [str(p or "").strip().lower() for p in (es.get("patterns") or []) if str(p or "").strip()]
+                    if es_pats and not any(
+                        (cls._unit_key(ep) == w_low_clean or w_low_clean in ep)
+                        for ep in es_pats
+                    ):
+                        continue
+                    kept_existing.append(es)
+                merged_senses: List[Dict[str, Any]] = []
+                seen_defs: Set[str] = set()
+                for s_cand in list(block_senses) + kept_existing:
+                    d_sig = str(s_cand.get("definition") or "").strip().lower()
+                    if d_sig and d_sig not in seen_defs:
+                        seen_defs.add(d_sig)
+                        merged_senses.append(s_cand)
+                if isinstance(entry, dict):
+                    entry = dict(entry, senses=merged_senses)
+                else:
+                    entry = {"headword": word, "pos": pos or "verb", "senses": merged_senses}
         if not entry and ("-" in w_low_clean or " " in w_low_clean):
             u_res = cls._unit_owning_sense(
                 w_low_clean.replace("-", " "), context_sentence=quote

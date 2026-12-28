@@ -347,3 +347,93 @@ def test_log_auditor_whitelists_stem_first_vocab_tasks():
         assert res["task_type"] == task
         assert res["composite_score"] == 100.0
         assert res["flags"] == []
+
+
+def test_lookup_reference_example_never_leaks_unrelated_sense0():
+    from librarian.linguistics_core.vocab_stem_first_pipeline import _lookup_reference_example
+
+    ex = _lookup_reference_example(
+        "pass",
+        {},
+        pos="verb",
+        definition="to die. People say ‘pass away’ to avoid saying ‘die’.",
+    )
+    assert ex == "His mother passed away last year."
+    assert "expecting to pass first time" not in ex
+
+    # Unmatched definition must return "" instead of leaking senses[0]
+    assert _lookup_reference_example("pass", {}, pos="verb", definition="completely unmatched synthetic sense xyz") == ""
+
+    # When `authentic_example` is provided on blueprint spec, Round 1 receives it directly
+    captured_items: List[Dict[str, Any]] = []
+
+    class _SpyLLM(_FakeLLM):
+        def chat(self, messages, task_name="", json_mode=False, **kwargs):
+            if task_name == "vocab_stem_and_plan":
+                content = messages[1]["content"]
+                m = content.split("ITEMS:\n", 1)[1].split("\n\nReturn ONLY", 1)[0]
+                captured_items.extend(json.loads(m))
+            return super().chat(messages, task_name=task_name, json_mode=json_mode, **kwargs)
+
+    specs = [
+        {
+            "target_word": "aware",
+            "base_headword": "aware",
+            "part_of_speech": "adjective",
+            "definition": "knowing or realizing something",
+            "authentic_example": "She was well aware of the danger.",
+            "options": ["aware", "fond", "tired", "proud"],
+            "correct_answer_index": 0,
+        },
+        {
+            "target_word": "of the order of",
+            "base_headword": "of the order of",
+            "part_of_speech": "phrase",
+            "definition": "approximately something",
+            "authentic_example": "Costs were of the order of £2 million.",
+            "options": ["of the order of", "in the presence of", "to the tune of", "by way of"],
+            "correct_answer_index": 0,
+        },
+    ]
+    res = generate_stem_first_vocab_quiz(specs, cefr_level="C1", vocab_content="", llm_client=_SpyLLM())
+    assert res is not None
+    assert captured_items[0]["reference_example"] == "She was well aware of the danger."
+    assert captured_items[1]["reference_example"] == "Costs were of the order of £2 million."
+
+
+def test_pass_on_wsd_candidates_include_separable_pass_something_on():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    cands = LE.build_top_k_vocab_candidates(
+        "pass on",
+        "Later it was found that there was a type of mosquito which acted as the carrier of this disease and passed it on to the rabbits.",
+        pos="phrasal verb",
+    )
+    defs = [str(c.get("definition") or "") for c in cands]
+    assert any("to give something to somebody else" in d.lower() for d in defs), defs
+    # Redirect `pass away` patterns must not crowd out `pass something on`
+    assert not any(
+        "pass away" in " ".join(str(p) for p in ((c.get("raw_sense") or {}).get("patterns") or [])).lower()
+        for c in cands
+    )
+    give_cand = next(c for c in cands if "to give something to somebody else" in str(c.get("definition") or "").lower())
+    assert any("Pass the book on to me" in str(ex) for ex in (give_cand.get("examples") or []))
+
+
+def test_example_less_phrasal_verb_sense_does_not_steal_other_block_example():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    pass_on_die_sense = {
+        "pos": "verb",
+        "definition": "to die. People say ‘pass on’ to avoid saying ‘die’.",
+        "examples": [],
+        "patterns": ["pass on"],
+    }
+    ex = LE.ensure_distinct_example(
+        "pass on",
+        "phrasal verb",
+        "",
+        "Her grandfather passed on peacefully last winter.",
+        sense=pass_on_die_sense,
+    )
+    assert ex == ""

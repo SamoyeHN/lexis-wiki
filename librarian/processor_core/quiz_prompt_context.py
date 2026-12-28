@@ -153,6 +153,7 @@ def _build_vocabulary_context(
             "part_of_speech": s.get("part_of_speech", ""),
             "cloze_slot_frame": frame_str,
             "definition": s.get("definition"),
+            "authentic_example": s.get("authentic_example") or "",
             "options": list(prescribed_opts) if prescribed_opts else None,
             "correct_answer_index": s.get("correct_answer_index", 0) if prescribed_opts else None,
             "micro_task": s.get("micro_task", ""),
