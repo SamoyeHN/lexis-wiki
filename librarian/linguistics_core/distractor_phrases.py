@@ -42,6 +42,7 @@ class DistractorPhrasesMixin:
         {"all at once", "all of a sudden"},
         {"first and foremost", "first of all"},
         {"more or less", "approximately"},
+        {"of the order of", "on the order of", "in the order of"},
     ]
 
     _SYN_VERB_HEAD_CLUSTERS: List[Set[str]] = [

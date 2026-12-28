@@ -7,6 +7,7 @@ from typing import Any, Dict, List
 
 from librarian.evaluator_core.log_auditor import LogEvaluator
 from librarian.linguistics_core.vocab_stem_first_pipeline import (
+    assemble_phrase_round_robin_distractors,
     assemble_round_robin_distractors,
     generate_stem_first_vocab_quiz,
 )
@@ -75,6 +76,70 @@ def test_assemble_round_robin_respects_avoid_synonyms_leak_and_fallback():
     assert gates["fallback_backfill"] == 2
 
 
+def test_assemble_phrase_round_robin_gates_and_soft_pedlex_priority(monkeypatch):
+    import librarian.linguistics_core.vocab_stem_first_pipeline as vsp
+
+    attested = {"in accordance with", "to the letter", "by way of"}
+    monkeypatch.setattr(vsp, "_is_pedlex_attested_phrase", lambda p: p.strip().lower() in attested)
+
+    # Blocks avoid_synonyms, single word, stem leak, syn group, and prefers PedLex-attested within angle bucket
+    picked, gates = assemble_phrase_round_robin_distractors(
+        target_word="of the order of",
+        surface_form="of the order of",
+        stem="The renovation costs for the historic manor are ____ five million dollars.",
+        raw_distractors=[
+            {"word": "to the tune of", "angle": "opposite"},  # in avoid_synonyms
+            {"word": "approximately", "angle": "opposite"},   # single word
+            {"word": "historic manor", "angle": "opposite"},  # leaked in stem
+            {"word": "custom invented phrase", "angle": "opposite"},  # unattested
+            {"word": "to the letter", "angle": "opposite"},   # attested -> should win bucket!
+            {"word": "in accordance with", "angle": "orthogonal"},
+            {"word": "on the order of", "angle": "valency_trap"},  # syn group variant -> rejected!
+            {"word": "by way of", "angle": "valency_trap"},
+        ],
+        avoid_synonyms={"to the tune of"},
+    )
+    assert picked == ["to the letter", "in accordance with", "by way of"]
+    assert gates["avoid_rejected"] == 1
+    assert gates["shape_rejected"] == 1
+    assert gates["leak_rejected"] == 1
+    assert gates["syn_group_rejected"] == 1
+
+    # Blocks _FRAME_PREP_SYNONYM_GROUPS collision
+    picked_syn, gates_syn = assemble_phrase_round_robin_distractors(
+        target_word="in light of",
+        surface_form="in light of",
+        stem="The policy was updated ____ new evidence.",
+        raw_distractors=[
+            {"word": "in view of", "angle": "orthogonal"},
+            {"word": "in spite of", "angle": "opposite"},
+            {"word": "at the expense of", "angle": "orthogonal"},
+            {"word": "in accordance with", "angle": "valency_trap"},
+        ],
+        avoid_synonyms=set(),
+    )
+    assert "in view of" not in picked_syn
+    assert gates_syn["syn_group_rejected"] == 1
+    assert len(picked_syn) == 3
+
+    # Blocks target substring containment ("days on end" for "on end")
+    picked_sub, gates_sub = assemble_phrase_round_robin_distractors(
+        target_word="on end",
+        surface_form="on end",
+        stem="The wooden plank was stood ____ against the wall.",
+        raw_distractors=[
+            {"word": "days on end", "angle": "orthogonal"},
+            {"word": "flat out", "angle": "opposite"},
+            {"word": "one by one", "angle": "orthogonal"},
+            {"word": "on a whim", "angle": "valency_trap"},
+        ],
+        avoid_synonyms=set(),
+    )
+    assert "days on end" not in picked_sub
+    assert gates_sub["substring_rejected"] == 1
+    assert len(picked_sub) == 3
+
+
 class _FakeLLM:
     def __init__(self, fail_r1: bool = False):
         self.calls: List[str] = []
@@ -102,6 +167,12 @@ class _FakeLLM:
                         "id": 2,
                         "surface_form": "of the order of",
                         "question": "The solar farm produces ____ 500 megawatts.",
+                        "distractor_plan": [
+                            {"role": "opposite", "angle": "phrase expressing exact precision"},
+                            {"role": "orthogonal", "angle": "phrase expressing legal compliance"},
+                            {"role": "valency_trap", "angle": "prepositional frame with wrong preposition"},
+                        ],
+                        "avoid_synonyms": ["to the tune of", "in the region of"],
                     },
                 ]
             }
@@ -118,7 +189,17 @@ class _FakeLLM:
                             {"word": "oblivious", "angle": "opposite"},
                             {"word": "ignorant", "angle": "opposite"},
                         ],
-                    }
+                    },
+                    {
+                        "id": 2,
+                        "distractors": [
+                            {"word": "to the tune of", "angle": "opposite"},
+                            {"word": "to the letter", "angle": "opposite"},
+                            {"word": "in accordance with", "angle": "orthogonal"},
+                            {"word": "in the order of", "angle": "valency_trap"},
+                            {"word": "in the presence of", "angle": "valency_trap"},
+                        ],
+                    },
                 ]
             }
         if task_name == "vocab_explanations":
@@ -148,7 +229,7 @@ def test_generate_stem_first_vocab_quiz_dual_track_and_fallback():
             "part_of_speech": "phrase",
             "definition": "approximately something",
             "cloze_slot_frame": "... ____ [something]",
-            "options": ["of the order of", "in the presence of", "under the shadow of", "by way of"],
+            "options": ["of the order of", "in the presence of", "to the tune of", "by way of"],
             "correct_answer_index": 0,
         },
     ]
@@ -162,8 +243,12 @@ def test_generate_stem_first_vocab_quiz_dual_track_and_fallback():
     assert "informed" not in q0["options"]
     assert q0["options"] == ["aware", "capable", "anxious", "oblivious"]
     assert specs[0]["options"] == q0["options"]
-    # Phrase item preserved precomputed options untouched
-    assert q1["options"] == ["of the order of", "in the presence of", "under the shadow of", "by way of"]
+    # Phrase item used Round 2 phrase_plan distractors, blocked `to the tune of` and `in the order of`, and synced back
+    assert q1["options"][0] == "of the order of"
+    assert "to the tune of" not in q1["options"]
+    assert "in the order of" not in q1["options"]
+    assert q1["options"] == ["of the order of", "to the letter", "in accordance with", "in the presence of"]
+    assert specs[1]["options"] == q1["options"]
 
     assert generate_stem_first_vocab_quiz(specs, cefr_level="C1", llm_client=_FakeLLM(fail_r1=True)) is None
 

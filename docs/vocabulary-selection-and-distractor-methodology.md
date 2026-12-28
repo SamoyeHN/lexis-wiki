@@ -569,7 +569,11 @@ For comprehensive technical specifications on cloze slot extraction, inflection 
         4. **Hard Space Rejection on Prepositions**: Rejected valid complex prepositions (`because of`, `due to`, `owing to`).
       - Fixing all 4 invariants in **v2** raised the same 20-item adversarial benchmark to **`20/20 PASS (100%)`, `20/20` blind-solve, `L2 91.8 (+7.5)`, `0` 4-gram copies, `40.3s/10 items (-4.1s)`**:
         - `valency_verb`: `4/4 (92.2)` | `grammar_noun`: `4/4 (88.8)` | `position_adj`: `4/4 (91.2, +18.7)` | `adverb`: `4/4 (93.0)` | `polysemy_func`: `4/4 (93.8, +21.3)`.
-    - **Production Integration (Dual-Track, `enable_stem_first_vocab_quiz: true`)**:
+    - **Production Integration (`enable_stem_first_vocab_quiz: true`)**:
       - **Single-word targets** run Round 1 (`vocab_stem_and_plan`) → Round 2 (`vocab_plan_distractors`) + symbolic gates (word family, leakage, `avoid_synonyms`, 1-hop synonym collision, CEFR ceiling/floor, 1–2 word preposition allowance, round-robin 1-per-angle selection, upstream fallback backfill) → Round 3 (`vocab_explanations`).
-      - **Multi-word phrase / idiom targets** preserve upstream precomputed `pedlex` options & `cloze_slot_frame` untouched.
+      - **MWU Stem-First v2 Extension (`2026-12-28`, 16-item B1/B2/C1 benchmark)**:
+        - **Arm A (`pedlex` symbolic baseline)**: `12/16 PASS`, `1 REPAIR`, `3 REWRITE`, `2` true double-keys (`of the order of ↔ to the tune of`, `get rid of ↔ get shot of`), `1` corrupted phrase (`make faces face`), `1` sense drift (`on end`), `Mean L2 78.9`.
+        - **Arm B v1 (MWU Stem-First + strict template forcing)**: `13/16 PASS`, `2 REPAIR`, `1 REWRITE` (Judge false alarm), `Mean L2 86.8`, `PedLex attested 33/48 (69%)` — exposed template-forcing (`in the safe of`) and headless-fragment `valency_trap` (`the time of`).
+        - **Arm B v2 (positive complete-phrase plan + grammatical-role matching + target-substring containment gate + soft PedLex prioritization)**: `12/16 PASS`, `4 REPAIR` (minor distractor polish only), **`0 REWRITE`, `0 double-keys`, `16/16 Blind OK`, `Mean L2 87.1 (+8.2)`, `PedLex attested 39/48 (81%)`**.
+        - Multi-word phrases now execute the same 3-round `phrase_plan` pipeline with hard gates (`2–5` words, `avoid_synonyms`, target-substring containment blocking e.g. `days on end`, `_FRAME_PREP_SYNONYM_GROUPS`, leakage, inappropriateness), soft PedLex prioritization inside each angle bucket, and round-robin 1-per-angle selection with guarded upstream fallback backfill.
       - Any failure or invalid blank count degrades cleanly back to legacy `vocabulary_quiz.md`.
