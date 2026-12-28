@@ -76,6 +76,27 @@ def test_assemble_round_robin_respects_avoid_synonyms_leak_and_fallback():
     assert gates["fallback_backfill"] == 2
 
 
+def test_assemble_round_robin_rejects_wrong_pos_distractor():
+    raw = [
+        {"word": "deficit", "angle": "opposite"},
+        {"word": "insolvent", "angle": "opposite"},
+        {"word": "prolific", "angle": "orthogonal"},
+        {"word": "philanthropic", "angle": "valency_trap"},
+    ]
+    picked, gates = assemble_round_robin_distractors(
+        target_word="profitable",
+        surface_form="profitable",
+        pos="adjective",
+        stem="The startup struggled for years to become ____ in a saturated market.",
+        raw_distractors=raw,
+        avoid_synonyms=set(),
+        cefr_level="C1",
+    )
+    assert "deficit" not in picked
+    assert picked == ["insolvent", "prolific", "philanthropic"]
+    assert gates["pos_rejected"] == 1
+
+
 def test_assemble_phrase_round_robin_gates_and_soft_pedlex_priority(monkeypatch):
     import librarian.linguistics_core.vocab_stem_first_pipeline as vsp
 

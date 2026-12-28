@@ -190,6 +190,49 @@ def _synonym_collision(target_word: str, cand_word: str) -> bool:
     return False
 
 
+def _matches_target_pos(cand_word: str, target_pos: str) -> bool:
+    """Return True when candidate word is attested under the target's open-class POS in PedLex.
+
+    Only enforces `noun`, `verb`, `adjective`, and `adverb` (allowing intentional cross-POS
+    traps on `preposition`/`conjunction` items). Fails open if the candidate has no PedLex entry.
+    """
+    p_low = (target_pos or "").strip().lower()
+    if p_low in ("noun", "n"):
+        canon = "noun"
+    elif p_low in ("verb", "v"):
+        canon = "verb"
+    elif p_low in ("adjective", "adj"):
+        canon = "adjective"
+    elif p_low in ("adverb", "adv"):
+        canon = "adverb"
+    else:
+        return True
+
+    wl = (cand_word or "").strip().lower()
+    if not wl or " " in wl:
+        return True
+    attested_pos: Set[str] = set()
+    try:
+        lem = (LE.lemma_of(wl) or wl).strip().lower()
+        for form in ({wl, lem} if lem else {wl}):
+            entry = LE.get_ldoce_entry(form)
+            if not entry:
+                continue
+            ep = str(entry.get("pos") or "").strip().lower()
+            if ep:
+                attested_pos.add(ep)
+            for s in (entry.get("senses") or []):
+                if isinstance(s, dict):
+                    sp = str(s.get("pos") or ep).strip().lower()
+                    if sp:
+                        attested_pos.add(sp)
+    except Exception:
+        return True
+    if not attested_pos:
+        return True
+    return any(canon in p for p in attested_pos)
+
+
 def _normalize_article_before_blank(stem: str, options: List[str]) -> str:
     if not re.search(r"\b(?:a|an)\s+____\b", stem, re.IGNORECASE):
         return stem
@@ -219,6 +262,7 @@ def assemble_round_robin_distractors(
     avoid_low = {s.strip().lower() for s in avoid_synonyms if s and s.strip()}
     gates = {
         "syn_rejected": 0,
+        "pos_rejected": 0,
         "cefr_rejected": 0,
         "leak_rejected": 0,
         "family_rejected": 0,
@@ -248,6 +292,9 @@ def assemble_round_robin_distractors(
             return None
         if _synonym_collision(target_word, w):
             gates["syn_rejected"] += 1
+            return None
+        if " " not in w and not _matches_target_pos(w, pos):
+            gates["pos_rejected"] += 1
             return None
         if " " not in w:
             try:
