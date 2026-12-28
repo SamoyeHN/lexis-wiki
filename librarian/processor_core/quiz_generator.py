@@ -175,6 +175,25 @@ class QuizGeneratorMixin(
                         except Exception as dec_err:
                             logger.warning(f"Decoupled listening Stage 2 failed (falling back to monolithic): {dec_err}")
                             quiz_obj = None
+                    elif (
+                        template_name == "vocabulary"
+                        and bool(config.get("enable_stem_first_vocab_quiz", True))
+                        and prompt_ctx.blueprint_specs
+                        and not os.environ.get("PYTEST_CURRENT_TEST")
+                    ):
+                        try:
+                            from ..linguistics_core.vocab_stem_first_pipeline import (
+                                generate_stem_first_vocab_quiz,
+                            )
+
+                            quiz_obj = generate_stem_first_vocab_quiz(
+                                prompt_ctx.blueprint_specs,
+                                cefr_level=str(data.get("cefr_level") or prompt_ctx.kwargs.get("cefr_level") or "B2").upper(),
+                                vocab_content=data.get("content", ""),
+                            )
+                        except Exception as sf_err:
+                            logger.warning(f"Stem-First vocab pipeline failed (falling back to legacy): {sf_err}")
+                            quiz_obj = None
 
                     if not quiz_obj:
                         prompt_template, schema_cls = Prompts.get(f"{template_name}_quiz")

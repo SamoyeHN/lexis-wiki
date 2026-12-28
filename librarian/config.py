@@ -52,6 +52,7 @@ DEFAULT_CONFIG = {
     "enable_llm_grammar_review": True,
     "enable_llm_reading_preselect": True,
     "enable_llm_cloze": True,
+    "enable_stem_first_vocab_quiz": True,
     "judge_model": "",
     "num_ctx": 16384,
     "max_tokens": 8192,

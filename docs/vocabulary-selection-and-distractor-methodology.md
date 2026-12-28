@@ -555,3 +555,21 @@ For comprehensive technical specifications on cloze slot extraction, inflection 
 
 
 
+
+15. **Stem-First + Abstract Distractor-Plan v2 Pipeline (`2026-12-28`, `vocab_stem_first_pipeline.py`)**:
+    - **Why Naive Stem-First Failed (Controlled A/B across B1/B2/C1, 30 items/arm)**:
+      - Passing a finalized blanked sentence directly to a 31B local LLM (`gemma-4-31B-it-qat`) triggers **Blank-Completion Synonym Hijacking**: the model defaults to Cloze mode and proposes near-synonyms that also fit the slot (`of the order of` → `in the region of`, `predicts` → `forecasts`, `multiplied` → `expanded`).
+      - Results: Naive Stem-First scored `26/30 (86.7%, L2 80.7)` vs. production Distractor-First `29/30 (96.7%, L2 90.0)`. However, showing 1 locked-sense OALD `reference_example` produced **`0/30` 4-gram copies** and cut stem latency nearly in half (`17.7s → 9.5s`).
+    - **Breakthrough — Abstract `distractor_plan` + `avoid_synonyms` (v1 & v2 Ablations)**:
+      - Adding Round 1 explicit exclusion angles (`distractor_plan`) + `avoid_synonyms` cured synonym hijacking across both full-stem (`B1`) and blind-stem (`B2`) arms on real B1/B2/C1 units: **`B1: 30/30 (L2 90.6, 39.6s)`** and **`B2: 30/30 (L2 90.8, 40.0s)`** (`-39%` latency vs. Distractor-First `65.7s`), with `B1` producing tighter contextual/inflectional alignment (`worthless` → `profitable` vs. `precious`, `multiplied` → `shrank` vs. `shrunk`).
+      - On the 20-item adversarial 5-class stress bench (`valency_verb`, `grammar_noun`, `position_adj`, `adverb`, `polysemy_func`), v1 scored `18/20 (L2 84.3, 44.4s)`. Auditing the raw Round 1/2 logs revealed 4 structural bugs:
+        1. **Concrete Example Anchoring inside `distractor_plan`**: Round 1 snuck `(e.g., 'informed')` / `(e.g., 'diaphanous')` into `angle`, directly causing Round 2 to echo them (echoing Invariant #7 Anti-Anchoring Law).
+        2. **Linear `picked[:3]` Truncation**: Dropped Plan 3 (`opposite`) in nearly every item.
+        3. **Self-Invented `grammatical` Role on Nouns**: Induced countability/number clashes (`equipment` → `tool`, `criterion` → `requirements`).
+        4. **Hard Space Rejection on Prepositions**: Rejected valid complex prepositions (`because of`, `due to`, `owing to`).
+      - Fixing all 4 invariants in **v2** raised the same 20-item adversarial benchmark to **`20/20 PASS (100%)`, `20/20` blind-solve, `L2 91.8 (+7.5)`, `0` 4-gram copies, `40.3s/10 items (-4.1s)`**:
+        - `valency_verb`: `4/4 (92.2)` | `grammar_noun`: `4/4 (88.8)` | `position_adj`: `4/4 (91.2, +18.7)` | `adverb`: `4/4 (93.0)` | `polysemy_func`: `4/4 (93.8, +21.3)`.
+    - **Production Integration (Dual-Track, `enable_stem_first_vocab_quiz: true`)**:
+      - **Single-word targets** run Round 1 (`vocab_stem_and_plan`) → Round 2 (`vocab_plan_distractors`) + symbolic gates (word family, leakage, `avoid_synonyms`, 1-hop synonym collision, CEFR ceiling/floor, 1–2 word preposition allowance, round-robin 1-per-angle selection, upstream fallback backfill) → Round 3 (`vocab_explanations`).
+      - **Multi-word phrase / idiom targets** preserve upstream precomputed `pedlex` options & `cloze_slot_frame` untouched.
+      - Any failure or invalid blank count degrades cleanly back to legacy `vocabulary_quiz.md`.

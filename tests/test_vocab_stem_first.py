@@ -1,0 +1,184 @@
+"""Unit tests for Stem-First + Abstract Distractor-Plan v2 vocabulary quiz pipeline."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, List
+
+from librarian.evaluator_core.log_auditor import LogEvaluator
+from librarian.linguistics_core.vocab_stem_first_pipeline import (
+    assemble_round_robin_distractors,
+    generate_stem_first_vocab_quiz,
+)
+
+
+def test_assemble_round_robin_keeps_plan3_opposite_and_allows_two_word_prep():
+    raw = [
+        {"word": "ignore", "angle": "valency_trap"},
+        {"word": "dismiss", "angle": "valency_trap"},
+        {"word": "concur", "angle": "orthogonal"},
+        {"word": "coincide", "angle": "orthogonal"},
+        {"word": "flout", "angle": "opposite"},
+        {"word": "defy", "angle": "opposite"},
+    ]
+    picked, gates = assemble_round_robin_distractors(
+        target_word="comply",
+        surface_form="comply",
+        pos="verb",
+        stem="All staff must ____ with the new safety policy.",
+        raw_distractors=raw,
+        avoid_synonyms=set(),
+        cefr_level="C1",
+    )
+    assert picked == ["ignore", "concur", "flout"]
+    assert gates["fallback_backfill"] == 0
+
+    prep_picked, _ = assemble_round_robin_distractors(
+        target_word="despite",
+        surface_form="despite",
+        pos="preposition",
+        stem="They hiked to the top ____ the heavy rain.",
+        raw_distractors=[
+            {"word": "because of", "angle": "reason"},
+            {"word": "owing to", "angle": "result"},
+            {"word": "although", "angle": "conjunction_trap"},
+        ],
+        avoid_synonyms={"in spite of"},
+        cefr_level="C1",
+    )
+    assert "because of" in prep_picked
+    assert "owing to" in prep_picked
+    assert "although" in prep_picked
+
+
+def test_assemble_round_robin_respects_avoid_synonyms_leak_and_fallback():
+    raw = [
+        {"word": "forecasts", "angle": "synonym_should_drop"},
+        {"word": "model", "angle": "leaked_in_stem"},
+        {"word": "recalls", "angle": "opposite"},
+    ]
+    picked, gates = assemble_round_robin_distractors(
+        target_word="predicts",
+        surface_form="predicts",
+        pos="verb",
+        stem="The latest model ____ a sharp drop in demand.",
+        raw_distractors=raw,
+        avoid_synonyms={"forecasts"},
+        cefr_level="C1",
+        fallback_options=["dismisses", "confirms", "ignores"],
+    )
+    assert "forecasts" not in picked
+    assert "model" not in picked
+    assert "recalls" in picked
+    assert len(picked) == 3
+    assert gates["leak_rejected"] == 1
+    assert gates["fallback_backfill"] == 2
+
+
+class _FakeLLM:
+    def __init__(self, fail_r1: bool = False):
+        self.calls: List[str] = []
+        self.fail_r1 = fail_r1
+
+    def chat(self, messages, task_name="", json_mode=False, **kwargs):
+        self.calls.append(task_name)
+        if task_name == "vocab_stem_and_plan":
+            if self.fail_r1:
+                raise RuntimeError("boom")
+            return {
+                "items": [
+                    {
+                        "id": 1,
+                        "surface_form": "aware",
+                        "question": "The board members were fully ____ of the risks.",
+                        "distractor_plan": [
+                            {"role": "valency_trap", "angle": "mental state adjective not taking of"},
+                            {"role": "orthogonal", "angle": "emotional state unrelated to knowledge"},
+                            {"role": "opposite", "angle": "adjective meaning completely ignorant"},
+                        ],
+                        "avoid_synonyms": ["conscious", "mindful", "informed"],
+                    },
+                    {
+                        "id": 2,
+                        "surface_form": "of the order of",
+                        "question": "The solar farm produces ____ 500 megawatts.",
+                    },
+                ]
+            }
+        if task_name == "vocab_plan_distractors":
+            return {
+                "items": [
+                    {
+                        "id": 1,
+                        "distractors": [
+                            {"word": "informed", "angle": "valency_trap"},
+                            {"word": "capable", "angle": "valency_trap"},
+                            {"word": "anxious", "angle": "orthogonal"},
+                            {"word": "reluctant", "angle": "orthogonal"},
+                            {"word": "oblivious", "angle": "opposite"},
+                            {"word": "ignorant", "angle": "opposite"},
+                        ],
+                    }
+                ]
+            }
+        if task_name == "vocab_explanations":
+            return {
+                "items": [
+                    {"id": 1, "explanation": "Aware fits best."},
+                    {"id": 2, "explanation": "Of the order of indicates approximate magnitude."},
+                ]
+            }
+        raise AssertionError(f"Unexpected task: {task_name}")
+
+
+def test_generate_stem_first_vocab_quiz_dual_track_and_fallback():
+    specs = [
+        {
+            "target_word": "aware",
+            "base_headword": "aware",
+            "part_of_speech": "adjective",
+            "definition": "knowing or realizing something",
+            "cloze_slot_frame": "... be ____ of [something]",
+            "options": ["aware", "fond", "tired", "proud"],
+            "correct_answer_index": 0,
+        },
+        {
+            "target_word": "of the order of",
+            "base_headword": "of the order of",
+            "part_of_speech": "phrase",
+            "definition": "approximately something",
+            "cloze_slot_frame": "... ____ [something]",
+            "options": ["of the order of", "in the presence of", "under the shadow of", "by way of"],
+            "correct_answer_index": 0,
+        },
+    ]
+    fake = _FakeLLM()
+    res = generate_stem_first_vocab_quiz(specs, cefr_level="C1", vocab_content="", llm_client=fake)
+    assert res is not None
+    assert fake.calls == ["vocab_stem_and_plan", "vocab_plan_distractors", "vocab_explanations"]
+    q0, q1 = res["questions"]
+    # Single-word item used Round 2 options and blocked `informed` via avoid_synonyms
+    assert q0["options"][0] == "aware"
+    assert "informed" not in q0["options"]
+    assert q0["options"] == ["aware", "capable", "anxious", "oblivious"]
+    assert specs[0]["options"] == q0["options"]
+    # Phrase item preserved precomputed options untouched
+    assert q1["options"] == ["of the order of", "in the presence of", "under the shadow of", "by way of"]
+
+    assert generate_stem_first_vocab_quiz(specs, cefr_level="C1", llm_client=_FakeLLM(fail_r1=True)) is None
+
+
+def test_log_auditor_whitelists_stem_first_vocab_tasks():
+    for task in ("vocab_stem_and_plan", "vocab_plan_distractors", "vocab_explanations"):
+        payload: Dict[str, Any] = {"items": [{"id": 1}]}
+        res = LogEvaluator.evaluate_log({
+            "log_name": f"{task}.log",
+            "task": f"{task}_JSON_MODE",
+            "model": "test_model",
+            "status": "SUCCESS",
+            "parsed_json": payload,
+            "raw_response": json.dumps(payload),
+        })
+        assert res["task_type"] == task
+        assert res["composite_score"] == 100.0
+        assert res["flags"] == []

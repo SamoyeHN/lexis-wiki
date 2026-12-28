@@ -246,6 +246,9 @@ class LogEvaluator:
             or "listening_quiz_mcq" in t_low
             or "listening_key_expressions" in t_low
             or "cloze_blind_fill" in t_low
+            or "vocab_stem_and_plan" in t_low
+            or "vocab_plan_distractors" in t_low
+            or "vocab_explanations" in t_low
         ):
             is_vocab_sel = "vocab_selection_rerank" in t_low
             is_lex_prop = "lexical_distractor_propose" in t_low
@@ -256,7 +259,19 @@ class LogEvaluator:
             is_listen_mcq = "listening_quiz_mcq" in t_low
             is_listen_expr = "listening_key_expressions" in t_low
             is_cloze_bf = "cloze_blind_fill" in t_low
-            if is_cloze_bf:
+            is_vsf_r1 = "vocab_stem_and_plan" in t_low
+            is_vsf_r2 = "vocab_plan_distractors" in t_low
+            is_vsf_r3 = "vocab_explanations" in t_low
+            if is_vsf_r1:
+                arr_key = "items"
+                t_type = "vocab_stem_and_plan"
+            elif is_vsf_r2:
+                arr_key = "items"
+                t_type = "vocab_plan_distractors"
+            elif is_vsf_r3:
+                arr_key = "items"
+                t_type = "vocab_explanations"
+            elif is_cloze_bf:
                 arr_key = "blanks"
                 t_type = "cloze_blind_fill"
             elif is_listen_script:

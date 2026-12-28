@@ -1,0 +1,551 @@
+"""Stem-First + Abstract Distractor-Plan v2 pipeline for Vocabulary Quiz.
+
+Dual-track execution:
+- Single-word targets:
+  1. Round 1 (`vocab_stem_and_plan`): given target + pos + grammar_tag + definition + 1 OALD
+     reference example (NEVER the passage quote), craft a natural CEFR stem + 3 abstract,
+     example-free exclusion angles (`opposite | orthogonal | valency_trap`) + `avoid_synonyms`.
+  2. Round 2 (`vocab_plan_distractors`): given the finalized stem + plan + grammar_tag,
+     generate 2 candidates per angle, pass them through symbolic gates (word family, leakage,
+     `avoid_synonyms`, 1-hop synonym collision, CEFR compliance; allowing 1–2 word prepositions
+     for preposition slots), and assemble 3 distractors round-robin (1 per angle bucket).
+  3. Round 3 (`vocab_explanations`): generate concise 2-sentence contrastive explanations.
+- Multi-word phrase / idiom targets:
+  Preserve upstream precomputed `pedlex` options & `cloze_slot_frame` untouched.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from ..linguistics import LinguisticEngine as LE
+
+logger = logging.getLogger("librarian.linguistics.vocab_stem_first")
+
+_VOWEL_INIT_RE = re.compile(r"^[aeiou]", re.IGNORECASE)
+_CEFR_FLOOR: Dict[str, str] = {
+    "A1": "A1",
+    "A2": "A1",
+    "B1": "A2",
+    "B2": "B1",
+    "C1": "B1",
+    "C2": "B2",
+}
+
+
+def _extract_reference_examples(vocab_content: Any) -> Dict[str, str]:
+    """Map lowercase headword -> OALD `Example Usage` (never `Quoted Sentence`)."""
+    out: Dict[str, str] = {}
+    if isinstance(vocab_content, list):
+        for it in vocab_content:
+            if not isinstance(it, dict):
+                continue
+            w = str(it.get("word") or it.get("headword") or "").strip().lower()
+            ex = str(it.get("example_usage") or "").strip()
+            if w and ex and w not in out:
+                out[w] = ex
+    elif isinstance(vocab_content, str) and vocab_content.strip():
+        blocks = re.split(r"(?=^##\s+\[\[)", vocab_content, flags=re.MULTILINE)
+        for blk in blocks:
+            m_w = re.match(r"^##\s+\[\[([^\]]+)\]\]", blk.strip())
+            if not m_w:
+                continue
+            w = m_w.group(1).strip().lower()
+            m_ex = re.search(r"-\s*\*\*Example Usage\*\*:\s*([^\n]+)", blk)
+            if m_ex:
+                ex = m_ex.group(1).strip().strip('"“”')
+                if w and ex and w not in out:
+                    out[w] = ex
+    return out
+
+
+def _lookup_reference_example(word: str, ref_map: Dict[str, str]) -> str:
+    w_low = (word or "").strip().lower()
+    if w_low in ref_map:
+        return ref_map[w_low]
+    lem = (LE.lemma_of(w_low) or "").strip().lower()
+    if lem and lem in ref_map:
+        return ref_map[lem]
+    try:
+        entry = LE.get_ldoce_entry(w_low) or (LE.get_ldoce_entry(lem) if lem else None)
+        if entry:
+            for s in (entry.get("senses") or []):
+                if isinstance(s, dict):
+                    exs = s.get("examples") or []
+                    if exs and str(exs[0]).strip():
+                        return str(exs[0]).strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _extract_grammar_tag(word: str, pos: str, definition: str) -> str:
+    """Pull concise OALD grammar & pattern tags for the matching sense from `pedlex.db`."""
+    w_low = (word or "").strip().lower()
+    p_low = (pos or "").strip().lower()
+    d_low = (definition or "").strip().lower()
+    try:
+        entry = LE.get_ldoce_entry(w_low)
+        if not entry:
+            lem = (LE.lemma_of(w_low) or "").strip().lower()
+            entry = LE.get_ldoce_entry(lem) if lem else None
+        if not entry:
+            return ""
+        senses = [s for s in (entry.get("senses") or []) if isinstance(s, dict)]
+        pos_senses = [
+            s for s in senses
+            if not p_low or p_low[:3] in str(s.get("pos") or entry.get("pos") or "").lower()
+        ] or senses
+        chosen = None
+        if d_low:
+            for s in pos_senses:
+                sd = str(s.get("definition") or "").strip().lower()
+                if sd and (sd == d_low or sd[:40] in d_low or d_low[:40] in sd):
+                    chosen = s
+                    break
+        if chosen is None and pos_senses:
+            chosen = pos_senses[0]
+        if not chosen:
+            return ""
+        gram = str(chosen.get("grammar") or "").strip()
+        pats = [str(p).strip() for p in (chosen.get("patterns") or []) if str(p).strip()]
+        return " | ".join(x for x in [gram, "; ".join(pats[:2])] if x)
+    except Exception:
+        return ""
+
+
+def _synonym_collision(target_word: str, cand_word: str) -> bool:
+    tw = target_word.strip().lower()
+    cw = cand_word.strip().lower()
+    tw_lem = (LE.lemma_of(tw) or tw).lower()
+    cw_lem = (LE.lemma_of(cw) or cw).lower()
+    try:
+        if LE.are_oald_synonym_group_peers(tw_lem, cw_lem):
+            return True
+    except Exception:
+        pass
+    try:
+        strict_syns = LE.get_strict_pedlex_and_oxford_synonyms(tw_lem)
+        if isinstance(strict_syns, (set, list, tuple)):
+            syn_low = {str(s).strip().lower() for s in strict_syns}
+            if cw in syn_low or cw_lem in syn_low:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _normalize_article_before_blank(stem: str, options: List[str]) -> str:
+    if not re.search(r"\b(?:a|an)\s+____\b", stem, re.IGNORECASE):
+        return stem
+    has_v = any(bool(_VOWEL_INIT_RE.match(o.strip())) for o in options if o.strip())
+    has_c = any(not bool(_VOWEL_INIT_RE.match(o.strip())) for o in options if o.strip())
+    if has_v and has_c:
+        return re.sub(r"\b(?:a|an)(\s+____)\b", r"a(n)\1", stem, flags=re.IGNORECASE)
+    return stem
+
+
+def assemble_round_robin_distractors(
+    target_word: str,
+    surface_form: str,
+    pos: str,
+    stem: str,
+    raw_distractors: List[Any],
+    avoid_synonyms: Set[str],
+    cefr_level: str,
+    fallback_options: Optional[List[str]] = None,
+) -> Tuple[List[str], Dict[str, int]]:
+    """Filter Round 2 candidates via symbolic gates and select 3 distractors round-robin by angle."""
+    cefr = (cefr_level or "B2").strip().upper()
+    floor = _CEFR_FLOOR.get(cefr, "B1")
+    stem_no_blank = stem.replace("____", " ").lower()
+    allow_two_word_prep = (pos or "").strip().lower().startswith("prep")
+    seen: Set[str] = {surface_form.strip().lower(), target_word.strip().lower()}
+    avoid_low = {s.strip().lower() for s in avoid_synonyms if s and s.strip()}
+    gates = {
+        "syn_rejected": 0,
+        "cefr_rejected": 0,
+        "leak_rejected": 0,
+        "family_rejected": 0,
+        "soft_backfill": 0,
+        "fallback_backfill": 0,
+    }
+
+    def _check_cand(d_item: Any) -> Optional[Tuple[str, bool]]:
+        w = str(d_item.get("word") if isinstance(d_item, dict) else d_item).strip()
+        if not w:
+            return None
+        if allow_two_word_prep:
+            if len(w.split()) > 2 or not re.fullmatch(r"[A-Za-z-]+(?:\s+[A-Za-z-]+)?", w):
+                return None
+        else:
+            if " " in w or not re.fullmatch(r"[A-Za-z-]+", w):
+                return None
+        wl = w.lower()
+        if wl in seen or wl in avoid_low:
+            return None
+        seen.add(wl)
+        if LE.are_same_word_family(target_word, w) or LE.are_same_word_family(surface_form, w):
+            gates["family_rejected"] += 1
+            return None
+        if re.search(rf"\b{re.escape(wl)}\b", stem_no_blank):
+            gates["leak_rejected"] += 1
+            return None
+        if _synonym_collision(target_word, w):
+            gates["syn_rejected"] += 1
+            return None
+        if " " not in w:
+            try:
+                ok_cefr = LE.is_cefr_compliant_distractor(w, cefr, min_cefr=floor)
+            except Exception:
+                ok_cefr = True
+        else:
+            ok_cefr = True
+        if not ok_cefr:
+            gates["cefr_rejected"] += 1
+        return (w, ok_cefr)
+
+    # Group into angle buckets so Plan 3 (`opposite`) is never dropped by linear truncation.
+    buckets: List[List[Any]] = []
+    bucket_keys: Dict[str, int] = {}
+    for d_item in raw_distractors or []:
+        a_key = str((d_item.get("angle") if isinstance(d_item, dict) else "") or "").strip().lower()
+        if a_key and a_key in bucket_keys:
+            buckets[bucket_keys[a_key]].append(d_item)
+        elif a_key and len(buckets) < 3:
+            bucket_keys[a_key] = len(buckets)
+            buckets.append([d_item])
+        else:
+            buckets.append([d_item])
+
+    strict_buckets: List[List[str]] = [[] for _ in buckets]
+    soft_pool: List[str] = []
+    for b_i, b_items in enumerate(buckets):
+        for d_item in b_items:
+            checked = _check_cand(d_item)
+            if checked is None:
+                continue
+            cand_w, ok_cefr = checked
+            if ok_cefr:
+                strict_buckets[b_i].append(cand_w)
+            else:
+                soft_pool.append(cand_w)
+
+    picked: List[str] = []
+    # Pass 1: 1 strict candidate per angle bucket (round-robin)
+    for sb in strict_buckets:
+        if sb and len(picked) < 3:
+            picked.append(sb.pop(0))
+    # Pass 2: remaining strict candidates round-robin
+    while len(picked) < 3 and any(strict_buckets):
+        for sb in strict_buckets:
+            if sb and len(picked) < 3:
+                picked.append(sb.pop(0))
+    # Pass 3: soft CEFR backfill
+    for sw in soft_pool:
+        if len(picked) >= 3:
+            break
+        picked.append(sw)
+        gates["soft_backfill"] += 1
+    # Pass 4: upstream symbolic fallback (zero placeholder leakage)
+    for fb in (fallback_options or []):
+        if len(picked) >= 3:
+            break
+        fb_s = str(fb or "").strip()
+        if not fb_s:
+            continue
+        fb_low = fb_s.lower()
+        if fb_low in seen:
+            continue
+        seen.add(fb_low)
+        picked.append(fb_s)
+        gates["fallback_backfill"] += 1
+
+    return picked[:3], gates
+
+
+def _invoke_json(client: Any, system: str, user: str, task_name: str) -> Dict[str, Any]:
+    resp = client.chat(
+        [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        task_name=task_name,
+        json_mode=True,
+    )
+    if isinstance(resp, str):
+        resp = json.loads(resp)
+    return resp if isinstance(resp, dict) else {}
+
+
+def generate_stem_first_vocab_quiz(
+    blueprint_specs: List[Dict[str, Any]],
+    cefr_level: str = "B2",
+    vocab_content: Any = "",
+    llm_client: Any = None,
+) -> Optional[Dict[str, Any]]:
+    """Execute the 3-round Stem-First + Abstract Distractor-Plan v2 vocabulary quiz pipeline.
+
+    Updates `blueprint_specs` options/target_word in-place on success so downstream hydration
+    and L1/L2 audits remain aligned. Returns None to trigger fallback to legacy `vocabulary_quiz.md`.
+    """
+    if not blueprint_specs:
+        return None
+
+    client = llm_client
+    if client is None:
+        from librarian.llm import llm as _default_llm
+
+        client = _default_llm
+
+    cefr = (cefr_level or "B2").strip().upper()
+    floor = _CEFR_FLOOR.get(cefr, "B1")
+    band = f"{floor}-{cefr}"
+    ref_map = _extract_reference_examples(vocab_content)
+
+    single_cards: List[Dict[str, Any]] = []
+    phrase_cards: List[Dict[str, Any]] = []
+    all_cards: List[Dict[str, Any]] = []
+
+    for idx, sp in enumerate(blueprint_specs, 1):
+        tw = str(sp.get("target_word") or "").strip()
+        bw = str(sp.get("base_headword") or tw).strip()
+        pos = str(sp.get("part_of_speech") or "word").strip()
+        defn = str(sp.get("definition") or "").strip()
+        is_phrase = (" " in tw) or (pos.lower() == "phrase")
+        card: Dict[str, Any] = {
+            "id": idx,
+            "spec_idx": idx - 1,
+            "target_word": tw,
+            "base_headword": bw,
+            "pos": pos,
+            "definition": defn,
+            "is_phrase": is_phrase,
+            "fallback_options": [
+                o for o in (sp.get("options") or [])
+                if str(o or "").strip().lower() not in (tw.lower(), bw.lower())
+            ],
+            "prescribed_options": list(sp.get("options") or []),
+            "correct_answer_index": int(sp.get("correct_answer_index") or 0) % 4,
+            "cloze_slot_frame": str(sp.get("cloze_slot_frame") or "... ____ ..."),
+        }
+        if is_phrase:
+            phrase_cards.append(card)
+        else:
+            card["grammar_tag"] = _extract_grammar_tag(bw, pos, defn)
+            card["reference_example"] = _lookup_reference_example(bw, ref_map) or _lookup_reference_example(tw, ref_map)
+            single_cards.append(card)
+        all_cards.append(card)
+
+    # Round 1: Write natural stems (+ abstract example-free distractor_plan for single words)
+    r1_items_in: List[Dict[str, Any]] = []
+    for c in all_cards:
+        if c["is_phrase"]:
+            r1_items_in.append(
+                {
+                    "id": c["id"],
+                    "mode": "phrase_fixed_options",
+                    "target_word": c["target_word"],
+                    "pos": c["pos"],
+                    "definition": c["definition"],
+                    "required_stem_frame": c["cloze_slot_frame"],
+                    "prescribed_options": c["prescribed_options"],
+                }
+            )
+        else:
+            r1_items_in.append(
+                {
+                    "id": c["id"],
+                    "mode": "single_word_plan",
+                    "target_word": c["target_word"],
+                    "pos": c["pos"],
+                    "grammar_tag": c["grammar_tag"],
+                    "definition": c["definition"],
+                    "reference_example": c["reference_example"],
+                }
+            )
+
+    sys_r1 = (
+        f"You are an expert ESL Assessment Architect crafting natural CEFR {cefr} "
+        "vocabulary fill-in-the-blank stems and abstract distractor exclusion plans."
+    )
+    user_r1 = (
+        f"Process ALL {len(r1_items_in)} items below:\n"
+        f"- For `single_word_plan` items:\n"
+        f"  1. Write ONE natural, original CEFR {cefr} sentence `question` containing a literal `____` (four underscores) in place of `surface_form` (NEVER write `target_word` or `surface_form` inside `question`) with strong situational clues "
+        "pointing to `surface_form` (exact inflected form of `target_word`, respecting `grammar_tag`). "
+        "`reference_example` is for sense/grammar reference ONLY — NEVER copy 4+ consecutive words from it.\n"
+        "  2. Design `distractor_plan` with 3 DISTINCT, ABSTRACT semantic/syntactic exclusion angles "
+        "using ONLY roles `opposite`, `orthogonal`, or `valency_trap` (NEVER invent a `grammatical` role). "
+        "STRICT ANTI-ANCHORING RULE: NEVER write any concrete example word inside `angle` (NO `e.g.`, NO `such as`, NO `like '...'`, NO `use '...'`). "
+        "For nouns, NEVER propose countability or singular/plural clash angles. "
+        "For valency/preposition targets, include at least one `valency_trap` angle.\n"
+        "  3. List `avoid_synonyms`: 3–5 near-synonyms that MUST NOT be used as distractors.\n"
+        "- For `phrase_fixed_options` items:\n"
+        "  1. Write ONE natural CEFR sentence `question` preserving `required_stem_frame` with EXACTLY ONE `____` where `target_word` is the uniquely best fit among `prescribed_options` (no `distractor_plan` needed).\n\n"
+        f"ITEMS:\n{json.dumps(r1_items_in, ensure_ascii=False, indent=2)}\n\n"
+        'Return ONLY valid JSON: {"items": [{"id": 1, "surface_form": "...", "question": "...", '
+        '"distractor_plan": [{"role": "opposite|orthogonal|valency_trap", "angle": "..."}], '
+        '"avoid_synonyms": ["..."]}]}'
+    )
+    try:
+        r1_resp = _invoke_json(client, sys_r1, user_r1, "vocab_stem_and_plan")
+    except Exception as exc:
+        logger.warning(f"Round 1 vocab_stem_and_plan failed (falling back to legacy): {exc}")
+        return None
+
+    r1_by_id = {
+        int(it["id"]): it
+        for it in (r1_resp.get("items") or [])
+        if isinstance(it, dict) and isinstance(it.get("id"), int)
+    }
+    if len(r1_by_id) < len(all_cards):
+        logger.warning(
+            f"Round 1 vocab_stem_and_plan incomplete ({len(r1_by_id)}/{len(all_cards)}); falling back to legacy."
+        )
+        return None
+
+    # Round 2: Execute abstract distractor_plan on FULL stems (single words ONLY)
+    d_by_id: Dict[int, List[Any]] = {}
+    if single_cards:
+        r2_in: List[Dict[str, Any]] = []
+        for c in single_cards:
+            r1 = r1_by_id.get(c["id"], {})
+            r2_in.append(
+                {
+                    "id": c["id"],
+                    "answer": str(r1.get("surface_form") or c["target_word"]).strip(),
+                    "pos": c["pos"],
+                    "grammar_tag": c["grammar_tag"],
+                    "definition": c["definition"],
+                    "question": str(r1.get("question") or "").strip(),
+                    "distractor_plan": r1.get("distractor_plan") or [],
+                    "avoid_synonyms": r1.get("avoid_synonyms") or [],
+                }
+            )
+        sys_r2 = (
+            f"You are an expert ESL Psychometrician executing an explicit distractor plan. "
+            f"Output British English distractors strictly in CEFR {band} matching `pos`, `grammar_tag`, and inflection of `answer`."
+        )
+        user_r2 = (
+            f"Allowed CEFR Band: {band}\n"
+            "For each item, strictly FOLLOW `distractor_plan` to produce 6 ranked distractors "
+            "(2 per angle, matching `pos`, `grammar_tag`, and exact inflectional form of `answer`). "
+            "For nouns, strictly match countability (uncountable -> uncountable only; singular -> singular only). "
+            "For prepositions, 1–2 word prepositions are allowed; for all other POS, output SINGLE words only.\n"
+            "STRICTLY FORBIDDEN: any word in `avoid_synonyms`, any synonym/near-synonym that fits `question`, "
+            "or words violating slot countability/position/valency.\n\n"
+            f"ITEMS:\n{json.dumps(r2_in, ensure_ascii=False, indent=2)}\n\n"
+            'Return ONLY valid JSON: {"items": [{"id": 1, "distractors": [{"word": "...", "angle": "..."}]}]}'
+        )
+        try:
+            r2_resp = _invoke_json(client, sys_r2, user_r2, "vocab_plan_distractors")
+            d_by_id = {
+                int(it["id"]): (it.get("distractors") or [])
+                for it in (r2_resp.get("items") or [])
+                if isinstance(it, dict) and isinstance(it.get("id"), int)
+            }
+        except Exception as exc:
+            logger.warning(f"Round 2 vocab_plan_distractors failed (using upstream symbolic fallbacks): {exc}")
+            d_by_id = {}
+
+    # Assemble options + run symbolic gates
+    assembled: List[Dict[str, Any]] = []
+    for c in all_cards:
+        r1 = r1_by_id.get(c["id"], {})
+        sf = str(r1.get("surface_form") or c["target_word"]).strip()
+        stem = str(r1.get("question") or "").strip()
+        if "____" not in stem:
+            for form in (sf, c["target_word"]):
+                if form and len(re.findall(rf"\b{re.escape(form)}\b", stem, re.IGNORECASE)) == 1:
+                    stem = re.sub(rf"\b{re.escape(form)}\b", "____", stem, count=1, flags=re.IGNORECASE)
+                    break
+        if not stem or stem.count("____") != 1:
+            logger.warning(f"Stem-First item #{c['id']} ('{c['target_word']}') invalid blank count; falling back to legacy.")
+            return None
+
+        ans_idx = c["correct_answer_index"]
+        if c["is_phrase"]:
+            sf = c["target_word"]
+            opts = list(c["prescribed_options"])
+            if len(opts) != 4:
+                return None
+        else:
+            sf = str(r1.get("surface_form") or c["target_word"]).strip()
+            avoid_set = {
+                str(s).strip().lower()
+                for s in (r1.get("avoid_synonyms") or [])
+                if str(s or "").strip()
+            }
+            distractors, _ = assemble_round_robin_distractors(
+                target_word=c["target_word"],
+                surface_form=sf,
+                pos=c["pos"],
+                stem=stem,
+                raw_distractors=d_by_id.get(c["id"], []),
+                avoid_synonyms=avoid_set,
+                cefr_level=cefr,
+                fallback_options=c["fallback_options"],
+            )
+            if len(distractors) < 3:
+                logger.warning(f"Stem-First item #{c['id']} ('{c['target_word']}') yielded <3 distractors; falling back to legacy.")
+                return None
+            opts = list(distractors[:3])
+            opts.insert(ans_idx, sf)
+            stem = _normalize_article_before_blank(stem, opts)
+
+        assembled.append(
+            {
+                "id": c["id"],
+                "spec_idx": c["spec_idx"],
+                "target_word": sf,
+                "question": stem,
+                "options": opts,
+                "correct_answer_index": ans_idx,
+                "definition": c["definition"],
+            }
+        )
+
+    # Round 3: Concise contrastive explanations
+    sys_r3 = (
+        "You are an expert ESL instructor writing concise, authoritative answer explanations "
+        "for finalized multiple-choice vocabulary questions."
+    )
+    user_r3 = (
+        "For each item, write a 2-sentence `explanation` stating why `options[correct_answer_index]` fits "
+        "the context and briefly contrasting why each of the other 3 options fails.\n\n"
+        f"ITEMS:\n{json.dumps(assembled, ensure_ascii=False, indent=2)}\n\n"
+        'Return ONLY valid JSON: {"items": [{"id": 1, "explanation": "..."}]}'
+    )
+    try:
+        r3_resp = _invoke_json(client, sys_r3, user_r3, "vocab_explanations")
+        exp_by_id = {
+            int(it["id"]): str(it.get("explanation") or "").strip()
+            for it in (r3_resp.get("items") or [])
+            if isinstance(it, dict) and isinstance(it.get("id"), int)
+        }
+    except Exception as exc:
+        logger.warning(f"Round 3 vocab_explanations failed (using minimal default): {exc}")
+        exp_by_id = {}
+
+    questions: List[Dict[str, Any]] = []
+    for a in assembled:
+        sp = blueprint_specs[a["spec_idx"]]
+        sp["target_word"] = a["target_word"]
+        sp["options"] = list(a["options"])
+        sp["correct_answer_index"] = a["correct_answer_index"]
+        questions.append(
+            {
+                "target_word": a["target_word"],
+                "question": a["question"],
+                "options": a["options"],
+                "correct_answer_index": a["correct_answer_index"],
+                "definition": a["definition"],
+                "explanation": exp_by_id.get(a["id"], "Matches the sentence context and target definition."),
+            }
+        )
+
+    return {
+        "title": f"CEFR {cefr} Vocabulary Assessment",
+        "questions": questions,
+    }
