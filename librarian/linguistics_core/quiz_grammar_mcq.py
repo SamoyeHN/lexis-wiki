@@ -129,9 +129,10 @@ def filter_mcq_suitable_grammar(
     user_g = (
         f"Evaluate ALL {len(gate_in)} grammar patterns below:\n"
         "- Set `mcq_suitable: true` ONLY when there is a hard, objective grammatical contrast "
-        "(verb/participle morphology, voice, auxiliary/inversion order, required correlative/connector/relative pronoun, or subjunctive form).\n"
+        "(verb/participle morphology, voice, auxiliary/inversion order, required correlative/connector/relative pronoun, "
+        "appositive complement clauses such as `the fact/suggestion/belief that + complete clause`, or subjunctive form).\n"
         "- Set `mcq_suitable: false` for pure punctuation choices (commas vs. dashes) or optional stylistic/rhetorical preferences "
-        "(e.g., optional appositive conciseness).\n\n"
+        "(e.g., optional appositive noun phrases with no subordinator, such as `, tiny deviations from the average`).\n\n"
         f"ITEMS:\n{json.dumps(gate_in, ensure_ascii=False, indent=2)}\n\n"
         'Return ONLY valid JSON: {"items": [{"id": 1, "mcq_suitable": true, "reason": "..."}]}'
     )
@@ -148,8 +149,7 @@ def filter_mcq_suitable_grammar(
 
     if not verdict:
         return det_filtered
-    kept = [it for idx, it in enumerate(det_filtered, 1) if verdict.get(idx, True)]
-    return kept or det_filtered
+    return [it for idx, it in enumerate(det_filtered, 1) if verdict.get(idx, True)]
 
 
 def generate_grammar_mcq_quiz(

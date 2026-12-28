@@ -909,6 +909,8 @@ class ExpertAuditor:
             mandate_title = f"SURGICAL TRANSLATION ASSESSMENT REPAIR ({lang}-to-English)"
         elif "reading" in t_lower:
             mandate_title = "SURGICAL READING COMPREHENSION REPAIR"
+        elif "grammar" in t_lower:
+            mandate_title = "SURGICAL GRAMMAR ASSESSMENT REPAIR"
         elif "video" in t_lower or "listening" in t_lower:
             mandate_title = f"SURGICAL {t_lower.upper()} QUIZ REPAIR"
         else:

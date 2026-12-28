@@ -88,7 +88,7 @@ def _normalize_candidate_cure(
                     cand_corr_idx = o_i
             else:
                 txt = str(o_val)
-            if template_name in ("vocabulary", "cloze"):
+            if template_name in ("vocabulary", "cloze", "grammar"):
                 txt = re.sub(r'\s*\([^)]*\)', '', str(txt)).strip()
             else:
                 txt = re.sub(
@@ -113,11 +113,13 @@ def _normalize_candidate_cure(
             flags=re.IGNORECASE,
         ).strip()
 
-    if template_name in ("vocabulary", "cloze"):
+    if template_name in ("vocabulary", "cloze", "grammar"):
         if not candidate_cure.get("question") and orig_dict.get("question") and triage == "REPAIR":
             candidate_cure["question"] = orig_dict["question"]
         if not candidate_cure.get("explanation") and orig_dict.get("explanation"):
             candidate_cure["explanation"] = orig_dict["explanation"]
+        if template_name == "grammar" and not candidate_cure.get("syntax_topic") and orig_dict.get("syntax_topic"):
+            candidate_cure["syntax_topic"] = orig_dict["syntax_topic"]
         if not candidate_cure.get("target_word"):
             orig_tw = orig_dict.get("target_word")
             if orig_tw:

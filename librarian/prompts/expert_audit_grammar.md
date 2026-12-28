@@ -28,6 +28,7 @@ Audit all {total_items} pure grammar multiple-choice items below (calibrated to 
 
 5. **Per-Item Distractor Tags (`distractors`)**:
    - Classify all 4 options using: `None (Correct Answer)`, `Morpho-syntactic Clash`, `Collocation / Preposition Clash`, `Plausible Real-World Distractor`, or `Flawed / Trivial Giveaway`.
+   - **IMPORTANT Calibration for `plausibility_rating` & `is_plausible`**: Grammar distractors are *supposed* to be ungrammatical in context when they target authentic learner errors (e.g., double conjunctions like `but he` / `yet he`, wrong participle voice, missing inversion, or non-restrictive `, that`). Mark those valid error-traps as `plausibility_rating: "High"` or `"Medium"` with `is_plausible: true`! Reserve `"Low (Flawed)"` / `is_plausible: false` STRICTLY for gibberish, placeholder strings, typos, or absurd giveaways that no learner would ever choose.
    - Summarize overall quality concisely in `summary_verdict`.
 
 CONTENT:

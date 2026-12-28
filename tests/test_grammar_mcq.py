@@ -107,6 +107,23 @@ def test_filter_and_generate_grammar_mcq_end_to_end():
     assert [it["syntax_topic"] for it in kept] == ["Fronted Negative Inversion", "Appositive Noun Phrase"]
 
 
+def test_filter_mcq_suitable_grammar_honors_all_false_verdict():
+    class _RejectAllLLM:
+        def chat(self, messages, task_name="", json_mode=False, **kwargs):
+            return {
+                "items": [
+                    {"id": 1, "mcq_suitable": False, "reason": "stylistic appositive phrase"},
+                    {"id": 2, "mcq_suitable": False, "reason": "parallelism rhetoric"},
+                ]
+            }
+
+    items = [
+        {"syntax_topic": "Appositive Noun Phrase", "pattern_formula": "[S], [NP]", "common_mistakes": "Adding a verb"},
+        {"syntax_topic": "Parallel Rhythm", "pattern_formula": "[A], and [B]", "common_mistakes": "Unbalanced phrasing"},
+    ]
+    assert filter_mcq_suitable_grammar(items, cefr_level="C1", llm_client=_RejectAllLLM()) == []
+
+
 def test_log_auditor_whitelists_grammar_mcq_tasks():
     for task in ("grammar_mcq_suitability", "grammar_mcq_generate"):
         payload: Dict[str, Any] = {"items": [{"id": 1}]}

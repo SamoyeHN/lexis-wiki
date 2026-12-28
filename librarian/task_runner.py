@@ -102,29 +102,33 @@ def run_quiz(
     if parsed == ["all"]:
         media_dir = unit_dir / "sources" / "media"
         has_video = media_dir.exists() and any(media_dir.glob("*.md"))
-        resolved_templates = ["vocabulary", "cloze", "reading", "translation", "listening"]
+        resolved_templates = ["vocabulary", "grammar", "cloze", "reading", "translation", "listening"]
         if has_video:
             resolved_templates.append("video")
     else:
         resolved_templates = parsed
 
-    if any(t != "video" for t in resolved_templates):
-        vocab_path = unit_dir / "extractions" / f"{unit_name}_vocabulary.md"
-        if not vocab_path.exists():
-            if on_progress:
-                on_progress(
-                    15,
-                    "compile",
-                    f"Prerequisite missing: compiling extractions for '{unit_name}' first...",
-                )
-            status, _saved = proc.run_pipeline(filename)
-            if "Error" in status or not vocab_path.exists():
-                return {
-                    "success": False,
-                    "saved_files": [],
-                    "errors": [{"template": "compile", "error": f"Prerequisite extraction failed: {status}"}],
-                    "templates": resolved_templates,
-                }
+    needs_vocab = any(t not in ("video", "grammar") for t in resolved_templates)
+    needs_grammar = "grammar" in resolved_templates
+    vocab_missing = needs_vocab and not (unit_dir / "extractions" / f"{unit_name}_vocabulary.md").exists()
+    grammar_missing = needs_grammar and not (unit_dir / "extractions" / f"{unit_name}_grammar.md").exists()
+    if vocab_missing or grammar_missing:
+        if on_progress:
+            on_progress(
+                15,
+                "compile",
+                f"Prerequisite missing: compiling extractions for '{unit_name}' first...",
+            )
+        status, _saved = proc.run_pipeline(filename)
+        still_missing_vocab = needs_vocab and not (unit_dir / "extractions" / f"{unit_name}_vocabulary.md").exists()
+        still_missing_grammar = needs_grammar and not (unit_dir / "extractions" / f"{unit_name}_grammar.md").exists()
+        if "Error" in status or still_missing_vocab or still_missing_grammar:
+            return {
+                "success": False,
+                "saved_files": [],
+                "errors": [{"template": "compile", "error": f"Prerequisite extraction failed: {status}"}],
+                "templates": resolved_templates,
+            }
 
     saved_files: List[str] = []
     errors: List[Dict[str, str]] = []
