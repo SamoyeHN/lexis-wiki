@@ -318,6 +318,9 @@ class ContextualPosMixin:
                 # Collect dictionary-attested POS tags for clean_w (if clean_w is in PedLex)
                 ld_target = cls.get_ldoce_entry(clean_w)
                 dict_poses = cls._extract_dict_poses(ld_target)
+                _uk_w = cls.get_uk_spelling(clean_w) if hasattr(cls, "get_uk_spelling") else None
+                if _uk_w and _uk_w != clean_w:
+                    dict_poses |= cls._extract_dict_poses(cls.get_ldoce_entry(_uk_w))
 
                 # Compute whether the matched token in the sentence exhibits an unmistakable verbal argument/auxiliary frame
                 # (used to distinguish verbal gerunds & present participles from lexicalized -ing/-ed nouns and adjectives).
@@ -1388,6 +1391,14 @@ class ContextualPosMixin:
         ld_poses = []
         if ld_entry:
             ld_poses = [p.lower() for p in ld_entry.get("all_poses", [ld_entry.get("pos", "")])]
+        _uk_clean = cls.get_uk_spelling(w_clean) if hasattr(cls, "get_uk_spelling") else None
+        if _uk_clean and _uk_clean != w_clean:
+            _uk_entry = cls.get_ldoce_entry(_uk_clean)
+            if _uk_entry:
+                for _up in _uk_entry.get("all_poses", [_uk_entry.get("pos", "")]):
+                    _up_l = str(_up).lower()
+                    if _up_l and _up_l not in ld_poses:
+                        ld_poses.append(_up_l)
         if w_clean.endswith("ed") and cls.get_oald_ed_adj_entry(w_clean) and not any("adj" in p for p in ld_poses):
             ld_poses.append("adjective")
 

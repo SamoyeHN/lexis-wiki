@@ -143,9 +143,13 @@ class PedlexPhrasesMixin:
             # gerund complement (e.g. 'making' in 'in making advances') cannot masquerade as an intervening modifier.
             mod_word = rf"(?!(?:{particles})\b)(?![a-z]+ing\b)[a-z]{{2,15}}"
             elem_parts.append(mod_word)
-        elem = "(?:" + "|".join(elem_parts) + ")"
-        gap_run = rf"{elem}(?:\s+{elem})*\s*"
-        gap = rf"\s+(?:{gap_run}){{0,{max_gap}}}"
+            elem = "(?:" + "|".join(elem_parts) + ")"
+            # Bound intervening modifier words strictly to max_gap (avoid unbounded (*)-matching across unrelated clauses).
+            gap = rf"\s+(?:{elem}\s+){{0,{max_gap}}}"
+        else:
+            elem = "(?:" + "|".join(elem_parts) + ")"
+            gap_run = rf"{elem}(?:\s+{elem})*\s*"
+            gap = rf"\s+(?:{gap_run}){{0,{max_gap}}}"
         return r"(?<!\w)" + gap.join(parts) + r"(?!\w)"
 
     @classmethod

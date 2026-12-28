@@ -938,9 +938,17 @@ class WsdExpressionsMixin:
         unit at all."""
         tokens = cls._phrase_tokens(key)
         allow = set(tokens)
+        _STOP_PREFIX_TOKENS = {
+            "a", "an", "the", "of", "in", "on", "to", "at", "by", "for",
+            "from", "with", "as", "and", "or", "is", "be", "are", "was",
+            "were", "it", "that", "this",
+        }
         fallback = ""
         for n in range(len(tokens), 1, -1):
-            sub = " ".join(tokens[:n])
+            sub_tokens = tokens[:n]
+            if n < len(tokens) and all(t in _STOP_PREFIX_TOKENS for t in sub_tokens):
+                continue
+            sub = " ".join(sub_tokens)
             hits: List[Tuple[int, str, int, str]] = []
             seen: Set[str] = set()
             for cand in pool:

@@ -1140,6 +1140,20 @@ class ExtractionVocabExtractorMixin:
                                         extra_base_cands.append(dict(bc, _promoted_headword=base_s))
                                 if extra_base_cands:
                                     cand_pool = list(cand_pool) + extra_base_cands
+                    if (
+                        " " not in w
+                        and "-" not in w
+                        and pos
+                        and not any(cls._pos_code(c.get("pos")) == cls._pos_code(pos) for c in cand_pool)
+                        and hasattr(cls, "get_uk_spelling")
+                    ):
+                        _uk_wsd = cls.get_uk_spelling(w)
+                        if _uk_wsd and _uk_wsd != w:
+                            _uk_cands = cls.build_top_k_vocab_candidates(
+                                _uk_wsd, matching_sent, pos=pos, k=4, discourse_context=discourse_ctx
+                            )
+                            if _uk_cands:
+                                cand_pool = [dict(uc, _promoted_headword=_uk_wsd) for uc in _uk_cands]
                     chosen = None
                     if len(cand_pool) > 1 and enable_llm_disambiguation:
                         pool_has_multi_pos = len({cls._pos_code(c.get("pos")) for c in cand_pool if c.get("pos")}) > 1

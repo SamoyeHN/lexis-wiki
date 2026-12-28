@@ -65,6 +65,14 @@ class ExtractionVocabExamplesMixin:
                         return False
                 if cls._unit_example(u_key, [ex_clean], allow_modifier=True) or cls._relaxed_unit_example(u_key, [ex_clean]):
                     return True
+                if sense and isinstance(sense, dict):
+                    for _pat in (sense.get("patterns") or []):
+                        _pat_s = str(_pat or "")
+                        if "/" in _pat_s:
+                            for _p_var in cls._slash_variants(_pat_s):
+                                _p_key = cls._unit_key(_p_var)
+                                if _p_key and _p_key != u_key and cls._unit_example(_p_key, [ex_clean], allow_modifier=True):
+                                    return True
                 u_toks_ex = u_key.split()
                 if len(u_toks_ex) == 3 and u_toks_ex[0] in ("do", "make", "take", "give", "show", "have", "play", "pay", "put", "keep", "get"):
                     vn_core_ex = f"{u_toks_ex[0]} {cls._surface_lemma(u_toks_ex[2]) or u_toks_ex[2]}"

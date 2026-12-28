@@ -1638,7 +1638,7 @@ class GrammarExtractor:
             "- Select distinct sentences only.\n"
             "- Copy `quote` verbatim from the passage and `matched_span` verbatim from inside `quote`.\n"
             "- Provide a concise `syntax_topic`, reusable `pattern_formula`, `pedagogical_function`, "
-            "a fresh `imitation_example` instantiating the formula, a concise `common_mistakes` warning naming one specific single-point syntactic error (e.g., wrong verb form, word order, or connector) learners make with this construction, "
+            "a fresh `imitation_example` instantiating the formula, a concise `common_mistakes` warning naming one specific single-point word-level grammatical/structural error (e.g., wrong verb form, word order, missing/wrong connector, or agreement — never purely punctuation or stylistic choices like commas vs. dashes) learners make with this construction, "
             "and `category` (one of: Rhetoric & Emphasis, Logic & Stance, Cohesion & Framing, Information Packaging).\n"
             'Return ONLY valid JSON: {"grammar_items": [{"id": 1, "sid": "S-1", "quote": "...", '
             '"matched_span": "...", "syntax_topic": "...", "pattern_formula": "...", '

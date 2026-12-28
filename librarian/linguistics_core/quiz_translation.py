@@ -659,6 +659,26 @@ class QuizTranslationMixin:
         }
 
     @classmethod
+    def _is_punctuation_only_mistake(cls, mistakes: str) -> bool:
+        """Return True if a grammar item's common_mistakes describes only a punctuation/style choice."""
+        text = str(mistakes or "").strip().lower()
+        if not text:
+            return False
+        has_punct = bool(re.search(r"\b(comma|commas|dash|dashes|em-?dash|emdash|semicolon|colon|punctuation)\b", text))
+        has_punct_pattern = bool(
+            re.search(r"(instead of|punctuation confusion|omitting the comma|using commas|rather than dashes|replacing .* with .*comma)", text)
+        )
+        if not (has_punct and has_punct_pattern):
+            return False
+        has_word_level = bool(
+            re.search(
+                r"\b(verb|participle|conjunction|connector|clause|tense|mood|subject|object|preposition|pronoun|auxiliary|word order|comma splice|agreement|gerund|infinitive|inversion)\b",
+                text,
+            )
+        )
+        return not has_word_level
+
+    @classmethod
     def _resolve_translation_syntactic_trap(cls, gram_item: Dict[str, str]) -> Dict[str, str]:
         """
         Deterministically extracts a Single-Point Syntactic L1 Negative-Transfer Trap
@@ -686,7 +706,7 @@ class QuizTranslationMixin:
                 if isinstance(t_trap, dict) and t_trap.get("flaw_label") and t_trap.get("corruption_step"):
                     return dict(t_trap)
 
-        m_topic = re.search(r"(?:Grammar\s+Warning\s*)?\(([^)]+)\)", mistakes, re.IGNORECASE)
+        m_topic = re.match(r"^(?:Grammar\s+Warning\s*)?\(([^)]+)\)", mistakes, re.IGNORECASE)
         warn_topic = m_topic.group(1).strip() if m_topic else ""
         header_low = f"{name} {formula} {warn_topic}".lower()
         name_form_low = f"{name} {formula}".lower()
@@ -1345,6 +1365,12 @@ class QuizTranslationMixin:
         # Prioritize formal profiles with curated translation_trap ahead of custom_syntax/unmapped items
         if grammar_items:
             _profiles_map = cls.get_grammar_profiles_data().get("profiles", {})
+            _curated_names = {
+                str(_prof.get("name") or "").strip().lower(): _prof
+                for _prof in _profiles_map.values()
+                if isinstance(_prof, dict)
+            }
+
             def _gram_trap_rank(g_it: Dict[str, str]) -> int:
                 _pid = str(g_it.get("profile_id") or "").strip()
                 if _pid and _pid in _profiles_map:
@@ -1352,8 +1378,19 @@ class QuizTranslationMixin:
                     if isinstance(_tr, dict) and _tr.get("flaw_label") and _tr.get("corruption_step"):
                         return 0
                     return 1
+                _name_low = str(g_it.get("name") or "").strip().lower()
+                if _name_low in _curated_names:
+                    _tr = _curated_names[_name_low].get("translation_trap")
+                    if isinstance(_tr, dict) and _tr.get("flaw_label") and _tr.get("corruption_step"):
+                        return 0
+                if cls._is_punctuation_only_mistake(str(g_it.get("common_mistakes") or "")):
+                    return 3
                 return 2
+
             grammar_items.sort(key=_gram_trap_rank)
+            _non_punct = [g_it for g_it in grammar_items if _gram_trap_rank(g_it) < 3]
+            if _non_punct:
+                grammar_items = _non_punct
 
         # Fallback grammar pool if none provided
         if not grammar_items:

@@ -4501,6 +4501,62 @@ def test_translation_trap_temporal_correlative_and_custom_syntax_priority():
     assert "Hypothetical Imperative" in str(bps[1].get("target_grammar") or "")
 
 
+def test_relaxed_unit_example_and_slash_variant_of_the_order_of():
+    """Stopword-only prefixes must not match unrelated proper-noun sentences, while slash-variant sense examples pass."""
+    assert (
+        LinguisticEngine._relaxed_unit_example(
+            "of the order of",
+            ["The Order of the Garter is an ancient order of chivalry."],
+        )
+        == ""
+    )
+    entry = LinguisticEngine.get_ldoce_entry("of the order of")
+    assert entry and entry.get("senses")
+    sense = entry["senses"][0]
+    ex = LinguisticEngine.ensure_distinct_example(
+        "of the order of",
+        "phrase",
+        "She earns something in the order of £80,000 a year.",
+        "The modern weather models work with a grid of points of the order of sixty miles apart.",
+        sense=sense,
+    )
+    assert ex == "She earns something in the order of £80,000 a year."
+
+
+def test_determine_contextual_pos_upward_adverb():
+    """US '-ward' adverb should merge UK '-wards' dictionary POS so spaCy ADV is preserved."""
+    pos = LinguisticEngine.determine_contextual_pos(
+        "upward",
+        "Errors and uncertainties multiply, cascading upward through a chain of turbulent features.",
+    )
+    assert pos == "adverb"
+
+
+def test_translation_trap_prose_parenthetical_not_hijacked():
+    """Inline prose parentheticals like (like 'although') must not hijack the syntactic trap header."""
+    trap = LinguisticEngine._resolve_translation_syntactic_trap({
+        "profile_id": "custom_syntax",
+        "name": "Concessive Transition with 'Even So'",
+        "formula": "[Statement A], and even so, [Contradictory Statement B]",
+        "common_mistakes": "Using 'even so' as a subordinating conjunction (like 'although') rather than a transitional adverb.",
+    })
+    assert "Although ... but ..." not in trap.get("flaw_label", "")
+    assert "Although ... but ..." not in trap.get("corruption_step", "")
+
+
+def test_is_punctuation_only_mistake_filter():
+    """Punctuation-only style notes are detected, while word-level/comma-splice errors are preserved."""
+    assert LinguisticEngine._is_punctuation_only_mistake(
+        "Using commas instead of dashes for long, complex interruptions, causing punctuation confusion."
+    ) is True
+    assert LinguisticEngine._is_punctuation_only_mistake(
+        "Omitting the comma before a clause-final participial adjunct (comma splice)."
+    ) is False
+    assert LinguisticEngine._is_punctuation_only_mistake(
+        "Using 'even so' as a subordinating conjunction (like 'although') rather than a transitional adverb."
+    ) is False
+
+
 
 
 
