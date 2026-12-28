@@ -191,6 +191,43 @@ def test_extract_grammar_tag_prioritizes_valency_constructions():
     assert "doing" in t_forbid and "to do" in t_forbid
 
 
+def test_skip_single_word_llm_distractors_passes_only_phrases(monkeypatch):
+    from librarian.linguistics import LinguisticEngine as LE
+    from librarian.linguistics_core import quiz_skeleton_builder as qsb
+
+    captured: List[str] = []
+
+    class _SpyProposer:
+        def __init__(self, _engine):
+            pass
+
+        def propose_for_skeletons(self, skeletons, **kwargs):
+            captured.extend(str(s.get("target_word") or "") for s in skeletons)
+            return 0
+
+    monkeypatch.setattr(qsb, "LexicalDistractorProposer", _SpyProposer)
+    vocab_md = (
+        "## [[speculative]] adjective C1\n"
+        "- **Definition**: based on guessing or on opinions\n"
+        "- **Quoted Sentence**: Weather forecasts are speculative.\n"
+        "- **Example Usage**: The report is highly speculative.\n\n"
+        "## [[of the order of]] set phrase B1\n"
+        "- **Definition**: about something; approximately something\n"
+        "- **Quoted Sentence**: A grid of points of the order of sixty miles apart.\n"
+        "- **Example Usage**: She earns something in the order of £80,000 a year.\n"
+    )
+    LE.build_precomputed_target_skeletons(
+        vocab_md,
+        target_count=2,
+        multi_word_ratio=0.5,
+        passage_level="C1",
+        enable_llm_rerank=False,
+        skip_single_word_llm_distractors=True,
+    )
+    assert "speculative" not in captured
+    assert "of the order of" in captured
+
+
 def test_log_auditor_whitelists_stem_first_vocab_tasks():
     for task in ("vocab_stem_and_plan", "vocab_plan_distractors", "vocab_explanations"):
         payload: Dict[str, Any] = {"items": [{"id": 1}]}
