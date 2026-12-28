@@ -655,7 +655,7 @@ def generate_stem_first_vocab_quiz(
     user_r1 = (
         f"Process ALL {len(r1_items_in)} items below:\n\n"
         "1. Stem (`question` & `surface_form`):\n"
-        f"   - Write ONE natural, original CEFR {cefr} sentence `question` with a literal `____` in place of `surface_form` (exact inflected form of `target_word`; never leak `target_word` or `surface_form` in `question`).\n"
+        f"   - Write ONE natural, original CEFR {cefr} sentence `question` with clear contextual clues pointing uniquely to `surface_form` and a literal `____` in place of `surface_form` (exact inflected form of `target_word`; never leak `target_word` or `surface_form` in `question`).\n"
         "   - `reference_example` is for sense/grammar reference only; never copy 4+ consecutive words from it.\n\n"
         "2. Distractor Plan (`distractor_plan` — 3 distinct, abstract angles):\n"
         "   - Describe each `angle` abstractly without naming any concrete candidate word or phrase.\n"

@@ -333,17 +333,29 @@ class ExtractionVocabExtractorMixin:
                             })
                             continue
 
-            if channel == "phrasal_verb" and hwl:
-                hw_ent = cls.get_ldoce_entry(hwl) or {}
-                pv_blk = _match_pedlex_subblock(hw_ent.get("phrasal_verbs") or [], dict_pat, wl)
+            if channel == "phrasal_verb" and (hwl or (" " in wl)):
+                eff_hwl = hwl or wl.split()[0]
+                hw_ent = cls.get_ldoce_entry(eff_hwl) or {}
+                pv_match_wl = wl
+                if not (hw_ent.get("phrasal_verbs") or []):
+                    lem_hw = (cls.lemma_of(eff_hwl) or "").strip().lower()
+                    if lem_hw and lem_hw != eff_hwl:
+                        lem_ent = cls.get_ldoce_entry(lem_hw) or {}
+                        if lem_ent.get("phrasal_verbs"):
+                            hw_ent = lem_ent
+                            eff_hwl = lem_hw
+                            w_toks_pv = wl.split()
+                            if w_toks_pv:
+                                pv_match_wl = f"{lem_hw} {' '.join(w_toks_pv[1:])}".strip()
+                pv_blk = _match_pedlex_subblock(hw_ent.get("phrasal_verbs") or [], dict_pat, pv_match_wl)
                 if pv_blk:
-                    pv_ph = _canonicalize_oald_phrase(str(pv_blk.get("phrase") or wl), wl)
+                    pv_ph = _canonicalize_oald_phrase(str(pv_blk.get("phrase") or pv_match_wl), pv_match_wl)
                     pv_low = pv_ph.lower()
                     if pv_low not in picked_lows:
-                        m_sid, m_quote = _resolve_sid_quote(raw_sid, wl, hwl)
+                        m_sid, m_quote = _resolve_sid_quote(raw_sid, wl, eff_hwl)
                         if m_quote:
                             picked_lows.add(pv_low)
-                            picked_head_atoms.add(hwl)
+                            picked_head_atoms.add(eff_hwl)
                             _pv_toks = pv_low.split()
                             if _pv_toks:
                                 picked_head_atoms.add(_pv_toks[0])
@@ -492,6 +504,20 @@ class ExtractionVocabExtractorMixin:
                             break
                     if _matched_sub:
                         break
+                # (b2) 1-modifier-skip phrase recovery: 'depend entirely on' -> 'depend on'
+                if not _matched_sub and 3 <= len(_wl_toks) <= 4:
+                    for _skip_i in range(1, len(_wl_toks) - 1):
+                        _omit_toks = _wl_toks[:_skip_i] + _wl_toks[_skip_i + 1 :]
+                        _omit_raw = " ".join(_omit_toks)
+                        _omit_lem_h = (cls.lemma_of(_omit_toks[0]) or _omit_toks[0]).strip().lower()
+                        _omit_lem = " ".join([_omit_lem_h] + _omit_toks[1:])
+                        for _cand_skip in (_omit_raw, _omit_lem):
+                            if _cand_skip in phrase_index or cls.get_ldoce_entry(_cand_skip) is not None:
+                                _matched_sub = _cand_skip
+                                _matched_pos = "phrasal verb" if phrase_index.get(_cand_skip) == "phrasal_verb" else "phrase"
+                                break
+                        if _matched_sub:
+                            break
                 if _matched_sub and _matched_sub not in picked_lows:
                     m_sid, m_quote = _resolve_sid_quote(raw_sid, wl, _matched_sub)
                     if m_quote:
@@ -506,9 +532,58 @@ class ExtractionVocabExtractorMixin:
                         })
                         continue
                 # (c) word_pattern verb/adj/noun + prep: 'susceptible to' -> 'susceptible', 'regarded as' -> 'regard'
+                #     For light-verb frames ('giving any consideration to'), promote the content head noun
+                #     ('consideration') instead of downgrading to a bare A1 light verb ('giving').
+                _LIGHT_VERBS = {"give", "make", "take", "have", "do", "get", "put", "pay", "set", "keep"}
+                _MOD_STOPS = {"a", "an", "the", "any", "no", "some", "much", "many", "more", "most", "little", "few", "great", "full", "close", "due", "such"}
                 if 2 <= len(_wl_toks) <= 4 and _wl_toks[-1] in _PATTERN_PREPS:
                     _h0_raw = _wl_toks[0]
                     _h0 = (cls.lemma_of(_h0_raw) or _h0_raw).strip().lower()
+                    if _h0 in _LIGHT_VERBS and len(_wl_toks) >= 3:
+                        _promoted_lv = False
+                        for _mid_tok in _wl_toks[1:-1]:
+                            _mt_low = _mid_tok.lower()
+                            if _mt_low in _MOD_STOPS or len(_mt_low) < 4:
+                                continue
+                            _mt_lem = (cls.lemma_of(_mt_low) or _mt_low).strip().lower()
+                            for _mt_cand in (_mt_low, _mt_lem):
+                                if (
+                                    _mt_cand
+                                    and _mt_cand not in picked_lows
+                                    and _mt_cand not in picked_head_atoms
+                                    and not any(cls.are_same_word_family(_mt_cand, pw) for pw in picked_lows)
+                                ):
+                                    if _mt_cand in by_word:
+                                        picked_lows.add(_mt_cand)
+                                        c_copy = dict(by_word[_mt_cand])
+                                        c_copy["quiz_tier"] = "core_testable"
+                                        c_copy["hint_pattern"] = raw_w
+                                        _s_id, _s_q = _resolve_sid_quote(raw_sid, wl, _mt_cand)
+                                        if _s_q:
+                                            c_copy["sid"] = _s_id
+                                            c_copy["quote"] = _s_q
+                                        reordered.append(c_copy)
+                                        _promoted_lv = True
+                                        break
+                                    _mt_ent = cls.get_ldoce_entry(_mt_cand)
+                                    if _mt_ent:
+                                        m_sid, m_quote = _resolve_sid_quote(raw_sid, wl, _mt_cand)
+                                        if m_quote:
+                                            picked_lows.add(_mt_cand)
+                                            reordered.append({
+                                                "sid": m_sid,
+                                                "quote": m_quote,
+                                                "word": _mt_cand,
+                                                "part_of_speech": str(_mt_ent.get("pos") or "noun"),
+                                                "hint_pattern": raw_w,
+                                                "quiz_tier": "core_testable",
+                                            })
+                                            _promoted_lv = True
+                                            break
+                            if _promoted_lv:
+                                break
+                        continue
+                    _hb_done = False
                     for _hb in (_h0_raw, _h0):
                         if (
                             _hb
@@ -526,7 +601,7 @@ class ExtractionVocabExtractorMixin:
                                     c_copy["sid"] = _s_id
                                     c_copy["quote"] = _s_q
                                 reordered.append(c_copy)
-                                _hb = "__DONE__"
+                                _hb_done = True
                                 break
                             _hb_ent = cls.get_ldoce_entry(_hb)
                             if _hb_ent:
@@ -541,9 +616,9 @@ class ExtractionVocabExtractorMixin:
                                         "hint_pattern": raw_w,
                                         "quiz_tier": "core_testable",
                                     })
-                                    _hb = "__DONE__"
+                                    _hb_done = True
                                     break
-                    if _hb == "__DONE__":
+                    if _hb_done:
                         continue
                 # (d) Drop over-broad unattested multi-word fragments (e.g. 'on a day one month away')
                 continue
@@ -1240,6 +1315,18 @@ class ExtractionVocabExtractorMixin:
                             and not cls.are_spelling_variants(w, dict_hw)
                         ):
                             w = dict_hw
+                # Canonicalize inflected phrasal-verb headwords (e.g. 'carried out' -> 'carry out'),
+                # preserving standalone participial adjectives (e.g. 'engaged in').
+                if pos == "phrasal verb" and " " in w:
+                    _pv_parts = w.split()
+                    _v0 = _pv_parts[0]
+                    _v0_lem = (cls.lemma_of(_v0) or "").strip().lower()
+                    if _v0_lem and _v0_lem != _v0:
+                        _v0_ent = cls.get_ldoce_entry(_v0) or {}
+                        _is_adj_entry = str(_v0_ent.get("pos") or "").strip().lower() == "adjective"
+                        _cand_pv = f"{_v0_lem} {' '.join(_pv_parts[1:])}".strip()
+                        if not _is_adj_entry and cls._unit_blocks(_cand_pv):
+                            w = _cand_pv
                 if w in seen_words or (not cand.get("is_syllabus") and any(cls.are_same_word_family(w, sw) for sw in seen_words)):
                     continue
                 if not example and not locked_raw_sense:

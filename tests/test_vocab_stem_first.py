@@ -459,3 +459,81 @@ def test_example_less_phrasal_verb_sense_does_not_steal_other_block_example():
         sense=pass_on_die_sense,
     )
     assert ex == ""
+
+
+def test_r1_prompt_requires_contextual_clues_and_carry_out_is_lemmatizable():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    captured_prompts: List[str] = []
+
+    class _PromptSpy(_FakeLLM):
+        def chat(self, messages, task_name="", json_mode=False, **kwargs):
+            if task_name == "vocab_stem_and_plan":
+                captured_prompts.append(messages[1]["content"])
+            return super().chat(messages, task_name=task_name, json_mode=json_mode, **kwargs)
+
+    specs = [
+        {
+            "target_word": "aware",
+            "base_headword": "aware",
+            "part_of_speech": "adjective",
+            "definition": "knowing or realizing something",
+            "options": ["aware", "fond", "tired", "proud"],
+            "correct_answer_index": 0,
+        },
+        {
+            "target_word": "of the order of",
+            "base_headword": "of the order of",
+            "part_of_speech": "phrase",
+            "definition": "approximately something",
+            "options": ["of the order of", "in the presence of", "to the tune of", "by way of"],
+            "correct_answer_index": 0,
+        },
+    ]
+    res = generate_stem_first_vocab_quiz(specs, cefr_level="C1", llm_client=_PromptSpy())
+    assert res is not None
+    assert "contextual clues" in captured_prompts[0]
+    assert LE.lemma_of("carried") == "carry"
+    assert LE._unit_blocks("carry out")
+
+
+def test_modified_phrasal_verb_and_light_verb_phrase_grounding():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    pidx = LE._get_phrase_index()
+    assert pidx.get("depend on") == "phrasal_verb"
+    # Direct unit test of the 1-modifier-skip & light-verb noun promotion via rerank_vocab_candidates_via_llm
+    text = (
+        "Modern industry has expanded without giving any consideration to its effects. "
+        "Tenants depend entirely on public transport to reach the city centre."
+    )
+    candidates = [
+        {"word": "giving", "part_of_speech": "verb", "sid": "S-1", "quote": "Modern industry has expanded without giving any consideration to its effects.", "score": 10.0},
+        {"word": "consideration", "part_of_speech": "noun", "sid": "S-1", "quote": "Modern industry has expanded without giving any consideration to its effects.", "score": 25.0},
+        {"word": "depend", "part_of_speech": "verb", "sid": "S-2", "quote": "Tenants depend entirely on public transport to reach the city centre.", "score": 15.0},
+    ]
+
+    class _FakeRerankLLM:
+        def chat(self, messages, **kwargs):
+            return {
+                "core_testable": [
+                    {"item": "giving any consideration to", "sid": "S-1"},
+                    {"item": "depend entirely on", "sid": "S-2"},
+                ],
+                "domain_glossary": [],
+            }
+
+    from unittest.mock import patch
+
+    with patch("librarian.llm.llm", _FakeRerankLLM()):
+        out = LE._rerank_vocab_candidates_via_llm(
+            text,
+            candidates,
+            target_count=2,
+            passage_cefr="C1",
+            enable_llm_selection=True,
+        )
+    words = [c.get("word") for c in out]
+    # Primary reranked picks (first 2) must be `consideration` and `depend on`, never bare A1 `giving`
+    assert words[:2] == ["consideration", "depend on"], words
+    assert "giving" not in words[:2], words
