@@ -71,6 +71,7 @@ def test_task_runner_compile_and_batch_quiz(tmp_path, monkeypatch):
     unit_dir = tmp_path / "wiki" / "Demo_Unit"
     (unit_dir / "extractions").mkdir(parents=True)
     (unit_dir / "extractions" / "Demo_Unit_vocabulary.md").write_text("# Demo", encoding="utf-8")
+    (unit_dir / "extractions" / "Demo_Unit_grammar.md").write_text("# Grammar", encoding="utf-8")
 
     class _StubProc:
         def __init__(self):
@@ -90,5 +91,5 @@ def test_task_runner_compile_and_batch_quiz(tmp_path, monkeypatch):
 
     q_res = run_quiz("Demo_Unit", templates="all", proc=proc)
     assert q_res["success"] is True
-    assert q_res["templates"] == ["vocabulary", "cloze", "reading", "translation", "listening"]
-    assert len(q_res["saved_files"]) == 5
+    assert q_res["templates"] == ["vocabulary", "grammar", "cloze", "reading", "translation", "listening"]
+    assert len(q_res["saved_files"]) == 6

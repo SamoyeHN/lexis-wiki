@@ -126,7 +126,7 @@ def test_stress_chunking_and_partial_chunk_failure_resilience():
         "forest": [("desert", "opposite"), ("island", "opposite"), ("valley", "orthogonal")],
     }
 
-    def fake_call_llm(chunk: List[Dict[str, Any]], *, passage_level: Any = None) -> Dict[str, Any]:
+    def fake_call_llm(chunk: List[Dict[str, Any]], *, passage_level: Any = None, **_kw) -> Dict[str, Any]:
         nonlocal call_idx
         call_idx += 1
         chunk_sizes.append(len(chunk))
@@ -149,8 +149,8 @@ def test_stress_chunking_and_partial_chunk_failure_resilience():
     proposer._call_llm = fake_call_llm  # type: ignore[method-assign]
     updated = proposer.propose_for_skeletons(skeletons, passage_level="B1", enabled=True)
 
-    assert chunk_sizes == [5, 5, 2], f"Expected chunk sizes [5, 5, 2], got {chunk_sizes}"
-    assert updated >= 7, f"Expected >=7 updated items (chunks 1 & 3 + any symbolic rescue), got {updated} (stats={proposer.last_stats})"
+    assert chunk_sizes == [10, 2], f"Expected chunk sizes [10, 2], got {chunk_sizes}"
+    assert updated >= 10, f"Expected >=10 updated items (chunk 1 + any symbolic rescue), got {updated} (stats={proposer.last_stats})"
     assert proposer.last_stats["status"] == "partial" or "degraded" in str(proposer.last_stats.get("status"))
     for sk in skeletons:
         opts = sk["prescribed_options"]
@@ -201,7 +201,7 @@ def test_stress_proposer_symbolic_gates_adversarial_candidates():
 
     proposer = LexicalDistractorProposer(LE)
 
-    def fake_call_llm(chunk: List[Dict[str, Any]], *, passage_level: Any = None) -> Dict[str, Any]:
+    def fake_call_llm(chunk: List[Dict[str, Any]], *, passage_level: Any = None, **_kw) -> Dict[str, Any]:
         payload_by_word = {
             "angry": [
                 {"word": "furious", "role": "opposite"},       # 1-hop synonym -> REJECT

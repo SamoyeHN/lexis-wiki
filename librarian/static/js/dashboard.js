@@ -621,6 +621,7 @@
                 if (q.includes('reading')) iconClass = 'bi-book';
                 if (q.includes('video')) iconClass = 'bi-film';
                 if (q.includes('translation')) iconClass = 'bi-translate';
+                if (q.includes('grammar')) iconClass = 'bi-diagram-3';
                 if (q.includes('vocabulary')) iconClass = 'bi-spellcheck';
 
                 btn.innerHTML = `<i class="bi ${iconClass} me-2 text-info"></i><span class="text-truncate">${q.split('/').pop()}</span>`;
@@ -789,6 +790,7 @@
             else if (lower.includes('video')) iconClass = 'bi-film';
             else if (lower.includes('translation')) iconClass = 'bi-translate';
             else if (lower.includes('cloze')) iconClass = 'bi-input-cursor-text';
+            else if (lower.includes('grammar')) iconClass = 'bi-diagram-3';
             else if (lower.includes('vocabulary')) iconClass = 'bi-spellcheck';
             else if (lower.endsWith('.md')) iconClass = 'bi-file-earmark-markdown';
             
@@ -1761,7 +1763,7 @@
         const totalEl = document.getElementById('config-quiz-total-val');
         if (!totalEl) return;
         let total = 0;
-        ['vocabulary', 'cloze', 'reading', 'translation', 'listening', 'video'].forEach(function (key) {
+        ['vocabulary', 'grammar', 'cloze', 'reading', 'translation', 'listening', 'video'].forEach(function (key) {
             const el = document.getElementById('config-quiz-' + key);
             if (el) total += parseInt(el.value, 10) || 0;
         });
@@ -1793,6 +1795,9 @@
         const quiz_defaults = {
             vocabulary: {
                 count: parseInt(document.getElementById('config-quiz-vocabulary').value) || 0
+            },
+            grammar: {
+                count: parseInt(document.getElementById('config-quiz-grammar').value) || 0
             },
             cloze: {
                 count: parseInt(document.getElementById('config-quiz-cloze').value) || 0
@@ -1884,6 +1889,7 @@
                 };
 
                 const qVocab = parseQCount(qDefaults.vocabulary, 10);
+                const qGrammar = parseQCount(qDefaults.grammar, 5);
                 const qCloze = parseQCount(qDefaults.cloze, 10);
                 const qReading = parseQCount(qDefaults.reading, 5);
                 const qTranslation = parseQCount(qDefaults.translation, 5);
@@ -1892,6 +1898,10 @@
 
                 document.getElementById('config-quiz-vocabulary').value = qVocab;
                 document.getElementById('config-quiz-vocabulary-val').innerText = qVocab;
+                if (document.getElementById('config-quiz-grammar')) {
+                    document.getElementById('config-quiz-grammar').value = qGrammar;
+                    document.getElementById('config-quiz-grammar-val').innerText = qGrammar;
+                }
                 document.getElementById('config-quiz-cloze').value = qCloze;
                 document.getElementById('config-quiz-cloze-val').innerText = qCloze;
                 document.getElementById('config-quiz-reading').value = qReading;
@@ -2516,7 +2526,7 @@
                         const parts = cleanPath.split('/');
                         if (parts.length > 1) return parts[0];
                         const file = parts[0];
-                        return file.replace(/(_vocabulary|_grammar|_expressions|_summary|_mindmap|_listening_quiz|_reading_quiz|_cloze_quiz|_video_learning|_translation_quiz)?\.(md|html|txt)$/i, '');
+                        return file.replace(/(_vocabulary|_grammar|_expressions|_summary|_mindmap|_grammar_quiz|_listening_quiz|_reading_quiz|_cloze_quiz|_video_learning|_translation_quiz)?\.(md|html|txt)$/i, '');
                     }
 
                     // Map raw textbook/source files
@@ -3501,7 +3511,7 @@
 
         const keys = (capabilitiesCatalog && Array.isArray(capabilitiesCatalog.quiz_templates))
             ? ['all', ...capabilitiesCatalog.quiz_templates.map(t => t.key)]
-            : ['all', 'vocabulary', 'cloze', 'reading', 'translation', 'listening', 'video'];
+            : ['all', 'vocabulary', 'grammar', 'cloze', 'reading', 'translation', 'listening', 'video'];
         keys.forEach(arch => {
             const btn = document.getElementById('btn-arch-' + arch);
             if (btn) {

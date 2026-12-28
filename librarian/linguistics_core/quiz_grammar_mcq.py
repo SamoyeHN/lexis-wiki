@@ -193,7 +193,10 @@ def generate_grammar_mcq_quiz(
         "Use EXACTLY ONE blank `____` (four underscores — never write two blanks). "
         "Keep options minimal-pair (same verb root for participle/passive items, same-slot function words "
         "for connector/relative items, same subject/verb for inversion/cleft items), and ensure EXACTLY ONE "
-        "option is grammatically correct and unambiguously superior in context.\n"
+        "option is grammatically correct and unambiguously superior in context. "
+        "Every option MUST be a non-empty word or phrase (never use an empty/blank string as an option; "
+        "when testing zero-conjunction or zero-article omission, include the adjacent word inside the blank, "
+        "e.g. '____ not offered' -> 'she was' vs 'but she was').\n"
         "Provide a concise 2-sentence `explanation` naming the exact grammatical rule and why each distractor fails.\n\n"
         f"ITEMS:\n{json.dumps(gen_in, ensure_ascii=False, indent=2)}\n\n"
         'Return ONLY valid JSON: {"items": [{"id": 1, "question": "...", '

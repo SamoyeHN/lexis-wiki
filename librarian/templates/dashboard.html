@@ -426,6 +426,12 @@
                                 </button>
                             </div>
                             <div class="col-6">
+                                <button type="button" id="btn-arch-grammar" class="btn btn-quiz-arch w-100 py-2 d-flex flex-row align-items-center justify-content-center gap-1" onclick="selectQuizArch('grammar')" style="font-size: 0.72rem; padding: 0.4rem 0.25rem;">
+                                    <i class="bi bi-diagram-3 text-info fs-6"></i>
+                                    <span>Grammar</span>
+                                </button>
+                            </div>
+                            <div class="col-6">
                                 <button type="button" id="btn-arch-cloze" class="btn btn-quiz-arch w-100 py-2 d-flex flex-row align-items-center justify-content-center gap-1" onclick="selectQuizArch('cloze')" style="font-size: 0.72rem; padding: 0.4rem 0.25rem;">
                                     <i class="bi bi-input-cursor-text text-info fs-6"></i>
                                     <span>Cloze</span>
@@ -469,6 +475,7 @@
                             <select class="form-select d-none" id="quiz-template-select">
                                 <option value="all">all</option>
                                 <option value="vocabulary">vocabulary</option>
+                                <option value="grammar">grammar</option>
                                 <option value="cloze">cloze</option>
                                 <option value="reading">reading</option>
                                 <option value="translation">translation</option>
@@ -740,6 +747,16 @@
                                 <span class="text-primary fw-bold" style="font-size: 11px;" id="config-quiz-cloze-val">10</span>
                             </div>
                             <input type="range" class="custom-slider w-100" id="config-quiz-cloze" min="0" max="30" value="10" oninput="document.getElementById('config-quiz-cloze-val').innerText = this.value">
+                        </div>
+                    </div>
+                    <!-- Grammar -->
+                    <div class="col-md-6">
+                        <div class="quiz-default-tile">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="fw-semibold" style="font-size: 9px;"><i class="bi bi-diagram-3 me-1 text-info"></i>Grammar</span>
+                                <span class="text-info fw-bold" style="font-size: 11px;" id="config-quiz-grammar-val">5</span>
+                            </div>
+                            <input type="range" class="custom-slider w-100" id="config-quiz-grammar" min="0" max="15" value="5" oninput="document.getElementById('config-quiz-grammar-val').innerText = this.value">
                         </div>
                     </div>
                     <!-- Reading -->

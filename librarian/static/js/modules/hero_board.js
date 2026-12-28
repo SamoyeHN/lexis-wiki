@@ -112,6 +112,7 @@ function onReAuditTargetChange() {
         const quizOpts = [
             ['', 'All Types'],
             ['vocabulary', 'Vocabulary'],
+            ['grammar', 'Grammar'],
             ['reading', 'Reading'],
             ['translation', 'Translation'],
             ['listening', 'Listening'],
