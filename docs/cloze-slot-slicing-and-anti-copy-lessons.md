@@ -1,5 +1,8 @@
 # Cloze Slot Slicing & Anti-Copy Architecture: Lessons Learned
 
+> [!NOTE]
+> **Historical Record (Legacy Fallback Path)**: This document records the evolution of `Required Stem Frame` / Distractor-First slot slicing. Default vocabulary quiz generation (`enable_stem_first_vocab_quiz: true`) now runs on **Unified Stem-First + Abstract `distractor_plan` v2** (`grammar_tag` + `definition` + sense-locked `reference_example`, no `Required Stem Frame`); see [vocabulary-selection-and-distractor-methodology.md](vocabulary-selection-and-distractor-methodology.md) (§15) and [single-task-decoupling-and-prompt-boundary-study.md](single-task-decoupling-and-prompt-boundary-study.md).
+
 > **Core Thesis**: Only **minimal syntactic slot frames** unlock genuine A1–C2 sentence authoring across both small local models (e.g. `qwen3.5:9b`) and commercial APIs. Supplying complete dictionary sentences in `Required Stem Frame` triggers pretraining memorization gravity (**Copy-Bias**), locking advanced C1 assessments into A1/A2 scenarios, archaic/sensitive proper nouns, or mechanical definition tack-ons.
 
 ---
