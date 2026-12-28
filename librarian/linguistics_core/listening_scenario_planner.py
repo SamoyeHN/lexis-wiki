@@ -7,6 +7,7 @@ everyday micro-scene with Bait -> Real Key twists, leaving turn pacing
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
 import re
@@ -273,4 +274,236 @@ def render_slim_listening_blueprint(
         "scenario_plan": plan,
         "cefr_level": cefr_tag,
         "per_turn_word_cap": word_cap,
+    }
+
+
+def _norm_ws_lower(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text or "").strip()).lower()
+
+
+def ground_key_expressions_0token(
+    raw_exprs: Any,
+    script: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Deterministically resolve 1-based turn index for verbatim expressions; drop hallucinations."""
+    if not isinstance(raw_exprs, list) or not isinstance(script, list) or not script:
+        return []
+    valid_cats = {"word", "phrase", "pattern"}
+    kept: List[Dict[str, Any]] = []
+    seen = set()
+    for item in raw_exprs:
+        if not isinstance(item, dict):
+            continue
+        expr = str(item.get("expression") or "").strip()
+        if not expr:
+            continue
+        expr_norm = _norm_ws_lower(expr)
+        if expr_norm in seen:
+            continue
+        matched_turn: Optional[int] = None
+        for idx, turn in enumerate(script, 1):
+            if not isinstance(turn, dict):
+                continue
+            if expr_norm in _norm_ws_lower(str(turn.get("text") or "")):
+                matched_turn = idx
+                break
+        if matched_turn is None:
+            continue
+        cat = str(item.get("category") or "phrase").strip().lower()
+        if cat not in valid_cats:
+            cat = "phrase"
+        seen.add(expr_norm)
+        kept.append(
+            {
+                "expression": expr,
+                "category": cat,
+                "meaning": str(item.get("meaning") or "").strip(),
+                "turn": matched_turn,
+            }
+        )
+    return kept
+
+
+def _format_numbered_script(script: List[Dict[str, Any]]) -> str:
+    return "\n".join(
+        f"[Turn {idx}] {t.get('speaker', '')}: {t.get('text', '')}"
+        for idx, t in enumerate(script, 1)
+        if isinstance(t, dict)
+    )
+
+
+def generate_decoupled_listening_quiz(
+    listening_bp: Dict[str, Any],
+    prompt_kwargs: Dict[str, Any],
+    target_count: int = 5,
+    llm_client: Any = None,
+    max_parallel: int = 1,
+) -> Optional[Dict[str, Any]]:
+    """Execute decoupled Listening Stage 2:
+    - 2a (`listening_dialogue_script`): pure everyday spoken dialogue
+    - 2b (`listening_quiz_mcq`): pure MCQ grounded in the locked script
+    - 2c (`listening_key_expressions`): pure verbatim expression extraction + 0-token turn grounding
+    Returns a merged dict matching `ListeningQuiz` schema, or None to trigger monolithic fallback.
+    """
+    plan = listening_bp.get("scenario_plan") if isinstance(listening_bp, dict) else None
+    if not isinstance(plan, dict):
+        return None
+
+    client = llm_client
+    if client is None:
+        from librarian.llm import llm as _default_llm
+
+        client = _default_llm
+
+    cefr = str(prompt_kwargs.get("cefr_level") or listening_bp.get("cefr_level") or "B2").strip().upper()
+    word_cap = int(listening_bp.get("per_turn_word_cap") or get_cefr_turn_word_cap(cefr))
+    s1 = str(prompt_kwargs.get("speaker_1_name") or "Aria").strip()
+    s2 = str(prompt_kwargs.get("speaker_2_name") or "Ryan").strip()
+    g1 = str(prompt_kwargs.get("speaker_1_gender") or "female").strip()
+    g2 = str(prompt_kwargs.get("speaker_2_gender") or "male").strip()
+    a1 = str(prompt_kwargs.get("speaker_1_accent") or "Accent: British").strip()
+    a2 = str(prompt_kwargs.get("speaker_2_accent") or "Accent: American").strip()
+    dialogue_style = str(prompt_kwargs.get("dialogue_style_guidance") or "").strip()
+    stem_guidance = str(prompt_kwargs.get("question_stem_guidance") or "").strip()
+    opt_guidance = str(prompt_kwargs.get("option_complexity_guidance") or "").strip()
+
+    combined = str(listening_bp.get("combined_prompt_block") or "")
+    scene_part, sep, q_bp_part = combined.partition("### QUESTION BLUEPRINTS")
+    q_bp_block = f"{sep}{q_bp_part}" if sep else combined
+
+    def _invoke_json(system: str, user: str, task_name: str) -> Dict[str, Any]:
+        resp = client.chat(
+            [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            task_name=task_name,
+            json_mode=True,
+        )
+        if isinstance(resp, str):
+            resp = json.loads(resp)
+        return resp if isinstance(resp, dict) else {}
+
+    # Stage 2a: Pure Dialogue Script
+    sys_2a = (
+        f"You are an expert ESL Audio Script Writer crafting natural, authentic CEFR {cefr} "
+        "everyday spoken dialogues. Focus 100% on conversational realism, pacing, and character voice."
+    )
+    user_2a = (
+        f"Write ONLY the spoken dialogue between `{s1}` ({plan.get('speaker_1_role', 'Friend')}) "
+        f"and `{s2}` ({plan.get('speaker_2_role', 'Friend')}).\n\n"
+        f"{scene_part.strip()}\n\n"
+        "STRICT SPOKEN-REALISM RULES:\n"
+        "- **Light/Heavy Turn Alternation**: Mix **3–4 brief Light Turns** (2–8 words of real reaction, surprise, or quick follow-up) "
+        "with fuller **Heavy Turns** (facts, reasoning, or `Bait -> Real Key` pivots). Never make every turn the same length.\n"
+        "- **Strict Turn Uptake**: Every question, suggestion, or surprise in Turn N must be directly reacted to in Turn N+1.\n"
+        f"- **Per-turn word cap**: EVERY turn <= **{word_cap} words**. Use natural contractions (`I'm`, `don't`, `that's`). No lectures!\n"
+        f"- **Speakers**: Use ONLY `\"{s1}\"` and `\"{s2}\"`, alternating naturally (never 3+ consecutive turns by the same speaker).\n"
+        f"- **Curriculum Style**: {dialogue_style}\n\n"
+        'Return ONLY valid JSON: {"title": "...", "topic": "...", "speaker_1_role": "...", '
+        '"speaker_2_role": "...", "script": [{"speaker": "...", "text": "..."}]}'
+    )
+    try:
+        r_2a = _invoke_json(sys_2a, user_2a, "listening_dialogue_script")
+    except Exception as exc:
+        logger.warning(f"Stage 2a listening_dialogue_script failed (fallback to monolithic): {exc}")
+        return None
+
+    raw_script = r_2a.get("script")
+    script = [
+        {"speaker": str(t.get("speaker") or "").strip(), "text": str(t.get("text") or "").strip()}
+        for t in (raw_script if isinstance(raw_script, list) else [])
+        if isinstance(t, dict) and str(t.get("speaker") or "").strip() and str(t.get("text") or "").strip()
+    ]
+    if len(script) < 4:
+        logger.warning(f"Stage 2a listening_dialogue_script returned too few turns ({len(script)}); falling back.")
+        return None
+
+    numbered_script = _format_numbered_script(script)
+
+    # Stage 2b: Pure MCQ from locked script
+    sys_2b = (
+        f"You are an expert ESL Listening Assessment Designer creating CEFR {cefr} "
+        "multiple-choice questions strictly grounded in a finalized dialogue transcript."
+    )
+    user_2b = (
+        f"LOCKED DIALOGUE TRANSCRIPT:\n{numbered_script}\n\n"
+        f"{q_bp_block.strip()}\n\n"
+        "STRICT ASSESSMENT RULES:\n"
+        f"- Generate EXACTLY {target_count} questions obeying each item's `category` and `correct_answer_index`.\n"
+        f"- Refer to speakers by actual names (`{s1}` and `{s2}`), NEVER 'Turn X', 'Speaker 1', or 'Speaker 2'.\n"
+        f"- Question stem guidance: {stem_guidance}\n"
+        f"- Option complexity: {opt_guidance}. Provide 4 concise, parallel options.\n"
+        "- Correct answer must be unambiguously supported by the locked transcript (paraphrase naturally; avoid copying 5+ consecutive words verbatim).\n"
+        "- 3 plausible distractors grounded in the dialogue (rejected Bait, speaker swap, scope/condition shift, or plausible unmentioned detail; zero absurd giveaways).\n"
+        "- `explanation`: contrast why the prescribed `Option A/B/C/D` is right and the other 3 are wrong.\n\n"
+        'Return ONLY valid JSON: {"questions": [{"question": "...", "options": ["...", "...", "...", "..."], '
+        '"correct_answer_index": 0, "category": "Main Idea|Detail|Inference", "explanation": "..."}]}'
+    )
+
+    # Stage 2c: Pure key_expressions extraction + 0-token turn grounding
+    sys_2c = (
+        f"You are an expert ESL Spoken English Coach extracting high-value spoken expressions "
+        f"verbatim from a finalized CEFR {cefr} dialogue transcript."
+    )
+    user_2c = (
+        f"LOCKED DIALOGUE TRANSCRIPT:\n{numbered_script}\n\n"
+        "Extract 5 to 8 high-value spoken vocabulary items, idioms/phrases, or conversational sentence patterns "
+        "that appear **VERBATIM** in the dialogue above (mixing `word`, `phrase`, and `pattern`).\n"
+        "- Do NOT output turn numbers (Python will ground turn indices deterministically).\n"
+        "- Every `expression` MUST be copied character-for-character from a speaker's line above.\n\n"
+        'Return ONLY valid JSON: {"key_expressions": [{"expression": "...", "category": "word|phrase|pattern", "meaning": "..."}]}'
+    )
+
+    def _run_2b() -> Dict[str, Any]:
+        return _invoke_json(sys_2b, user_2b, "listening_quiz_mcq")
+
+    def _run_2c() -> Dict[str, Any]:
+        return _invoke_json(sys_2c, user_2c, "listening_key_expressions")
+
+    r_2b: Dict[str, Any] = {}
+    r_2c: Dict[str, Any] = {}
+    if int(max_parallel or 1) >= 2:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_2b = pool.submit(_run_2b)
+            f_2c = pool.submit(_run_2c)
+            try:
+                r_2b = f_2b.result()
+            except Exception as exc:
+                logger.warning(f"Stage 2b listening_quiz_mcq failed (fallback to monolithic): {exc}")
+                return None
+            try:
+                r_2c = f_2c.result()
+            except Exception as exc:
+                logger.warning(f"Stage 2c listening_key_expressions failed (continuing with empty expressions): {exc}")
+                r_2c = {}
+    else:
+        try:
+            r_2b = _run_2b()
+        except Exception as exc:
+            logger.warning(f"Stage 2b listening_quiz_mcq failed (fallback to monolithic): {exc}")
+            return None
+        try:
+            r_2c = _run_2c()
+        except Exception as exc:
+            logger.warning(f"Stage 2c listening_key_expressions failed (continuing with empty expressions): {exc}")
+            r_2c = {}
+
+    questions = r_2b.get("questions") if isinstance(r_2b.get("questions"), list) else []
+    if not questions:
+        logger.warning("Stage 2b listening_quiz_mcq returned empty questions; falling back.")
+        return None
+
+    grounded_exprs = ground_key_expressions_0token(r_2c.get("key_expressions"), script)
+    return {
+        "title": str(r_2a.get("title") or plan.get("title") or "").strip(),
+        "topic": str(r_2a.get("topic") or plan.get("practical_goal") or plan.get("title") or "").strip(),
+        "speaker_1": s1,
+        "speaker_2": s2,
+        "speaker_1_gender": g1,
+        "speaker_2_gender": g2,
+        "speaker_1_role": str(r_2a.get("speaker_1_role") or plan.get("speaker_1_role") or "").strip(),
+        "speaker_2_role": str(r_2a.get("speaker_2_role") or plan.get("speaker_2_role") or "").strip(),
+        "speaker_1_accent": a1,
+        "speaker_2_accent": a2,
+        "script": script,
+        "key_expressions": grounded_exprs,
+        "questions": questions,
     }

@@ -36,6 +36,7 @@ class QuizPromptContext:
     has_prescribed_options: bool = False
     blueprint_specs: List[Dict[str, Any]] = dataclasses.field(default_factory=list)
     listening_turn_specs: List[Dict[str, Any]] = dataclasses.field(default_factory=list)
+    listening_blueprint: Optional[Dict[str, Any]] = None
 
 
 def _build_vocabulary_context(
@@ -566,6 +567,7 @@ def _build_listening_context(
         ctx.kwargs["vocabulary_content"] = listening_bp["combined_prompt_block"]
         ctx.blueprint_specs = listening_bp.get("questions") or []
         ctx.listening_turn_specs = listening_bp.get("turn_specs") or []
+        ctx.listening_blueprint = listening_bp
         ctx.has_prescribed_options = True
 
 

@@ -242,13 +242,28 @@ class LogEvaluator:
             or "grammar_veto_rerank" in t_low
             or "grammar_open_discovery" in t_low
             or "grammar_span_classify" in t_low
+            or "listening_dialogue_script" in t_low
+            or "listening_quiz_mcq" in t_low
+            or "listening_key_expressions" in t_low
         ):
             is_vocab_sel = "vocab_selection_rerank" in t_low
             is_lex_prop = "lexical_distractor_propose" in t_low
             is_gram_veto = "grammar_veto_rerank" in t_low
             is_gram_open = "grammar_open_discovery" in t_low
             is_gram_cls = "grammar_span_classify" in t_low
-            if is_gram_open:
+            is_listen_script = "listening_dialogue_script" in t_low
+            is_listen_mcq = "listening_quiz_mcq" in t_low
+            is_listen_expr = "listening_key_expressions" in t_low
+            if is_listen_script:
+                arr_key = "script"
+                t_type = "listening_dialogue_script"
+            elif is_listen_mcq:
+                arr_key = "questions"
+                t_type = "listening_quiz_mcq"
+            elif is_listen_expr:
+                arr_key = "key_expressions"
+                t_type = "listening_key_expressions"
+            elif is_gram_open:
                 arr_key = "grammar_items"
                 t_type = "grammar_open_discovery"
             elif is_gram_cls:

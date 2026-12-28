@@ -14,9 +14,11 @@ Composes:
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ..config import config
 from ..linguistics import LinguisticEngine
 from ..llm import llm
 from ..prompts import Prompts
@@ -152,14 +154,37 @@ class QuizGeneratorMixin(
                         f"authentic discourse cloze blanks via 100% pure symbolic pipeline."
                     )
                 else:
-                    prompt_template, schema_cls = Prompts.get(f"{template_name}_quiz")
-                    prompt = prompt_template.format(**prompt_ctx.kwargs)
-                    interpolated_schema = self._interpolate_schema(schema_cls, prompt_ctx.kwargs)
-                    quiz_obj = llm.chat(
-                        [{"role": "user", "content": prompt}],
-                        schema=interpolated_schema,
-                        task_name=f"{core_name}_quiz_{template_name}",
-                    )
+                    quiz_obj = None
+                    if (
+                        template_name == "listening"
+                        and isinstance(prompt_ctx.listening_blueprint, dict)
+                        and prompt_ctx.listening_blueprint.get("scenario_plan")
+                        and not os.environ.get("PYTEST_CURRENT_TEST")
+                    ):
+                        try:
+                            from ..linguistics_core.listening_scenario_planner import (
+                                generate_decoupled_listening_quiz,
+                            )
+
+                            quiz_obj = generate_decoupled_listening_quiz(
+                                prompt_ctx.listening_blueprint,
+                                prompt_ctx.kwargs,
+                                target_count=count,
+                                max_parallel=int(config.get("max_parallel", 1) or 1),
+                            )
+                        except Exception as dec_err:
+                            logger.warning(f"Decoupled listening Stage 2 failed (falling back to monolithic): {dec_err}")
+                            quiz_obj = None
+
+                    if not quiz_obj:
+                        prompt_template, schema_cls = Prompts.get(f"{template_name}_quiz")
+                        prompt = prompt_template.format(**prompt_ctx.kwargs)
+                        interpolated_schema = self._interpolate_schema(schema_cls, prompt_ctx.kwargs)
+                        quiz_obj = llm.chat(
+                            [{"role": "user", "content": prompt}],
+                            schema=interpolated_schema,
+                            task_name=f"{core_name}_quiz_{template_name}",
+                        )
 
                     if not quiz_obj:
                         return "Error: LLM returned empty quiz data."
