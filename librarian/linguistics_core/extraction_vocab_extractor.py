@@ -1317,7 +1317,7 @@ class ExtractionVocabExtractorMixin:
                             w = dict_hw
                 # Canonicalize inflected phrasal-verb headwords (e.g. 'carried out' -> 'carry out'),
                 # preserving standalone participial adjectives (e.g. 'engaged in').
-                if pos == "phrasal verb" and " " in w:
+                if pos in ("phrasal verb", "verb", "phrase") and " " in w:
                     _pv_parts = w.split()
                     _v0 = _pv_parts[0]
                     _v0_lem = (cls.lemma_of(_v0) or "").strip().lower()
