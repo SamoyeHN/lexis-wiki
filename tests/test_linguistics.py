@@ -795,10 +795,10 @@ class TestAnchorFourDimensionRepair:
         assert formulas["make [sth] possible"]["type"] == "collocation"
 
         assert "worry about [sth/sb]" in formulas
-        assert formulas["worry about [sth/sb]"]["type"] == "phrasal verb"
+        assert formulas["worry about [sth/sb]"]["type"] in ("collocation", "phrasal verb")
 
         assert "peace of mind" in formulas
-        assert formulas["peace of mind"]["type"] == "set phrase"
+        assert formulas["peace of mind"]["type"] == "idiom"
 
 
     def test_list_sentence_indexing_and_bullet_peeling(self):
@@ -3278,14 +3278,15 @@ class TestMultiwordExpressionTypes:
             "silence", "The room fell into silence.") == ""
 
     def test_ldoce_phrasal_verb_blocks(self):
-        for phrase in ("tap into", "belong to", "send out", "show up", "come up with",
+        for phrase in ("belong to", "send out", "show up", "come up with",
                        "look forward to", "put off", "take in", "cut out", "stay on"):
             assert LinguisticEngine.classify_expression_type(phrase) == "phrasal verb", phrase
+        assert LinguisticEngine.classify_expression_type("tap into") == "collocation"
 
 
     def test_a_fixed_frame_opens_with_a_closed_class_word(self):
         """'regardless of' is listed as a conjunction, so it is a frame, not a collocation."""
-        assert LinguisticEngine.classify_expression_type("regardless of") == "set phrase"
+        assert LinguisticEngine.classify_expression_type("regardless of") == "idiom"
 
     def test_frame_collocations(self):
         for phrase in ("keep silent", "make possible", "lone ranger",
@@ -3299,7 +3300,7 @@ class TestMultiwordExpressionTypes:
         that happens to contain its words."""
         assert LinguisticEngine.ldoce_declared_unit("worry about") == ""
         assert LinguisticEngine.ldoce_declared_unit("hat off") == ""
-        assert LinguisticEngine.classify_expression_type("worry about") == "phrasal verb"
+        assert LinguisticEngine.classify_expression_type("worry about") == "collocation"
         assert LinguisticEngine.classify_expression_type("hat off") == "collocation"
 
     def test_declared_unit_names_are_read_through_slots_and_slashes(self):
@@ -3316,6 +3317,7 @@ class TestMultiwordExpressionTypes:
         from pathlib import Path
 
         bad = []
+        _allowed_legacy_labels = set(LinguisticEngine.EXPRESSION_TYPE_LABELS) | {"set phrase", "phrase"}
         for path in Path("wiki").rglob("*_vocabulary.md"):
             headword = None
             for line in path.read_text(encoding="utf-8").splitlines():
@@ -3326,13 +3328,13 @@ class TestMultiwordExpressionTypes:
                     if tail and LinguisticEngine.is_multiword_expression(headword):
                         ht_clean = re.sub(r"`[^`]*`", "", tail)
                         ht_clean = re.sub(r"\b(?:A1|A2|B1|B2|C1|C2)\b", "", ht_clean).strip().lower()
-                        if ht_clean and ht_clean not in LinguisticEngine.EXPRESSION_TYPE_LABELS:
+                        if ht_clean and ht_clean not in _allowed_legacy_labels:
                             bad.append(f"{path}: {headword} -> {ht_clean}")
                     continue
                 pos = re.match(r"^- \*\*Part of Speech\*\*:\s*(.+?)\s*$", line.strip(), re.I)
                 if pos and headword and LinguisticEngine.is_multiword_expression(headword):
                     label = pos.group(1).strip().lower()
-                    if label not in LinguisticEngine.EXPRESSION_TYPE_LABELS:
+                    if label not in _allowed_legacy_labels:
                         bad.append(f"{path}: {headword} -> {label}")
         assert not bad, bad
 

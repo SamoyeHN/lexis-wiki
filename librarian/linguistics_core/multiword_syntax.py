@@ -22,7 +22,7 @@ class MultiwordSyntaxMixin:
     # dictionary evidence the entry was built on; syntax is consulted only when
     # PedLex does not state the phrase at all.
     # =========================================================================
-    EXPRESSION_TYPE_LABELS = ("phrasal verb", "collocation", "set phrase", "idiom")
+    EXPRESSION_TYPE_LABELS = ("phrasal verb", "idiom", "collocation")
 
     # Units opening with a closed-class word are fixed frames ('as long as',
     # 'in the wake of', 'no exaggeration'), not verb-noun combinations. 'be' is left out:
@@ -280,7 +280,7 @@ class MultiwordSyntaxMixin:
         if declared == "phrasal_verb":
             return "phrasal verb"
         if declared == "phrase":
-            return "set phrase"
+            return "idiom"
 
         # Failing that, the strongest tier that merely contains the unit. Only a
         # phrasal-verb block is trusted here: a PHRASES item that happens to contain the
@@ -291,15 +291,14 @@ class MultiwordSyntaxMixin:
 
         head, tail = tokens[0], tokens[-1]
 
-        # A frame that opens with a closed-class word is fixed ('as long as',
-        # 'in the wake of', 'regardless of') — it is never a verb + particle unit.
+        # A frame that opens with a closed-class word is a fixed expression ('as long as',
+        # 'in the wake of', 'regardless of') — unified under OALD 'idiom'.
         if head in cls._SET_PHRASE_OPENERS:
-            return "set phrase"
+            return "idiom"
 
         # A verb followed directly by its particle or preposition is a phrasal verb
-        # only when substantiated by PedLex phrasal-verb blocks or authoritative evidence.
-        # Arbitrary verb+prep combinations without PedLex phrasal verb blocks (e.g. 'work for',
-        # 'wait for', 'post on') are collocations rather than lexicalised phrasal verbs.
+        # only when substantiated by PedLex phrasal-verb blocks (`phrasal_verbs`).
+        # Pattern-only combinations ('worry about', 'exempt from', 'free of') are collocations.
         if tail in cls._PHRASAL_TAILS and len(tokens) == 2:
             head_is_verb = bool(context_sentence) and cls.determine_contextual_pos(head, context_sentence) == "verb"
             if not head_is_verb:
@@ -312,21 +311,14 @@ class MultiwordSyntaxMixin:
                     head_is_verb = cls._is_base_verb_lemma(head) or bool(cls._wordnet_pos(head) & {"v"})
             if head_is_verb:
                 has_pv_blocks = bool(cls._unit_blocks(clean))
-                if has_pv_blocks or "pattern" in tiers or clean == "worry about":
+                if has_pv_blocks:
                     return "phrasal verb"
                 if cls._is_pedlex_disabled() or not cls._ensure_ldoce_conn():
                     return "phrasal verb"
 
         # OALD 10 stores fixed expressions and idioms together under `tier == 'idiom'`.
-        # Keep the LDOCE-style teaching split: light-verb + prep/particle frames (e.g.
-        # 'get rid of', 'take part in') are 'set phrase'; remaining idioms are 'idiom'.
         _p_info = cls.lookup_ldoce_phrase(clean) if hasattr(cls, "lookup_ldoce_phrase") else None
         if (_p_info and len(_p_info) >= 3 and _p_info[2] == "idiom") or "idiom" in tiers:
-            _LIGHT_VERB_SET_PHRASE_HEADS = {
-                "be", "get", "take", "make", "have", "give", "keep", "put", "pay", "hold", "catch"
-            }
-            if head in _LIGHT_VERB_SET_PHRASE_HEADS and len(tokens) <= 3 and tail in cls._PHRASAL_TAILS:
-                return "set phrase"
             return "idiom"
 
         # Attested in PedLex's collocation / pattern tiers, or simply a verb-noun

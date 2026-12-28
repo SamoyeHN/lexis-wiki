@@ -361,7 +361,7 @@ DECLARATIVE_EXPRESSION_PATTERNS: List[Dict[str, Any]] = [
     # =========================================================================
     {
         "id": "prepositional_noun_frame",
-        "type": "set phrase",
+        "type": "idiom",
         "priority": 86,
         "name": "Three-Part Prepositional Noun Frame (in response to / at the expense of)",
         "tree_patterns": [
@@ -410,7 +410,7 @@ DECLARATIVE_EXPRESSION_PATTERNS: List[Dict[str, Any]] = [
     },
     {
         "id": "coordinated_binomial_phrase",
-        "type": "set phrase",
+        "type": "idiom",
         "priority": 91,
         "name": "Coordinated Binomial Set Phrase / Idiom (pros and cons / ups and downs / trial and error)",
         "tree_patterns": [
@@ -428,7 +428,7 @@ DECLARATIVE_EXPRESSION_PATTERNS: List[Dict[str, Any]] = [
     },
     {
         "id": "lexicalized_noun_of_noun_phrase",
-        "type": "set phrase",
+        "type": "idiom",
         "priority": 91,
         "name": "Lexicalized N1 of N2 Set Phrase (peace of mind / point of view / way of life)",
         "tree_patterns": [
@@ -681,7 +681,7 @@ class ExpressionPatternEngine:
                             "pattern_id": pattern_id,
                             "phrase": cand_3w,
                             "pattern_formula": cand_3w,
-                            "type": "set phrase",
+                            "type": "idiom",
                             "priority": priority + 5,
                             "token_indices": [root_verb.i, particle.i, next_tok.i]
                         }
@@ -852,7 +852,7 @@ class ExpressionPatternEngine:
                 "pattern_id": pattern_id,
                 "phrase": phrase,
                 "pattern_formula": formula,
-                "type": "set phrase",
+                "type": "idiom",
                 "priority": priority,
                 "token_indices": [t.i for t in tokens]
             }
@@ -931,14 +931,14 @@ class ExpressionPatternEngine:
             for cand in (surf_cand, lem_cand):
                 if LinguisticEngine.is_attested_phrase(cand):
                     defn, ex, src = LinguisticEngine.expression_definition_evidence(
-                        cand, "set phrase", context_sentence=doc.text, enable_llm_disambiguation=False
+                        cand, "idiom", context_sentence=doc.text, enable_llm_disambiguation=False
                     )
                     if defn and ex and src in ("phrase_row", "unit_sense", "headword_entry", "sense_pattern", "ldoce_entry"):
                         return {
                             "pattern_id": pattern_id,
                             "phrase": cand,
                             "pattern_formula": cand,
-                            "type": "set phrase",
+                            "type": "idiom",
                             "priority": priority,
                             "token_indices": [head_tok.i, cc_tok.i, conj_tok.i]
                         }
@@ -987,14 +987,14 @@ class ExpressionPatternEngine:
             for cand in (surf_cand, lem_cand):
                 if LinguisticEngine.is_attested_phrase(cand):
                     defn, ex, src = LinguisticEngine.expression_definition_evidence(
-                        cand, "set phrase", context_sentence=doc.text, enable_llm_disambiguation=False
+                        cand, "idiom", context_sentence=doc.text, enable_llm_disambiguation=False
                     )
                     if defn and ex and src in ("phrase_row", "unit_sense", "headword_entry", "sense_pattern", "ldoce_entry"):
                         return {
                             "pattern_id": pattern_id,
                             "phrase": cand,
                             "pattern_formula": cand,
-                            "type": "set phrase",
+                            "type": "idiom",
                             "priority": priority,
                             "token_indices": [n1_tok.i, prep_tok.i, n2_tok.i]
                         }

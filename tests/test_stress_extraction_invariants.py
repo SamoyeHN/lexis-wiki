@@ -19,7 +19,7 @@ WIKI_DIR = Path(__file__).resolve().parent.parent / "wiki"
 
 _SERIES_PREFIXES = ("Book_1_", "Book_2_", "Book_3_", "Book_4_", "NCE_Book_3_", "NCE_Book_4_")
 _CEFR_RANK = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
-_VALID_EXPR_TYPES = {"phrasal verb", "set phrase", "idiom", "collocation"}
+_VALID_EXPR_TYPES = {"phrasal verb", "idiom", "collocation"}
 _ORPHAN_POSS_RE = re.compile(r"(?:^|\s)[’']s\b")
 
 

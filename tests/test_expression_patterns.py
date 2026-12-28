@@ -117,11 +117,11 @@ def test_three_part_prepositional_noun_frame(nlp, engine):
     assert "at the expense of" in phrases
 
     resp_m = next(m for m in matches if m["phrase"] == "in response to")
-    assert resp_m["type"] == "set phrase"
+    assert resp_m["type"] == "idiom"
     assert resp_m["pattern_formula"] == "in response to [sth/sb]"
 
     exp_m = next(m for m in matches if m["phrase"] == "at the expense of")
-    assert exp_m["type"] == "set phrase"
+    assert exp_m["type"] == "idiom"
     assert exp_m["pattern_formula"] == "at the expense of [sth/sb]"
 
 

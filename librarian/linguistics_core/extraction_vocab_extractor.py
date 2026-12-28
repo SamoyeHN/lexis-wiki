@@ -455,7 +455,11 @@ class ExtractionVocabExtractorMixin:
                                 picked_head_atoms.add(_cw_toks[0])
                             if hwl:
                                 picked_head_atoms.add(hwl)
-                        _new_pos = _validated_llm_pos(raw_llm_pos, w_canon) or str(w_ent.get("pos") or ("phrase" if " " in w_canon else "noun"))
+                        _new_pos = _validated_llm_pos(raw_llm_pos, w_canon) or (
+                            cls.classify_expression_type(w_canon) or "collocation"
+                            if " " in w_canon
+                            else str(w_ent.get("pos") or "noun")
+                        )
                         reordered.append({
                             "sid": m_sid,
                             "quote": m_quote,
@@ -491,9 +495,9 @@ class ExtractionVocabExtractorMixin:
                 def _pidx_to_pos(pidx_kind: Optional[str]) -> str:
                     if pidx_kind == "phrasal_verb":
                         return "phrasal verb"
-                    if pidx_kind == "pattern":
-                        return "collocation"
-                    return "phrase"
+                    if pidx_kind in ("idiom", "phrase", "phrase_row", "sense_unit"):
+                        return "idiom"
+                    return "collocation"
 
                 _matched_sub = ""
                 _matched_pos = "phrase"
@@ -1361,14 +1365,13 @@ class ExtractionVocabExtractorMixin:
                         _pidx_chk = cls._get_phrase_index() if hasattr(cls, "_get_phrase_index") else {}
                         if not cls._unit_blocks(_w_bare_chk) and _w_bare_chk not in _pidx_chk:
                             continue
-                # Fix POS label for pattern / adj+prep / noun+prep expressions mislabeled as 'phrasal verb'
-                if " " in w and pos == "phrasal verb":
+                # Enforce Scheme A: 3 canonical OALD-aligned MWU labels ('phrasal verb', 'idiom', 'collocation').
+                if " " in w:
                     _w_bare_pos = re.sub(r"\s*\([^)]*\)|\s*\[[^\]]*\]", "", w).strip().lower()
-                    _pidx_pos = cls._get_phrase_index() if hasattr(cls, "_get_phrase_index") else {}
-                    _v0_pos_ent = cls.get_ldoce_entry(_w_bare_pos.split()[0]) or {} if _w_bare_pos else {}
-                    _v0_p = str(_v0_pos_ent.get("pos") or "").strip().lower()
-                    if _pidx_pos.get(_w_bare_pos) == "pattern" or _v0_p in ("adjective", "noun"):
-                        pos = "collocation"
+                    if pos not in ("phrasal verb", "idiom", "collocation") or (
+                        pos == "phrasal verb" and not cls._unit_blocks(_w_bare_pos)
+                    ):
+                        pos = cls.classify_expression_type(w) or "collocation"
                 if w in seen_words or (not cand.get("is_syllabus") and any(cls.are_same_word_family(w, sw) for sw in seen_words)):
                     continue
                 if not example and not locked_raw_sense:

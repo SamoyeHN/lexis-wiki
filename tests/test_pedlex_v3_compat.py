@@ -274,10 +274,10 @@ class TestPedlexV3Compat(unittest.TestCase):
         self.assertFalse(_should_use_none_arbitration("phrasal verb", "get ahead", [{"definition": "make progress"}]))
         self.assertFalse(_should_use_none_arbitration("phrasal verb", "call upon [sth/sb]", [{"definition": "ask"}]))
 
-        # Spatial PVs, passive set phrases, spatial PPs, and idioms keep allow_none=True
+        # Spatial PVs and idioms keep allow_none=True
         self.assertTrue(_should_use_none_arbitration("phrasal verb", "turn around", [{"definition": "change direction"}]))
-        self.assertTrue(_should_use_none_arbitration("set phrase", "be taken with [sth/sb]", [{"definition": "like"}]))
-        self.assertTrue(_should_use_none_arbitration("set phrase", "on the surface", [{"definition": "apparently"}]))
+        self.assertTrue(_should_use_none_arbitration("idiom", "be taken with [sth/sb]", [{"definition": "like"}]))
+        self.assertTrue(_should_use_none_arbitration("idiom", "on the surface", [{"definition": "apparently"}]))
         self.assertTrue(_should_use_none_arbitration("idiom", "break the ice", [{"definition": "start talking"}]))
 
     def test_quantifier_lot_in_a_lot_of_skipped_from_vocab(self) -> None:

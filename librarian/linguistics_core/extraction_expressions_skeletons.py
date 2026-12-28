@@ -276,7 +276,7 @@ class ExtractionExpressionsSkeletonsMixin:
                                     final_formula = f"{p_formula} [sth]"
                             if not cls.is_pedagogical_expression(p_name) or not cls.is_pedagogical_expression(final_formula):
                                 continue
-                            m_type_su = cls.classify_expression_type(p_name, sent_clean) or "set phrase"
+                            m_type_su = cls.classify_expression_type(p_name, sent_clean) or "idiom"
                             content_toks = [t for t in span_t if t.pos_ in ("NOUN", "VERB", "ADJ", "ADV")]
                             all_a12_core1 = bool(content_toks) and all(
                                 ((cls.get_ldoce_entry(t.lemma_.lower()) or {}).get("core_level") == 1)
@@ -886,7 +886,7 @@ class ExtractionExpressionsSkeletonsMixin:
                         "sid": matched_sid,
                         "quote": matched_sent,
                         "phrase": expr_clean,
-                        "type": "set phrase",
+                        "type": "idiom",
                         "pattern_formula": expr_clean,
                         "score": 95,
                     }
@@ -1080,7 +1080,7 @@ class ExtractionExpressionsSkeletonsMixin:
                                 )
                                 if v_lemma == "be" and prep_word == "upon":
                                     formula = "be upon [sb/sth]"
-                                    cand_type = "set phrase"
+                                    cand_type = "idiom"
                                 elif is_intransitive:
                                     formula = f"{v_lemma} {prep_word}"
                                     cand_type = "phrasal verb" if is_true_pv else "collocation"
@@ -1134,7 +1134,7 @@ class ExtractionExpressionsSkeletonsMixin:
                             "sid": matched_sid,
                             "quote": matched_sent,
                             "phrase": expr_clean,
-                            "type": "set phrase",
+                            "type": "idiom",
                             "pattern_formula": formula,
                             "score": 78 if cls.is_attested_phrase(expr_clean.lower()) else 50,
                         }

@@ -253,9 +253,9 @@ class TestPhraseDoubleKeyUnification:
 
     def test_classify_expression_type_oald_idiom_teaching_split(self):
         le = LinguisticEngine
-        assert le.classify_expression_type("get rid of") == "set phrase"
-        assert le.classify_expression_type("to this day") == "set phrase"
-        assert le.classify_expression_type("on board") == "set phrase"
+        assert le.classify_expression_type("get rid of") == "idiom"
+        assert le.classify_expression_type("to this day") == "idiom"
+        assert le.classify_expression_type("on board") == "idiom"
         assert le.classify_expression_type("walk away") == "phrasal verb"
         assert le.classify_expression_type("go to great lengths") == "idiom"
         assert le.classify_expression_type("a hostage to fortune") == "idiom"

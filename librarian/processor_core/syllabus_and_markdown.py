@@ -806,7 +806,7 @@ class SyllabusAndMarkdownMixin:
                         current_pos_val = next((v for k, v in body_entries if k.lower() == "part_of_speech"), None)
                         _CANONICAL_LOCKED_POS = {
                             "noun", "verb", "adjective", "adverb", "preposition", "conjunction",
-                            "phrasal verb", "idiom", "set phrase", "collocation", "phrase",
+                            "phrasal verb", "idiom", "collocation",
                         }
                         _cur_pos_low = str(current_pos_val or "").strip().lower()
                         if isinstance(raw_sense_idx, int) and _cur_pos_low in _CANONICAL_LOCKED_POS:

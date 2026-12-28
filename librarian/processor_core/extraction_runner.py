@@ -534,7 +534,7 @@ class ExtractionRunnerMixin:
                         # and over-budget textbook syllabus units); invoke legacy expressions only as backfill.
                         det_vocab_data, v_items_list = _run_vocab_pass(target_vocab_count)
                         if run_expressions:
-                            _MWU_POS_SET = {"idiom", "phrasal verb", "set phrase", "collocation", "phrase"}
+                            _MWU_POS_SET = {"phrasal verb", "idiom", "collocation"}
                             vocab_mwu_count = sum(
                                 1 for it in v_items_list
                                 if it.quiz_tier != "domain_glossary"

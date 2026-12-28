@@ -586,3 +586,16 @@ def test_infinitive_to_spans_never_truncate_to_make_to_or_nothing_to():
     assert "made to" not in words, words
     assert "nothing to" not in words, words
     assert "tolerant" in words, words
+
+
+def test_scheme_a_three_canonical_mwu_labels():
+    from librarian.linguistics import LinguisticEngine as LE
+
+    assert LE.EXPRESSION_TYPE_LABELS == ("phrasal verb", "idiom", "collocation")
+    assert LE.classify_expression_type("carry out") == "phrasal verb"
+    assert LE.classify_expression_type("of the order of") == "idiom"
+    assert LE.classify_expression_type("get rid of") == "idiom"
+    assert LE.classify_expression_type("regardless of") == "idiom"
+    assert LE.classify_expression_type("exempt from") == "collocation"
+    assert LE.classify_expression_type("free of") == "collocation"
+    assert LE.classify_expression_type("worry about") == "collocation"

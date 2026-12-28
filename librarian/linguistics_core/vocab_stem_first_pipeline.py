@@ -592,7 +592,7 @@ def generate_stem_first_vocab_quiz(
         bw = str(sp.get("base_headword") or tw).strip()
         pos = str(sp.get("part_of_speech") or "word").strip()
         defn = str(sp.get("definition") or "").strip()
-        is_phrase = (" " in tw) or (pos.lower() == "phrase")
+        is_phrase = (" " in tw) or (pos.lower() in ("phrasal verb", "idiom", "collocation"))
         card: Dict[str, Any] = {
             "id": idx,
             "spec_idx": idx - 1,

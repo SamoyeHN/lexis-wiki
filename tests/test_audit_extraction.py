@@ -617,7 +617,7 @@ def test_audit_vocabulary_markdown_parses_multiword_pos_and_fields():
     source = "We must stand alone. They took part in the race. Competition for jobs is fierce."
     md = """
 # Vocabulary
-## [[stand alone]] set phrase A2
+## [[stand alone]] idiom A2
 - **Definition**: to exist independently
 - **Example Usage**: A novel must stand alone as a work of art.
 - **Collocations**: stand alone
@@ -637,7 +637,7 @@ def test_audit_vocabulary_markdown_parses_multiword_pos_and_fields():
     assert defects == []
     assert stats["item_count"] == 3
     by_lemma = {it["lemma"]: it for it in stats["items"]}
-    assert by_lemma["stand alone"]["pos"] == "set phrase"
+    assert by_lemma["stand alone"]["pos"] == "idiom"
     assert by_lemma["stand alone"]["cefr"] == "A2"
     assert by_lemma["stand alone"]["collocations"] == "stand alone"
     assert by_lemma["take part in"]["pos"] == "phrasal verb"

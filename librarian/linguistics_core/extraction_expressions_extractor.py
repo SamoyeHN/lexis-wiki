@@ -27,18 +27,12 @@ def _should_use_none_arbitration(
     """Enable NONE fallback only where literal compositional ambiguity is genuinely plausible."""
     if any(c.get("pos") == "literal" for c in pool):
         return False
+    f_low = re.sub(r"\[[^\]]+\]", "", str(formula or "")).strip().lower()
     if expr_type == "idiom":
         return True
-    f_low = re.sub(r"\[[^\]]+\]", "", str(formula or "")).strip().lower()
     if expr_type == "phrasal verb":
         toks = f_low.split()
         return any(t in _SPATIAL_PV_PARTICLES for t in toks[1:])
-    if expr_type == "set phrase":
-        if f_low.startswith("be "):
-            return True
-        if _SPATIAL_PREP_NP_RE.match(f_low) and " of " not in f_low and "[" not in str(formula or ""):
-            return True
-        return False
     return False
 
 
