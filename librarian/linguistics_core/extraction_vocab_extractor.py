@@ -1315,6 +1315,9 @@ class ExtractionVocabExtractorMixin:
                             and not cls.are_spelling_variants(w, dict_hw)
                         ):
                             w = dict_hw
+                    _lem_v = (cls.lemma_of(w) or "").strip().lower()
+                    if _lem_v and _lem_v != w and cls.get_ldoce_entry(_lem_v):
+                        w = _lem_v
                 # Canonicalize inflected phrasal-verb headwords (e.g. 'carried out' -> 'carry out'),
                 # preserving standalone participial adjectives (e.g. 'engaged in').
                 if pos in ("phrasal verb", "verb", "phrase") and " " in w:
@@ -1327,6 +1330,22 @@ class ExtractionVocabExtractorMixin:
                         _cand_pv = f"{_v0_lem} {' '.join(_pv_parts[1:])}".strip()
                         if not _is_adj_entry and cls._unit_blocks(_cand_pv):
                             w = _cand_pv
+                # Reject truncated '<verb> to' infinitive-marker stubs (e.g. 'make to' from 'be made to feel')
+                if " " in w and pos in ("phrasal verb", "phrase", "collocation"):
+                    _w_bare_chk = re.sub(r"\s*\([^)]*\)|\s*\[[^\]]*\]", "", w).strip().lower()
+                    _w_toks_chk = _w_bare_chk.split()
+                    if len(_w_toks_chk) == 2 and _w_toks_chk[1] == "to":
+                        _pidx_chk = cls._get_phrase_index() if hasattr(cls, "_get_phrase_index") else {}
+                        if not cls._unit_blocks(_w_bare_chk) and _w_bare_chk not in _pidx_chk:
+                            continue
+                # Fix POS label for pattern / adj+prep / noun+prep expressions mislabeled as 'phrasal verb'
+                if " " in w and pos == "phrasal verb":
+                    _w_bare_pos = re.sub(r"\s*\([^)]*\)|\s*\[[^\]]*\]", "", w).strip().lower()
+                    _pidx_pos = cls._get_phrase_index() if hasattr(cls, "_get_phrase_index") else {}
+                    _v0_pos_ent = cls.get_ldoce_entry(_w_bare_pos.split()[0]) or {} if _w_bare_pos else {}
+                    _v0_p = str(_v0_pos_ent.get("pos") or "").strip().lower()
+                    if _pidx_pos.get(_w_bare_pos) == "pattern" or _v0_p in ("adjective", "noun"):
+                        pos = "collocation"
                 if w in seen_words or (not cand.get("is_syllabus") and any(cls.are_same_word_family(w, sw) for sw in seen_words)):
                     continue
                 if not example and not locked_raw_sense:
@@ -1517,12 +1536,16 @@ class ExtractionVocabExtractorMixin:
                     if cand_def_d and not cls.is_boilerplate_definition(cand_def_d):
                         d_def = cand_def_d
                         d_pos = str(tc.get("pos") or "noun").strip()
-                        d_ex = cand_ex_d or d_sent
+                        d_ex = cand_ex_d or cls.ensure_distinct_example(dw_orig, d_pos, "", d_sent)
+                        if d_ex and d_sent and d_ex.strip().lower() == d_sent.strip().lower():
+                            d_ex = ""
                 if not d_def:
                     if not d_gloss or not d_sent:
                         continue
                     d_def = d_gloss
-                    d_ex = d_sent
+                    d_ex = cls.ensure_distinct_example(dw_orig, d_pos, "", d_sent)
+                    if d_ex and d_sent and d_ex.strip().lower() == d_sent.strip().lower():
+                        d_ex = ""
                 if not d_sent:
                     continue
                 d_def_norm_key = re.sub(r"[^a-z0-9]+", " ", d_def.lower()).strip()

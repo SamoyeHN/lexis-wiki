@@ -1709,7 +1709,12 @@ class GrammarExtractor:
                 "quote": resolved_quote,
                 "matched_span": span_raw,
                 "syntax_topic": str(it.get("syntax_topic") or "").strip(),
-                "pattern_formula": str(it.get("pattern_formula") or "").strip(),
+                "pattern_formula": re.sub(
+                    r"\[([^/\]]+)/\1\]",
+                    r"[\1]",
+                    str(it.get("pattern_formula") or "").strip(),
+                    flags=re.IGNORECASE,
+                ),
                 "pedagogical_function": str(it.get("pedagogical_function") or "").strip(),
                 "imitation_example": str(it.get("imitation_example") or "").strip(),
                 "common_mistakes": str(it.get("common_mistakes") or "").strip(),

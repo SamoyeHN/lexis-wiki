@@ -1669,6 +1669,21 @@ class TestRequiredStemFrameOrderGate(unittest.TestCase):
         self.assertTrue(ok, reasons)
         self.assertFalse(any("formula anchor" in r.lower() for r in reasons), reasons)
 
+        # Compound metalanguage token `to-infinitive` maps to surface anchor `to`
+        ok_inf, reasons_inf = validate_grammar_item(
+            {
+                "design_audit": "AUDIT: ok",
+                "pattern_formula": "[S] + [be] + made + to-infinitive",
+                "quote": "Even really honest people are often made to feel guilty.",
+                "imitation_example": "The students were made to complete the assignment before noon.",
+                "pedagogical_function": "Expresses passive obligation using causative make with a to-infinitive.",
+                "common_mistakes": "Omitting 'to' in passive causative 'be made to do'.",
+            },
+            align_formula_fn=lambda p, c: (True, p),
+        )
+        self.assertTrue(ok_inf, reasons_inf)
+        self.assertFalse(any("to-infinitive" in r.lower() for r in reasons_inf), reasons_inf)
+
 
 if __name__ == "__main__":
     unittest.main()

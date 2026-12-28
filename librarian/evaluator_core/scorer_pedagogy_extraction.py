@@ -174,19 +174,20 @@ def validate_grammar_item(
         missing_anchors_quote = []
         missing_anchors_imitation = []
         _GRAMMAR_META_TOKENS = frozenset({
-            "past", "participle", "present", "modal", "infinitive", "gerund", "subjunctive",
-            "passive", "active", "perfect", "continuous", "progressive", "auxiliary", "bare",
-            "base", "comparative", "superlative", "finite", "nonfinite", "clause", "phrase",
-            "subject", "object", "verb", "noun", "adjective", "adverb", "preposition",
-            "conjunction", "pronoun", "determiner", "modifier", "complement", "adjunct",
-            "appositive", "negative", "singular", "plural", "main", "subordinate",
+            "past", "participle", "present", "modal", "infinitive", "to-infinitive", "bare-infinitive",
+            "gerund", "subjunctive", "passive", "active", "perfect", "continuous", "progressive",
+            "auxiliary", "aux", "bare", "base", "comparative", "superlative", "finite", "nonfinite",
+            "clause", "phrase", "subject", "object", "verb", "noun", "adjective", "adverb",
+            "preposition", "conjunction", "pronoun", "determiner", "modifier", "complement",
+            "adjunct", "appositive", "negative", "singular", "plural", "main", "subordinate",
+            "v-ing", "v-ed", "v-en", "inf", "np", "vp", "pp", "adj", "adv", "prep", "conj", "pron", "det",
         })
         for lit in raw_lits:
             alts = [a.strip() for a in lit.split("/") if a.strip()]
             expanded_alts = []
             for a in alts:
                 a_clean = _clean_core(a)
-                if a.lower() in ("to-v", "to-inf"):
+                if a.lower() in ("to-v", "to-inf", "to-infinitive", "to-inf."):
                     expanded_alts.append("to")
                 elif (
                     len(a_clean) >= 2

@@ -537,3 +537,11 @@ def test_modified_phrasal_verb_and_light_verb_phrase_grounding():
     # Primary reranked picks (first 2) must be `consideration` and `depend on`, never bare A1 `giving`
     assert words[:2] == ["consideration", "depend on"], words
     assert "giving" not in words[:2], words
+
+
+def test_grammar_formula_duplicate_slot_sanitizer():
+    import re
+
+    pat = "[Time Expression] after [V-ing/V-ing]"
+    cleaned = re.sub(r"\[([^/\]]+)/\1\]", r"[\1]", pat, flags=re.IGNORECASE)
+    assert cleaned == "[Time Expression] after [V-ing]"
