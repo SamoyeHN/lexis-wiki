@@ -1652,5 +1652,23 @@ class TestRequiredStemFrameOrderGate(unittest.TestCase):
         )
 
 
+    def test_grammar_formula_anchor_ignores_metalanguage_tokens(self):
+        from librarian.evaluator_core.scorer_pedagogy_extraction import validate_grammar_item
+
+        ok, reasons = validate_grammar_item(
+            {
+                "design_audit": "AUDIT: ok",
+                "pattern_formula": "modal + have + past participle",
+                "quote": "They could have prevented the outbreak earlier.",
+                "imitation_example": "They must have missed the early train.",
+                "pedagogical_function": "Expresses deduction or unrealized possibility in the past.",
+                "common_mistakes": "Using a bare base verb instead of a past participle after 'have'.",
+            },
+            align_formula_fn=lambda p, c: (True, p),
+        )
+        self.assertTrue(ok, reasons)
+        self.assertFalse(any("formula anchor" in r.lower() for r in reasons), reasons)
+
+
 if __name__ == "__main__":
     unittest.main()

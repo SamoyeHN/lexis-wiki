@@ -173,13 +173,28 @@ def validate_grammar_item(
         imitation_tokens = set(clean_imitation.split()) | set(expanded_imitation.split())
         missing_anchors_quote = []
         missing_anchors_imitation = []
+        _GRAMMAR_META_TOKENS = frozenset({
+            "past", "participle", "present", "modal", "infinitive", "gerund", "subjunctive",
+            "passive", "active", "perfect", "continuous", "progressive", "auxiliary", "bare",
+            "base", "comparative", "superlative", "finite", "nonfinite", "clause", "phrase",
+            "subject", "object", "verb", "noun", "adjective", "adverb", "preposition",
+            "conjunction", "pronoun", "determiner", "modifier", "complement", "adjunct",
+            "appositive", "negative", "singular", "plural", "main", "subordinate",
+        })
         for lit in raw_lits:
             alts = [a.strip() for a in lit.split("/") if a.strip()]
             expanded_alts = []
             for a in alts:
+                a_clean = _clean_core(a)
                 if a.lower() in ("to-v", "to-inf"):
                     expanded_alts.append("to")
-                elif len(_clean_core(a)) >= 2 and _clean_core(a) not in COBUILD_POS_TOKENS and a.lower() not in COBUILD_POS_TOKENS:
+                elif (
+                    len(a_clean) >= 2
+                    and a_clean not in COBUILD_POS_TOKENS
+                    and a.lower() not in COBUILD_POS_TOKENS
+                    and a_clean not in _GRAMMAR_META_TOKENS
+                    and a.lower() not in _GRAMMAR_META_TOKENS
+                ):
                     expanded_alts.append(a)
             valid_alts = expanded_alts
             if not valid_alts:
