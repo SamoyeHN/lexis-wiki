@@ -520,7 +520,7 @@ class ExtractionRunnerMixin:
                             det_expressions_data = _run_expressions_pass(
                                 target_expr_count,
                                 use_syllabus=bool(syllabus_expressions),
-                                allow_extra_backfill=True,
+                                allow_extra_backfill=False,
                             )
                         if run_vocab:
                             effective_vocab_count = (

@@ -487,6 +487,14 @@ class ExtractionVocabExtractorMixin:
                             })
                             continue
                 # (b) Attested sub-phrase convergence: 'by far the more' -> 'by far', 'within the confines of' -> attested phrase
+                #     Require exact `phrase_index` membership (never fuzzy `get_ldoce_entry` redirects like 'make to' / 'nothing to').
+                def _pidx_to_pos(pidx_kind: Optional[str]) -> str:
+                    if pidx_kind == "phrasal_verb":
+                        return "phrasal verb"
+                    if pidx_kind == "pattern":
+                        return "collocation"
+                    return "phrase"
+
                 _matched_sub = ""
                 _matched_pos = "phrase"
                 for _n_len in range(min(4, len(_wl_toks)), 1, -1):
@@ -496,9 +504,17 @@ class ExtractionVocabExtractorMixin:
                         _sub_lem_h = (cls.lemma_of(_sub_toks[0]) or _sub_toks[0]).strip().lower()
                         _sub_lem = " ".join([_sub_lem_h] + _sub_toks[1:])
                         for _cand_sub in (_sub_raw, _sub_lem):
-                            if _cand_sub in phrase_index or cls.get_ldoce_entry(_cand_sub) is not None:
+                            if _cand_sub in phrase_index:
+                                _pk = phrase_index.get(_cand_sub)
+                                if (
+                                    len(_sub_toks) == 2
+                                    and _sub_toks[-1] == "to"
+                                    and (_s_i + _n_len) < len(_wl_toks)
+                                    and _pk != "phrasal_verb"
+                                ):
+                                    continue
                                 _matched_sub = _cand_sub
-                                _matched_pos = "phrasal verb" if phrase_index.get(_cand_sub) == "phrasal_verb" else "phrase"
+                                _matched_pos = _pidx_to_pos(_pk)
                                 break
                         if _matched_sub:
                             break
@@ -512,9 +528,16 @@ class ExtractionVocabExtractorMixin:
                         _omit_lem_h = (cls.lemma_of(_omit_toks[0]) or _omit_toks[0]).strip().lower()
                         _omit_lem = " ".join([_omit_lem_h] + _omit_toks[1:])
                         for _cand_skip in (_omit_raw, _omit_lem):
-                            if _cand_skip in phrase_index or cls.get_ldoce_entry(_cand_skip) is not None:
+                            if _cand_skip in phrase_index:
+                                _pk = phrase_index.get(_cand_skip)
+                                if (
+                                    len(_omit_toks) == 2
+                                    and _omit_toks[-1] == "to"
+                                    and _pk != "phrasal_verb"
+                                ):
+                                    continue
                                 _matched_sub = _cand_skip
-                                _matched_pos = "phrasal verb" if phrase_index.get(_cand_skip) == "phrasal_verb" else "phrase"
+                                _matched_pos = _pidx_to_pos(_pk)
                                 break
                         if _matched_sub:
                             break

@@ -545,3 +545,44 @@ def test_grammar_formula_duplicate_slot_sanitizer():
     pat = "[Time Expression] after [V-ing/V-ing]"
     cleaned = re.sub(r"\[([^/\]]+)/\1\]", r"[\1]", pat, flags=re.IGNORECASE)
     assert cleaned == "[Time Expression] after [V-ing]"
+
+
+def test_infinitive_to_spans_never_truncate_to_make_to_or_nothing_to():
+    from unittest.mock import patch
+    from librarian.linguistics import LinguisticEngine as LE
+
+    text = (
+        "Even really honest people are often made to feel guilty. "
+        "They can still stop you when you have nothing to declare. "
+        "The company is quite tolerant of minor errors."
+    )
+    candidates = [
+        {"word": "tolerant", "part_of_speech": "adjective", "sid": "S-3", "quote": "The company is quite tolerant of minor errors.", "score": 25.0},
+        {"word": "guilty", "part_of_speech": "adjective", "sid": "S-1", "quote": "Even really honest people are often made to feel guilty.", "score": 20.0},
+        {"word": "declare", "part_of_speech": "verb", "sid": "S-2", "quote": "They can still stop you when you have nothing to declare.", "score": 22.0},
+    ]
+
+    class _FakeRerank:
+        def chat(self, messages, **kwargs):
+            return {
+                "core_testable": [
+                    {"item": "made to feel guilty", "sid": "S-1"},
+                    {"item": "nothing to declare", "sid": "S-2"},
+                    {"item": "tolerant", "sid": "S-3"},
+                ],
+                "domain_glossary": [],
+            }
+
+    with patch("librarian.llm.llm", _FakeRerank()):
+        out = LE._rerank_vocab_candidates_via_llm(
+            text,
+            candidates,
+            target_count=2,
+            passage_cefr="B1",
+            enable_llm_selection=True,
+        )
+    words = [str(c.get("word") or "").lower() for c in out]
+    assert "make to" not in words, words
+    assert "made to" not in words, words
+    assert "nothing to" not in words, words
+    assert "tolerant" in words, words
