@@ -206,18 +206,10 @@ class QuizSkeletonBuilderMixin:
         finally:
             cls.reset_current_passage_cefr(token)
 
-        def _is_phrase_sk(sk: Dict[str, Any]) -> bool:
-            tw_s = str(sk.get("target_word") or "").strip()
-            pos_s = str(sk.get("part_of_speech") or "").strip().lower()
-            return (" " in tw_s) or (pos_s == "phrase")
-
-        # Batched LLM lexical distractor proposal (when Stem-First v2 handles single words downstream,
-        # run upfront proposal ONLY on multi-word phrase skeletons to avoid paying the ~35s batch twice).
-        proposer_skeletons = (
-            [sk for sk in skeletons if _is_phrase_sk(sk)]
-            if skip_single_word_llm_distractors
-            else skeletons
-        )
+        # Batched LLM lexical distractor proposal (when Stem-First v2 handles both single words
+        # and multi-word phrases downstream, skip upfront LLM proposal completely and keep only
+        # 0-token symbolic PedLex distractors as fallback_options).
+        proposer_skeletons = [] if skip_single_word_llm_distractors else skeletons
         if proposer_skeletons:
             LexicalDistractorProposer(cls).propose_for_skeletons(
                 proposer_skeletons,
@@ -228,12 +220,9 @@ class QuizSkeletonBuilderMixin:
 
         # Gate 3 (Evidence & Distractor Completeness Gate): drop items that still remain predominantly
         # on fallback distractors even after LexicalDistractorProposer has had a chance to rescue them.
-        if has_multiple_candidates and skeletons:
+        if has_multiple_candidates and skeletons and not skip_single_word_llm_distractors:
             kept_skeletons: List[Dict[str, Any]] = []
             for sk in skeletons:
-                if skip_single_word_llm_distractors and not _is_phrase_sk(sk):
-                    kept_skeletons.append(sk)
-                    continue
                 drop_sk, fb_cnt, d_list = cls._is_fallback_heavy_skeleton(sk)
                 if drop_sk:
                     logging.getLogger(__name__).info(
@@ -251,11 +240,7 @@ class QuizSkeletonBuilderMixin:
         skeletons = cls._balance_single_and_multi_word(skeletons, target_count=target_count, multi_word_ratio=multi_word_ratio)
 
         # Single-construct SEMANTIC_ANTONYM batched LLM distractor rerank (strict subset & anti-recycling locks)
-        rerank_skeletons = (
-            [sk for sk in skeletons if _is_phrase_sk(sk)]
-            if skip_single_word_llm_distractors
-            else skeletons
-        )
+        rerank_skeletons = [] if skip_single_word_llm_distractors else skeletons
         if rerank_skeletons:
             cls._rerank_semantic_distractors_via_llm(
                 rerank_skeletons,

@@ -276,7 +276,7 @@ def test_extract_grammar_tag_prioritizes_valency_constructions():
     assert "doing" in t_forbid and "to do" in t_forbid
 
 
-def test_skip_single_word_llm_distractors_passes_only_phrases(monkeypatch):
+def test_skip_upfront_llm_distractors_when_stem_first_enabled(monkeypatch):
     from librarian.linguistics import LinguisticEngine as LE
     from librarian.linguistics_core import quiz_skeleton_builder as qsb
 
@@ -309,8 +309,7 @@ def test_skip_single_word_llm_distractors_passes_only_phrases(monkeypatch):
         enable_llm_rerank=False,
         skip_single_word_llm_distractors=True,
     )
-    assert "speculative" not in captured
-    assert "of the order of" in captured
+    assert captured == []
 
 
 def test_log_auditor_whitelists_stem_first_vocab_tasks():
