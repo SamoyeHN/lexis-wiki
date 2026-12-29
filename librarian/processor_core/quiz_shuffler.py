@@ -363,7 +363,7 @@ class QuizShufflerMixin:
                 inferred_letter = None
                 # Check patterns like "Option D is the only form..." or "Option A correctly supplies..."
                 m_lead_opt = re.search(
-                    r'\bOption\s+([A-D])\b[^\.\n]*?\b(?:is\s+the\s+only|correctly\s+(?:supplies|matches|forms|completes|renders)|is\s+(?:the\s+)?correct\b)',
+                    r'\bOption\s+([A-D])\b[^\.\n]*?\b(?:is\s+the\s+only\s+(?:correct|valid|right|accurate|acceptable|defensible|grammatical|idiomatic|answer|option|choice|form|word|phrase)\b|correctly\s+(?:supplies|matches|forms|completes|renders)|is\s+(?:the\s+)?correct\b)',
                     cur_exp,
                     re.IGNORECASE
                 )
