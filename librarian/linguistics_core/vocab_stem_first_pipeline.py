@@ -592,6 +592,11 @@ def generate_stem_first_vocab_quiz(
         bw = str(sp.get("base_headword") or tw).strip()
         pos = str(sp.get("part_of_speech") or "word").strip()
         defn = str(sp.get("definition") or "").strip()
+        # Restore full multi-word expression if legacy half-slicing reduced it to a single token
+        if " " not in tw and " " in bw:
+            tw = bw
+            m_mwe = re.search(r"\b(phrasal verb|idiom|collocation)\b", pos, re.IGNORECASE)
+            pos = m_mwe.group(1).lower() if m_mwe else "collocation"
         is_phrase = (" " in tw) or (pos.lower() in ("phrasal verb", "idiom", "collocation"))
         card: Dict[str, Any] = {
             "id": idx,
@@ -667,9 +672,9 @@ def generate_stem_first_vocab_quiz(
         "   - List 3–6 near-synonyms (or synonymous phrases) that could fit `question` and must NOT be used.\n\n"
         "Mode-specific rules:\n"
         "- `single_word_plan`: respect `grammar_tag`; for nouns, match countability/number (never plan countability-clash angles).\n"
-        "- `phrase_plan`: every angle must target complete, self-contained, established English phrases/idioms.\n\n"
+        "- `phrase_plan`: choose `test_mode` = `whole_phrase` (blank the full inflected phrase, e.g. `carried out`, `at ease`, and target complete, self-contained, established English phrases/idioms in `distractor_plan`) OR `split_slot` (only when testing a single particle/collocator like `for` in `stands ____` or `terms` in `in ____ of` is cleaner and less ambiguous; set `surface_form` to that single word and keep the rest in `question`).\n\n"
         f"ITEMS:\n{json.dumps(r1_items_in, ensure_ascii=False, indent=2)}\n\n"
-        'Return ONLY valid JSON: {"items": [{"id": 1, "surface_form": "...", "question": "...", '
+        'Return ONLY valid JSON: {"items": [{"id": 1, "test_mode": "whole_phrase|split_slot", "surface_form": "...", "question": "...", '
         '"distractor_plan": [{"role": "opposite|orthogonal|valency_trap", "angle": "..."}], '
         '"avoid_synonyms": ["..."]}]}'
     )
@@ -690,19 +695,38 @@ def generate_stem_first_vocab_quiz(
         )
         return None
 
+    def _resolve_split_slot_pos(sf_word: str, stem_text: str) -> str:
+        sf_low = (sf_word or "").strip().lower()
+        if LE.is_function_word(sf_low):
+            return "preposition"
+        try:
+            res_p = LE.resolve_item_pos(sf_low, stem_text)
+            if res_p in ("verb", "noun", "adjective", "adj", "adverb", "adv"):
+                return "adjective" if res_p == "adj" else ("adverb" if res_p == "adv" else res_p)
+        except Exception:
+            pass
+        return "word"
+
     # Round 2: Execute abstract distractor_plan on FULL stems (both single words and phrases)
     d_by_id: Dict[int, List[Any]] = {}
     if all_cards:
         r2_in: List[Dict[str, Any]] = []
         for c in all_cards:
             r1 = r1_by_id.get(c["id"], {})
+            sf_r1 = str(r1.get("surface_form") or c["target_word"]).strip()
+            stem_r1 = str(r1.get("question") or "").strip()
+            is_split = bool(c["is_phrase"] and (" " not in sf_r1))
+            r2_is_phrase = bool(c["is_phrase"] and not is_split)
+            r2_pos = _resolve_split_slot_pos(sf_r1, stem_r1) if is_split else c["pos"]
+            c["_resolved_is_phrase"] = r2_is_phrase
+            c["_resolved_pos"] = r2_pos
             entry_r2: Dict[str, Any] = {
                 "id": c["id"],
-                "is_phrase": bool(c["is_phrase"]),
-                "answer": str(r1.get("surface_form") or c["target_word"]).strip(),
-                "pos": c["pos"],
+                "is_phrase": r2_is_phrase,
+                "answer": sf_r1,
+                "pos": r2_pos,
                 "definition": c["definition"],
-                "question": str(r1.get("question") or "").strip(),
+                "question": stem_r1,
                 "distractor_plan": r1.get("distractor_plan") or [],
                 "avoid_synonyms": r1.get("avoid_synonyms") or [],
             }
@@ -754,7 +778,7 @@ def generate_stem_first_vocab_quiz(
             for s in (r1.get("avoid_synonyms") or [])
             if str(s or "").strip()
         }
-        if c["is_phrase"]:
+        if c.get("_resolved_is_phrase", c["is_phrase"]):
             distractors, _ = assemble_phrase_round_robin_distractors(
                 target_word=c["target_word"],
                 surface_form=sf,
@@ -770,15 +794,22 @@ def generate_stem_first_vocab_quiz(
             opts.insert(ans_idx, sf)
             stem = _normalize_article_before_blank(stem, opts)
         else:
+            eff_tw = sf if c["is_phrase"] else c["target_word"]
+            eff_pos = c.get("_resolved_pos") or c["pos"]
+            eff_fb = (
+                [fb for fb in c["fallback_options"] if " " not in str(fb or "").strip()]
+                if c["is_phrase"]
+                else c["fallback_options"]
+            )
             distractors, _ = assemble_round_robin_distractors(
-                target_word=c["target_word"],
+                target_word=eff_tw,
                 surface_form=sf,
-                pos=c["pos"],
+                pos=eff_pos,
                 stem=stem,
                 raw_distractors=d_by_id.get(c["id"], []),
                 avoid_synonyms=avoid_set,
                 cefr_level=cefr,
-                fallback_options=c["fallback_options"],
+                fallback_options=eff_fb,
             )
             if len(distractors) < 3:
                 logger.warning(f"Stem-First item #{c['id']} ('{c['target_word']}') yielded <3 distractors; falling back to legacy.")

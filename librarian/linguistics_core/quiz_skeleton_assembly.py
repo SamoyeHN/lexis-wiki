@@ -2426,12 +2426,18 @@ class QuizSkeletonAssemblyMixin:
             ):
                 verb_requires_object = False
 
-        _out_pos = canonical_pos
+        _raw_pos = str(ctx.raw_pos or "").strip().lower()
+        _mwe_label = (
+            _raw_pos
+            if _raw_pos in ("phrasal verb", "idiom", "collocation")
+            else ("idiom" if anchor_type == "idiom" else "collocation")
+        )
+        _out_pos = _mwe_label if canonical_pos == "phrase" else canonical_pos
         if half_slice_target or is_bound_phrase_slot:
             _out_pos = (
-                f"{canonical_pos} (set phrase)"
+                f"{canonical_pos} ({_mwe_label})"
                 if canonical_pos in ("noun", "verb", "adj", "adv")
-                else "set phrase"
+                else _mwe_label
             )
 
         if final_options:
