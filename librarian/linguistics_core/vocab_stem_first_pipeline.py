@@ -205,21 +205,44 @@ def _synonym_collision(target_word: str, cand_word: str) -> bool:
     return False
 
 
-def _matches_target_pos(cand_word: str, target_pos: str) -> bool:
+def _is_participial_surface_form(surface_form: str) -> bool:
+    """True when `surface_form` is an -ed/-ing/-en participle or attested as an adjective in PedLex."""
+    sf = (surface_form or "").strip().lower()
+    if not sf or " " in sf:
+        return False
+    if sf.endswith(("ed", "ing", "en")):
+        return True
+    try:
+        entry = LE.get_ldoce_entry(sf)
+        if entry:
+            ep = str(entry.get("pos") or "").strip().lower()
+            if "adjective" in ep or "adj" == ep:
+                return True
+            for s in (entry.get("senses") or []):
+                if isinstance(s, dict) and "adjective" in str(s.get("pos") or "").lower():
+                    return True
+    except Exception:
+        pass
+    return False
+
+
+def _matches_target_pos(cand_word: str, target_pos: str, surface_form: str = "") -> bool:
     """Return True when candidate word is attested under the target's open-class POS in PedLex.
 
     Only enforces `noun`, `verb`, `adjective`, and `adverb` (allowing intentional cross-POS
-    traps on `preposition`/`conjunction` items). Fails open if the candidate has no PedLex entry.
+    traps on `preposition`/`conjunction` items). For participial verb surface forms (e.g.
+    `absorbed`, `obliged`, `immersed`), allows both `verb` and `adjective` distractors.
+    Fails open if the candidate has no PedLex entry.
     """
     p_low = (target_pos or "").strip().lower()
     if p_low in ("noun", "n"):
-        canon = "noun"
+        allowed_canons: Set[str] = {"noun"}
     elif p_low in ("verb", "v"):
-        canon = "verb"
+        allowed_canons = {"verb", "adjective"} if _is_participial_surface_form(surface_form) else {"verb"}
     elif p_low in ("adjective", "adj"):
-        canon = "adjective"
+        allowed_canons = {"adjective"}
     elif p_low in ("adverb", "adv"):
-        canon = "adverb"
+        allowed_canons = {"adverb"}
     else:
         return True
 
@@ -253,7 +276,7 @@ def _matches_target_pos(cand_word: str, target_pos: str) -> bool:
         return True
     if not attested_pos:
         return True
-    return any(canon in p for p in attested_pos)
+    return any(c in p for p in attested_pos for c in allowed_canons)
 
 
 def _normalize_article_before_blank(stem: str, options: List[str]) -> str:
@@ -321,7 +344,7 @@ def assemble_round_robin_distractors(
         if _synonym_collision(target_word, w):
             gates["syn_rejected"] += 1
             return None
-        if " " not in w and not _matches_target_pos(w, pos):
+        if " " not in w and not _matches_target_pos(w, pos, surface_form=surface_form):
             gates["pos_rejected"] += 1
             return None
         if " " not in w:
@@ -629,12 +652,13 @@ def generate_stem_first_vocab_quiz(
     # Round 1: Write natural stems + abstract example-free distractor_plan (single words & phrases)
     r1_items_in: List[Dict[str, Any]] = []
     for c in all_cards:
+        r1_tw = c["base_headword"] or c["target_word"]
         if c["is_phrase"]:
             r1_items_in.append(
                 {
                     "id": c["id"],
                     "mode": "phrase_plan",
-                    "target_word": c["target_word"],
+                    "target_word": r1_tw,
                     "pos": c["pos"],
                     "definition": c["definition"],
                     "reference_example": c["reference_example"],
@@ -645,7 +669,7 @@ def generate_stem_first_vocab_quiz(
                 {
                     "id": c["id"],
                     "mode": "single_word_plan",
-                    "target_word": c["target_word"],
+                    "target_word": r1_tw,
                     "pos": c["pos"],
                     "grammar_tag": c["grammar_tag"],
                     "definition": c["definition"],
