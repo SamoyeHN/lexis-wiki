@@ -1313,17 +1313,21 @@ class QuizIntegrityGatesMixin:
                         break
 
                 # 2.4 Difficulty Ceiling (shared C1 helper: over_ceiling_tokens)
-                for opt in options:
-                    over = LinguisticEngine.over_ceiling_tokens(
-                        str(opt), cefr_upper, mode="text", allow=meta_whitelist,
-                    )
-                    if over:
-                        flagged_indices.add(idx)
-                        tok, tok_lvl = over[0]
-                        defect_messages.append(
-                            f"Translation Item #{idx + 1}: Translation option contains obscure/super-advanced word '{tok}' ({tok_lvl}) exceeding CEFR {cefr_upper} ceiling: \"{opt[:40]}\""
+                # Exempt curated dictionary traps ([LDOCE Common Error] / [LDOCE Grammar Warning])
+                # so L2 is never forced to rewrite authoritative contrast pairs (e.g. reduce vs lessen).
+                is_curated_trap = is_comparative and "[ldoce" in str(q_dict.get("flaw_type") or "").lower()
+                if not is_curated_trap:
+                    for opt in options:
+                        over = LinguisticEngine.over_ceiling_tokens(
+                            str(opt), cefr_upper, mode="text", allow=meta_whitelist,
                         )
-                        break
+                        if over:
+                            flagged_indices.add(idx)
+                            tok, tok_lvl = over[0]
+                            defect_messages.append(
+                                f"Translation Item #{idx + 1}: Translation option contains obscure/super-advanced word '{tok}' ({tok_lvl}) exceeding CEFR {cefr_upper} ceiling: \"{opt[:40]}\""
+                            )
+                            break
 
                 # 2.4b Single-Point Minimal-Pair Contract & Syntactic Defect Gate (Comparative Appraisal)
                 if is_comparative:
