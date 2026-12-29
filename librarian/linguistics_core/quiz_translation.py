@@ -1557,8 +1557,7 @@ class QuizTranslationMixin:
                 micro_task_lines = [
                     f"### Item {idx} Specification ###",
                     f"- Focus: Syntactic | Pattern: `{g_formula}`{gram_constraint} ({g_name}){zh_cue_part}",
-                    f"- Trap: {prescribed_flaw_type}",
-                    f"- Minimal Pair Flaw (`flawed_translation`): Introduce ONLY {primary_corruption}.",
+                    "- Minimal Pair Flaw (`flawed_translation`): Design ONE realistic Chinese-learner syntactic error targeting this pattern (genuinely ungrammatical; NEVER a valid alternative phrasing).",
                 ]
                 micro_task_block = "\n".join(micro_task_lines)
 
@@ -1600,12 +1599,19 @@ class QuizTranslationMixin:
                 lex_zh_cue = (lex_trap.get("zh_cue") or lex_info.get("zh_cue") or "") if isinstance(lex_trap, dict) else (lex_info.get("zh_cue") or "")
                 zh_cue_part = f' (cue: "{lex_zh_cue}")' if lex_zh_cue else ""
 
-                micro_task_lines = [
-                    f"### Item {idx} Specification ###",
-                    f"- Focus: Lexical | Target: `{word}` ({pos}) — \"{defn}\" -> `{frame_line}`{zh_cue_part}",
-                    f"- Trap: {prescribed_flaw_type}",
-                    f"- Minimal Pair Flaw (`flawed_translation`): Introduce ONLY {primary_corruption}.",
-                ]
+                if lex_trap:
+                    micro_task_lines = [
+                        f"### Item {idx} Specification ###",
+                        f"- Focus: Lexical | Target: `{word}` ({pos}) — \"{defn}\" -> `{frame_line}`{zh_cue_part}",
+                        f"- Trap: {prescribed_flaw_type}",
+                        f"- Minimal Pair Flaw (`flawed_translation`): Introduce ONLY {primary_corruption}.",
+                    ]
+                else:
+                    micro_task_lines = [
+                        f"### Item {idx} Specification ###",
+                        f"- Focus: Lexical | Target: `{word}` ({pos}) — \"{defn}\" -> `{frame_line}`{zh_cue_part}",
+                        f"- Minimal Pair Flaw (`flawed_translation`): Design ONE realistic Chinese-learner lexical, collocation, or valency error targeting `{word}` that is genuinely ungrammatical or unidiomatic (NEVER a valid synonymous paraphrase or artificial 'redundancy' error).",
+                    ]
                 micro_task_block = "\n".join(micro_task_lines)
 
                 blueprints.append({
