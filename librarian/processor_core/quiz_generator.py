@@ -166,6 +166,7 @@ class QuizGeneratorMixin(
                         return f"Error: No MCQ-suitable grammar patterns found for unit '{core_name}'."
                 else:
                     quiz_obj = None
+                    stem_first_vocab_used = False
                     if (
                         template_name == "listening"
                         and isinstance(prompt_ctx.listening_blueprint, dict)
@@ -202,6 +203,7 @@ class QuizGeneratorMixin(
                                 cefr_level=str(data.get("cefr_level") or prompt_ctx.kwargs.get("cefr_level") or "B2").upper(),
                                 vocab_content=data.get("content", ""),
                             )
+                            stem_first_vocab_used = bool(quiz_obj)
                         except Exception as sf_err:
                             logger.warning(f"Stem-First vocab pipeline failed (falling back to legacy): {sf_err}")
                             quiz_obj = None
@@ -233,7 +235,11 @@ class QuizGeneratorMixin(
                     elif template_name == "reading":
                         quiz_obj = self.hydrate_reading_blueprint_items(quiz_obj, prompt_ctx.blueprint_specs)
                     elif template_name == "vocabulary":
-                        quiz_obj = self.hydrate_vocabulary_blueprint_items(quiz_obj, prompt_ctx.blueprint_specs)
+                        quiz_obj = self.hydrate_vocabulary_blueprint_items(
+                            quiz_obj,
+                            prompt_ctx.blueprint_specs,
+                            skip_stem_prep_repair=stem_first_vocab_used,
+                        )
                     else:
                         quiz_obj = self.hydrate_vocabulary_blueprint_items(quiz_obj, prompt_ctx.blueprint_specs)
                 elif template_name == "video":
