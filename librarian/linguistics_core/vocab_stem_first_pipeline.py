@@ -1014,7 +1014,7 @@ def generate_stem_first_vocab_quiz(
         "- `single_word_plan`: respect `grammar_tag`; for nouns, match countability/number (never plan countability-clash angles).\n"
         "- `phrase_plan`: choose `test_mode` = `whole_phrase` (blank the full inflected phrase, e.g. `carried out`, `at ease`, and target complete, self-contained, established English phrases/idioms in `distractor_plan`) OR `split_slot` (only when testing a single particle/collocator like `for` in `stands ____` or `terms` in `in ____ of` is cleaner and less ambiguous; set `surface_form` to that single word and keep the rest in `question`).\n\n"
         f"ITEMS:\n{json.dumps(r1_items_in, ensure_ascii=False, indent=2)}\n\n"
-        'Return ONLY valid JSON: {"items": [{"id": 1, "test_mode": "whole_phrase|split_slot", "surface_form": "...", "question": "...", '
+        'Return ONLY valid JSON: {"items": [{"id": 1, "test_mode": "whole_phrase|split_slot", "question": "...", "surface_form": "...", '
         '"distractor_plan": [{"role": "opposite|orthogonal|valency_trap", "angle": "..."}], '
         '"avoid_synonyms": ["..."]}]}'
     )
