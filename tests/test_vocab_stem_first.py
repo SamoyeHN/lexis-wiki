@@ -182,6 +182,34 @@ def test_assemble_phrase_round_robin_gates_and_soft_pedlex_priority(monkeypatch)
     assert gates_sub["substring_rejected"] == 1
     assert len(picked_sub) == 3
 
+    # Blocks bidirectional substring / single-word headword-family overlap in fallback ("approve" for "approve of")
+    # while still allowing multi-word particle contrasts ("give in" for "give up")
+    picked_fb, gates_fb = assemble_phrase_round_robin_distractors(
+        target_word="approve of",
+        surface_form="approve of",
+        stem="Her parents didn't ____ her decision to drop out.",
+        raw_distractors=[],
+        avoid_synonyms=set(),
+        fallback_options=["approve", "approved", "object to", "frown on", "care for"],
+    )
+    assert "approve" not in picked_fb
+    assert "approved" not in picked_fb
+    assert picked_fb == ["object to", "frown on", "care for"]
+    assert gates_fb["substring_rejected"] == 2
+
+    picked_pv, _ = assemble_phrase_round_robin_distractors(
+        target_word="give up",
+        surface_form="give up",
+        stem="Never ____ your dreams.",
+        raw_distractors=[
+            {"word": "give in", "angle": "opposite"},
+            {"word": "carry on", "angle": "opposite"},
+            {"word": "hold back", "angle": "orthogonal"},
+        ],
+        avoid_synonyms=set(),
+    )
+    assert "give in" in picked_pv
+
 
 class _FakeLLM:
     def __init__(self, fail_r1: bool = False):
@@ -317,6 +345,68 @@ def test_extract_grammar_tag_prioritizes_valency_constructions():
     assert "doing" in t_insist and "that" in t_insist
     t_forbid = _tag("forbid")
     assert "doing" in t_forbid and "to do" in t_forbid
+
+
+def test_extract_grammar_tag_single_pattern_aligned_with_example():
+    from librarian.linguistics_core.vocab_stem_first_pipeline import _extract_grammar_tag
+
+    t_comp = _extract_grammar_tag(
+        "computer",
+        "noun",
+        "",
+        reference_example="The whole process is run and monitored by computer.",
+        limit=1,
+    )
+    assert t_comp == "by computer"
+
+    t_crisis = _extract_grammar_tag(
+        "crisis",
+        "noun",
+        "",
+        reference_example="The business is still in crisis but it has survived.",
+        limit=1,
+    )
+    assert "in crisis" in t_crisis and ";" not in t_crisis
+
+    t_app = _extract_grammar_tag(
+        "approve of",
+        "collocation",
+        "to think that somebody/something is good, acceptable or suitable",
+        reference_example="She doesn't approve of me leaving school this year.",
+        limit=1,
+    )
+    assert "approve of somebody doing something" in t_app and ";" not in t_app
+
+    t_prov = _extract_grammar_tag(
+        "provide",
+        "verb",
+        "to give something to somebody or make it available for them to use",
+        reference_example="The hospital provides patients with free meals.",
+        limit=1,
+    )
+    assert "provide somebody with something" in t_prov and ";" not in t_prov
+
+    # spaCy valency alignment on prefer variants & noisy LLM headword normalization
+    p_def = "to like one thing or person better than another"
+    assert _extract_grammar_tag("prefer", "verb", p_def, reference_example="I prefer tea to coffee.", limit=1) == "prefer something to something"
+    assert _extract_grammar_tag("prefer", "verb", p_def, reference_example="He prefers to stay at home.", limit=1) == "prefer to do something"
+    assert _extract_grammar_tag("prefer", "verb", p_def, reference_example="My parents prefer me to study medicine.", limit=1) == "prefer somebody/something to do something"
+    assert _extract_grammar_tag("prefer", "verb", p_def, reference_example="They prefer their coffee black.", limit=1) == "prefer something + adj."
+    assert _extract_grammar_tag("prefer to sth", "verb", p_def, reference_example="I prefer tea to coffee.", limit=1) == "prefer something to something"
+
+
+def test_extract_usage_contrast_returns_concise_valency_and_object_hints():
+    from librarian.linguistics_core.vocab_stem_first_pipeline import _extract_usage_contrast
+
+    uc_app = _extract_usage_contrast("approve of", "collocation", "She doesn't approve of me leaving school.")
+    assert "approve" in uc_app and len(uc_app.split()) <= 20
+    uc_exp = _extract_usage_contrast("explain", "verb", "Let me explain the rules to you.")
+    assert "explain" in uc_exp and "to" in uc_exp
+    uc_ans_n = _extract_usage_contrast("answer", "noun", "Find an answer to this problem.")
+    assert "to" in uc_ans_n and "for" in uc_ans_n
+    uc_ans_v = _extract_usage_contrast("answer", "verb", "Answer my letter.")
+    assert "answer" in uc_ans_v
+    assert _extract_usage_contrast("crisis", "noun", "The business is still in crisis.") == ""
 
 
 def test_skip_upfront_llm_distractors_when_stem_first_enabled(monkeypatch):

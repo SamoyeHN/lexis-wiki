@@ -149,23 +149,232 @@ def _rank_valency_patterns(pats: List[str], limit: int = 3) -> List[str]:
     return picked
 
 
-def _extract_grammar_tag(word: str, pos: str, definition: str) -> str:
+def _lookup_entry_with_headword_fallback(w_low: str) -> Optional[Dict[str, Any]]:
+    """Look up `w_low` in PedLex, falling back to stripping trailing placeholder tokens if needed."""
+    entry = LE.get_ldoce_entry(w_low)
+    if entry:
+        return entry
+    lem = (LE.lemma_of(w_low) or "").strip().lower()
+    if lem:
+        entry = LE.get_ldoce_entry(lem)
+        if entry:
+            return entry
+    if " " in w_low:
+        _STRIP_NOISE = {
+            "sth", "sb", "something", "somebody", "to", "for", "of", "over",
+            "with", "in", "on", "at", "from", "by", "as", "about", "that",
+        }
+        toks = w_low.split()
+        while len(toks) > 1 and toks[-1] in _STRIP_NOISE:
+            toks.pop()
+        if len(toks) == 1 and toks[0]:
+            head = toks[0]
+            return LE.get_ldoce_entry(head) or LE.get_ldoce_entry((LE.lemma_of(head) or "").strip().lower())
+    return None
+
+
+def _extract_spacy_valency_signals(reference_example: str, target_word: str) -> Optional[Dict[str, Any]]:
+    """Extract direct syntactic child signals around `target_word` using spaCy."""
+    try:
+        nlp = LE.get_spacy()
+    except Exception:
+        nlp = None
+    if not nlp or not reference_example:
+        return None
+    try:
+        doc = nlp(reference_example)
+    except Exception:
+        return None
+    tw_toks = [t for t in (target_word or "").strip().lower().split() if t not in {"sth", "sb", "something", "somebody"}]
+    base_head = tw_toks[0] if tw_toks else ""
+    base_lem = (LE.lemma_of(base_head) or base_head).lower() if base_head else ""
+    target_tok = None
+    if base_head:
+        for tok in doc:
+            if tok.lemma_.lower() == base_lem or tok.text.lower() == base_head:
+                target_tok = tok
+                break
+    if target_tok is None:
+        return None
+
+    children = list(target_tok.children)
+    has_dobj = any(ch.dep_ in ("dobj", "obj") for ch in children)
+    has_part_to_xcomp = any(
+        ch.dep_ in ("xcomp", "ccomp", "advcl")
+        and any(gc.dep_ == "aux" and gc.tag_ == "TO" and gc.text.lower() == "to" for gc in ch.children)
+        for ch in children
+    )
+    if not has_dobj:
+        has_dobj = any(
+            ch.dep_ == "ccomp"
+            and any(gc.dep_ == "aux" and gc.tag_ == "TO" for gc in ch.children)
+            and any(gc.dep_ in ("nsubj", "nsubjpass") for gc in ch.children)
+            for ch in children
+        )
+    has_ing_xcomp = any(
+        ch.dep_ == "xcomp" and (ch.tag_ == "VBG" or ch.text.lower().endswith("ing"))
+        for ch in children
+    ) or any(
+        ch.dep_ == "prep"
+        and any(gc.dep_ == "pcomp" and gc.tag_ == "VBG" for gc in ch.children)
+        for ch in children
+    )
+    has_adj_comp = any(ch.dep_ in ("acomp", "ccomp", "oprd") and ch.pos_ == "ADJ" for ch in children)
+    has_ccomp_that = any(
+        ch.dep_ == "ccomp" and any(gc.text.lower() == "that" for gc in ch.children)
+        for ch in children
+    )
+    _WH_WORDS = {"who", "what", "where", "when", "why", "how", "whether", "if"}
+    has_wh_comp = any(
+        ch.dep_ in ("ccomp", "xcomp")
+        and any(gc.text.lower() in _WH_WORDS for gc in ch.children)
+        for ch in children
+    )
+    prep_words = {ch.text.lower() for ch in children if ch.dep_ in ("prep", "agent")}
+    if target_tok.dep_ in ("pobj", "pcomp") and target_tok.head.dep_ in ("prep", "agent"):
+        prep_words.add(target_tok.head.text.lower())
+    for ch in children:
+        if ch.dep_ in ("dobj", "obj", "xcomp", "attr", "nsubj"):
+            for gc in ch.children:
+                if gc.dep_ == "prep":
+                    prep_words.add(gc.text.lower())
+    has_passive = any(ch.dep_ == "auxpass" for ch in children)
+    return {
+        "has_dobj": has_dobj,
+        "has_part_to_xcomp": has_part_to_xcomp,
+        "has_ing_xcomp": has_ing_xcomp,
+        "has_adj_comp": has_adj_comp,
+        "has_ccomp_that": has_ccomp_that,
+        "has_wh_comp": has_wh_comp,
+        "prep_words": prep_words,
+        "has_passive": has_passive,
+        "has_it_expletive": any(t.text.lower() == "it" and t.dep_ in ("nsubj", "expl") for t in doc),
+        "has_any_ing": any(t.tag_ == "VBG" for t in doc),
+    }
+
+
+def _pick_pattern_for_example(
+    ranked_patterns: List[str],
+    reference_example: str,
+    target_word: str = "",
+) -> List[str]:
+    """Select the single pattern best aligned with `reference_example` (preserving rank on ties)."""
+    if not ranked_patterns:
+        return []
+    ex_low = (reference_example or "").strip().lower()
+    if not ex_low:
+        return ranked_patterns[:1]
+
+    sig = _extract_spacy_valency_signals(reference_example, target_word)
+    _PREPS = {"to", "over", "for", "with", "of", "in", "on", "at", "from", "by", "as", "against", "into"}
+    if sig is not None:
+        best_pat = ranked_patterns[0]
+        best_score = -999
+        for pat in ranked_patterns:
+            pl = pat.lower()
+            score = 0
+            has_to_do = bool(re.search(r"\bto do\b", pl))
+            has_doing = bool(re.search(r"\bdoing\b", pl))
+            has_adj = "+ adj" in pl
+            has_that = "that" in pl
+            has_wh = any(k in pl for k in ("who,", "what,", "where,", "when,", "why,", "how,", "whether"))
+            # `prefer somebody/something to do something` vs `prefer to do something`
+            has_obj_before_to_do = bool(re.search(r"\b(?:somebody|something)\s+to do\b", pl))
+
+            if has_to_do:
+                score += 4 if sig["has_part_to_xcomp"] else -4
+                if has_obj_before_to_do:
+                    score += 3 if (sig["has_dobj"] and sig["has_part_to_xcomp"]) else -3
+                elif sig["has_dobj"] and sig["has_part_to_xcomp"]:
+                    score -= 2
+            if has_doing:
+                score += 4 if (sig["has_ing_xcomp"] or (sig["has_any_ing"] and not sig["has_dobj"])) else -3
+            if has_adj:
+                score += 4 if sig["has_adj_comp"] else -3
+            if has_that:
+                score += 4 if sig["has_ccomp_that"] else -3
+            if has_wh:
+                score += 5 if sig["has_wh_comp"] else -3
+            if pl.startswith("it is "):
+                score += 2 if sig["has_it_expletive"] else -3
+            elif pl.startswith("be ") and not sig["has_passive"]:
+                score -= 3
+
+            pat_toks = re.findall(r"[a-z]+", pl)
+            pat_preps = {t for t in pat_toks if t in _PREPS and not (has_to_do and t == "to")}
+            for pr in pat_preps:
+                score += 3 if pr in sig["prep_words"] else -2
+            if not has_to_do and not has_doing and not has_adj and not has_that:
+                if re.search(r"\b(?:somebody|something)\b", pl) and sig["has_dobj"]:
+                    score += 2
+            if score > best_score:
+                best_score = score
+                best_pat = pat
+        return [best_pat]
+
+    _GENERIC_TOKENS = {
+        "somebody", "something", "somebody's", "something's", "somebody’s", "something’s",
+        "sb", "sth", "oneself", "do", "etc", "etc…", "a", "an", "the", "one",
+    }
+    best_pat = ranked_patterns[0]
+    best_score = -999
+    has_ing = bool(re.search(r"\b(?!(?:something|anything|nothing|everything|during|morning|evening)\b)[a-z]{2,}ing\b", ex_low))
+    has_passive_be = bool(re.search(r"\b(?:is|are|was|were|be|been|being)\b", ex_low))
+    for pat in ranked_patterns:
+        pl = pat.lower()
+        score = 0
+        if "doing" in pl:
+            score += 2 if has_ing else -2
+        if "to do" in pl and re.search(r"\bto\s+[a-z]{2,}\b", ex_low):
+            score += 1
+        if pl.startswith(("it is ", "be ")) and not has_passive_be:
+            score -= 2
+        for tok in re.findall(r"[a-z]+", pl):
+            if tok in _GENERIC_TOKENS or tok == "doing":
+                continue
+            if re.search(rf"\b{re.escape(tok)}\b", ex_low):
+                score += 1
+        if score > best_score:
+            best_score = score
+            best_pat = pat
+    return [best_pat]
+
+
+def _extract_grammar_tag(
+    word: str,
+    pos: str,
+    definition: str,
+    *,
+    reference_example: str = "",
+    limit: int = 3,
+) -> str:
     """Pull concise OALD grammar & highest-value valency pattern tags from `pedlex.db`."""
     w_low = (word or "").strip().lower()
     p_low = (pos or "").strip().lower()
     d_low = (definition or "").strip().lower()
     try:
-        entry = LE.get_ldoce_entry(w_low)
-        if not entry:
-            lem = (LE.lemma_of(w_low) or "").strip().lower()
-            entry = LE.get_ldoce_entry(lem) if lem else None
+        entry = _lookup_entry_with_headword_fallback(w_low)
         if not entry:
             return ""
         senses = [s for s in (entry.get("senses") or []) if isinstance(s, dict)]
-        pos_senses = [
-            s for s in senses
-            if not p_low or p_low[:3] in str(s.get("pos") or entry.get("pos") or "").lower()
-        ] or senses
+        if "phrasal" in p_low:
+            pos_senses = [
+                s for s in senses
+                if "verb" in str(s.get("pos") or entry.get("pos") or "").lower()
+                or "phrasal" in str(s.get("pos") or entry.get("pos") or "").lower()
+            ]
+            if not pos_senses:
+                return ""
+        else:
+            pos_senses = [
+                s for s in senses
+                if not p_low or p_low[:3] in str(s.get("pos") or entry.get("pos") or "").lower()
+            ] or senses
+        # Prevent space-separated phrasal verbs ("make up") from matching hyphenated noun entries ("make-up").
+        if " " in w_low and "-" not in w_low:
+            entry_hw = str(entry.get("headword") or "").strip().lower()
+            if "-" in entry_hw:
+                return ""
         chosen = None
         if d_low:
             for s in pos_senses:
@@ -178,8 +387,78 @@ def _extract_grammar_tag(word: str, pos: str, definition: str) -> str:
         if not chosen:
             return ""
         gram = str(chosen.get("grammar") or "").strip()
-        pats = _rank_valency_patterns(list(chosen.get("patterns") or []), limit=3)
+        raw_pats = list(chosen.get("patterns") or [])
+        if limit == 1 and reference_example:
+            ranked = _rank_valency_patterns(raw_pats, limit=max(len(raw_pats), 1))
+            pats = _pick_pattern_for_example(ranked, reference_example, target_word=w_low)
+        else:
+            pats = _rank_valency_patterns(raw_pats, limit=limit)
         return " | ".join(x for x in [gram, "; ".join(pats)] if x)
+    except Exception:
+        return ""
+
+
+def _extract_usage_contrast(
+    word: str,
+    pos: str,
+    reference_example: str = "",
+    categories: Tuple[str, ...] = ("valency_prep", "object_perspective"),
+) -> str:
+    """Fetch a concise 1-line usage contrast from `pedlex_usage_contrasts` when available."""
+    w_low = (word or "").strip().lower()
+    p_low = (pos or "").strip().lower()
+    if not w_low:
+        return ""
+    pos_map = {"adj": "adjective", "adv": "adverb", "v": "verb", "n": "noun", "prep": "preposition"}
+    norm_pos = pos_map.get(p_low, p_low)
+    try:
+        if not LE._ensure_ldoce_conn() or not LE._ldoce_table_exists("pedlex_usage_contrasts"):
+            return ""
+        conn = LE._ldoce_conn
+        if conn is None:
+            return ""
+        q_words = [w_low]
+        if " " in w_low:
+            head = w_low.split()[0]
+            if head and head not in q_words:
+                q_words.append(head)
+        lem = (LE.lemma_of(q_words[0]) or "").strip().lower()
+        if lem and lem not in q_words:
+            q_words.append(lem)
+
+        placeholders = ",".join("?" for _ in categories)
+        rows: List[Tuple[str, str, str]] = []
+        for qw in q_words:
+            if norm_pos and norm_pos not in ("collocation", "phrasal verb", "idiom", "phrase"):
+                rows = conn.execute(
+                    f"SELECT pos, category, usage_contrast FROM pedlex_usage_contrasts "
+                    f"WHERE word = ? AND pos = ? AND category IN ({placeholders})",
+                    (qw, norm_pos, *categories),
+                ).fetchall()
+            if not rows:
+                rows = conn.execute(
+                    f"SELECT pos, category, usage_contrast FROM pedlex_usage_contrasts "
+                    f"WHERE word = ? AND category IN ({placeholders})",
+                    (qw, *categories),
+                ).fetchall()
+            if rows:
+                break
+        if not rows:
+            return ""
+        if len(rows) == 1:
+            return str(rows[0][2] or "").strip()
+
+        ex_toks = set(re.findall(r"[a-z]+", (reference_example or "").lower()))
+        best_uc = str(rows[0][2] or "").strip()
+        best_score = -1
+        for _, cat, uc in rows:
+            uc_s = str(uc or "").strip()
+            uc_toks = set(re.findall(r"[a-z]+", uc_s.lower()))
+            score = len(ex_toks & uc_toks) * 2 + (1 if cat == "valency_prep" else 0)
+            if score > best_score:
+                best_score = score
+                best_uc = uc_s
+        return best_uc
     except Exception:
         return ""
 
@@ -479,6 +758,19 @@ def assemble_phrase_round_robin_distractors(
         "fallback_backfill": 0,
     }
 
+    def _violates_target_overlap(cand_low: str) -> bool:
+        """Block bidirectional word-boundary substring containment and single-word headword-family overlap."""
+        for tgt in (t_low, sf_low):
+            if not tgt:
+                continue
+            if re.search(rf"\b{re.escape(tgt)}\b", cand_low) or re.search(rf"\b{re.escape(cand_low)}\b", tgt):
+                return True
+            if " " not in cand_low:
+                for tok in tgt.split():
+                    if len(tok) >= 3 and LE.are_same_word_family(tok, cand_low):
+                        return True
+        return False
+
     def _check_cand(d_item: Any) -> Optional[str]:
         w = str(d_item.get("word") if isinstance(d_item, dict) else d_item).strip()
         if not w:
@@ -494,9 +786,7 @@ def assemble_phrase_round_robin_distractors(
             gates["avoid_rejected"] += 1
             return None
         seen.add(wl)
-        if (t_low and re.search(rf"\b{re.escape(t_low)}\b", wl)) or (
-            sf_low and re.search(rf"\b{re.escape(sf_low)}\b", wl)
-        ):
+        if _violates_target_overlap(wl):
             gates["substring_rejected"] += 1
             return None
         if _in_frame_prep_synonym_group(target_word, w) or _in_frame_prep_synonym_group(surface_form, w):
@@ -556,7 +846,14 @@ def assemble_phrase_round_robin_distractors(
         fb_low = fb_s.lower()
         if fb_low in seen or fb_low in avoid_low:
             continue
+        if _violates_target_overlap(fb_low):
+            gates["substring_rejected"] += 1
+            continue
+        if re.search(rf"\b{re.escape(fb_low)}\b", stem_no_blank):
+            gates["leak_rejected"] += 1
+            continue
         if _in_frame_prep_synonym_group(target_word, fb_s) or _in_frame_prep_synonym_group(surface_form, fb_s):
+            gates["syn_group_rejected"] += 1
             continue
         try:
             if LE.is_inappropriate_phrase(fb_s):
@@ -642,10 +939,17 @@ def generate_stem_first_vocab_quiz(
             or _lookup_reference_example(bw, ref_map, pos=pos, definition=defn)
             or _lookup_reference_example(tw, ref_map, pos=pos, definition=defn)
         )
+        card["grammar_tag"] = (
+            _extract_grammar_tag(bw, pos, defn, reference_example=card["reference_example"], limit=1)
+            or _extract_grammar_tag(tw, pos, defn, reference_example=card["reference_example"], limit=1)
+        )
+        card["usage_contrast"] = (
+            _extract_usage_contrast(bw, pos, reference_example=card["reference_example"])
+            or _extract_usage_contrast(tw, pos, reference_example=card["reference_example"])
+        )
         if is_phrase:
             phrase_cards.append(card)
         else:
-            card["grammar_tag"] = _extract_grammar_tag(bw, pos, defn)
             single_cards.append(card)
         all_cards.append(card)
 
@@ -654,28 +958,32 @@ def generate_stem_first_vocab_quiz(
     for c in all_cards:
         r1_tw = c["base_headword"] or c["target_word"]
         if c["is_phrase"]:
-            r1_items_in.append(
-                {
-                    "id": c["id"],
-                    "mode": "phrase_plan",
-                    "target_word": r1_tw,
-                    "pos": c["pos"],
-                    "definition": c["definition"],
-                    "reference_example": c["reference_example"],
-                }
-            )
+            r1_entry: Dict[str, Any] = {
+                "id": c["id"],
+                "mode": "phrase_plan",
+                "target_word": r1_tw,
+                "pos": c["pos"],
+                "definition": c["definition"],
+                "reference_example": c["reference_example"],
+            }
+            if c["grammar_tag"]:
+                r1_entry["grammar_tag"] = c["grammar_tag"]
+            if c.get("usage_contrast"):
+                r1_entry["usage_contrast"] = c["usage_contrast"]
+            r1_items_in.append(r1_entry)
         else:
-            r1_items_in.append(
-                {
-                    "id": c["id"],
-                    "mode": "single_word_plan",
-                    "target_word": r1_tw,
-                    "pos": c["pos"],
-                    "grammar_tag": c["grammar_tag"],
-                    "definition": c["definition"],
-                    "reference_example": c["reference_example"],
-                }
-            )
+            r1_entry = {
+                "id": c["id"],
+                "mode": "single_word_plan",
+                "target_word": r1_tw,
+                "pos": c["pos"],
+                "grammar_tag": c["grammar_tag"],
+                "definition": c["definition"],
+                "reference_example": c["reference_example"],
+            }
+            if c.get("usage_contrast"):
+                r1_entry["usage_contrast"] = c["usage_contrast"]
+            r1_items_in.append(r1_entry)
 
     sys_r1 = (
         f"You are an expert ESL Assessment Architect crafting natural CEFR {cefr} "
@@ -685,7 +993,8 @@ def generate_stem_first_vocab_quiz(
         f"Process ALL {len(r1_items_in)} items below:\n\n"
         "1. Stem (`question` & `surface_form`):\n"
         f"   - Write ONE natural, original CEFR {cefr} sentence `question` with clear contextual clues pointing uniquely to `surface_form` and a literal `____` in place of `surface_form` (exact inflected form of `target_word`; never leak `target_word` or `surface_form` in `question`).\n"
-        "   - `reference_example` is for sense/grammar reference only; never copy 4+ consecutive words from it.\n\n"
+        "   - `reference_example` is for sense/grammar reference only; never copy 4+ consecutive words from it.\n"
+        "   - If `usage_contrast` is provided, anchor `question` cleanly to avoid the competing frame or object trap.\n\n"
         "2. Distractor Plan (`distractor_plan` — 3 distinct, abstract angles):\n"
         "   - Describe each `angle` abstractly without naming any concrete candidate word or phrase.\n"
         "   - Allowed `role` values:\n"
