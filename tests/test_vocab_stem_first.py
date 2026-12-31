@@ -210,6 +210,24 @@ def test_assemble_phrase_round_robin_gates_and_soft_pedlex_priority(monkeypatch)
     )
     assert "give in" in picked_pv
 
+    # Blocks leading modal/negator fragments ("not mind", "can handle") in MWU distractors
+    picked_mod, gates_mod = assemble_phrase_round_robin_distractors(
+        target_word="care about",
+        surface_form="care about",
+        stem="He doesn't seem to ____ the rules.",
+        raw_distractors=[
+            {"word": "not mind", "angle": "opposite"},
+            {"word": "can handle", "angle": "orthogonal"},
+            {"word": "look after", "angle": "orthogonal"},
+            {"word": "fall for", "angle": "orthogonal"},
+            {"word": "turn down", "angle": "opposite"},
+        ],
+        avoid_synonyms=set(),
+    )
+    assert "not mind" not in picked_mod and "can handle" not in picked_mod
+    assert gates_mod["shape_rejected"] == 2
+    assert len(picked_mod) == 3
+
 
 class _FakeLLM:
     def __init__(self, fail_r1: bool = False):

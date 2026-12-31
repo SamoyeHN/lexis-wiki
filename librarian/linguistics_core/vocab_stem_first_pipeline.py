@@ -771,12 +771,19 @@ def assemble_phrase_round_robin_distractors(
                         return True
         return False
 
+    _LEADING_MODAL_NEG = {
+        "not", "never", "can", "could", "will", "would", "shall", "should", "may", "might", "must",
+    }
+
     def _check_cand(d_item: Any) -> Optional[str]:
         w = str(d_item.get("word") if isinstance(d_item, dict) else d_item).strip()
         if not w:
             return None
         toks = w.split()
         if len(toks) < 2 or len(toks) > 5 or not re.fullmatch(r"[A-Za-z][A-Za-z'\- ]*", w):
+            gates["shape_rejected"] += 1
+            return None
+        if toks[0].lower() in _LEADING_MODAL_NEG and not t_low.startswith(toks[0].lower() + " "):
             gates["shape_rejected"] += 1
             return None
         wl = w.lower()
@@ -1002,7 +1009,7 @@ def generate_stem_first_vocab_quiz(
         "     * `orthogonal`: plausible same-domain peer with a clearly different meaning (making `question` factually false or unidiomatic).\n"
         "     * `valency_trap` (optional — ONLY when the words outside `____` require a specific preposition, `to do`, or `doing`): a word/phrase that clashes grammatically with that external structure.\n\n"
         "3. `avoid_synonyms`:\n"
-        "   - List 3–6 near-synonyms (or synonymous phrases) that could fit `question` and must NOT be used.\n\n"
+        "   - List 3–6 same-form near-synonyms that could fit `question` and must NOT be used (single words for `single_word_plan`/`split_slot`; multi-word phrases for `whole_phrase`).\n\n"
         "Mode-specific rules:\n"
         "- `single_word_plan`: respect `grammar_tag`; for nouns, match countability/number (never plan countability-clash angles).\n"
         "- `phrase_plan`: choose `test_mode` = `whole_phrase` (blank the full inflected phrase, e.g. `carried out`, `at ease`, and target complete, self-contained, established English phrases/idioms in `distractor_plan`) OR `split_slot` (only when testing a single particle/collocator like `for` in `stands ____` or `terms` in `in ____ of` is cleaner and less ambiguous; set `surface_form` to that single word and keep the rest in `question`).\n\n"
