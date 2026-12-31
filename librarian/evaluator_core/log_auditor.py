@@ -312,11 +312,12 @@ class LogEvaluator:
                 arr_key = "items"
                 t_type = "distractor_semantic_rerank"
             if is_vocab_sel and isinstance(parsed, dict):
-                rerank_items = (
-                    parsed.get("core_testable")
-                    if isinstance(parsed.get("core_testable"), list)
-                    else parsed.get("selected")
-                )
+                if isinstance(parsed.get("items"), list):
+                    rerank_items = parsed.get("items")
+                elif isinstance(parsed.get("core_testable"), list):
+                    rerank_items = parsed.get("core_testable")
+                else:
+                    rerank_items = parsed.get("selected")
             else:
                 rerank_items = parsed.get(arr_key) if isinstance(parsed, dict) else None
             if status == "FAILED" or not isinstance(rerank_items, list):

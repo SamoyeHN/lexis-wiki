@@ -37,6 +37,7 @@ class ExtractionVocabExtractorMixin:
             if not bool(config.get("enable_llm_vocab_selection", True)):
                 return candidates
 
+        eff_cefr = str(passage_cefr or cls.get_current_passage_cefr() or "").strip().upper() or "B1"
         want_n = min(len(candidates), target_count + 5)
         _, sent_pool_rr = cls.tokenize_and_index_sentences(text)
         if sent_pool_rr:
@@ -61,19 +62,21 @@ class ExtractionVocabExtractorMixin:
             if parts_s:
                 syllabus_block = "\n\n" + "\n\n".join(parts_s)
                 syllabus_rule = (
-                    "- Prioritize SYLLABUS WORDS and SYLLABUS EXPRESSIONS for `core_testable` when they are high-utility general vocabulary; "
-                    "route passage-specific technical or proper-noun syllabus items into `domain_glossary`.\n"
+                    "- Prioritize SYLLABUS WORDS and SYLLABUS EXPRESSIONS in your classification, assigning \"testable\" only when suitable for CEFR "
+                    f"{eff_cefr} proficiency MCQ and \"domain\" for passage-specific technical terms or proper nouns.\n"
                 )
 
         sys_prompt = (
             "You are an experienced ESL curriculum designer curating vocabulary from a reading passage for BOTH a study Wiki and a proficiency Quiz.\n"
-            "Classify the most pedagogically valuable items verbatim from the passage into TWO distinct buckets:\n"
-            f'1. "core_testable" (up to {want_n} items): the highest-utility words, collocations, phrasal verbs, and idiomatic expressions in the passage. '
-            'For each item, give `"item"` (verbatim from the passage) and `"sid"` (the `[S-#]` sentence ID where it appears).\n'
-            '2. "domain_glossary" (4-8 items): passage-specific technical terms, specialized nouns/adjectives, or proper nouns needed to understand the topic (NOT ideal for general proficiency MCQ), each with a concise contextual `"gloss"`.\n'
+            f"Classify up to {want_n + 6} high-value items verbatim from the passage using overlapping role tags from [\"pedagogical\", \"testable\", \"domain\"]:\n"
+            "- \"pedagogical\": worth teaching and explaining in the study Wiki for this passage.\n"
+            f"- \"testable\": suitable for a CEFR {eff_cefr} vocabulary multiple-choice quiz (contextual semantic or collocational discrimination appropriate for {eff_cefr} learners, up to i+1; avoid trivial concrete nouns, obscure jargon, and advanced/literary words well above {eff_cefr}, tagging those \"pedagogical\" instead).\n"
+            "- \"domain\": passage-specific technical term, specialized concept, or proper noun needed to understand the topic (provide a concise contextual \"gloss\").\n"
+            "- Overlap among \"pedagogical\", \"testable\", and \"domain\" is allowed whenever an item genuinely serves multiple roles (1, 2, or all 3 tags).\n"
+            "- For each item, give \"item\" (verbatim from the passage), \"sid\" (the [S-#] sentence ID where it appears), \"roles\" (non-empty array), and \"gloss\" (empty string unless specialized/domain).\n"
             f"{syllabus_rule}"
             "- NEVER invent words or phrases that do not appear in the passage.\n"
-            'Return ONLY valid JSON: {"core_testable": [{"item": "...", "sid": "S-1"}], "domain_glossary": [{"term": "...", "gloss": "..."}]}'
+            'Return ONLY valid JSON: {"items": [{"item": "...", "sid": "S-1", "roles": ["pedagogical", "testable"], "gloss": ""}]}'
         )
         user_prompt = f"PASSAGE:\n{numbered_passage[:8000]}{syllabus_block}"
         try:
@@ -97,10 +100,48 @@ class ExtractionVocabExtractorMixin:
         if not isinstance(resp, dict):
             return candidates
 
+        raw_items_v3 = resp.get("items")
         raw_core = resp.get("core_testable")
         raw_legacy = resp.get("selected")
         raw_domain = resp.get("domain_glossary")
-        if not isinstance(raw_core, list) and not isinstance(raw_legacy, list):
+        used_three_class = isinstance(raw_items_v3, list)
+        if used_three_class:
+            valid_roles = {"pedagogical", "testable", "domain"}
+            parsed_core_v3: List[Dict[str, Any]] = []
+            parsed_domain_v3: List[Dict[str, Any]] = []
+            for entry_v3 in raw_items_v3:
+                if not isinstance(entry_v3, dict):
+                    continue
+                item_txt = str(entry_v3.get("item") or entry_v3.get("word") or "").strip()
+                if not item_txt:
+                    continue
+                raw_roles = entry_v3.get("roles")
+                if isinstance(raw_roles, list):
+                    norm_roles = [str(r).strip().lower() for r in raw_roles if str(r).strip().lower() in valid_roles]
+                elif isinstance(raw_roles, str) and raw_roles.strip().lower() in valid_roles:
+                    norm_roles = [raw_roles.strip().lower()]
+                else:
+                    norm_roles = []
+                # Deduplicate while preserving order
+                norm_roles = list(dict.fromkeys(norm_roles))
+                if not norm_roles:
+                    norm_roles = ["pedagogical"]
+                role_set = set(norm_roles)
+                gloss_txt = str(entry_v3.get("gloss") or entry_v3.get("definition") or "").strip()
+                if "domain" in role_set and "testable" not in role_set:
+                    parsed_domain_v3.append({"term": item_txt, "gloss": gloss_txt})
+                else:
+                    mapped_tier = "core_testable" if "testable" in role_set else "pedagogical_only"
+                    e_copy = dict(entry_v3)
+                    e_copy["_quiz_tier"] = mapped_tier
+                    e_copy["_vocab_roles"] = norm_roles
+                    parsed_core_v3.append(e_copy)
+            raw_core = parsed_core_v3
+            if isinstance(raw_domain, list):
+                raw_domain = parsed_domain_v3 + raw_domain
+            else:
+                raw_domain = parsed_domain_v3
+        elif not isinstance(raw_core, list) and not isinstance(raw_legacy, list):
             return candidates
 
         by_word: Dict[str, Dict[str, Any]] = {}
@@ -291,7 +332,17 @@ class ExtractionVocabExtractorMixin:
         picked_lows: Set[str] = set()
         picked_head_atoms: Set[str] = set()
         core_list = raw_core if isinstance(raw_core, list) else raw_legacy
+        prev_len = 0
+        prev_tier = "core_testable"
+        prev_roles: List[str] = []
         for entry in core_list:
+            for _it_prev in reordered[prev_len:]:
+                _it_prev["quiz_tier"] = prev_tier
+                if prev_roles:
+                    _it_prev["vocab_roles"] = list(prev_roles)
+            prev_len = len(reordered)
+            prev_tier = "core_testable"
+            prev_roles = []
             if isinstance(entry, dict):
                 raw_w = str(entry.get("item") or entry.get("word") or "").strip()
                 raw_hw = str(entry.get("headword") or "").strip()
@@ -299,6 +350,9 @@ class ExtractionVocabExtractorMixin:
                 dict_pat = str(entry.get("dict_pattern") or "").strip()
                 raw_sid = str(entry.get("sid") or "").strip()
                 raw_llm_pos = str(entry.get("pos") or "").strip()
+                prev_tier = str(entry.get("_quiz_tier") or "core_testable").strip()
+                if isinstance(entry.get("_vocab_roles"), list):
+                    prev_roles = list(entry.get("_vocab_roles"))
             else:
                 raw_w = str(entry or "").strip()
                 raw_hw = ""
@@ -686,22 +740,24 @@ class ExtractionVocabExtractorMixin:
                                 "quiz_tier": "core_testable",
                             })
 
+        for _it_prev in reordered[prev_len:]:
+            _it_prev["quiz_tier"] = prev_tier
+            if prev_roles:
+                _it_prev["vocab_roles"] = list(prev_roles)
+
         if not reordered:
             return candidates
 
-        # Preserve remaining symbolic candidates at the tail for Gate 2 backfill
-        for c in candidates:
-            wl = str(c.get("word") or "").strip().lower()
-            if (
-                wl not in picked_lows
-                and wl not in picked_head_atoms
-                and not any(cls.are_same_word_family(wl, pw) for pw in picked_lows)
-                and not any(pw.startswith(f"{wl} ") for pw in picked_lows if " " in pw)
-            ):
-                c_copy = dict(c)
-                c_copy.setdefault("quiz_tier", "core_testable")
-                reordered.append(c_copy)
+        # Stably order core_testable before pedagogical_only when 3-class mode is active
+        if used_three_class:
+            reordered = (
+                [r for r in reordered if r.get("quiz_tier") == "core_testable"]
+                + [r for r in reordered if r.get("quiz_tier") != "core_testable"]
+            )
 
+        # Lock domain_glossary entries BEFORE tail symbolic backfill so unpicked filler
+        # can never steal domain terms (e.g. 'liner', 'lifeboat') into pedagogical_only.
+        domain_entries: List[Dict[str, Any]] = []
         if isinstance(raw_domain, list):
             for dg in raw_domain[:8]:
                 if not isinstance(dg, dict):
@@ -720,7 +776,7 @@ class ExtractionVocabExtractorMixin:
                 if not m_quote:
                     continue
                 picked_lows.add(d_low)
-                reordered.append({
+                domain_entries.append({
                     "sid": m_sid,
                     "quote": m_quote,
                     "word": d_term,
@@ -729,6 +785,24 @@ class ExtractionVocabExtractorMixin:
                     "quiz_tier": "domain_glossary",
                 })
 
+        # Under 3-class mode, skip tail symbolic backfill when LLM already returned enough items
+        # (宁缺勿滥: do not pad passages with unpicked filler words). Keep legacy backfill otherwise.
+        need_backfill = (not used_three_class) or (len(reordered) + len(domain_entries) < min(target_count, 10))
+        if need_backfill:
+            tail_default_tier = "pedagogical_only" if used_three_class else "core_testable"
+            for c in candidates:
+                wl = str(c.get("word") or "").strip().lower()
+                if (
+                    wl not in picked_lows
+                    and wl not in picked_head_atoms
+                    and not any(cls.are_same_word_family(wl, pw) for pw in picked_lows)
+                    and not any(pw.startswith(f"{wl} ") for pw in picked_lows if " " in pw)
+                ):
+                    c_copy = dict(c)
+                    c_copy.setdefault("quiz_tier", tail_default_tier)
+                    reordered.append(c_copy)
+
+        reordered.extend(domain_entries)
         return reordered
 
     @classmethod
@@ -1472,6 +1546,20 @@ class ExtractionVocabExtractorMixin:
                                 locked_sense_idx = _si
                                 break
 
+                eff_tier = cand.get("quiz_tier", "core_testable")
+                # Extreme-CEFR overshoot guardrail: keep full Wiki card in main section,
+                # but demote far-above-level single words from default MCQ pool.
+                if eff_tier == "core_testable" and " " not in w and passage_cefr:
+                    _p_cefr = str(passage_cefr).strip().upper()
+                    _w_cefr = ""
+                    if isinstance(locked_raw_sense, dict):
+                        _w_cefr = str(locked_raw_sense.get("cefr") or "").strip().upper()
+                    if not _w_cefr:
+                        _ld_cefr_ent = cls.get_ldoce_entry(w) or {}
+                        _w_cefr = str(_ld_cefr_ent.get("cefr_level") or _ld_cefr_ent.get("cefr") or "").strip().upper()
+                    if (_p_cefr in ("A1", "A2") and _w_cefr in ("C1", "C2")) or (_p_cefr == "B1" and _w_cefr == "C2"):
+                        eff_tier = "pedagogical_only"
+
                 audit_sid = f"[{matching_sid}]" if matching_sid else "[S-1]"
                 results.append({
                     "word": w,
@@ -1483,7 +1571,7 @@ class ExtractionVocabExtractorMixin:
                     "sense_confidence": lock_confidence,
                     "sense_lock_score": lock_score,
                     "sense_lock_margin": lock_margin,
-                    "quiz_tier": cand.get("quiz_tier", "core_testable"),
+                    "quiz_tier": eff_tier,
                     "sense_idx": locked_sense_idx,
                     "design_audit": f"AUDIT: {audit_sid} -> [{w}] -> [VERBATIM_CONFIRMED]"
                 })

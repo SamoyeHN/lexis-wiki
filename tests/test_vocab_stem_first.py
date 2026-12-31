@@ -633,7 +633,7 @@ def test_modified_phrasal_verb_and_light_verb_phrase_grounding():
 
     from unittest.mock import patch
 
-    with patch("librarian.llm.llm", _FakeRerankLLM()):
+    with patch("librarian.llm.LLMClient", return_value=_FakeRerankLLM()):
         out = LE._rerank_vocab_candidates_via_llm(
             text,
             candidates,

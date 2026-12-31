@@ -97,12 +97,18 @@ class QuizSkeletonBuilderMixin:
         nlp = cls.get_spacy()
         parsed_items = cls._normalize_vocab_items_input(vocab_content, preserve_slash_slots=True)
         if len(parsed_items) > target_count:
-            core_tier_items = [it for it in parsed_items if it.get("quiz_tier") != "domain_glossary"]
-            if len(core_tier_items) >= target_count:
-                parsed_items = core_tier_items
-            elif core_tier_items:
-                domain_tier_items = [it for it in parsed_items if it.get("quiz_tier") == "domain_glossary"]
-                parsed_items = core_tier_items + domain_tier_items
+            testable_items = [
+                it for it in parsed_items
+                if (it.get("quiz_tier") or "core_testable") == "core_testable"
+            ]
+            ped_items = [it for it in parsed_items if it.get("quiz_tier") == "pedagogical_only"]
+            domain_items = [it for it in parsed_items if it.get("quiz_tier") == "domain_glossary"]
+            if len(testable_items) >= target_count + 3:
+                parsed_items = testable_items
+            elif len(testable_items) + len(ped_items) >= target_count:
+                parsed_items = testable_items + ped_items
+            else:
+                parsed_items = testable_items + ped_items + domain_items
         if len(parsed_items) > 1:
             testable_items = [
                 it for it in parsed_items
@@ -202,6 +208,7 @@ class QuizSkeletonBuilderMixin:
                     )
                     skel = None
                 if skel:
+                    skel["quiz_tier"] = it.get("quiz_tier", "core_testable")
                     skeletons.append(skel)
         finally:
             cls.reset_current_passage_cefr(token)
@@ -235,6 +242,12 @@ class QuizSkeletonBuilderMixin:
                     continue
                 kept_skeletons.append(sk)
             skeletons = kept_skeletons
+
+        # Prefer core_testable items exclusively when sufficient; keep pedagogical_only/domain_glossary as deficit backfill.
+        if skeletons:
+            core_skels = [s for s in skeletons if (s.get("quiz_tier") or "core_testable") == "core_testable"]
+            if len(core_skels) >= target_count:
+                skeletons = core_skels
 
         # Balance single-word headwords vs multi-word expressions (e.g. 100% single words by default)
         skeletons = cls._balance_single_and_multi_word(skeletons, target_count=target_count, multi_word_ratio=multi_word_ratio)

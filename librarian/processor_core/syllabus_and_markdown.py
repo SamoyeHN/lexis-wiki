@@ -848,11 +848,14 @@ class SyllabusAndMarkdownMixin:
                             body_entries.append(("wordfinder", enrichment["wordfinder"]))
 
                     # Remove part_of_speech, word_cefr_level, and sense_idx from bullet entries (moved to header / JSON only)
-                    # Also omit redundant `quiz_tier: core_testable` on core cards; preserve `domain_glossary` for round-trip parsing.
+                    # Also omit redundant `quiz_tier: core_testable` on core cards; preserve `domain_glossary` and `pedagogical_only` for round-trip parsing.
                     body_entries = [
                         (k, v) for k, v in body_entries
                         if k.lower() not in ("part_of_speech", "word_cefr_level", "sense_idx")
-                        and not (k.lower() == "quiz_tier" and str(v or "").strip().lower() != "domain_glossary")
+                        and not (
+                            k.lower() == "quiz_tier"
+                            and str(v or "").strip().lower() not in ("domain_glossary", "pedagogical_only")
+                        )
                     ]
 
                     if authoritative_pos:

@@ -206,7 +206,7 @@ def test_vocab_selection_rerank_keeps_connectives_and_adapts_prompt_by_cefr():
         sys_c1, user_c1 = msgs_c1[0]["content"], msgs_c1[1]["content"]
         assert "WORD CANDIDATES" not in user_c1, user_c1
         assert "B2-C2" not in sys_c1, sys_c1
-        assert "CEFR" not in sys_c1, sys_c1
+        assert "CEFR C1" in sys_c1, sys_c1
         assert res_c1[0]["word"] == "given"
 
         LE._rerank_vocab_candidates_via_llm(
@@ -214,7 +214,7 @@ def test_vocab_selection_rerank_keeps_connectives_and_adapts_prompt_by_cefr():
         )
         sys_a2 = mock_inst.chat.call_args[0][0][0]["content"]
         assert "WORD CANDIDATES" not in mock_inst.chat.call_args[0][0][1]["content"]
-        assert "CEFR" not in sys_a2, sys_a2
+        assert "CEFR A2" in sys_a2, sys_a2
 
 
 def test_phrasal_particles_and_like_excluded_from_preposition_recall():
@@ -593,8 +593,8 @@ def test_cefr_rescue_for_passage_and_b1_i_plus_one_guidance():
             enable_llm_selection=True,
         )
     assert len(captured_sys) == 1
-    assert "CEFR" not in captured_sys[0] and "B1-B2" not in captured_sys[0], captured_sys[0]
-    assert "core_testable" in captured_sys[0] and "domain_glossary" in captured_sys[0], captured_sys[0]
+    assert "pedagogical" in captured_sys[0] and "testable" in captured_sys[0] and "domain" in captured_sys[0], captured_sys[0]
+    assert "CEFR B1" in captured_sys[0], captured_sys[0]
 
     if LE._is_ldoce_disabled() or not LE._ensure_ldoce_conn():
         return
@@ -1080,12 +1080,154 @@ def test_vocab_selection_open_discovery_symbolic_phrase_grounding():
         )
         msgs = mock_inst.chat.call_args[0][0]
         assert "WORD CANDIDATES" not in msgs[1]["content"]
-        assert "CEFR" not in msgs[0]["content"]
+        assert "CEFR C1" in msgs[0]["content"]
 
     by_w = {r["word"]: r for r in res}
     assert "pass on" in by_w and by_w["pass on"]["part_of_speech"] == "phrasal verb", by_w
     assert "by far" in by_w, by_w
     assert "susceptible" in by_w and by_w["susceptible"].get("hint_pattern") == "susceptible to", by_w
     assert "on a day one month away" not in by_w, by_w
+
+
+def test_three_class_overlapping_vocab_rerank_mapping_and_ordering():
+    passage = (
+        "Recycling reduces waste and protects natural resources. "
+        "Every household uses a computer and metal tools. "
+        "Urban landfill sites require strict engineering. "
+        "The glacier melted slowly. "
+        "Rising atmosphere levels affect weather."
+    )
+    cands = [
+        {"word": "reduce", "part_of_speech": "verb", "quote": "Recycling reduces waste and protects natural resources."},
+        {"word": "computer", "part_of_speech": "noun", "quote": "Every household uses a computer and metal tools."},
+        {"word": "landfill", "part_of_speech": "noun", "quote": "Urban landfill sites require strict engineering."},
+        {"word": "glacier", "part_of_speech": "noun", "quote": "The glacier melted slowly."},
+        {"word": "atmosphere", "part_of_speech": "noun", "quote": "Rising atmosphere levels affect weather."},
+        {"word": "metal", "part_of_speech": "noun", "quote": "Every household uses a computer and metal tools."},
+    ]
+    with patch("librarian.llm.LLMClient") as mock_llm_cls:
+        mock_inst = MagicMock()
+        mock_inst.chat.return_value = {
+            "items": [
+                {"item": "computer", "sid": "S-2", "roles": ["pedagogical"], "gloss": ""},
+                {"item": "reduce", "sid": "S-1", "roles": ["pedagogical", "testable"], "gloss": ""},
+                {"item": "landfill", "sid": "S-3", "roles": ["pedagogical", "testable", "domain"], "gloss": "waste burial site"},
+                {"item": "glacier", "sid": "S-4", "roles": ["domain"], "gloss": "a large mass of ice"},
+                {"item": "atmosphere", "sid": "S-5", "roles": ["pedagogical", "domain"], "gloss": "the mixture of gases around Earth"},
+            ]
+        }
+        mock_llm_cls.return_value = mock_inst
+        res = LE._rerank_vocab_candidates_via_llm(
+            passage, cands, target_count=3, passage_cefr="A2", enable_llm_selection=True
+        )
+
+    by_w = {r["word"].lower(): r for r in res}
+    assert by_w["reduce"]["quiz_tier"] == "core_testable"
+    assert by_w["reduce"]["vocab_roles"] == ["pedagogical", "testable"]
+    assert by_w["landfill"]["quiz_tier"] == "core_testable"
+    assert by_w["landfill"]["vocab_roles"] == ["pedagogical", "testable", "domain"]
+    assert by_w["computer"]["quiz_tier"] == "pedagogical_only"
+    assert by_w["computer"]["vocab_roles"] == ["pedagogical"]
+    assert by_w["glacier"]["quiz_tier"] == "domain_glossary"
+    assert by_w["atmosphere"]["quiz_tier"] == "domain_glossary"
+    # When LLM returns enough items (>= min(target_count, 10)), unpicked filler ('metal') is NOT padded in.
+    assert "metal" not in by_w, by_w
+    # Ordering: core_testable items strictly precede pedagogical_only and domain_glossary
+    order = [r["word"].lower() for r in res]
+    assert order.index("reduce") < order.index("computer")
+    assert order.index("landfill") < order.index("computer")
+    assert order.index("computer") < order.index("glacier")
+    assert order.index("computer") < order.index("atmosphere")
+
+
+def test_extreme_cefr_overshoot_demotes_core_testable_to_pedagogical_only():
+    if LE._is_ldoce_disabled() or not LE._ensure_ldoce_conn():
+        return
+    passage = "Membership swells when people join the group and try to reduce waste."
+    res = LE.extract_deterministic_vocabulary(
+        passage,
+        syllabus_vocab=["swell", "reduce"],
+        target_count=5,
+        enable_llm_disambiguation=False,
+        passage_cefr="A2",
+    )
+    by_w = {r["word"].lower(): r for r in res}
+    assert "swell" in by_w and by_w["swell"]["quiz_tier"] == "pedagogical_only", by_w
+    assert "reduce" in by_w and by_w["reduce"]["quiz_tier"] == "core_testable", by_w
+
+
+def test_markdown_renderer_preserves_pedagogical_only_in_main_section_and_roundtrips():
+    from librarian.processor import WikiProcessor
+    from librarian.schemas import VocabularyExtraction, VocabularyItem
+
+    proc = WikiProcessor()
+    ext = VocabularyExtraction(
+        title="Test Three Class",
+        vocabulary=[
+            VocabularyItem(
+                word="reduce",
+                part_of_speech="verb",
+                definition="to make something less",
+                quoted_sentence="We should reduce waste.",
+                example_usage="They reduced costs.",
+                quiz_tier="core_testable",
+            ),
+            VocabularyItem(
+                word="computer",
+                part_of_speech="noun",
+                definition="an electronic machine",
+                quoted_sentence="Turn off the computer.",
+                example_usage="He bought a computer.",
+                quiz_tier="pedagogical_only",
+            ),
+            VocabularyItem(
+                word="landfill",
+                part_of_speech="noun",
+                definition="a waste burial area",
+                quoted_sentence="Send less trash to the landfill.",
+                example_usage="The landfill is full.",
+                quiz_tier="domain_glossary",
+            ),
+        ],
+    )
+    md = proc._format_as_markdown(ext, "vocabulary", "Test_Unit.md")
+    assert "# Domain & Background Glossary" in md
+    assert md.index("[[reduce]]") < md.index("[[computer]]") < md.index("# Domain & Background Glossary") < md.index("[[landfill]]")
+    assert "core_testable" not in md
+    assert "pedagogical_only" in md
+    assert "domain_glossary" in md
+
+    parsed = LE._normalize_vocab_items_input(md, preserve_slash_slots=True)
+    by_w = {p["word"].lower(): p for p in parsed}
+    assert by_w["reduce"]["quiz_tier"] == "core_testable"
+    assert by_w["computer"]["quiz_tier"] == "pedagogical_only"
+    assert by_w["landfill"]["quiz_tier"] == "domain_glossary"
+
+
+def test_skeleton_builder_prioritizes_core_testable_and_backfills_pedagogical_only():
+    if LE._is_ldoce_disabled() or not LE._ensure_ldoce_conn():
+        return
+    items_enough = [
+        {"word": "computer", "part_of_speech": "noun", "definition": "an electronic machine", "quote": "Turn off the computer.", "quiz_tier": "pedagogical_only"},
+        {"word": "reduce", "part_of_speech": "verb", "definition": "to make something less", "quote": "We reduce waste.", "quiz_tier": "core_testable"},
+        {"word": "recycle", "part_of_speech": "verb", "definition": "to treat used things", "quote": "We recycle paper.", "quiz_tier": "core_testable"},
+    ]
+    skels_enough = LE.build_precomputed_target_skeletons(
+        items_enough, target_count=2, passage_level="A2", skip_single_word_llm_distractors=True
+    )
+    got_enough = {(s.get("base_headword") or s["target_word"]).lower() for s in skels_enough}
+    assert "computer" not in got_enough, got_enough
+    assert {"reduce", "recycle"} == got_enough, got_enough
+
+    items_short = [
+        {"word": "reduce", "part_of_speech": "verb", "definition": "to make something less", "quote": "We reduce waste.", "quiz_tier": "core_testable"},
+        {"word": "metal", "part_of_speech": "noun", "definition": "a solid mineral substance", "quote": "We save metal.", "quiz_tier": "pedagogical_only"},
+    ]
+    skels_short = LE.build_precomputed_target_skeletons(
+        items_short, target_count=2, passage_level="A2", skip_single_word_llm_distractors=True
+    )
+    got_short = {(s.get("base_headword") or s["target_word"]).lower() for s in skels_short}
+    assert {"reduce", "metal"} == got_short, got_short
+
 
 
