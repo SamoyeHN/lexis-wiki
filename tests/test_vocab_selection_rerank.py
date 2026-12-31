@@ -1130,7 +1130,7 @@ def test_three_class_overlapping_vocab_rerank_mapping_and_ordering():
     assert by_w["computer"]["vocab_roles"] == ["pedagogical"]
     assert by_w["glacier"]["quiz_tier"] == "domain_glossary"
     assert by_w["atmosphere"]["quiz_tier"] == "domain_glossary"
-    # When LLM returns enough items (>= min(target_count, 10)), unpicked filler ('metal') is NOT padded in.
+    # Non-domain count is 3 (== min(target_count=3, 10)), so unpicked filler ('metal') is NOT padded in.
     assert "metal" not in by_w, by_w
     # Ordering: core_testable items strictly precede pedagogical_only and domain_glossary
     order = [r["word"].lower() for r in res]
@@ -1138,6 +1138,26 @@ def test_three_class_overlapping_vocab_rerank_mapping_and_ordering():
     assert order.index("landfill") < order.index("computer")
     assert order.index("computer") < order.index("glacier")
     assert order.index("computer") < order.index("atmosphere")
+
+    # When non-domain count < min(target_count, 10), domain_glossary must NOT block pedagogical_only backfill.
+    with patch("librarian.llm.LLMClient") as mock_llm_cls2:
+        mock_inst2 = MagicMock()
+        mock_inst2.chat.return_value = {
+            "items": [
+                {"item": "reduce", "sid": "S-1", "roles": ["pedagogical", "testable"], "gloss": ""},
+                {"item": "glacier", "sid": "S-4", "roles": ["domain"], "gloss": "ice mass"},
+                {"item": "atmosphere", "sid": "S-5", "roles": ["pedagogical", "domain"], "gloss": "gases"},
+            ]
+        }
+        mock_llm_cls2.return_value = mock_inst2
+        res_short = LE._rerank_vocab_candidates_via_llm(
+            passage, cands, target_count=3, passage_cefr="A2", enable_llm_selection=True
+        )
+    by_w_short = {r["word"].lower(): r for r in res_short}
+    assert by_w_short["reduce"]["quiz_tier"] == "core_testable"
+    assert by_w_short["metal"]["quiz_tier"] == "pedagogical_only"
+    assert by_w_short["glacier"]["quiz_tier"] == "domain_glossary"
+    assert by_w_short["atmosphere"]["quiz_tier"] == "domain_glossary"
 
 
 def test_extreme_cefr_overshoot_demotes_core_testable_to_pedagogical_only():

@@ -785,12 +785,17 @@ class ExtractionVocabExtractorMixin:
                     "quiz_tier": "domain_glossary",
                 })
 
-        # Under 3-class mode, skip tail symbolic backfill when LLM already returned enough items
-        # (宁缺勿滥: do not pad passages with unpicked filler words). Keep legacy backfill otherwise.
-        need_backfill = (not used_three_class) or (len(reordered) + len(domain_entries) < min(target_count, 10))
+        # Under 3-class mode, decide backfill purely on non-domain count so domain_glossary
+        # terms cannot starve short science passages of a pedagogical_only quiz safety buffer.
+        min_non_domain = min(target_count, 10)
+        need_backfill = (not used_three_class) or (len(reordered) < min_non_domain)
         if need_backfill:
             tail_default_tier = "pedagogical_only" if used_three_class else "core_testable"
+            max_backfill = max(0, min_non_domain + 2 - len(reordered)) if used_three_class else None
+            added_backfill = 0
             for c in candidates:
+                if max_backfill is not None and added_backfill >= max_backfill:
+                    break
                 wl = str(c.get("word") or "").strip().lower()
                 if (
                     wl not in picked_lows
@@ -801,6 +806,7 @@ class ExtractionVocabExtractorMixin:
                     c_copy = dict(c)
                     c_copy.setdefault("quiz_tier", tail_default_tier)
                     reordered.append(c_copy)
+                    added_backfill += 1
 
         reordered.extend(domain_entries)
         return reordered
