@@ -994,12 +994,14 @@ def generate_stem_first_vocab_quiz(
 
     sys_r1 = (
         f"You are an expert ESL Assessment Architect crafting natural CEFR {cefr} "
-        "vocabulary fill-in-the-blank stems and abstract distractor exclusion plans."
+        "vocabulary fill-in-the-blank stems and abstract distractor exclusion plans. "
+        "Ground every stem in standard learner-dictionary usage boundaries and attested "
+        "L2 learner errors, avoiding prescriptivist or disputed traps."
     )
     user_r1 = (
         f"Process ALL {len(r1_items_in)} items below:\n\n"
         "1. Stem (`question` & `surface_form`):\n"
-        f"   - Write ONE natural, original CEFR {cefr} sentence `question` with clear contextual clues pointing uniquely to `surface_form` and a literal `____` in place of `surface_form` (exact inflected form of `target_word`; never leak `target_word` or `surface_form` in `question`).\n"
+        f"   - Write ONE natural, original CEFR {cefr} sentence `question` testing standard learner-dictionary usage of `target_word`, with clear contextual clues pointing uniquely to `surface_form` and a literal `____` in place of `surface_form` (exact inflected form of `target_word`; never leak `target_word` or `surface_form` in `question`).\n"
         "   - `reference_example` is for sense/grammar reference only; never copy 4+ consecutive words from it.\n"
         "   - If `usage_contrast` is provided, anchor `question` cleanly to avoid the competing frame or object trap.\n\n"
         "2. Distractor Plan (`distractor_plan` — 3 distinct, abstract angles):\n"

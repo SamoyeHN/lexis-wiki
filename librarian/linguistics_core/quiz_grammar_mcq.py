@@ -194,6 +194,8 @@ def generate_grammar_mcq_quiz(
         "Keep options minimal-pair (same verb root for participle/passive items, same-slot function words "
         "for connector/relative items, same subject/verb for inversion/cleft items), and ensure EXACTLY ONE "
         "option is grammatically correct and unambiguously superior in context. "
+        "Test only hard morpho-syntactic contrasts that are clearly ungrammatical in both standard British "
+        "and American English—never rely on prescriptivist or disputed stylistic preferences. "
         "Every option MUST be a non-empty word or phrase (never use an empty/blank string as an option; "
         "when testing zero-conjunction or zero-article omission, include the adjacent word inside the blank, "
         "e.g. '____ not offered' -> 'she was' vs 'but she was').\n"
