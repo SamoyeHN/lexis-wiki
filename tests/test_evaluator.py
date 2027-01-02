@@ -155,8 +155,9 @@ class TestPedagogyEvaluation(unittest.TestCase):
 
     def test_multiword_headword_is_retyped_to_its_expression_type(self):
         """A vocabulary row labelled with the part of speech of one of its tokens ('tap
-        into' -> 'verb') is re-typed to its Longman expression type before it is scored,
-        so the label that reaches the page is 'phrasal verb'."""
+        into' -> 'verb') is re-typed to its OALD/PedLex expression type before it is scored;
+        because 'tap into' is attested under tier='pattern' (no phrasal-verb block), it
+        maps cleanly to 'collocation'."""
         items = [{
             "word": "tap into [something]",
             "part_of_speech": "verb",
@@ -165,7 +166,7 @@ class TestPedagogyEvaluation(unittest.TestCase):
             "example_usage": "Her research tapped into archives nobody had read before.",
         }]
         score, flags = _score_pedagogy(items, "vocabulary")
-        self.assertEqual(items[0]["part_of_speech"], "phrasal verb")
+        self.assertEqual(items[0]["part_of_speech"], "collocation")
         self.assertEqual(score, W_PEDAGOGY)
         self.assertEqual(flags, [])
 

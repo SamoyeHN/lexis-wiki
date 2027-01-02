@@ -82,6 +82,7 @@ class QuizFramesClauseIsolationMixin:
             "equipped": ["furnished", "fitted", "armed"],
             "associated": ["connected", "linked", "related"],
             "proud": ["fond", "aware", "jealous"],
+            "aware": ["proud", "fond", "jealous"],
             "short": ["free", "devoid", "clear"],
             "full": ["short", "empty", "bare"],
         }
@@ -120,7 +121,7 @@ class QuizFramesClauseIsolationMixin:
 
         # 1. Copular / Passive + Participle/Adjective + Preposition (e.g. 'be filled with', 'be new to', 'be proud of')
         m_cop = re.search(
-            r"(?:\b(?:is|was|are|were|be|been|being)|'(?:re|s|m))\s+([a-zA-Z'-]+)\s+([a-zA-Z]+)\b",
+            r"(?:\b(?:is|was|are|were|be|been|being)|'(?:re|s|m))\s+(?:[a-z]+ly\s+)?([a-zA-Z'-]+)\s+([a-zA-Z]+)\b",
             sentence,
             re.IGNORECASE,
         )

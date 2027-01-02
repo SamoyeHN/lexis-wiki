@@ -1230,7 +1230,6 @@ class ExtractionExpressionsSkeletonsMixin:
                 rc_head = rc_ph.split()[0] if rc_ph else ""
                 if (
                     rc_cefr in _PHRASE_CEFR_SCORE_DELTA
-                    and rc.get("type") != "idiom"
                     and (rc_head in _PREP_FUNC_HEADS or rc.get("type") == "phrasal verb")
                 ):
                     delta = _PHRASE_CEFR_SCORE_DELTA[rc_cefr]
