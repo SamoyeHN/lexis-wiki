@@ -1339,16 +1339,24 @@ class SyllabusAndMarkdownMixin:
             }
 
         elif quiz_type in ("grammar", "grammar_quiz"):
-            if json_grammar is None and not grammar_path.exists():
+            if json_grammar is None and not grammar_path.exists() and not (source_path and source_path.exists()):
                 logger.warning(
                     f"[PREREQUISITE_GATE] Missing required grammar extraction for unit '{core_name}' at {grammar_path}."
                 )
                 return None
-            grammar_out: Any = json_grammar if json_grammar is not None else grammar_path.read_text(encoding="utf-8")
-            unit_cefr = json_cefr or (
-                _extract_cefr_from_md(grammar_out, fallback=cefr) if isinstance(grammar_out, str) else cefr
+            grammar_out: Any = (
+                json_grammar if json_grammar is not None
+                else (grammar_path.read_text(encoding="utf-8") if grammar_path.exists() else "")
             )
-            return {"grammar_list": grammar_out, "cefr_level": unit_cefr}
+            passage_out = ""
+            if source_path and source_path.exists():
+                raw_src = source_path.read_text(encoding="utf-8")
+                clean_passage, _, _, _ = self.parse_syllabus_sections(raw_src)
+                passage_out = clean_passage.strip() if clean_passage else raw_src.strip()
+            unit_cefr = json_cefr or (
+                _extract_cefr_from_md(grammar_out, fallback=cefr) if isinstance(grammar_out, str) and grammar_out else cefr
+            )
+            return {"grammar_list": grammar_out, "cefr_level": unit_cefr, "passage": passage_out}
 
         elif quiz_type == "translation":
             vocab_out: Any = json_vocab if json_vocab is not None else vocab_path.read_text(encoding="utf-8")

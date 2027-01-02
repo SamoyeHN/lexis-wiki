@@ -161,6 +161,7 @@ class QuizGeneratorMixin(
                         data.get("grammar_list"),
                         cefr_level=cefr_g,
                         target_count=count,
+                        passage_text=str(data.get("passage") or ""),
                     )
                     if not quiz_obj:
                         return f"Error: No MCQ-suitable grammar patterns found for unit '{core_name}'."

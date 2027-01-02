@@ -379,8 +379,8 @@ def run_expert_audit_and_cure(
                 g_stem = str(gq.get("question") or "").strip()
                 g_opts = [str(o or "").strip() for o in (gq.get("options") or [])]
                 g_idx = gq.get("correct_answer_index")
-                if g_stem.count("____") != 1:
-                    l1_defects.append(f"Grammar Item #{gi}: Stem must contain exactly one '____' blank.")
+                if g_stem.count("____") not in (1, 2):
+                    l1_defects.append(f"Grammar Item #{gi}: Stem must contain 1 or 2 '____' blanks.")
                 if len(g_opts) != 4 or any(not o for o in g_opts) or len({o.lower() for o in g_opts}) != 4:
                     l1_defects.append(f"Grammar Item #{gi}: Must have exactly 4 distinct non-empty options.")
                 if not isinstance(g_idx, int) or not (0 <= g_idx <= 3):
