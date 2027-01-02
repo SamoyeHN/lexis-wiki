@@ -458,7 +458,7 @@ def test_reading_prompt_places_passage_first_and_strips_internal_sentence_ids():
     assert "zero 3-gram" not in formatted.lower()
     assert "the above anchor sentence" in formatted
     assert "from a DIFFERENT paragraph (NOT Paragraph" in formatted
-    assert "minor local detail from one paragraph" in formatted
+    assert "minor detail from one paragraph" in formatted
 
     item_blocks = [blk for blk in formatted.split("### Item ") if blk.strip()]
     for blk in item_blocks[1:]:

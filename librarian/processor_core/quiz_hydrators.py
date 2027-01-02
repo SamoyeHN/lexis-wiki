@@ -413,6 +413,33 @@ class QuizHydratorMixin:
             if has_custom_title:
                 used_section_titles.add(sec_title)
 
+            # Enforce explicit paragraph anchor when `true_but_irrelevant` pulls a true detail
+            # from another paragraph, preventing cross-paragraph double-keys (e.g. "According to the text").
+            para_num = spec.get("paragraph")
+            if (
+                skill != "macro_gist"
+                and "true_but_irrelevant" in ops
+                and para_num is not None
+                and cur_stem
+            ):
+                p_int = int(para_num)
+                has_para_ref = bool(
+                    re.search(rf"\b(?:paragraph|para\.?)\s+{p_int}\b", cur_stem, re.IGNORECASE)
+                    or (has_custom_title and sec_title.lower() in cur_stem.lower())
+                )
+                if not has_para_ref:
+                    broad_re = re.compile(
+                        r"\b(According to|Based on|From)\s+the\s+(?:text|passage|article)\b",
+                        re.IGNORECASE,
+                    )
+                    if broad_re.search(cur_stem):
+                        cur_stem = broad_re.sub(rf"\1 Paragraph {p_int}", cur_stem, count=1)
+                    elif re.match(r"^(?:What|Why|How|Which|Who|Where|When|In what|To what)\b", cur_stem):
+                        cur_stem = f"In Paragraph {p_int}, " + cur_stem[0].lower() + cur_stem[1:]
+                    else:
+                        cur_stem = f"According to Paragraph {p_int}, " + cur_stem[0].lower() + cur_stem[1:]
+                    _set("question", cur_stem)
+
         # Cross-item distractor deduplication guard
         seen_distractors: Dict[str, Tuple[int, int]] = {}  # norm_text -> (q_idx, opt_idx)
         for q_i, q_item in enumerate(q_list):

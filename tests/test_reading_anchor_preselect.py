@@ -349,11 +349,13 @@ def test_format_reading_micro_task_blueprints_omits_stem_guide_and_avoids_cartoo
     assert "**Target Paragraph**:" in formatted
     assert "**Anchor Sentence**:" in formatted
     assert "**Paraphrase Target**:" in formatted
-    assert "**Prescribed Distractor Operators**:" in formatted
+    assert "**Distractor Selection (Free Choice)**:" in formatted
 
     assert "`extreme_word`" not in formatted
     assert "`modality_escalation`" not in formatted
-    assert "`scope_overclaim`" in formatted or "`certainty_overclaim`" in formatted
+    assert "`scope_overclaim`" not in formatted
+    assert "`certainty_overclaim`" not in formatted
+    assert "Choice Trap" not in formatted
 
     for forbidden in (
         "will guarantee",

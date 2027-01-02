@@ -687,6 +687,49 @@ class TestReadingGateCEFRAdaptation(unittest.TestCase):
         self.assertIn("also in Item #1", clustering_defects[0])
         self.assertNotIn(0, flagged)
 
+    def test_hydrate_reading_enforces_paragraph_anchor_for_true_but_irrelevant(self):
+        """Items using true_but_irrelevant must carry an explicit Paragraph N anchor in the stem."""
+        bp_specs = [
+            {
+                "skill_type": "macro_gist",
+                "paragraph": 1,
+                "section_title": "Paragraph 1",
+                "prescribed_distractor_operators": [{"operator": "true_but_irrelevant"}],
+            },
+            {
+                "skill_type": "factual_mechanism",
+                "paragraph": 5,
+                "section_title": "Paragraph 5",
+                "prescribed_distractor_operators": [{"operator": "true_but_irrelevant"}],
+            },
+            {
+                "skill_type": "causal_chain",
+                "paragraph": 4,
+                "section_title": "Paragraph 4",
+                "prescribed_distractor_operators": [{"operator": "true_but_irrelevant"}],
+            },
+            {
+                "skill_type": "factual_mechanism",
+                "paragraph": 2,
+                "section_title": "Paragraph 2",
+                "prescribed_distractor_operators": [{"operator": "true_but_irrelevant"}],
+            },
+        ]
+        quiz = {
+            "questions": [
+                {"question": "What is the main purpose of the passage?", "options": ["a", "b", "c", "d"], "correct_answer_index": 0},
+                {"question": "According to the text, what role do the Olympic Games play?", "options": ["a", "b", "c", "d"], "correct_answer_index": 0},
+                {"question": "How does the use of red affect the emblem?", "options": ["a", "b", "c", "d"], "correct_answer_index": 0},
+                {"question": "In Paragraph 2, what does the emblem reflect?", "options": ["a", "b", "c", "d"], "correct_answer_index": 0},
+            ]
+        }
+        out = WikiProcessor.hydrate_reading_blueprint_items(quiz, bp_specs)
+        qs = out["questions"]
+        self.assertEqual(qs[0]["question"], "What is the main purpose of the passage?")
+        self.assertEqual(qs[1]["question"], "According to Paragraph 5, what role do the Olympic Games play?")
+        self.assertEqual(qs[2]["question"], "In Paragraph 4, how does the use of red affect the emblem?")
+        self.assertEqual(qs[3]["question"], "In Paragraph 2, what does the emblem reflect?")
+
 
 if __name__ == "__main__":
     unittest.main()

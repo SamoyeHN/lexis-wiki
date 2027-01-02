@@ -1823,33 +1823,20 @@ class QuizReadingBlueprintsMixin:
         blocks = []
         for bp in blueprints:
             task = bp.to_micro_task()
-            d_lines = []
-            for i, d in enumerate(task["prescribed_distractor_operators"], 1):
-                if d["operator"] == DistractorFallacyOperator.TRUE_BUT_IRRELEVANT.value:
-                    if task.get("skill_type") == "macro_gist":
-                        d_lines.append(
-                            f"     * Choice Trap {i} (`true_but_irrelevant`): State a minor local detail from one paragraph that does not capture the main idea of the whole passage."
-                        )
-                    else:
-                        d_lines.append(
-                            f"     * Choice Trap {i} (`true_but_irrelevant`): State an accurate detail from a DIFFERENT paragraph (NOT Paragraph {task['paragraph']}) that does not answer this question."
-                        )
-                elif d["operator"] == DistractorFallacyOperator.EXTREME_WORD.value:
-                    clean_inst = re.sub(r"\s*\[S-\d+\]", "", str(d["instruction"])).strip()
-                    d_lines.append(
-                        f"     * Choice Trap {i} (`scope_overclaim`): {clean_inst} "
-                        "Build a subtle CET-4/6-style micro-scope or condition slip (e.g., applying a narrow detail to a broader group, dropping an explicit condition, or treating a secondary factor as primary), with zero giveaway absolute modifiers."
-                    )
-                elif d["operator"] == DistractorFallacyOperator.MODALITY_ESCALATION.value:
-                    clean_inst = re.sub(r"\s*\[S-\d+\]", "", str(d["instruction"])).strip()
-                    d_lines.append(
-                        f"     * Choice Trap {i} (`certainty_overclaim`): {clean_inst} "
-                        "Frame as a subtle certainty/evidence slip (e.g., treating a tentative trend, hypothesis, or correlation as an established finding), with zero extreme certainty adverbs."
-                    )
-                else:
-                    clean_inst = re.sub(r"\s*\[S-\d+\]", "", str(d["instruction"])).strip()
-                    d_lines.append(f"     * Choice Trap {i} (`{d['operator']}`): {clean_inst}")
-            distractor_block = "\n".join(d_lines)
+            if task.get("skill_type") == "macro_gist":
+                distractor_block = (
+                    "     * Choose 3 DISTINCT, plausible, text-grounded distractors that miss the overarching thesis "
+                    "(e.g., a minor detail from one paragraph, a narrower sub-topic, an unstated purpose, or a subtle scope shift; "
+                    "use an opposite stance only when genuinely plausible and natural)."
+                )
+            else:
+                distractor_block = (
+                    "     * Choose 3 DISTINCT, plausible, text-grounded distractors best suited to this anchor sentence "
+                    "(e.g., swapping a participant/role, treating a secondary detail as primary, shifting stage/basis, "
+                    "causal/condition flip, literal-but-off-purpose detail, or a true detail from a DIFFERENT paragraph "
+                    f"(NOT Paragraph {task['paragraph']}) that does not answer this question; use an opposite only when genuinely plausible and natural). "
+                    f"Keep `Paragraph {task['paragraph']}` in the question stem."
+                )
 
             sec_title = task.get("section_title", "")
             has_custom_title = bool(sec_title and not re.match(r"^paragraph\s+\d+$", sec_title, re.IGNORECASE))
@@ -1882,7 +1869,7 @@ class QuizReadingBlueprintsMixin:
                 f"- **Target Paragraph**: Paragraph {task['paragraph']}{sec_header}\n"
                 f"- **Anchor Sentence**: \"{task['anchor_text']}\"\n"
                 f"- **Paraphrase Target**: {clean_para_target}\n"
-                f"- **Prescribed Distractor Operators**:\n"
+                f"- **Distractor Selection (Free Choice)**:\n"
                 f"{distractor_block}"
             )
             blocks.append(block)
