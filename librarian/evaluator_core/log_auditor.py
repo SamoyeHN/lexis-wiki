@@ -249,6 +249,7 @@ class LogEvaluator:
             or "vocab_stem_and_plan" in t_low
             or "vocab_plan_distractors" in t_low
             or "vocab_explanations" in t_low
+            or "grammar_direct_discover" in t_low
             or "grammar_mcq_suitability" in t_low
             or "grammar_mcq_generate" in t_low
         ):
@@ -264,9 +265,13 @@ class LogEvaluator:
             is_vsf_r1 = "vocab_stem_and_plan" in t_low
             is_vsf_r2 = "vocab_plan_distractors" in t_low
             is_vsf_r3 = "vocab_explanations" in t_low
+            is_gmcq_disc = "grammar_direct_discover" in t_low
             is_gmcq_suit = "grammar_mcq_suitability" in t_low
             is_gmcq_gen = "grammar_mcq_generate" in t_low
-            if is_gmcq_suit:
+            if is_gmcq_disc:
+                arr_key = "items"
+                t_type = "grammar_direct_discover"
+            elif is_gmcq_suit:
                 arr_key = "items"
                 t_type = "grammar_mcq_suitability"
             elif is_gmcq_gen:
