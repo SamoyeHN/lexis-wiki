@@ -788,3 +788,29 @@ def test_valency_prep_pair_whitelist_exception():
     )
     assert "approve" in p_on
     assert "approve strongly" not in p_on
+
+
+def test_phrase_blocks_inflected_target_variants():
+    from librarian.linguistics_core.vocab_stem_first_pipeline import (
+        assemble_phrase_round_robin_distractors,
+    )
+
+    out, gates = assemble_phrase_round_robin_distractors(
+        target_word="take advantage of",
+        surface_form="take advantage of",
+        stem="We should ____ the free museum day.",
+        raw_distractors=[
+            {"word": "took advantage of", "angle": "opposite"},
+            {"word": "taking advantage of", "angle": "opposite"},
+            {"word": "take care of", "angle": "orthogonal"},
+            {"word": "let slip", "angle": "opposite"},
+            {"word": "opt for", "angle": "valency_trap"},
+        ],
+        avoid_synonyms=set(),
+    )
+    assert "took advantage of" not in out
+    assert "taking advantage of" not in out
+    assert "take care of" in out
+    assert "let slip" in out
+    assert "opt for" in out
+    assert gates["substring_rejected"] == 2

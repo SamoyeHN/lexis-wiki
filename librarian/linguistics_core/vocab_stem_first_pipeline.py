@@ -798,15 +798,26 @@ def assemble_phrase_round_robin_distractors(
         "fallback_backfill": 0,
     }
 
+    def _same_token_form(a: str, b: str) -> bool:
+        if a == b or LE.are_same_word_family(a, b):
+            return True
+        return b in LE.inflected_forms(a) or a in LE.inflected_forms(b)
+
     def _violates_target_overlap(cand_low: str) -> bool:
-        """Block bidirectional word-boundary substring containment and single-word headword-family overlap."""
+        """Block bidirectional word-boundary substring containment, single-word headword-family overlap,
+        and same-length inflected/word-family variants of the target phrase (e.g. 'took advantage of' vs 'take advantage of')."""
+        cand_toks = cand_low.split()
         for tgt in (t_low, sf_low):
             if not tgt:
                 continue
             if re.search(rf"\b{re.escape(tgt)}\b", cand_low) or re.search(rf"\b{re.escape(cand_low)}\b", tgt):
                 return True
+            tgt_toks = tgt.split()
+            if len(cand_toks) == len(tgt_toks) and len(cand_toks) >= 2:
+                if all(_same_token_form(a, b) for a, b in zip(cand_toks, tgt_toks)):
+                    return True
             if " " not in cand_low:
-                for tok in tgt.split():
+                for tok in tgt_toks:
                     if len(tok) >= 3 and LE.are_same_word_family(tok, cand_low):
                         return True
         return False
@@ -1122,7 +1133,9 @@ def generate_stem_first_vocab_quiz(
             "For each item, follow `distractor_plan` to output 6 ranked English distractors (2 per angle), matching the exact tense/inflection of `answer`.\n"
             "Strictly forbid any item in `avoid_synonyms`, any synonym/near-synonym that fits `question`, or any British/American variant of `answer`.\n\n"
             f"- `is_phrase: false` (single words, CEFR {band}): match `pos`, `grammar_tag`, and noun countability. Output single words only (1–2 word prepositions allowed for `preposition` items).\n"
-            "- `is_phrase: true` (phrases/idioms): output complete, self-contained, established phrases/idioms (2–5 words) matching the grammatical role of `answer`, without forcing literal word-for-word templates.\n"
+            "- `is_phrase: true` (phrases/idioms): output complete, self-contained, established phrases/idioms (2–5 words) matching the grammatical role of `answer`. "
+            "Prefer a fixed-frame single-slot swap (keep the shared frame identical and swap one key word/particle/preposition, e.g. `gave rise to / gave way to / gave in to`, `in terms of / in light of / in spite of`; for metaphorical verb+noun idioms, swap the noun rather than the verb to avoid synonym double-keys). "
+            "If swapping inside the same frame would create a near-synonym double-key or unnatural phrase, use distinct, established whole phrases of matching grammatical role.\n"
             "- `valency_pair: true` (optional whitelist): you MAY include one bare-vs-preposition contrast pair (e.g. `approve` vs `approve of`, `contact` vs `contact with`, `obey` vs `obey to`) when unambiguous in context; keep options morphologically balanced (e.g. 2 single words : 2 two-word phrases).\n\n"
             f"ITEMS:\n{json.dumps(r2_in, ensure_ascii=False, indent=2)}\n\n"
             'Return ONLY valid JSON: {"items": [{"id": 1, "distractors": [{"angle": "...", "word": "..."}]}]}'
