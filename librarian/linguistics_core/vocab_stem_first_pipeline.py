@@ -1014,33 +1014,19 @@ def generate_stem_first_vocab_quiz(
     r1_items_in: List[Dict[str, Any]] = []
     for c in all_cards:
         r1_tw = c["base_headword"] or c["target_word"]
-        if c["is_phrase"]:
-            r1_entry: Dict[str, Any] = {
-                "id": c["id"],
-                "mode": "phrase_plan",
-                "target_word": r1_tw,
-                "pos": c["pos"],
-                "definition": c["definition"],
-                "reference_example": c["reference_example"],
-            }
-            if c["grammar_tag"]:
-                r1_entry["grammar_tag"] = c["grammar_tag"]
-            if c.get("usage_contrast"):
-                r1_entry["usage_contrast"] = c["usage_contrast"]
-            r1_items_in.append(r1_entry)
-        else:
-            r1_entry = {
-                "id": c["id"],
-                "mode": "single_word_plan",
-                "target_word": r1_tw,
-                "pos": c["pos"],
-                "grammar_tag": c["grammar_tag"],
-                "definition": c["definition"],
-                "reference_example": c["reference_example"],
-            }
-            if c.get("usage_contrast"):
-                r1_entry["usage_contrast"] = c["usage_contrast"]
-            r1_items_in.append(r1_entry)
+        r1_entry: Dict[str, Any] = {
+            "id": c["id"],
+            "mode": "phrase_plan" if c["is_phrase"] else "single_word_plan",
+            "target_word": r1_tw,
+            "pos": c["pos"],
+            "definition": c["definition"],
+        }
+        if (not c["is_phrase"]) or c["grammar_tag"]:
+            r1_entry["grammar_tag"] = c["grammar_tag"]
+        r1_entry["reference_example"] = c["reference_example"]
+        if c.get("usage_contrast"):
+            r1_entry["usage_contrast"] = c["usage_contrast"]
+        r1_items_in.append(r1_entry)
 
     sys_r1 = (
         f"You are an expert ESL Assessment Architect crafting natural CEFR {cefr} "
@@ -1117,12 +1103,12 @@ def generate_stem_first_vocab_quiz(
                 "is_phrase": r2_is_phrase,
                 "answer": sf_r1,
                 "pos": r2_pos,
+                "definition": c["definition"],
             }
             if not c["is_phrase"]:
                 entry_r2["grammar_tag"] = c["grammar_tag"]
             if c.get("_has_valency_prep"):
                 entry_r2["valency_pair"] = True
-            entry_r2["definition"] = c["definition"]
             entry_r2["question"] = stem_r1
             entry_r2["distractor_plan"] = r1.get("distractor_plan") or []
             entry_r2["avoid_synonyms"] = r1.get("avoid_synonyms") or []
