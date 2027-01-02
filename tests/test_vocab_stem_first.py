@@ -707,3 +707,84 @@ def test_scheme_a_three_canonical_mwu_labels():
     assert LE.classify_expression_type("exempt from") == "collocation"
     assert LE.classify_expression_type("free of") == "collocation"
     assert LE.classify_expression_type("worry about") == "collocation"
+
+
+def test_valency_prep_pair_whitelist_exception():
+    from librarian.linguistics_core.vocab_stem_first_pipeline import (
+        _is_valency_prep_pair,
+        assemble_phrase_round_robin_distractors,
+        assemble_round_robin_distractors,
+    )
+
+    assert _is_valency_prep_pair("contact", "contact", "contact with") is True
+    assert _is_valency_prep_pair("obey", "obey", "obey to") is True
+    assert _is_valency_prep_pair("approve of", "approve of", "approve") is True
+    assert _is_valency_prep_pair("approve of", "approve of", "approve strongly") is False
+    assert _is_valency_prep_pair("contact", "contact", "call him back") is False
+
+    # Default (allow_valency_pair=False): `contact with` and `approve` remain blocked
+    d_off, _ = assemble_round_robin_distractors(
+        target_word="contact",
+        surface_form="contact",
+        pos="verb",
+        stem="Please ____ our HR department directly.",
+        raw_distractors=[
+            {"word": "contact with", "angle": "valency_trap"},
+            {"word": "ignore", "angle": "opposite"},
+            {"word": "hire", "angle": "orthogonal"},
+        ],
+        avoid_synonyms=set(),
+        cefr_level="B1",
+        allow_valency_pair=False,
+    )
+    assert "contact with" not in d_off
+
+    # Whitelist active: `contact with` passes, unrelated multi-word phrase stays blocked
+    d_on, _ = assemble_round_robin_distractors(
+        target_word="contact",
+        surface_form="contact",
+        pos="verb",
+        stem="Please ____ our HR department directly.",
+        raw_distractors=[
+            {"word": "contact with", "angle": "valency_trap"},
+            {"word": "call him back", "angle": "orthogonal"},
+            {"word": "ignore", "angle": "opposite"},
+            {"word": "hire", "angle": "orthogonal"},
+        ],
+        avoid_synonyms=set(),
+        cefr_level="B1",
+        allow_valency_pair=True,
+    )
+    assert "contact with" in d_on
+    assert "call him back" not in d_on
+
+    # Phrase mode: default blocks `approve` for `approve of`; whitelist allows ONLY bare verb
+    p_off, _ = assemble_phrase_round_robin_distractors(
+        target_word="approve of",
+        surface_form="approve of",
+        stem="Her parents didn't ____ her decision.",
+        raw_distractors=[
+            {"word": "approve", "angle": "valency_trap"},
+            {"word": "object to", "angle": "opposite"},
+            {"word": "rely on", "angle": "orthogonal"},
+        ],
+        avoid_synonyms=set(),
+        allow_valency_pair=False,
+    )
+    assert "approve" not in p_off
+
+    p_on, _ = assemble_phrase_round_robin_distractors(
+        target_word="approve of",
+        surface_form="approve of",
+        stem="Her parents didn't ____ her decision.",
+        raw_distractors=[
+            {"word": "approve", "angle": "valency_trap"},
+            {"word": "approve strongly", "angle": "orthogonal"},
+            {"word": "object to", "angle": "opposite"},
+            {"word": "rely on", "angle": "orthogonal"},
+        ],
+        avoid_synonyms=set(),
+        allow_valency_pair=True,
+    )
+    assert "approve" in p_on
+    assert "approve strongly" not in p_on

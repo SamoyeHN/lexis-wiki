@@ -463,6 +463,38 @@ def _extract_usage_contrast(
         return ""
 
 
+_VALENCY_PAIR_PREPS: Set[str] = {
+    "of", "with", "to", "for", "from", "on", "in", "at", "about", "into", "against", "as", "upon",
+}
+
+
+def _is_valency_prep_pair(target_a: str, target_b: str, cand: str) -> bool:
+    """True when `cand` differs from `target_a`/`target_b` solely by adding or dropping one trailing preposition."""
+    c_toks = (cand or "").strip().lower().split()
+    if not c_toks or len(c_toks) > 2:
+        return False
+    for tgt in (target_a, target_b):
+        t_toks = (tgt or "").strip().lower().split()
+        if not t_toks or t_toks == c_toks:
+            continue
+        # Single-word target -> `<verb> <prep>` (e.g. `contact` -> `contact with`, `obey` -> `obey to`)
+        if len(t_toks) == 1 and len(c_toks) == 2 and c_toks[0] == t_toks[0] and c_toks[1] in _VALENCY_PAIR_PREPS:
+            return True
+        # Two-word `<verb> <prep>` target -> `<verb>` (e.g. `approve of` -> `approve`)
+        if len(t_toks) == 2 and len(c_toks) == 1 and t_toks[0] == c_toks[0] and t_toks[1] in _VALENCY_PAIR_PREPS:
+            return True
+    return False
+
+
+def _has_valency_prep_contrast(word: str, pos: str = "", reference_example: str = "") -> bool:
+    """True when `word` has a verified `valency_prep` row in `pedlex_usage_contrasts`."""
+    return bool(
+        _extract_usage_contrast(
+            word, pos, reference_example=reference_example, categories=("valency_prep",)
+        )
+    )
+
+
 def _synonym_collision(target_word: str, cand_word: str) -> bool:
     tw = target_word.strip().lower()
     cw = cand_word.strip().lower()
@@ -577,6 +609,7 @@ def assemble_round_robin_distractors(
     avoid_synonyms: Set[str],
     cefr_level: str,
     fallback_options: Optional[List[str]] = None,
+    allow_valency_pair: bool = False,
 ) -> Tuple[List[str], Dict[str, int]]:
     """Filter Round 2 candidates via symbolic gates and select 3 distractors round-robin by angle."""
     cefr = (cefr_level or "B2").strip().upper()
@@ -599,7 +632,8 @@ def assemble_round_robin_distractors(
         w = str(d_item.get("word") if isinstance(d_item, dict) else d_item).strip()
         if not w:
             return None
-        if allow_two_word_prep:
+        is_vp_pair = bool(allow_valency_pair and _is_valency_prep_pair(target_word, surface_form, w))
+        if allow_two_word_prep or is_vp_pair:
             if len(w.split()) > 2 or not re.fullmatch(r"[A-Za-z-]+(?:\s+[A-Za-z-]+)?", w):
                 return None
         else:
@@ -609,6 +643,11 @@ def assemble_round_robin_distractors(
         if wl in seen or wl in avoid_low:
             return None
         seen.add(wl)
+        if is_vp_pair:
+            if re.search(rf"\b{re.escape(wl)}\b", stem_no_blank):
+                gates["leak_rejected"] += 1
+                return None
+            return (w, True)
         if LE.are_same_word_family(target_word, w) or LE.are_same_word_family(surface_form, w):
             gates["family_rejected"] += 1
             return None
@@ -739,6 +778,7 @@ def assemble_phrase_round_robin_distractors(
     raw_distractors: List[Any],
     avoid_synonyms: Set[str],
     fallback_options: Optional[List[str]] = None,
+    allow_valency_pair: bool = False,
 ) -> Tuple[List[str], Dict[str, int]]:
     """Filter Round 2 multi-word phrase candidates via hard gates, softly prioritize PedLex-attested
     candidates within each angle bucket, and select 3 distractors round-robin by angle.
@@ -779,13 +819,19 @@ def assemble_phrase_round_robin_distractors(
         w = str(d_item.get("word") if isinstance(d_item, dict) else d_item).strip()
         if not w:
             return None
+        is_vp_pair = bool(allow_valency_pair and _is_valency_prep_pair(target_word, surface_form, w))
         toks = w.split()
-        if len(toks) < 2 or len(toks) > 5 or not re.fullmatch(r"[A-Za-z][A-Za-z'\- ]*", w):
-            gates["shape_rejected"] += 1
-            return None
-        if toks[0].lower() in _LEADING_MODAL_NEG and not t_low.startswith(toks[0].lower() + " "):
-            gates["shape_rejected"] += 1
-            return None
+        if is_vp_pair:
+            if not re.fullmatch(r"[A-Za-z-]+", w):
+                gates["shape_rejected"] += 1
+                return None
+        else:
+            if len(toks) < 2 or len(toks) > 5 or not re.fullmatch(r"[A-Za-z][A-Za-z'\- ]*", w):
+                gates["shape_rejected"] += 1
+                return None
+            if toks[0].lower() in _LEADING_MODAL_NEG and not t_low.startswith(toks[0].lower() + " "):
+                gates["shape_rejected"] += 1
+                return None
         wl = w.lower()
         if wl in seen:
             return None
@@ -793,7 +839,7 @@ def assemble_phrase_round_robin_distractors(
             gates["avoid_rejected"] += 1
             return None
         seen.add(wl)
-        if _violates_target_overlap(wl):
+        if not is_vp_pair and _violates_target_overlap(wl):
             gates["substring_rejected"] += 1
             return None
         if _in_frame_prep_synonym_group(target_word, w) or _in_frame_prep_synonym_group(surface_form, w):
@@ -954,6 +1000,10 @@ def generate_stem_first_vocab_quiz(
             _extract_usage_contrast(bw, pos, reference_example=card["reference_example"])
             or _extract_usage_contrast(tw, pos, reference_example=card["reference_example"])
         )
+        card["_has_valency_prep"] = bool(
+            _has_valency_prep_contrast(bw, pos, reference_example=card["reference_example"])
+            or _has_valency_prep_contrast(tw, pos, reference_example=card["reference_example"])
+        )
         if is_phrase:
             phrase_cards.append(card)
         else:
@@ -1074,6 +1124,8 @@ def generate_stem_first_vocab_quiz(
             }
             if not c["is_phrase"]:
                 entry_r2["grammar_tag"] = c["grammar_tag"]
+            if c.get("_has_valency_prep"):
+                entry_r2["valency_pair"] = True
             r2_in.append(entry_r2)
         sys_r2 = (
             f"You are an expert ESL Psychometrician executing an explicit distractor plan. "
@@ -1084,7 +1136,8 @@ def generate_stem_first_vocab_quiz(
             "For each item, follow `distractor_plan` to output 6 ranked English distractors (2 per angle), matching the exact tense/inflection of `answer`.\n"
             "Strictly forbid any item in `avoid_synonyms`, any synonym/near-synonym that fits `question`, or any British/American variant of `answer`.\n\n"
             f"- `is_phrase: false` (single words, CEFR {band}): match `pos`, `grammar_tag`, and noun countability. Output single words only (1–2 word prepositions allowed for `preposition` items).\n"
-            "- `is_phrase: true` (phrases/idioms): output complete, self-contained, established phrases/idioms (2–5 words) matching the grammatical role of `answer`, without forcing literal word-for-word templates.\n\n"
+            "- `is_phrase: true` (phrases/idioms): output complete, self-contained, established phrases/idioms (2–5 words) matching the grammatical role of `answer`, without forcing literal word-for-word templates.\n"
+            "- `valency_pair: true` (optional whitelist): you MAY include one bare-vs-preposition contrast pair (e.g. `approve` vs `approve of`, `contact` vs `contact with`, `obey` vs `obey to`) when unambiguous in context; keep options morphologically balanced (e.g. 2 single words : 2 two-word phrases).\n\n"
             f"ITEMS:\n{json.dumps(r2_in, ensure_ascii=False, indent=2)}\n\n"
             'Return ONLY valid JSON: {"items": [{"id": 1, "distractors": [{"word": "...", "angle": "..."}]}]}'
         )
@@ -1128,6 +1181,7 @@ def generate_stem_first_vocab_quiz(
                 raw_distractors=d_by_id.get(c["id"], []),
                 avoid_synonyms=avoid_set,
                 fallback_options=c["fallback_options"],
+                allow_valency_pair=bool(c.get("_has_valency_prep")),
             )
             if len(distractors) < 3:
                 logger.warning(f"Stem-First phrase item #{c['id']} ('{c['target_word']}') yielded <3 distractors; falling back to legacy.")
@@ -1152,6 +1206,7 @@ def generate_stem_first_vocab_quiz(
                 avoid_synonyms=avoid_set,
                 cefr_level=cefr,
                 fallback_options=eff_fb,
+                allow_valency_pair=bool(c.get("_has_valency_prep")),
             )
             if len(distractors) < 3:
                 logger.warning(f"Stem-First item #{c['id']} ('{c['target_word']}') yielded <3 distractors; falling back to legacy.")
