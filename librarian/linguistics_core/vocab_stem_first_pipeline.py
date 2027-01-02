@@ -1051,7 +1051,7 @@ def generate_stem_first_vocab_quiz(
     user_r1 = (
         f"Process ALL {len(r1_items_in)} items below:\n\n"
         "1. Stem (`question` & `surface_form`):\n"
-        f"   - Write ONE natural, original CEFR {cefr} sentence `question` testing standard learner-dictionary usage of `target_word`, with clear contextual clues pointing uniquely to `surface_form` and a literal `____` in place of `surface_form` (exact inflected form of `target_word`; never leak `target_word` or `surface_form` in `question`).\n"
+        f"   - Write ONE natural, original CEFR {cefr} sentence `question` testing standard learner-dictionary usage of `target_word`, with clear contextual clues pointing uniquely to `surface_form` and EXACTLY ONE literal blank `____` (never write two blanks) in place of `surface_form` (exact inflected form of `target_word`; never leak `target_word` or `surface_form` in `question`).\n"
         "   - `reference_example` is for sense/grammar reference only; never copy 4+ consecutive words from it.\n"
         "   - If `usage_contrast` is provided, anchor `question` cleanly to avoid the competing frame or object trap.\n\n"
         "2. Distractor Plan (`distractor_plan` — 3 distinct, abstract angles):\n"
@@ -1117,15 +1117,15 @@ def generate_stem_first_vocab_quiz(
                 "is_phrase": r2_is_phrase,
                 "answer": sf_r1,
                 "pos": r2_pos,
-                "definition": c["definition"],
-                "question": stem_r1,
-                "distractor_plan": r1.get("distractor_plan") or [],
-                "avoid_synonyms": r1.get("avoid_synonyms") or [],
             }
             if not c["is_phrase"]:
                 entry_r2["grammar_tag"] = c["grammar_tag"]
             if c.get("_has_valency_prep"):
                 entry_r2["valency_pair"] = True
+            entry_r2["definition"] = c["definition"]
+            entry_r2["question"] = stem_r1
+            entry_r2["distractor_plan"] = r1.get("distractor_plan") or []
+            entry_r2["avoid_synonyms"] = r1.get("avoid_synonyms") or []
             r2_in.append(entry_r2)
         sys_r2 = (
             f"You are an expert ESL Psychometrician executing an explicit distractor plan. "
@@ -1164,8 +1164,8 @@ def generate_stem_first_vocab_quiz(
                     stem = re.sub(rf"\b{re.escape(form)}\b", "____", stem, count=1, flags=re.IGNORECASE)
                     break
         if not stem or stem.count("____") != 1:
-            logger.warning(f"Stem-First item #{c['id']} ('{c['target_word']}') invalid blank count; falling back to legacy.")
-            return None
+            logger.warning(f"Stem-First item #{c['id']} ('{c['target_word']}') invalid blank count ({stem.count('____')}); skipping item.")
+            continue
 
         ans_idx = c["correct_answer_index"]
         avoid_set = {
