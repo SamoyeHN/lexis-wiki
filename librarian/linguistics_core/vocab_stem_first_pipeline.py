@@ -821,7 +821,7 @@ def assemble_phrase_round_robin_distractors(
             return None
         is_vp_pair = bool(allow_valency_pair and _is_valency_prep_pair(target_word, surface_form, w))
         toks = w.split()
-        if is_vp_pair:
+        if is_vp_pair or (allow_valency_pair and len(toks) == 1):
             if not re.fullmatch(r"[A-Za-z-]+", w):
                 gates["shape_rejected"] += 1
                 return None
@@ -1170,8 +1170,8 @@ def generate_stem_first_vocab_quiz(
                 allow_valency_pair=bool(c.get("_has_valency_prep")),
             )
             if len(distractors) < 3:
-                logger.warning(f"Stem-First phrase item #{c['id']} ('{c['target_word']}') yielded <3 distractors; falling back to legacy.")
-                return None
+                logger.warning(f"Stem-First phrase item #{c['id']} ('{c['target_word']}') yielded <3 distractors; skipping item.")
+                continue
             opts = list(distractors[:3])
             opts.insert(ans_idx, sf)
             stem = _normalize_article_before_blank(stem, opts)
@@ -1195,8 +1195,8 @@ def generate_stem_first_vocab_quiz(
                 allow_valency_pair=bool(c.get("_has_valency_prep")),
             )
             if len(distractors) < 3:
-                logger.warning(f"Stem-First item #{c['id']} ('{c['target_word']}') yielded <3 distractors; falling back to legacy.")
-                return None
+                logger.warning(f"Stem-First item #{c['id']} ('{c['target_word']}') yielded <3 distractors; skipping item.")
+                continue
             opts = list(distractors[:3])
             opts.insert(ans_idx, sf)
             stem = _normalize_article_before_blank(stem, opts)
