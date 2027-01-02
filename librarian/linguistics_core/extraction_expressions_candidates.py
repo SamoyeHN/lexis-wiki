@@ -115,9 +115,9 @@ class ExtractionExpressionsCandidatesMixin:
                 pk = cls._unit_key(gen_poss)
                 if pk and len(pk.split()) >= 2 and pk not in unit_keys:
                     unit_keys.append(pk)
-            # If head noun is 'part' with light verb 'do', include standard light-verb / duty alternations
-            if n_tok == "part" and v_tok in {"do", "play", "take", "have"}:
-                for alt_p in ("play a part", "play part", "take part", "have a part to play", "somebody's part in something"):
+            # If head noun is 'part' with light verb 'do', avoid fuzzy 'take part'/'somebody's part' that falsely pulls 'take somebody's part'
+            if n_tok == "part" and v_tok in {"do", "play", "have"}:
+                for alt_p in ("play a part", "play part", "have a part to play"):
                     apk = cls._unit_key(alt_p)
                     if apk and len(apk.split()) >= 2 and apk not in unit_keys:
                         unit_keys.append(apk)

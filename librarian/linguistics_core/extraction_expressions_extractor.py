@@ -28,7 +28,7 @@ def _should_use_none_arbitration(
     if any(c.get("pos") == "literal" for c in pool):
         return False
     f_low = re.sub(r"\[[^\]]+\]", "", str(formula or "")).strip().lower()
-    if expr_type == "idiom":
+    if expr_type in ("idiom", "collocation"):
         return True
     if expr_type == "phrasal verb":
         toks = f_low.split()
