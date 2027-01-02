@@ -1125,7 +1125,7 @@ def generate_stem_first_vocab_quiz(
             "- `is_phrase: true` (phrases/idioms): output complete, self-contained, established phrases/idioms (2–5 words) matching the grammatical role of `answer`, without forcing literal word-for-word templates.\n"
             "- `valency_pair: true` (optional whitelist): you MAY include one bare-vs-preposition contrast pair (e.g. `approve` vs `approve of`, `contact` vs `contact with`, `obey` vs `obey to`) when unambiguous in context; keep options morphologically balanced (e.g. 2 single words : 2 two-word phrases).\n\n"
             f"ITEMS:\n{json.dumps(r2_in, ensure_ascii=False, indent=2)}\n\n"
-            'Return ONLY valid JSON: {"items": [{"id": 1, "distractors": [{"word": "...", "angle": "..."}]}]}'
+            'Return ONLY valid JSON: {"items": [{"id": 1, "distractors": [{"angle": "...", "word": "..."}]}]}'
         )
         try:
             r2_resp = _invoke_json(client, sys_r2, user_r2, "vocab_plan_distractors")

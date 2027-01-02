@@ -1543,7 +1543,7 @@ class GrammarExtractor:
             '   - "duplicate_quote": shares the same Quote with another candidate; compare strict Formula fit first, then CEFR '
             f"{cefr_band} pedagogical value, and veto ONLY the weaker duplicate.\n"
             f"2. From the remaining valid candidates, select up to {target_count} distinct-Quote items maximizing structural diversity and pedagogical value for CEFR {cefr_band} learners.\n"
-            'Return ONLY JSON: {"vetoed": [{"id": 5, "type": "duplicate_quote", "reason": "..."}], "selected_ids": [1, 2, 3]}'
+            'Return ONLY JSON: {"vetoed": [{"id": 5, "reason": "...", "type": "duplicate_quote"}], "selected_ids": [1, 2, 3]}'
         )
         user_prompt = f"CANDIDATES ({len(items)}):\n" + "\n".join(cand_lines)
         try:

@@ -95,10 +95,10 @@ Respond with a valid JSON object matching this exact structure:
         "anchor_span": "Turns 1-2",
         "blind_solved_index": 0,
         "declared_index": 0,
+        "critique": "Concise semantic & logical critique of stem, key, and 3 distractors",
+        "defect_type": "None | Double-Key | Speaker Swap | Weak Distractor | Verbatim Giveaway | Out-of-Span",
         "single_fit_valid": true,
         "verbatim_copy_risk": false,
-        "defect_type": "None | Double-Key | Speaker Swap | Weak Distractor | Verbatim Giveaway | Out-of-Span",
-        "critique": "Concise semantic & logical critique of stem, key, and 3 distractors",
         "suggested_fix": null
       }
     ]

@@ -247,8 +247,8 @@ def preselect_reading_anchors(
         "- For each anchor, provide `focus_proposition`: a concise, self-contained summary "
         "(8-16 words, paraphrased in fresh words — NEVER copy 3+ consecutive words verbatim from "
         "the anchor sentence; NO dangling pronouns like starting with 'This/These/That/Those/It is').\n\n"
-        'Return ONLY valid JSON: {"anchors": [{"skill": "...", "sentence_id": "S-...", '
-        '"focus_proposition": "..."}]}'
+        'Return ONLY valid JSON: {"anchors": [{"sentence_id": "S-...", "focus_proposition": "...", '
+        '"skill": "..."}]}'
     )
 
     user_prompt = (

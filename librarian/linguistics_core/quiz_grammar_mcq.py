@@ -134,7 +134,7 @@ def filter_mcq_suitable_grammar(
         "- Set `mcq_suitable: false` for pure punctuation choices (commas vs. dashes) or optional stylistic/rhetorical preferences "
         "(e.g., optional appositive noun phrases with no subordinator, such as `, tiny deviations from the average`).\n\n"
         f"ITEMS:\n{json.dumps(gate_in, ensure_ascii=False, indent=2)}\n\n"
-        'Return ONLY valid JSON: {"items": [{"id": 1, "mcq_suitable": true, "reason": "..."}]}'
+        'Return ONLY valid JSON: {"items": [{"id": 1, "reason": "...", "mcq_suitable": true}]}'
     )
     try:
         resp = _invoke_json(client, sys_g, user_g, "grammar_mcq_suitability")
