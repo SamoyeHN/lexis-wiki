@@ -187,10 +187,8 @@ def discover_lexicogrammar_items_from_passage(
     )
     user_d = (
         f"Read the passage below and select up to {n_want} sentences BEST suited for testing "
-        "core grammar — covering BOTH sentence-level syntax (e.g., relative/appositive clauses, passive voice, "
-        "conditionals, inversion, participial adjuncts, comparative correlatives) AND word-level grammar "
-        "(e.g., gerund/infinitive complements, causative verbs, required prepositions) — grounded in standard "
-        "learner-dictionary and reference-grammar usage (both British and American English).\n"
+        "high-value grammar — covering BOTH sentence-level syntax AND word-level grammar — "
+        "grounded in standard learner-dictionary and reference-grammar usage (both British and American English).\n"
         "For each item, copy the EXACT verbatim sentence from the passage, wrap the exact word(s)/phrase(s) "
         "to test in `[[...]]` inside `marked_sentence`, name the `syntax_topic`, and briefly explain in `why_testable`.\n\n"
         f"PASSAGE:\n{passage}\n\n"
